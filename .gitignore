@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & Cache
+.turbo/
+dist/
+build/
+.next/
+.expo/
+out/
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*service-account*.json
+*.pem
+*.key
+
+# Go API artifacts
+apps/api/bin/
+apps/api/tmp/
+apps/api/coverage.out
+
+# Firebase Emulator & cache
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+.firebase/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

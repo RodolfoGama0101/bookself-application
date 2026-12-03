@@ -1,0 +1,49 @@
+openapi: 3.1.0
+info:
+  title: Bookself API
+  version: 0.1.0
+  description: >
+    Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
+    Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Health check da API
+      tags:
+        - platform
+      responses:
+        "200":
+          description: Serviço operacional
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+components:
+  securitySchemes:
+    FirebaseBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Firebase Authentication ID Token
+
+  schemas:
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - service
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: bookself-api

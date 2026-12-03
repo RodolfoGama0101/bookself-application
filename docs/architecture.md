@@ -1,0 +1,55 @@
+# Arquitetura do Sistema
+
+## 1. Visão Geral
+
+O **Bookself** adota uma arquitetura **API-First** com backend único em Go (monólito modular) servindo dois clientes de primeira classe: uma aplicação web em **Next.js** e uma aplicação mobile em **React Native (Expo)**. Toda a persistência e autenticação ficam no ecossistema **Google Cloud / Firebase** dentro dos limites do plano **Always Free**.
+
+```mermaid
+flowchart LR
+    Web["apps/web\nNext.js + Tailwind + shadcn/ui"] -->|HTTPS + Firebase ID Token| API["apps/api\nGo API on Cloud Run"]
+    Mobile["apps/mobile\nExpo + NativeWind"] -->|HTTPS + Firebase ID Token| API
+    Web -.->|Login / Token| Auth["Firebase Auth"]
+    Mobile -.->|Login / Token| Auth
+    API -->|Verifica JWT| Auth
+    API -->|Admin SDK| Firestore["Cloud Firestore\nAlways Free"]
+```
+
+---
+
+## 2. Estratégia para Respeitar o Free Tier do GCP / Firebase
+
+| Recurso               | Cota Gratuita Referencial                                     | Como o Bookself Otimiza                                                                                                                                      |
+| :-------------------- | :------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Google Cloud Run**  | 2M req/mês, 180k vCPU-s, 360k GiB-s, scale-to-zero            | Binário Go estático (~15 MB) em imagem `distroless`, cold start em ms e baixo uso de memória (256 MiB / 1 vCPU).                                             |
+| **Artifact Registry** | 0,5 GB/mês gratuito                                           | Multi-stage Dockerfile (`golang` → `distroless/static-debian12:nonroot`) + política de retenção mantendo apenas as últimas imagens.                          |
+| **Cloud Firestore**   | 1 GiB storage, 50k reads/dia, 20k writes/dia, 20k deletes/dia | Progresso completo da Bíblia em 1 documento por plano; resumo do dashboard em `stats/summary` (1 read); paginação por cursor; zero acesso direto do cliente. |
+| **Firebase Auth**     | 50k MAU gratuitos (Email/Senha, Google OAuth)                 | Token JWT verificado localmente na API Go com cache de chaves públicas / Firebase Admin SDK.                                                                 |
+| **Vercel / Expo EAS** | Planos gratuitos para projetos pessoais                       | `apps/web` na Vercel (ou Cloud Run) e builds via Expo EAS Free Tier.                                                                                         |
+
+---
+
+## 3. Ambientes: Local vs Produção
+
+### Desenvolvimento Local
+
+- **API Go**: roda localmente na porta `8080` conectada à **Firebase Emulator Suite**:
+  - Auth Emulator: `localhost:9099`
+  - Firestore Emulator: `localhost:8081` _(porta 8081 para não colidir com a API Go em `8080`)_
+  - Emulator UI: `localhost:4000`
+- **Web & Mobile**: consomem a API Go local usando o cliente tipado de `packages/api-client`.
+
+### Produção (Google Cloud)
+
+- **API Go**: deploy contínuo no **Cloud Run** (`min-instances=0`, `max-instances` limitado para proteção de cota, região `us-central1` ou `southamerica-east1` conforme cota Always Free — _priorizar `us-central1`/`us-east1`/`us-west1` que integram o Tier 1 do Cloud Run Always Free_).
+- **Firestore Rules**: bloqueio total ao SDK cliente (`allow read, write: if false;`), garantindo que toda validação passe pela API Go.
+
+---
+
+## 4. Roadmap por Fases
+
+1. **Fase 0 — Fundação & Governança** _(Atual)_: estrutura do monorepo, `AGENTS.md`, `docs/`, Conventional Commits (`commitlint` + `lefthook`), ESLint + Prettier, CI e esqueleto Go + pacotes compartilhados.
+2. **Fase 1 — Skeleton Executável**: autenticação Firebase na API Go, conexão com Firestore Emulator, geração automática de `packages/api-client` a partir do `openapi.yaml`, bootstrap de `apps/web` e `apps/mobile`.
+3. **Fase 2 — Core de Leitura Bíblica**: CRUD de planos/ciclos de leitura, marcação individual e em lote de capítulos, estatísticas por livro/testamento/total, histórico mensal e _streak_.
+4. **Fase 3 — Gestão de Livros**: CRUD de livros, estantes/coleções, tags, avaliações, progresso por página e busca externa opcional (Google Books / Open Library).
+5. **Fase 4 — Produção Free Tier**: pipeline de deploy para Cloud Run, configuração final de produção Firebase e publicação Web/Mobile.
+6. **Fase 5 — Expansão Multi-mídia**: adição de `movie`, `series` e `music` sobre a base `mediaItems`.

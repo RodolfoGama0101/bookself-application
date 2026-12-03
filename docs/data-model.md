@@ -1,0 +1,121 @@
+# Modelagem de Dados — Cloud Firestore
+
+Toda a persistência fica isolada sob `users/{uid}/...` e é acessada **exclusivamente pela API Go** via Admin SDK. As regras do cliente em `infra/firebase/firestore.rules` negam acesso direto para evitar bypass de validação e explosão de leituras.
+
+---
+
+## 1. Estrutura de Coleções
+
+```text
+users/{uid}
+├── (documento raiz do usuário)
+├── stats/summary
+├── mediaItems/{itemId}
+├── collections/{collectionId}
+├── consumptionLogs/{logId}
+├── biblePlans/{planId}
+└── bibleActivity/{yyyy-mm}
+```
+
+### `users/{uid}`
+
+Perfil e preferências básicas do usuário.
+
+- `displayName`: `string`
+- `email`: `string`
+- `timezone`: `string` (ex.: `"America/Sao_Paulo"` — essencial para cálculo correto de _streak_ diário)
+- `activeBiblePlanId`: `string | null`
+- `createdAt`, `updatedAt`: `timestamp`
+
+### `users/{uid}/stats/summary`
+
+Documento único de contadores agregados para carregar o Dashboard em **1 read**.
+
+- `books`: `{ total: number, planned: number, inProgress: number, completed: number, pagesReadTotal: number }`
+- `bible`: `{ activePlanId: string | null, chaptersRead: number, totalChapters: 1189, currentStreakDays: number, longestStreakDays: number, lastReadDate: string | null }`
+- `updatedAt`: `timestamp`
+
+### `users/{uid}/mediaItems/{itemId}`
+
+Entidade polimórfica extensível para **livros** e futuras mídias (**filmes**, **séries**, **músicas**).
+
+- Campos comuns:
+  - `type`: `"book" | "movie" | "music" | "series"`
+  - `title`: `string`
+  - `titleLower`: `string` (para busca prefixada case-insensitive)
+  - `coverUrl`: `string | null`
+  - `status`: `"planned" | "in_progress" | "completed" | "paused" | "dropped"`
+  - `rating`: `number | null` (`1..5`)
+  - `tags`: `string[]`
+  - `collectionIds`: `string[]`
+  - `notes`: `string`
+  - `startedAt`: `timestamp | null`
+  - `finishedAt`: `timestamp | null`
+  - `createdAt`, `updatedAt`: `timestamp`
+- Campo `details` específico por `type`:
+  - Quando `type === "book"`:
+    - `author`: `string`
+    - `isbn`: `string | null`
+    - `publisher`: `string | null`
+    - `totalPages`: `number`
+    - `currentPage`: `number`
+    - `format`: `"physical" | "ebook" | "audiobook"`
+  - Futuro `type === "movie"` / `"series"`: `director`, `releaseYear`, `runtimeMinutes`, `totalEpisodes`, `currentEpisode`, `externalId` (TMDB).
+  - Futuro `type === "music"`: `artist`, `album`, `format`, `releaseYear`, `externalId`.
+
+### `users/{uid}/collections/{collectionId}`
+
+Estantes e listas personalizadas (ex.: _"Favoritos"_, _"Teologia"_, _"Filmes 2026"_), reutilizáveis por qualquer tipo de mídia.
+
+- `name`: `string`
+- `description`: `string`
+- `allowedTypes`: `string[]` (vazio = aceita qualquer mídia)
+- `itemCount`: `number`
+- `createdAt`, `updatedAt`: `timestamp`
+
+### `users/{uid}/consumptionLogs/{logId}`
+
+Histórico de sessões (ex.: páginas lidas em um dia) para gráficos e linha do tempo.
+
+- `mediaItemId`: `string`
+- `mediaType`: `"book" | "movie" | "music" | "series"`
+- `amount`: `number` (ex.: páginas lidas ou minutos)
+- `unit`: `"pages" | "minutes" | "episodes" | "tracks"`
+- `loggedDate`: `string` (`YYYY-MM-DD` no timezone do usuário)
+- `note`: `string | null`
+- `createdAt`: `timestamp`
+
+### `users/{uid}/biblePlans/{planId}`
+
+Cada plano/ciclo de leitura bíblica (ex.: _"Leitura Anual 2026"_, _"Novo Testamento"_).
+
+- `name`: `string`
+- `planType`: `"free" | "sequential" | "chronological"`
+- `status`: `"active" | "completed" | "archived"`
+- `startedAt`: `timestamp`
+- `finishedAt`: `timestamp | null`
+- `completedCount`: `number` (total de capítulos marcados neste plano, `0..1189`)
+- `completedChapters`: `Record<string, number[]>` (mapa código do livro → lista ordenada de capítulos lidos, ex.: `{ "GEN": [1, 2, 3], "MAT": [1] }`).
+  - **Por que armazenar no documento do plano?** A Bíblia possui 66 livros e 1.189 capítulos. Mesmo com todos os capítulos lidos, o mapa inteiro ocupa ~8 KB (menos de 1% do limite de 1 MiB por documento do Firestore) e permite carregar toda a tela de progresso em **1 único read**.
+- `updatedAt`: `timestamp`
+
+### `users/{uid}/bibleActivity/{yyyy-mm}`
+
+Documento mensal de atividade bíblica para alimentar calendário/heatmap e cálculo rápido de _streak_ sem ler centenas de logs.
+
+- `planId`: `string`
+- `days`: `Record<string, number>` (ex.: `{ "2026-12-03": 4 }` indicando 4 capítulos lidos na data)
+- `totalChaptersInMonth`: `number`
+- `updatedAt`: `timestamp`
+
+---
+
+## 2. Índices Compostos e Consultas
+
+Os índices compostos iniciais ficam declarados em `infra/firebase/firestore.indexes.json`:
+
+1. `mediaItems`: `(type ASC, status ASC, updatedAt DESC)` — listagem filtrada por tipo e status.
+2. `mediaItems`: `(status ASC, updatedAt DESC)` — visão geral por status.
+3. `consumptionLogs`: `(mediaItemId ASC, createdAt DESC)` — histórico de um item específico.
+
+Todas as listagens usam paginação por cursor (`startAfter`) com `limit` padrão de `20` e máximo de `50`.

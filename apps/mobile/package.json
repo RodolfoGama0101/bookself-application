@@ -1,0 +1,10 @@
+{
+  "name": "@bookself/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "node -e \"console.log('apps/mobile placeholder: Expo bootstrap scheduled for Phase 1')\"",
+    "test": "node -e \"console.log('apps/mobile placeholder: no tests yet')\"",
+    "build": "node -e \"console.log('apps/mobile placeholder: build scheduled for Phase 1')\""
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@bookself/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "node -e \"console.log('apps/web placeholder: Next.js bootstrap scheduled for Phase 1')\"",
+    "test": "node -e \"console.log('apps/web placeholder: no tests yet')\"",
+    "build": "node -e \"console.log('apps/web placeholder: build scheduled for Phase 1')\""
+  }
+}

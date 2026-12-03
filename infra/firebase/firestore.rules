@@ -1,0 +1,11 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Clientes Web/Mobile nunca acessam o Firestore diretamente.
+    // Toda leitura e escrita passa pela API Go via Firebase Admin SDK.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
