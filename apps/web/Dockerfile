@@ -15,7 +15,7 @@ COPY packages/config/package.json ./packages/config/package.json
 COPY packages/shared/package.json ./packages/shared/package.json
 COPY packages/api-client/package.json ./packages/api-client/package.json
 
-RUN pnpm install --frozen-lockfile --filter @bookself/web...
+RUN pnpm install --frozen-lockfile --ignore-scripts --filter @bookself/web...
 
 COPY packages ./packages
 COPY apps/web ./apps/web
