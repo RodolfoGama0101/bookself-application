@@ -27,51 +27,52 @@ A identidade parte do **Azul Cobalto (`#2563EB`)** combinado com **neutros Slate
 
 | Token | Hex       | Uso Principal                      |
 | :---- | :-------- | :--------------------------------- |
-| `50`  | `#EFF6FF` | Superfícies secundárias (Light)    |
+| `50`  | `#EDF3FF` | Superfícies secundárias (Light)    |
 | `100` | `#DBEAFE` | Realces sutis                      |
 | `200` | `#BFDBFE` | Bordas ativas suaves               |
 | `300` | `#93C5FD` | Texto secundário sobre azul (Dark) |
 | `400` | `#60A5FA` | Focus ring e hover primário (Dark) |
 | `500` | `#3B82F6` | Cor primária principal (Dark)      |
-| `600` | `#2563EB` | Cor primária principal (Light)     |
-| `700` | `#1D4ED8` | Hover primário (Light)             |
-| `800` | `#1E40AF` | Texto sobre `secondary` (Light)    |
-| `900` | `#1E3A8A` | Realces profundos                  |
-| `950` | `#172554` | Superfícies secundárias (Dark)     |
+| `600` | `#1D4ED8` | Cor primária principal (Light)     |
+| `700` | `#1E40AF` | Hover primário (Light)             |
+| `800` | `#1E3A8A` | Texto sobre `secondary` (Light)    |
+| `900` | `#172554` | Superfícies secundárias (Dark)     |
+| `950` | `#0F1B3D` | Realces profundos                  |
 
 ### Tokens Semânticos — Tema Claro vs Tema Escuro
 
-| Token                 | Tema Claro (Hex / HSL)     | Tema Escuro (Hex / HSL)   | Aplicação Semântica                              |
-| :-------------------- | :------------------------- | :------------------------ | :----------------------------------------------- |
-| `background`          | `#F8FAFC` / `210 40% 98%`  | `#0B1120` / `222 49% 8%`  | Fundo base das páginas e telas                   |
-| `foreground`          | `#0F172A` / `222 47% 11%`  | `#F1F5F9` / `210 40% 96%` | Texto principal (contraste WCAG AAA)             |
-| `card`                | `#FFFFFF` / `0 0% 100%`    | `#111827` / `221 39% 11%` | Superfície elevada de cartões e modais           |
-| `surfaceSubtle`       | `#F1F5F9` / `210 40% 96%`  | `#162032` / `219 39% 14%` | Painéis internos e áreas de destaque leve        |
-| `muted`               | `#F1F5F9` / `210 40% 96%`  | `#1E293B` / `217 33% 17%` | Trilhos de progresso e fundos neutros            |
-| `mutedForeground`     | `#64748B` / `215 16% 47%`  | `#94A3B8` / `215 20% 65%` | Metadados, legendas e placeholders (WCAG AA)     |
-| `primary`             | `#2563EB` / `221 83% 53%`  | `#3B82F6` / `217 91% 60%` | Botões principais, foco, tabs ativas e progresso |
-| `primaryForeground`   | `#FFFFFF` / `0 0% 100%`    | `#FFFFFF` / `0 0% 100%`   | Texto/ícones sobre `primary`                     |
-| `secondary`           | `#EFF6FF` / `214 100% 97%` | `#172554` / `224 57% 21%` | Chips ativos suaves e botões secundários         |
-| `secondaryForeground` | `#1E40AF` / `224 76% 40%`  | `#93C5FD` / `212 96% 78%` | Texto sobre `secondary`                          |
-| `accent`              | `#E0F2FE` / `204 94% 94%`  | `#0C4A6E` / `202 80% 24%` | Realces complementares frios                     |
-| `accentForeground`    | `#0369A1` / `201 96% 32%`  | `#7DD3FC` / `199 95% 74%` | Texto sobre `accent`                             |
-| `border`              | `#E2E8F0` / `214 32% 91%`  | `#1E293B` / `217 33% 17%` | Divisores e contornos sutis                      |
-| `input`               | `#CBD5E1` / `213 27% 84%`  | `#334155` / `215 25% 27%` | Bordas de campos de formulário                   |
-| `ring`                | `#2563EB` / `221 83% 53%`  | `#60A5FA` / `213 94% 68%` | Anel de foco acessível (`focus-visible`)         |
-| `success`             | `#0D9488` / `175 84% 32%`  | `#2DD4BF` / `172 66% 50%` | Estado concluído e API online                    |
-| `successSubtle`       | `#CCFBF1` / `167 85% 89%`  | `#134E4A` / `176 61% 19%` | Fundo de badges de conclusão                     |
-| `warning`             | `#D97706` / `32 95% 44%`   | `#FBBF24` / `43 96% 56%`  | Streak diário, estrelas e status pausado         |
-| `warningSubtle`       | `#FEF3C7` / `48 96% 89%`   | `#451A03` / `26 90% 14%`  | Fundo de badges de destaque/aviso                |
-| `destructive`         | `#DC2626` / `0 72% 51%`    | `#F87171` / `0 91% 71%`   | Erros, exclusões e status abandonado             |
-| `destructiveSubtle`   | `#FEE2E2` / `0 93% 94%`    | `#450A0A` / `0 75% 15%`   | Fundo de alertas de erro                         |
-| `info`                | `#0284C7` / `200 98% 39%`  | `#38BDF8` / `199 89% 60%` | Informações neutras e catálogos de séries        |
-| `infoSubtle`          | `#E0F2FE` / `204 94% 94%`  | `#0C4A6E` / `202 80% 24%` | Fundo de badges informativos                     |
+| Token                 | Tema Claro (Hex / HSL)       | Tema Escuro (Hex / HSL)    | Aplicação Semântica                              |
+| :-------------------- | :--------------------------- | :------------------------- | :----------------------------------------------- |
+| `background`          | `#F7F8FA` / `220 20% 97.5%`  | `#0A0F1C` / `223 47% 7.5%` | Fundo base das páginas e telas                   |
+| `foreground`          | `#101828` / `221 43% 11%`    | `#F3F6FA` / `214 32% 96%`  | Texto principal (contraste WCAG AAA)             |
+| `card`                | `#FFFFFF` / `0 0% 100%`      | `#111827` / `221 39% 11%`  | Superfície elevada de cartões e modais           |
+| `surfaceSubtle`       | `#F0F3F8` / `218 33% 96%`    | `#162033` / `219 40% 14%`  | Painéis internos e áreas de destaque leve        |
+| `muted`               | `#EEF2F6` / `214 29% 95%`    | `#1E293B` / `217 33% 17%`  | Trilhos de progresso e fundos neutros            |
+| `mutedForeground`     | `#5C6B80` / `215 16% 43%`    | `#94A3B8` / `215 20% 65%`  | Metadados, legendas e placeholders (WCAG AA)     |
+| `primary`             | `#1D4ED8` / `224 76% 48%`    | `#3B82F6` / `217 91% 60%`  | Botões principais, foco, tabs ativas e progresso |
+| `primaryForeground`   | `#FFFFFF` / `0 0% 100%`      | `#FFFFFF` / `0 0% 100%`    | Texto/ícones sobre `primary`                     |
+| `secondary`           | `#EDF3FF` / `220 100% 96.5%` | `#172554` / `224 57% 21%`  | Chips ativos suaves e botões secundários         |
+| `secondaryForeground` | `#1E3A8A` / `224 64% 33%`    | `#93C5FD` / `212 96% 78%`  | Texto sobre `secondary`                          |
+| `accent`              | `#E0F2FE` / `204 94% 94%`    | `#0C4A6E` / `202 80% 24%`  | Realces complementares frios                     |
+| `accentForeground`    | `#0369A1` / `201 96% 32%`    | `#7DD3FC` / `199 95% 74%`  | Texto sobre `accent`                             |
+| `border`              | `#E2E7EF` / `217 29% 91%`    | `#1E293B` / `217 33% 17%`  | Divisores e contornos sutis                      |
+| `input`               | `#CBD4E1` / `215 27% 84%`    | `#334155` / `215 25% 27%`  | Bordas de campos de formulário                   |
+| `ring`                | `#1D4ED8` / `224 76% 48%`    | `#60A5FA` / `213 94% 68%`  | Anel de foco acessível (`focus-visible`)         |
+| `success`             | `#0F766E` / `175 77% 26%`    | `#2DD4BF` / `172 66% 50%`  | Estado concluído e API online                    |
+| `successSubtle`       | `#CCFBF1` / `167 85% 89%`    | `#134E4A` / `176 61% 19%`  | Fundo de badges de conclusão                     |
+| `warning`             | `#B45309` / `32 91% 37%`     | `#F59E0B` / `38 92% 50%`   | Streak diário, estrelas e status pausado         |
+| `warningSubtle`       | `#FEF3C7` / `48 96% 89%`     | `#451A03` / `26 90% 14%`   | Fundo de badges de destaque/aviso                |
+| `destructive`         | `#DC2626` / `0 72% 51%`      | `#F87171` / `0 91% 71%`    | Erros, exclusões e status abandonado             |
+| `destructiveSubtle`   | `#FEE2E2` / `0 93% 94%`      | `#450A0A` / `0 75% 15%`    | Fundo de alertas de erro                         |
+| `info`                | `#0369A1` / `201 96% 32%`    | `#38BDF8` / `199 89% 60%`  | Informações neutras e catálogos de séries        |
+| `infoSubtle`          | `#E0F2FE` / `204 94% 94%`    | `#0C4A6E` / `202 80% 24%`  | Fundo de badges informativos                     |
 
 ---
 
 ## 3. Tipografia, Espaçamento e Geometria
 
-- **Família Sans (Tipografia Unificada)**: `Open Sans` (`@fontsource-variable/open-sans` empacotada localmente) com fallback para `ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` (sem dependência de rede em builds Docker).
+- **Família Serif (Títulos Editoriais e Livros)**: `Lora` (`@fontsource-variable/lora` empacotada localmente) com fallback para `Georgia, "Iowan Old Style", "Palatino Linotype", serif`, aplicada em cabeçalhos de página, títulos de livros e nomes dos livros da Bíblia.
+- **Família Sans (Interface e Dados Numéricos)**: `Open Sans` (`@fontsource-variable/open-sans` empacotada localmente) com fallback para `ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` (sem dependência de rede em builds Docker).
 - **Escala Tipográfica**:
   - **Título de Página**: `24px–30px` (`text-2xl sm:text-3xl`), `font-bold`, `tracking-[-0.02em]`.
   - **Título de Cartão**: `16px–18px` (`text-base sm:text-lg`), `font-semibold`, `tracking-[-0.01em]`.
@@ -99,6 +100,7 @@ A identidade parte do **Azul Cobalto (`#2563EB`)** combinado com **neutros Slate
 | `PageHeader`       | `ui/page-header.tsx`                         | Cabeçalhos das abas                       | Título, descrição, contagem e ações primárias                                       |
 | `EmptyState`       | `ui/empty-state.tsx`                         | `empty-state.tsx`                         | Estado vazio amigável com ícone e orientação clara                                  |
 | `Alert`            | `ui/alert.tsx`                               | Banner inline semântico                   | Feedback de erro, sucesso ou informação                                             |
+| `BookCover`        | `book-cover.tsx`                             | `MobileBookCover` em `books.tsx`          | Capa de livro 2:3 com efeito de lombada e fallback tipográfico                      |
 | `ThemeToggle`      | `theme-toggle.tsx`                           | `theme-toggle.tsx`                        | Alternância instantânea Claro / Escuro / Sistema                                    |
 
 ---
