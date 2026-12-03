@@ -1,11 +1,34 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 
+export type ProgressTone = 'primary' | 'success' | 'info' | 'warning';
+export type ProgressSize = 'sm' | 'md';
+
 export interface ProgressProps extends React.HTMLAttributes<HTMLDivElement> {
   value: number;
+  tone?: ProgressTone;
+  size?: ProgressSize;
 }
 
-export function Progress({ value, className, ...props }: ProgressProps) {
+const TONE_CLASS: Record<ProgressTone, string> = {
+  primary: 'bg-primary',
+  success: 'bg-success',
+  info: 'bg-info',
+  warning: 'bg-warning',
+};
+
+const SIZE_CLASS: Record<ProgressSize, string> = {
+  sm: 'h-1.5',
+  md: 'h-2.5',
+};
+
+export function Progress({
+  value,
+  tone = 'primary',
+  size = 'md',
+  className,
+  ...props
+}: ProgressProps) {
   const clamped = Math.max(0, Math.min(100, value));
   return (
     <div
@@ -13,11 +36,15 @@ export function Progress({ value, className, ...props }: ProgressProps) {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={clamped}
-      className={cn('relative h-2.5 w-full overflow-hidden rounded-full bg-secondary', className)}
+      className={cn(
+        'relative w-full overflow-hidden rounded-full bg-muted',
+        SIZE_CLASS[size],
+        className,
+      )}
       {...props}
     >
       <div
-        className="h-full bg-primary transition-all duration-300"
+        className={cn('h-full rounded-full transition-all duration-300 ease-out', TONE_CLASS[tone])}
         style={{ width: `${clamped}%` }}
       />
     </div>

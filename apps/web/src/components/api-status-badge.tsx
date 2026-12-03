@@ -7,12 +7,27 @@ export function ApiStatusBadge() {
   const { apiOnline } = useBookself();
 
   if (apiOnline === true) {
-    return <Badge variant="accent">API Go: Online</Badge>;
+    return (
+      <Badge variant="success" title="Conectado à API Go">
+        <span className="h-1.5 w-1.5 rounded-full bg-success" />
+        <span>Online</span>
+      </Badge>
+    );
   }
 
   if (apiOnline === false) {
-    return <Badge variant="outline">Modo Local (Offline)</Badge>;
+    return (
+      <Badge variant="muted" title="Usando armazenamento local offline">
+        <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+        <span>Offline</span>
+      </Badge>
+    );
   }
 
-  return <Badge variant="secondary">Verificando API Go...</Badge>;
+  return (
+    <Badge variant="info" title="Verificando conexão com a API Go">
+      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-info" />
+      <span className="hidden sm:inline">Sincronizando</span>
+    </Badge>
+  );
 }

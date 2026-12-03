@@ -1,12 +1,15 @@
 'use client';
 
-import { LogIn, LogOut, ShieldCheck, Terminal } from 'lucide-react';
+import { LogIn, LogOut, Palette, ShieldCheck, Terminal } from 'lucide-react';
 import { useState } from 'react';
+import { ThemeSegmentedControl } from '@/components/theme-toggle';
+import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/lib/auth-provider';
 
 export default function LoginPage() {
@@ -75,26 +78,40 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div className="space-y-1">
-        <div className="flex items-center gap-2">
-          <h1 className="text-3xl font-bold tracking-tight">Autenticação & Sessão</h1>
-          <Badge variant={authMode === 'firebase' ? 'accent' : 'secondary'}>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Conta & Preferências"
+        description="Gerencie o tema da interface, autenticação Firebase ou o UID local enviado à API Go."
+        badge={
+          <Badge variant={authMode === 'firebase' ? 'success' : 'secondary'}>
             {authMode === 'firebase' ? 'Firebase JWT' : 'Dev Local'}
           </Badge>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Conecte com Firebase Authentication (ou Emulator local) ou ajuste o UID de desenvolvimento
-          enviado à API Go.
-        </p>
-      </div>
+        }
+      />
+
+      <Card>
+        <CardHeader className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Palette className="h-4 w-4 text-primary" />
+              <CardTitle>Aparência</CardTitle>
+            </div>
+            <CardDescription>
+              Escolha entre tema claro, escuro ou acompanhar automaticamente o sistema.
+            </CardDescription>
+          </div>
+          <ThemeSegmentedControl />
+        </CardHeader>
+      </Card>
 
       <div className="grid gap-6 md:grid-cols-2">
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle>Firebase Authentication</CardTitle>
-              <ShieldCheck className="h-4 w-4 text-primary" />
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-secondary text-primary">
+                <ShieldCheck className="h-4 w-4" />
+              </span>
             </div>
             <CardDescription>
               {emulatorMode
@@ -107,8 +124,10 @@ export default function LoginPage() {
 
           <CardContent className="space-y-4">
             {user ? (
-              <div className="space-y-3 rounded-lg border bg-muted/40 p-4 text-sm">
-                <p className="font-medium">{user.email ?? 'Usuário autenticado'}</p>
+              <div className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/60 p-4 text-sm">
+                <p className="font-semibold text-foreground">
+                  {user.email ?? 'Usuário autenticado'}
+                </p>
                 <p className="text-xs text-muted-foreground">UID: {user.uid}</p>
                 <Button variant="outline" size="sm" onClick={() => void logout()}>
                   <LogOut className="h-4 w-4" />
@@ -117,11 +136,11 @@ export default function LoginPage() {
               </div>
             ) : (
               <>
-                <div className="flex gap-2">
+                <div className="inline-flex rounded-xl border border-border bg-muted/50 p-1">
                   <Button
                     type="button"
                     size="sm"
-                    variant={mode === 'login' ? 'default' : 'outline'}
+                    variant={mode === 'login' ? 'default' : 'ghost'}
                     onClick={() => setMode('login')}
                   >
                     Entrar
@@ -129,7 +148,7 @@ export default function LoginPage() {
                   <Button
                     type="button"
                     size="sm"
-                    variant={mode === 'register' ? 'default' : 'outline'}
+                    variant={mode === 'register' ? 'default' : 'ghost'}
                     onClick={() => setMode('register')}
                   >
                     Criar conta
@@ -184,12 +203,14 @@ export default function LoginPage() {
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle>Modo Dev Local</CardTitle>
-              <Terminal className="h-4 w-4 text-primary" />
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-info-subtle text-info-foreground">
+                <Terminal className="h-4 w-4" />
+              </span>
             </div>
             <CardDescription>
-              Quando não há sessão Firebase ativa, a aplicação envia{' '}
-              <code className="rounded bg-muted px-1">Bearer dev:&lt;uid&gt;</code> para a API Go em
-              desenvolvimento.
+              Sem sessão Firebase ativa, a aplicação envia{' '}
+              <code className="rounded bg-muted px-1.5 py-0.5 text-xs">Bearer dev:&lt;uid&gt;</code>{' '}
+              para a API Go local.
             </CardDescription>
           </CardHeader>
 
@@ -209,15 +230,15 @@ export default function LoginPage() {
               </Button>
             </form>
 
-            <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+            <div className="rounded-xl border border-border/70 bg-surface-subtle/60 p-3.5 text-xs text-muted-foreground">
               Identidade ativa: <span className="font-semibold text-foreground">{devUid}</span>
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      {feedback ? <p className="text-sm text-emerald-700">{feedback}</p> : null}
+      {error ? <Alert tone="error">{error}</Alert> : null}
+      {feedback ? <Alert tone="success">{feedback}</Alert> : null}
     </div>
   );
 }

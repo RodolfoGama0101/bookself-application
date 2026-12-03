@@ -4,15 +4,20 @@ import {
   type BookFormat,
   calculateBookProgress,
   createBookSchema,
+  getStatusTone,
   type MediaStatus,
+  type StatusTone,
 } from '@bookself/shared';
-import { CheckCircle2, Plus, Search, Star, Trash2 } from 'lucide-react';
+import { BookOpen, CheckCircle2, Library, Plus, Search, Star, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
+import { Alert } from '@/components/ui/alert';
+import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -31,6 +36,14 @@ const FORMAT_LABELS: Record<BookFormat, string> = {
   physical: 'Físico',
   ebook: 'E-book',
   audiobook: 'Audiobook',
+};
+
+const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
+  primary: 'secondary',
+  muted: 'muted',
+  success: 'success',
+  warning: 'warning',
+  destructive: 'destructive',
 };
 
 export default function BooksPage() {
@@ -140,50 +153,57 @@ export default function BooksPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Estante de Livros</h1>
-          <p className="text-sm text-muted-foreground">
-            {books.length} livros cadastrados · progresso por página, status e avaliações.
-          </p>
-        </div>
-
-        <Button onClick={() => setShowForm((prev) => !prev)}>
-          <Plus className="h-4 w-4" />
-          {showForm ? 'Fechar formulário' : 'Novo Livro'}
-        </Button>
-      </div>
+      <PageHeader
+        title="Estante de Livros"
+        description="Gerencie progresso por página, formato, notas e avaliações da sua biblioteca pessoal."
+        badge={
+          <Badge variant="secondary" className="tabular-nums">
+            {books.length} {books.length === 1 ? 'livro' : 'livros'}
+          </Badge>
+        }
+        actions={
+          <Button
+            variant={showForm ? 'outline' : 'default'}
+            onClick={() => setShowForm((prev) => !prev)}
+          >
+            <Plus className="h-4 w-4" />
+            {showForm ? 'Fechar formulário' : 'Novo Livro'}
+          </Button>
+        }
+      />
 
       {showForm ? (
         <Card>
           <CardHeader>
             <CardTitle>Adicionar Livro</CardTitle>
-            <CardDescription>Validado com Zod compartilhado (@bookself/shared).</CardDescription>
+            <CardDescription>
+              Busque metadados no Open Library ou preencha os campos manualmente.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
-              <Label htmlFor="ol-search" className="text-xs">
-                Preenchimento automático (Open Library API gratuita)
-              </Label>
+          <CardContent className="space-y-5">
+            <div className="space-y-2.5 rounded-xl border border-primary/20 bg-secondary/40 p-4">
+              <Label htmlFor="ol-search">Preenchimento automático (Open Library)</Label>
               <div className="flex gap-2">
-                <Input
-                  id="ol-search"
-                  placeholder="Buscar por título ou ISBN (ex: Mere Christianity)"
-                  value={olQuery}
-                  onChange={(e) => setOlQuery(e.target.value)}
-                />
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="ol-search"
+                    placeholder="Buscar por título ou ISBN (ex: Mere Christianity)"
+                    value={olQuery}
+                    onChange={(e) => setOlQuery(e.target.value)}
+                    className="pl-9"
+                  />
+                </div>
                 <Button
                   type="button"
                   variant="secondary"
-                  size="sm"
                   disabled={olLoading}
                   onClick={() => void handleSearchOpenLibrary()}
                 >
-                  <Search className="h-3.5 w-3.5" />
                   {olLoading ? 'Buscando...' : 'Buscar'}
                 </Button>
               </div>
-              {olError ? <p className="text-xs text-red-600">{olError}</p> : null}
+              {olError ? <Alert tone="error">{olError}</Alert> : null}
               {olSuggestions.length > 0 ? (
                 <div className="space-y-1.5 pt-1">
                   {olSuggestions.map((item) => (
@@ -191,12 +211,12 @@ export default function BooksPage() {
                       key={item.key}
                       type="button"
                       onClick={() => applySuggestion(item)}
-                      className="flex w-full items-center justify-between rounded-md border bg-background px-3 py-2 text-left text-xs hover:bg-secondary"
+                      className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-left text-xs transition-colors hover:border-primary/40 hover:bg-secondary/50"
                     >
-                      <span className="font-medium">
+                      <span className="truncate pr-2 font-medium text-foreground">
                         {item.title} — <span className="text-muted-foreground">{item.author}</span>
                       </span>
-                      <span className="text-muted-foreground">
+                      <span className="shrink-0 tabular-nums text-primary">
                         {item.totalPages ? `${item.totalPages} pág.` : 'Selecionar'}
                       </span>
                     </button>
@@ -286,7 +306,11 @@ export default function BooksPage() {
                 />
               </div>
 
-              {formError ? <p className="text-sm text-red-600 sm:col-span-2">{formError}</p> : null}
+              {formError ? (
+                <Alert tone="error" className="sm:col-span-2">
+                  {formError}
+                </Alert>
+              ) : null}
 
               <div className="flex justify-end gap-2 sm:col-span-2">
                 <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
@@ -299,53 +323,93 @@ export default function BooksPage() {
         </Card>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          placeholder="Buscar por título ou autor..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="max-w-xs"
-        />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full sm:max-w-xs">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Buscar por título ou autor..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+          />
+        </div>
 
-        {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
-          (st) => (
-            <Button
-              key={st}
-              size="sm"
-              variant={statusFilter === st ? 'default' : 'outline'}
-              onClick={() => setStatusFilter(st)}
-            >
-              {st === 'all' ? 'Todos' : STATUS_LABELS[st]}
-            </Button>
-          ),
-        )}
+        <div className="flex flex-wrap gap-1.5">
+          {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
+            (st) => (
+              <Button
+                key={st}
+                size="sm"
+                variant={statusFilter === st ? 'default' : 'outline'}
+                onClick={() => setStatusFilter(st)}
+              >
+                {st === 'all' ? 'Todos' : STATUS_LABELS[st]}
+              </Button>
+            ),
+          )}
+        </div>
       </div>
 
       <section className="grid gap-4 md:grid-cols-2">
         {filteredBooks.length === 0 ? (
-          <Card className="md:col-span-2">
-            <CardContent className="py-10 text-center text-sm text-muted-foreground">
-              Nenhum livro encontrado com os filtros atuais.
-            </CardContent>
-          </Card>
+          <EmptyState
+            icon={Library}
+            title="Nenhum livro encontrado"
+            description="Ajuste a busca ou adicione um novo livro à sua estante pessoal."
+            className="md:col-span-2"
+            action={
+              books.length === 0 ? (
+                <Button size="sm" onClick={() => setShowForm(true)}>
+                  <Plus className="h-4 w-4" />
+                  Adicionar primeiro livro
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSearch('');
+                    setStatusFilter('all');
+                  }}
+                >
+                  Limpar filtros
+                </Button>
+              )
+            }
+          />
         ) : (
           filteredBooks.map((book) => {
             const progress = calculateBookProgress(
               book.details.currentPage,
               book.details.totalPages,
             );
+            const tone = getStatusTone(book.status);
 
             return (
-              <Card key={book.id}>
+              <Card key={book.id} interactive className="flex flex-col justify-between">
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <CardTitle>{book.title}</CardTitle>
-                      <CardDescription>
-                        {book.details.author} · {FORMAT_LABELS[book.details.format]}
-                      </CardDescription>
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/80 bg-secondary text-primary">
+                        {book.coverUrl ? (
+                          <img
+                            src={book.coverUrl}
+                            alt={`Capa de ${book.title}`}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <BookOpen className="h-4 w-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <CardTitle className="truncate">{book.title}</CardTitle>
+                        <CardDescription className="truncate">
+                          {book.details.author} · {FORMAT_LABELS[book.details.format]}
+                        </CardDescription>
+                      </div>
                     </div>
-                    <Badge variant={book.status === 'completed' ? 'accent' : 'secondary'}>
+
+                    <Badge variant={BADGE_VARIANT_BY_TONE[tone]} className="shrink-0">
                       {STATUS_LABELS[book.status]}
                     </Badge>
                   </div>
@@ -353,21 +417,27 @@ export default function BooksPage() {
 
                 <CardContent className="space-y-4">
                   <div className="space-y-1.5">
-                    <div className="flex justify-between text-xs text-muted-foreground">
+                    <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
                       <span>
                         Página {progress.currentPage} de {progress.totalPages}
                       </span>
-                      <span>{progress.percentage}%</span>
+                      <span className="font-semibold text-foreground">{progress.percentage}%</span>
                     </div>
-                    <Progress value={progress.percentage} />
+                    <Progress
+                      value={progress.percentage}
+                      size="sm"
+                      tone={book.status === 'completed' ? 'success' : 'primary'}
+                    />
                   </div>
 
                   {book.notes ? (
-                    <p className="line-clamp-2 text-xs text-muted-foreground">{book.notes}</p>
+                    <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                      {book.notes}
+                    </p>
                   ) : null}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+                    <div className="flex items-center gap-0.5">
                       {[1, 2, 3, 4, 5].map((star) => {
                         const active = (book.rating ?? 0) >= star;
                         return (
@@ -376,11 +446,13 @@ export default function BooksPage() {
                             type="button"
                             aria-label={`Avaliar com ${star} estrelas`}
                             onClick={() => void updateBook(book.id, { rating: star })}
-                            className="p-0.5"
+                            className="rounded p-1 transition-transform hover:scale-110"
                           >
                             <Star
                               className={`h-4 w-4 ${
-                                active ? 'fill-amber-500 text-amber-500' : 'text-muted-foreground'
+                                active
+                                  ? 'fill-warning text-warning'
+                                  : 'text-muted-foreground/50 hover:text-muted-foreground'
                               }`}
                             />
                           </button>
@@ -388,7 +460,7 @@ export default function BooksPage() {
                       })}
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {book.status !== 'completed' ? (
                         <>
                           <Button
@@ -410,7 +482,7 @@ export default function BooksPage() {
                           </Button>
                           <Button
                             size="sm"
-                            variant="secondary"
+                            variant="soft"
                             onClick={() =>
                               void updateBook(book.id, {
                                 currentPage: book.details.totalPages,
@@ -425,12 +497,13 @@ export default function BooksPage() {
                       ) : null}
 
                       <Button
-                        size="sm"
+                        size="icon"
                         variant="ghost"
+                        className="h-8 w-8 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
                         aria-label={`Excluir ${book.title}`}
                         onClick={() => void deleteBook(book.id)}
                       >
-                        <Trash2 className="h-4 w-4 text-muted-foreground" />
+                        <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
                   </div>

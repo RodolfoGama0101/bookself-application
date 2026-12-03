@@ -4,12 +4,12 @@ import { BookOpen, Clapperboard, LayoutDashboard, Library, UserCheck } from 'luc
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ApiStatusBadge } from '@/components/api-status-badge';
-import { Badge } from '@/components/ui/badge';
+import { ThemeToggle } from '@/components/theme-toggle';
 import { useAuth } from '@/lib/auth-provider';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
-  { href: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/', label: 'Início', icon: LayoutDashboard },
   { href: '/bible', label: 'Bíblia', icon: BookOpen },
   { href: '/books', label: 'Livros', icon: Library },
   { href: '/media', label: 'Mídias', icon: Clapperboard },
@@ -21,18 +21,19 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-20 border-b bg-card/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-border/70 bg-background/85 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-6">
-            <Link href="/" className="flex items-center gap-2">
-              <BookOpen className="h-5 w-5 text-primary" />
-              <span className="text-lg font-bold tracking-tight">Bookself</span>
-              <Badge variant="secondary" className="hidden sm:inline-flex">
-                v0.4
-              </Badge>
+            <Link href="/" className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+                <BookOpen className="h-4 w-4" />
+              </span>
+              <span className="text-base font-bold tracking-tight text-foreground sm:text-lg">
+                Bookself
+              </span>
             </Link>
 
-            <nav className="flex items-center gap-1">
+            <nav className="hidden items-center gap-1 md:flex" aria-label="Navegação principal">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = pathname === item.href;
@@ -41,13 +42,13 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                     key={item.href}
                     href={item.href}
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                      'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
                       active
-                        ? 'bg-primary text-primary-foreground'
-                        : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
+                        ? 'bg-secondary text-secondary-foreground'
+                        : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
                     )}
                   >
-                    <Icon className="h-4 w-4" />
+                    <Icon className={cn('h-4 w-4', active && 'text-primary')} />
                     <span>{item.label}</span>
                   </Link>
                 );
@@ -57,17 +58,18 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
 
           <div className="flex items-center gap-2">
             <ApiStatusBadge />
+            <ThemeToggle />
             <Link
               href="/login"
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+                'inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors',
                 pathname === '/login'
-                  ? 'border-primary bg-secondary text-foreground'
-                  : 'border-border bg-background text-muted-foreground hover:bg-secondary hover:text-foreground',
+                  ? 'border-primary/40 bg-secondary text-secondary-foreground'
+                  : 'border-border/80 bg-card text-muted-foreground hover:bg-muted/70 hover:text-foreground',
               )}
             >
-              <UserCheck className="h-3.5 w-3.5" />
-              <span className="max-w-[140px] truncate">
+              <UserCheck className="h-3.5 w-3.5 text-primary" />
+              <span className="hidden max-w-[130px] truncate sm:inline">
                 {authMode === 'firebase' ? (user?.email ?? user?.uid) : `dev:${devUid}`}
               </span>
             </Link>
@@ -75,7 +77,39 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 pb-24 pt-7 sm:px-6 md:pb-12">{children}</main>
+
+      <nav
+        aria-label="Navegação móvel"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-card/95 backdrop-blur-md md:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-4 px-2 py-1.5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  'flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors',
+                  active ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <span
+                  className={cn(
+                    'flex h-7 w-11 items-center justify-center rounded-full transition-colors',
+                    active && 'bg-secondary',
+                  )}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

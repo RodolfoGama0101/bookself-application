@@ -1,17 +1,37 @@
 'use client';
 
-import { type CatalogMediaType, createMediaItemSchema, type MediaStatus } from '@bookself/shared';
-import { CheckCircle2, Clapperboard, Film, Music, Plus, Star, Trash2, Tv } from 'lucide-react';
+import {
+  type CatalogMediaType,
+  createMediaItemSchema,
+  getStatusTone,
+  type MediaStatus,
+  type StatusTone,
+} from '@bookself/shared';
+import {
+  CheckCircle2,
+  Clapperboard,
+  Film,
+  Music,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  Tv,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
+import { Alert } from '@/components/ui/alert';
+import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useBookself } from '@/lib/bookself-provider';
+import { cn } from '@/lib/utils';
 
 const TYPE_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filme',
@@ -27,10 +47,32 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
   dropped: 'Abandonado',
 };
 
-function MediaTypeIcon({ type }: { type: CatalogMediaType }) {
-  if (type === 'movie') return <Film className="h-4 w-4 text-primary" />;
-  if (type === 'series') return <Tv className="h-4 w-4 text-primary" />;
-  return <Music className="h-4 w-4 text-primary" />;
+const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
+  primary: 'secondary',
+  muted: 'muted',
+  success: 'success',
+  warning: 'warning',
+  destructive: 'destructive',
+};
+
+const TYPE_ICON_BOX: Record<CatalogMediaType, string> = {
+  movie: 'bg-secondary text-primary',
+  series: 'bg-info-subtle text-info-foreground',
+  music: 'bg-success-subtle text-success-foreground',
+};
+
+function MediaTypeBadgeIcon({ type }: { type: CatalogMediaType }) {
+  const Icon = type === 'movie' ? Film : type === 'series' ? Tv : Music;
+  return (
+    <span
+      className={cn(
+        'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+        TYPE_ICON_BOX[type],
+      )}
+    >
+      <Icon className="h-4 w-4" />
+    </span>
+  );
 }
 
 export default function MediaPage() {
@@ -108,28 +150,30 @@ export default function MediaPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <Clapperboard className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">Catálogo Multi-mídia</h1>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            {mediaItems.length} itens entre filmes, séries e músicas no domínio extensível.
-          </p>
-        </div>
-
-        <Button onClick={() => setShowForm((prev) => !prev)}>
-          <Plus className="h-4 w-4" />
-          {showForm ? 'Fechar formulário' : 'Nova Mídia'}
-        </Button>
-      </div>
+      <PageHeader
+        title="Catálogo Multi-mídia"
+        description="Organize filmes, séries e álbuns musicais com progresso de episódios, notas e avaliações."
+        badge={
+          <Badge variant="secondary" className="tabular-nums">
+            {mediaItems.length} {mediaItems.length === 1 ? 'item' : 'itens'}
+          </Badge>
+        }
+        actions={
+          <Button
+            variant={showForm ? 'outline' : 'default'}
+            onClick={() => setShowForm((prev) => !prev)}
+          >
+            <Plus className="h-4 w-4" />
+            {showForm ? 'Fechar formulário' : 'Nova Mídia'}
+          </Button>
+        }
+      />
 
       {showForm ? (
         <Card>
           <CardHeader>
             <CardTitle>Adicionar Filme, Série ou Música</CardTitle>
-            <CardDescription>Validado com Zod compartilhado (@bookself/shared).</CardDescription>
+            <CardDescription>Campos adaptados automaticamente ao tipo selecionado.</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleCreateMedia} className="grid gap-4 sm:grid-cols-2">
@@ -266,7 +310,11 @@ export default function MediaPage() {
                 />
               </div>
 
-              {formError ? <p className="text-sm text-red-600 sm:col-span-2">{formError}</p> : null}
+              {formError ? (
+                <Alert tone="error" className="sm:col-span-2">
+                  {formError}
+                </Alert>
+              ) : null}
 
               <div className="flex justify-end gap-2 sm:col-span-2">
                 <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
@@ -279,66 +327,98 @@ export default function MediaPage() {
         </Card>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          placeholder="Buscar por título ou criador..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="max-w-xs"
-        />
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Buscar por título ou criador..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9"
+            />
+          </div>
 
-        {(['all', 'movie', 'series', 'music'] as const).map((t) => (
-          <Button
-            key={t}
-            size="sm"
-            variant={typeFilter === t ? 'default' : 'outline'}
-            onClick={() => setTypeFilter(t)}
-          >
-            {t === 'all' ? 'Todos' : TYPE_LABELS[t]}
-          </Button>
-        ))}
+          <div className="flex flex-wrap gap-1.5">
+            {(['all', 'movie', 'series', 'music'] as const).map((t) => (
+              <Button
+                key={t}
+                size="sm"
+                variant={typeFilter === t ? 'default' : 'outline'}
+                onClick={() => setTypeFilter(t)}
+              >
+                {t === 'all' ? 'Todos' : TYPE_LABELS[t]}
+              </Button>
+            ))}
+          </div>
+        </div>
 
-        {(['all', 'in_progress', 'planned', 'completed'] as const).map((st) => (
-          <Button
-            key={st}
-            size="sm"
-            variant={statusFilter === st ? 'secondary' : 'ghost'}
-            onClick={() => setStatusFilter(st)}
-          >
-            {st === 'all' ? 'Qualquer status' : STATUS_LABELS[st]}
-          </Button>
-        ))}
+        <div className="flex flex-wrap gap-1.5">
+          {(['all', 'in_progress', 'planned', 'completed'] as const).map((st) => (
+            <Button
+              key={st}
+              size="sm"
+              variant={statusFilter === st ? 'secondary' : 'ghost'}
+              onClick={() => setStatusFilter(st)}
+            >
+              {st === 'all' ? 'Qualquer status' : STATUS_LABELS[st]}
+            </Button>
+          ))}
+        </div>
       </div>
 
       <section className="grid gap-4 md:grid-cols-2">
         {filteredItems.length === 0 ? (
-          <Card className="md:col-span-2">
-            <CardContent className="py-10 text-center text-sm text-muted-foreground">
-              Nenhuma mídia encontrada com os filtros selecionados.
-            </CardContent>
-          </Card>
+          <EmptyState
+            icon={Clapperboard}
+            title="Nenhuma mídia encontrada"
+            description="Ajuste os filtros aplicados ou cadastre um novo filme, série ou álbum."
+            className="md:col-span-2"
+            action={
+              mediaItems.length === 0 ? (
+                <Button size="sm" onClick={() => setShowForm(true)}>
+                  <Plus className="h-4 w-4" />
+                  Adicionar mídia
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSearch('');
+                    setTypeFilter('all');
+                    setStatusFilter('all');
+                  }}
+                >
+                  Limpar filtros
+                </Button>
+              )
+            }
+          />
         ) : (
           filteredItems.map((item) => {
             const totalEp = item.details.totalEpisodes ?? 0;
             const currEp = item.details.currentEpisode ?? 0;
             const seriesPct = totalEp > 0 ? Math.min(100, Math.round((currEp / totalEp) * 100)) : 0;
+            const tone = getStatusTone(item.status);
 
             return (
-              <Card key={item.id}>
+              <Card key={item.id} interactive className="flex flex-col justify-between">
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <MediaTypeIcon type={item.type} />
-                        <CardTitle>{item.title}</CardTitle>
+                    <div className="flex min-w-0 items-start gap-3">
+                      <MediaTypeBadgeIcon type={item.type} />
+                      <div className="min-w-0 space-y-1">
+                        <CardTitle className="truncate">{item.title}</CardTitle>
+                        <CardDescription className="truncate">
+                          {TYPE_LABELS[item.type]}
+                          {item.details.creator ? ` · ${item.details.creator}` : ''}
+                          {item.details.releaseYear ? ` (${item.details.releaseYear})` : ''}
+                        </CardDescription>
                       </div>
-                      <CardDescription>
-                        {TYPE_LABELS[item.type]}
-                        {item.details.creator ? ` · ${item.details.creator}` : ''}
-                        {item.details.releaseYear ? ` (${item.details.releaseYear})` : ''}
-                      </CardDescription>
                     </div>
-                    <Badge variant={item.status === 'completed' ? 'accent' : 'secondary'}>
+
+                    <Badge variant={BADGE_VARIANT_BY_TONE[tone]} className="shrink-0">
                       {STATUS_LABELS[item.status]}
                     </Badge>
                   </div>
@@ -347,18 +427,22 @@ export default function MediaPage() {
                 <CardContent className="space-y-4">
                   {item.type === 'series' && totalEp > 0 ? (
                     <div className="space-y-1.5">
-                      <div className="flex justify-between text-xs text-muted-foreground">
+                      <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
                         <span>
                           Episódio {currEp} de {totalEp}
                         </span>
-                        <span>{seriesPct}%</span>
+                        <span className="font-semibold text-foreground">{seriesPct}%</span>
                       </div>
-                      <Progress value={seriesPct} />
+                      <Progress
+                        value={seriesPct}
+                        size="sm"
+                        tone={item.status === 'completed' ? 'success' : 'info'}
+                      />
                     </div>
                   ) : null}
 
                   {item.type === 'movie' && item.details.runtimeMinutes ? (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs tabular-nums text-muted-foreground">
                       Duração: {item.details.runtimeMinutes} min
                     </p>
                   ) : null}
@@ -372,11 +456,13 @@ export default function MediaPage() {
                   ) : null}
 
                   {item.notes ? (
-                    <p className="line-clamp-2 text-xs text-muted-foreground">{item.notes}</p>
+                    <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                      {item.notes}
+                    </p>
                   ) : null}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+                    <div className="flex items-center gap-0.5">
                       {[1, 2, 3, 4, 5].map((star) => {
                         const active = (item.rating ?? 0) >= star;
                         return (
@@ -385,11 +471,13 @@ export default function MediaPage() {
                             type="button"
                             aria-label={`Avaliar com ${star} estrelas`}
                             onClick={() => void updateMediaItem(item.id, { rating: star })}
-                            className="p-0.5"
+                            className="rounded p-1 transition-transform hover:scale-110"
                           >
                             <Star
                               className={`h-4 w-4 ${
-                                active ? 'fill-amber-500 text-amber-500' : 'text-muted-foreground'
+                                active
+                                  ? 'fill-warning text-warning'
+                                  : 'text-muted-foreground/50 hover:text-muted-foreground'
                               }`}
                             />
                           </button>
@@ -397,7 +485,7 @@ export default function MediaPage() {
                       })}
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {item.type === 'series' && item.status !== 'completed' ? (
                         <Button
                           size="sm"
@@ -418,7 +506,7 @@ export default function MediaPage() {
                       {item.status !== 'completed' ? (
                         <Button
                           size="sm"
-                          variant="secondary"
+                          variant="soft"
                           onClick={() =>
                             void updateMediaItem(item.id, {
                               status: 'completed',
@@ -432,12 +520,13 @@ export default function MediaPage() {
                       ) : null}
 
                       <Button
-                        size="sm"
+                        size="icon"
                         variant="ghost"
+                        className="h-8 w-8 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
                         aria-label={`Excluir ${item.title}`}
                         onClick={() => void deleteMediaItem(item.id)}
                       >
-                        <Trash2 className="h-4 w-4 text-muted-foreground" />
+                        <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
                   </div>
