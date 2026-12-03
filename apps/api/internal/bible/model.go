@@ -1,0 +1,47 @@
+package bible
+
+import "time"
+
+type PlanType string
+
+const (
+	PlanTypeFree          PlanType = "free"
+	PlanTypeSequential    PlanType = "sequential"
+	PlanTypeChronological PlanType = "chronological"
+)
+
+func IsValidPlanType(planType PlanType) bool {
+	switch planType {
+	case PlanTypeFree, PlanTypeSequential, PlanTypeChronological:
+		return true
+	default:
+		return false
+	}
+}
+
+type PlanStatus string
+
+const (
+	PlanStatusActive    PlanStatus = "active"
+	PlanStatusCompleted PlanStatus = "completed"
+	PlanStatusArchived  PlanStatus = "archived"
+)
+
+type Plan struct {
+	ID                string           `json:"id"`
+	Name              string           `json:"name"`
+	PlanType          PlanType         `json:"planType"`
+	Status            PlanStatus       `json:"status"`
+	CompletedCount    int              `json:"completedCount"`
+	CompletedChapters map[string][]int `json:"completedChapters"`
+	StartedAt         time.Time        `json:"startedAt"`
+	FinishedAt        *time.Time       `json:"finishedAt"`
+	UpdatedAt         time.Time        `json:"updatedAt"`
+}
+
+type Summary struct {
+	ActivePlanID      *string `json:"activePlanId"`
+	ChaptersRead      int     `json:"chaptersRead"`
+	TotalChapters     int     `json:"totalChapters"`
+	CurrentStreakDays int     `json:"currentStreakDays"`
+}

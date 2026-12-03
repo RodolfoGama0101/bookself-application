@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,6 +9,12 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/bible"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/books"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/config"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/users"
 )
 
 type healthResponse struct {
@@ -17,22 +22,48 @@ type healthResponse struct {
 	Service string `json:"service"`
 }
 
-func newRouter(logger *slog.Logger) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", handleHealth(logger))
-	return mux
+func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
+	verifier := httpapi.DevTokenVerifier{
+		AllowDevTokens: cfg.AppEnv != "production",
+	}
+
+	bibleRepo := bible.NewMemoryRepository()
+	booksRepo := books.NewMemoryRepository()
+
+	bibleHandler := bible.NewHandler(bibleRepo)
+	booksHandler := books.NewHandler(booksRepo)
+	usersHandler := users.NewHandler(booksRepo, bibleRepo)
+
+	publicMux := http.NewServeMux()
+	publicMux.HandleFunc("GET /health", handleHealth(logger))
+
+	protectedMux := http.NewServeMux()
+	protectedMux.HandleFunc("GET /v1/me", usersHandler.Me)
+	protectedMux.HandleFunc("GET /v1/dashboard/summary", usersHandler.DashboardSummary)
+	protectedMux.HandleFunc("GET /v1/bible/plans", bibleHandler.ListPlans)
+	protectedMux.HandleFunc("POST /v1/bible/plans", bibleHandler.CreatePlan)
+	protectedMux.HandleFunc("PUT /v1/bible/plans/{planId}/chapters", bibleHandler.ToggleChapters)
+	protectedMux.HandleFunc("GET /v1/books", booksHandler.List)
+	protectedMux.HandleFunc("POST /v1/books", booksHandler.Create)
+	protectedMux.HandleFunc("PATCH /v1/books/{bookId}", booksHandler.Update)
+	protectedMux.HandleFunc("DELETE /v1/books/{bookId}", booksHandler.Delete)
+
+	publicMux.Handle("/v1/", httpapi.Auth(verifier)(protectedMux))
+
+	var handler http.Handler = publicMux
+	handler = httpapi.CORS(cfg.CORSAllowedOrigins)(handler)
+	handler = httpapi.Logging(logger)(handler)
+	handler = httpapi.Recover(logger)(handler)
+	return handler
 }
 
 func handleHealth(logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-
 		resp := healthResponse{
 			Status:  "ok",
 			Service: "bookself-api",
 		}
-		if err := json.NewEncoder(w).Encode(resp); err != nil {
+		if err := httpapi.WriteJSON(w, http.StatusOK, resp); err != nil {
 			logger.ErrorContext(r.Context(), "failed to encode health response", "error", err)
 		}
 	}
@@ -40,15 +71,11 @@ func handleHealth(logger *slog.Logger) http.HandlerFunc {
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
+	cfg := config.Load()
 
 	srv := &http.Server{
-		Addr:              ":" + port,
-		Handler:           newRouter(logger),
+		Addr:              ":" + cfg.Port,
+		Handler:           newRouter(logger, cfg),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -59,7 +86,7 @@ func main() {
 	defer stop()
 
 	go func() {
-		logger.Info("starting bookself-api", "port", port)
+		logger.Info("starting bookself-api", "port", cfg.Port, "env", cfg.AppEnv)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server exited with error", "error", err)
 			stop()
