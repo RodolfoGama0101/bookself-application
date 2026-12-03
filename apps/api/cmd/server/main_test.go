@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/config"
@@ -17,6 +19,8 @@ func TestHealthAndAuthRouting(t *testing.T) {
 		Port:               "8080",
 		AppEnv:             "development",
 		GCPProjectID:       "bookself-local",
+		AuthMode:           "dev",
+		StorageBackend:     "memory",
 		CORSAllowedOrigins: []string{"http://localhost:3000"},
 	})
 
@@ -97,5 +101,54 @@ func TestHealthAndAuthRouting(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFileStoragePersistence(t *testing.T) {
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	dataPath := filepath.Join(t.TempDir(), "bookself-data.json")
+	cfg := config.Config{
+		Port:               "8080",
+		AppEnv:             "development",
+		GCPProjectID:       "bookself-local",
+		AuthMode:           "dev",
+		StorageBackend:     "file",
+		DataFile:           dataPath,
+		CORSAllowedOrigins: []string{"http://localhost:3000"},
+	}
+
+	router1 := newRouter(logger, cfg)
+	createReq := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/bible/plans",
+		bytes.NewBufferString(`{"name":"Plano Persistido","planType":"sequential"}`),
+	)
+	createReq.Header.Set("Authorization", "Bearer dev:user-1")
+	createRec := httptest.NewRecorder()
+	router1.ServeHTTP(createRec, createReq)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, want %d", createRec.Code, http.StatusCreated)
+	}
+
+	// Simulate restart with a fresh router pointing to the same file
+	router2 := newRouter(logger, cfg)
+	listReq := httptest.NewRequest(http.MethodGet, "/v1/bible/plans", nil)
+	listReq.Header.Set("Authorization", "Bearer dev:user-1")
+	listRec := httptest.NewRecorder()
+	router2.ServeHTTP(listRec, listReq)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list status = %d, want %d", listRec.Code, http.StatusOK)
+	}
+
+	var payload struct {
+		Items []struct {
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	if err := json.NewDecoder(listRec.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode plans: %v", err)
+	}
+	if len(payload.Items) != 1 || payload.Items[0].Name != "Plano Persistido" {
+		t.Fatalf("expected persisted plan after restart, got %+v", payload.Items)
 	}
 }

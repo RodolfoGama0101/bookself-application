@@ -78,15 +78,68 @@ type Repository interface {
 	Summary(ctx context.Context, uid string) (Summary, error)
 }
 
+type Snapshot struct {
+	Seq   uint64                                 `json:"seq"`
+	Books map[string]map[string]catalog.BookItem `json:"books"`
+}
+
 type MemoryRepository struct {
-	mu    sync.RWMutex
-	seq   atomic.Uint64
-	books map[string]map[string]catalog.BookItem
+	mu       sync.RWMutex
+	seq      atomic.Uint64
+	books    map[string]map[string]catalog.BookItem
+	onChange func()
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
 		books: make(map[string]map[string]catalog.BookItem),
+	}
+}
+
+func (r *MemoryRepository) SetOnChange(fn func()) {
+	r.mu.Lock()
+	r.onChange = fn
+	r.mu.Unlock()
+}
+
+func (r *MemoryRepository) notifyChange() {
+	r.mu.RLock()
+	fn := r.onChange
+	r.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+func (r *MemoryRepository) Export() Snapshot {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	copied := make(map[string]map[string]catalog.BookItem, len(r.books))
+	for uid, userBooks := range r.books {
+		copied[uid] = make(map[string]catalog.BookItem, len(userBooks))
+		for id, item := range userBooks {
+			copied[uid][id] = cloneBook(item)
+		}
+	}
+
+	return Snapshot{
+		Seq:   r.seq.Load(),
+		Books: copied,
+	}
+}
+
+func (r *MemoryRepository) Import(s Snapshot) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.seq.Store(s.Seq)
+	r.books = make(map[string]map[string]catalog.BookItem, len(s.Books))
+	for uid, userBooks := range s.Books {
+		r.books[uid] = make(map[string]catalog.BookItem, len(userBooks))
+		for id, item := range userBooks {
+			r.books[uid][id] = cloneBook(item)
+		}
 	}
 }
 
@@ -177,8 +230,6 @@ func (r *MemoryRepository) Create(_ context.Context, uid string, input CreateInp
 	}
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	if r.books[uid] == nil {
 		r.books[uid] = make(map[string]catalog.BookItem)
 	}
@@ -225,16 +276,19 @@ func (r *MemoryRepository) Create(_ context.Context, uid string, input CreateInp
 	}
 
 	r.books[uid][id] = item
-	return cloneBook(item), nil
+	cloned := cloneBook(item)
+	r.mu.Unlock()
+
+	r.notifyChange()
+	return cloned, nil
 }
 
 func (r *MemoryRepository) Update(_ context.Context, uid, bookID string, input UpdateInput) (catalog.BookItem, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	userBooks := r.books[uid]
 	item, ok := userBooks[bookID]
 	if !ok {
+		r.mu.Unlock()
 		return catalog.BookItem{}, ErrBookNotFound
 	}
 
@@ -254,6 +308,7 @@ func (r *MemoryRepository) Update(_ context.Context, uid, bookID string, input U
 		item.Details.CurrentPage = *input.CurrentPage
 	}
 	if item.Details.CurrentPage > item.Details.TotalPages {
+		r.mu.Unlock()
 		return catalog.BookItem{}, ErrInvalidProgress
 	}
 	if input.Format != nil {
@@ -283,25 +338,31 @@ func (r *MemoryRepository) Update(_ context.Context, uid, bookID string, input U
 		}
 		if *input.Status == catalog.StatusCompleted {
 			item.FinishedAt = &now
-		} else if *input.Status != catalog.StatusCompleted {
+		} else {
 			item.FinishedAt = nil
 		}
 	}
 
 	item.UpdatedAt = now
 	userBooks[bookID] = item
-	return cloneBook(item), nil
+	cloned := cloneBook(item)
+	r.mu.Unlock()
+
+	r.notifyChange()
+	return cloned, nil
 }
 
 func (r *MemoryRepository) Delete(_ context.Context, uid, bookID string) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	userBooks := r.books[uid]
 	if _, ok := userBooks[bookID]; !ok {
+		r.mu.Unlock()
 		return ErrBookNotFound
 	}
 	delete(userBooks, bookID)
+	r.mu.Unlock()
+
+	r.notifyChange()
 	return nil
 }
 

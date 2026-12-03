@@ -15,6 +15,7 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/collections"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/config"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/store"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/users"
 )
 
@@ -23,14 +24,47 @@ type healthResponse struct {
 	Service string `json:"service"`
 }
 
+type persistedState struct {
+	Bible       bible.Snapshot       `json:"bible"`
+	Books       books.Snapshot       `json:"books"`
+	Collections collections.Snapshot `json:"collections"`
+}
+
 func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
 	verifier := httpapi.DevTokenVerifier{
-		AllowDevTokens: cfg.AppEnv != "production",
+		AllowDevTokens: cfg.AppEnv != "production" && cfg.AuthMode != "firebase",
 	}
 
 	bibleRepo := bible.NewMemoryRepository()
 	booksRepo := books.NewMemoryRepository()
 	collectionsRepo := collections.NewMemoryRepository()
+
+	if cfg.StorageBackend == "file" && cfg.DataFile != "" {
+		fileStore := store.NewFileStore[persistedState](cfg.DataFile)
+		if loaded, found, err := fileStore.Load(); err != nil {
+			logger.Warn("failed to load persisted state file", "path", cfg.DataFile, "error", err)
+		} else if found {
+			bibleRepo.Import(loaded.Bible)
+			booksRepo.Import(loaded.Books)
+			collectionsRepo.Import(loaded.Collections)
+			logger.Info("loaded local snapshot", "path", cfg.DataFile)
+		}
+
+		persist := func() {
+			snap := persistedState{
+				Bible:       bibleRepo.Export(),
+				Books:       booksRepo.Export(),
+				Collections: collectionsRepo.Export(),
+			}
+			if err := fileStore.Save(snap); err != nil {
+				logger.Error("failed to persist local snapshot", "path", cfg.DataFile, "error", err)
+			}
+		}
+
+		bibleRepo.SetOnChange(persist)
+		booksRepo.SetOnChange(persist)
+		collectionsRepo.SetOnChange(persist)
+	}
 
 	bibleHandler := bible.NewHandler(bibleRepo)
 	booksHandler := books.NewHandler(booksRepo)
@@ -96,7 +130,13 @@ func main() {
 	defer stop()
 
 	go func() {
-		logger.Info("starting bookself-api", "port", cfg.Port, "env", cfg.AppEnv)
+		logger.Info(
+			"starting bookself-api",
+			"port", cfg.Port,
+			"env", cfg.AppEnv,
+			"auth_mode", cfg.AuthMode,
+			"storage_backend", cfg.StorageBackend,
+		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server exited with error", "error", err)
 			stop()

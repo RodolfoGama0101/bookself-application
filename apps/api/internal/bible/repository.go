@@ -27,17 +27,94 @@ type Repository interface {
 	ActiveSummary(ctx context.Context, uid string) (Summary, error)
 }
 
+type Snapshot struct {
+	Seq      uint64                               `json:"seq"`
+	Plans    map[string]map[string]Plan           `json:"plans"`
+	Activity map[string]map[string]map[string]int `json:"activity"`
+}
+
 type MemoryRepository struct {
 	mu       sync.RWMutex
 	seq      atomic.Uint64
 	plans    map[string]map[string]Plan
 	activity map[string]map[string]map[string]int
+	onChange func()
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
 		plans:    make(map[string]map[string]Plan),
 		activity: make(map[string]map[string]map[string]int),
+	}
+}
+
+func (r *MemoryRepository) SetOnChange(fn func()) {
+	r.mu.Lock()
+	r.onChange = fn
+	r.mu.Unlock()
+}
+
+func (r *MemoryRepository) notifyChange() {
+	r.mu.RLock()
+	fn := r.onChange
+	r.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+func (r *MemoryRepository) Export() Snapshot {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	copiedPlans := make(map[string]map[string]Plan, len(r.plans))
+	for uid, userPlans := range r.plans {
+		copiedPlans[uid] = make(map[string]Plan, len(userPlans))
+		for id, plan := range userPlans {
+			copiedPlans[uid][id] = clonePlan(plan)
+		}
+	}
+
+	copiedActivity := make(map[string]map[string]map[string]int, len(r.activity))
+	for uid, planMap := range r.activity {
+		copiedActivity[uid] = make(map[string]map[string]int, len(planMap))
+		for planID, dayMap := range planMap {
+			copiedActivity[uid][planID] = make(map[string]int, len(dayMap))
+			for day, count := range dayMap {
+				copiedActivity[uid][planID][day] = count
+			}
+		}
+	}
+
+	return Snapshot{
+		Seq:      r.seq.Load(),
+		Plans:    copiedPlans,
+		Activity: copiedActivity,
+	}
+}
+
+func (r *MemoryRepository) Import(s Snapshot) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.seq.Store(s.Seq)
+	r.plans = make(map[string]map[string]Plan, len(s.Plans))
+	for uid, userPlans := range s.Plans {
+		r.plans[uid] = make(map[string]Plan, len(userPlans))
+		for id, plan := range userPlans {
+			r.plans[uid][id] = clonePlan(plan)
+		}
+	}
+
+	r.activity = make(map[string]map[string]map[string]int, len(s.Activity))
+	for uid, planMap := range s.Activity {
+		r.activity[uid] = make(map[string]map[string]int, len(planMap))
+		for planID, dayMap := range planMap {
+			r.activity[uid][planID] = make(map[string]int, len(dayMap))
+			for day, count := range dayMap {
+				r.activity[uid][planID][day] = count
+			}
+		}
 	}
 }
 
@@ -59,8 +136,6 @@ func (r *MemoryRepository) ListPlans(_ context.Context, uid string) ([]Plan, err
 
 func (r *MemoryRepository) CreatePlan(_ context.Context, uid, name string, planType PlanType) (Plan, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	if r.plans[uid] == nil {
 		r.plans[uid] = make(map[string]Plan)
 	}
@@ -80,7 +155,11 @@ func (r *MemoryRepository) CreatePlan(_ context.Context, uid, name string, planT
 	}
 
 	r.plans[uid][id] = plan
-	return clonePlan(plan), nil
+	cloned := clonePlan(plan)
+	r.mu.Unlock()
+
+	r.notifyChange()
+	return cloned, nil
 }
 
 func (r *MemoryRepository) UpdatePlan(
@@ -90,11 +169,10 @@ func (r *MemoryRepository) UpdatePlan(
 	status *PlanStatus,
 ) (Plan, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	userPlans := r.plans[uid]
 	plan, ok := userPlans[planID]
 	if !ok {
+		r.mu.Unlock()
 		return Plan{}, ErrPlanNotFound
 	}
 
@@ -106,22 +184,27 @@ func (r *MemoryRepository) UpdatePlan(
 	}
 	plan.UpdatedAt = time.Now().UTC()
 	userPlans[planID] = plan
+	cloned := clonePlan(plan)
+	r.mu.Unlock()
 
-	return clonePlan(plan), nil
+	r.notifyChange()
+	return cloned, nil
 }
 
 func (r *MemoryRepository) DeletePlan(_ context.Context, uid, planID string) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	userPlans := r.plans[uid]
 	if _, ok := userPlans[planID]; !ok {
+		r.mu.Unlock()
 		return ErrPlanNotFound
 	}
 	delete(userPlans, planID)
 	if r.activity[uid] != nil {
 		delete(r.activity[uid], planID)
 	}
+	r.mu.Unlock()
+
+	r.notifyChange()
 	return nil
 }
 
@@ -138,11 +221,10 @@ func (r *MemoryRepository) ToggleChapters(
 	}
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	userPlans := r.plans[uid]
 	plan, ok := userPlans[planID]
 	if !ok {
+		r.mu.Unlock()
 		return Plan{}, ErrPlanNotFound
 	}
 
@@ -203,7 +285,11 @@ func (r *MemoryRepository) ToggleChapters(
 	}
 
 	userPlans[planID] = plan
-	return clonePlan(plan), nil
+	cloned := clonePlan(plan)
+	r.mu.Unlock()
+
+	r.notifyChange()
+	return cloned, nil
 }
 
 func (r *MemoryRepository) GetActivity(_ context.Context, uid, planID, month string) (ActivityResponse, error) {

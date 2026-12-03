@@ -9,6 +9,9 @@ type Config struct {
 	Port               string
 	AppEnv             string
 	GCPProjectID       string
+	AuthMode           string
+	StorageBackend     string
+	DataFile           string
 	CORSAllowedOrigins []string
 }
 
@@ -26,6 +29,21 @@ func Load() Config {
 	projectID := strings.TrimSpace(os.Getenv("GCP_PROJECT_ID"))
 	if projectID == "" {
 		projectID = "bookself-local"
+	}
+
+	authMode := strings.TrimSpace(os.Getenv("AUTH_MODE"))
+	if authMode == "" {
+		authMode = "dev"
+	}
+
+	storageBackend := strings.TrimSpace(os.Getenv("STORAGE_BACKEND"))
+	if storageBackend == "" {
+		storageBackend = "memory"
+	}
+
+	dataFile := strings.TrimSpace(os.Getenv("DATA_FILE"))
+	if dataFile == "" {
+		dataFile = "tmp/bookself-data.json"
 	}
 
 	rawOrigins := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
@@ -46,6 +64,9 @@ func Load() Config {
 		Port:               port,
 		AppEnv:             appEnv,
 		GCPProjectID:       projectID,
+		AuthMode:           authMode,
+		StorageBackend:     storageBackend,
+		DataFile:           dataFile,
 		CORSAllowedOrigins: origins,
 	}
 }
