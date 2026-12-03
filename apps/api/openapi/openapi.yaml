@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bookself API
-  version: 0.2.0
+  version: 0.3.0
   description: >
     Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
     Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
@@ -103,6 +103,60 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /v1/bible/plans/{planId}:
+    patch:
+      operationId: updateBiblePlan
+      summary: Atualiza nome ou status de um plano bíblico
+      tags:
+        - bible
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBiblePlanRequest'
+      responses:
+        '200':
+          description: Plano atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BiblePlan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteBiblePlan
+      summary: Remove um plano de leitura bíblica
+      tags:
+        - bible
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Plano removido
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /v1/bible/plans/{planId}/chapters:
     put:
       operationId: toggleBibleChapters
@@ -137,10 +191,44 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /v1/bible/plans/{planId}/activity:
+    get:
+      operationId: getBibleActivity
+      summary: Retorna atividade mensal e streaks de leitura de um plano bíblico
+      tags:
+        - bible
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: month
+          in: query
+          required: false
+          description: Mês no formato YYYY-MM (padrão mês atual UTC)
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Atividade mensal e streaks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BibleActivityResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /v1/books:
     get:
       operationId: listBooks
-      summary: Lista os livros do usuário com paginação por cursor
+      summary: Lista os livros do usuário com busca e paginação por cursor
       tags:
         - books
       security:
@@ -151,6 +239,18 @@ paths:
           required: false
           schema:
             $ref: '#/components/schemas/MediaStatus'
+        - name: q
+          in: query
+          required: false
+          description: Busca case-insensitive por título ou autor
+          schema:
+            type: string
+        - name: tag
+          in: query
+          required: false
+          description: Filtra por tag exata
+          schema:
+            type: string
         - name: limit
           in: query
           required: false
@@ -201,6 +301,30 @@ paths:
           $ref: '#/components/responses/Unauthorized'
 
   /v1/books/{bookId}:
+    get:
+      operationId: getBook
+      summary: Busca detalhes de um livro específico
+      tags:
+        - books
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Detalhes do livro
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
     patch:
       operationId: updateBook
       summary: Atualiza dados ou progresso de leitura de um livro
@@ -249,6 +373,70 @@ paths:
       responses:
         '204':
           description: Livro removido
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/collections:
+    get:
+      operationId: listCollections
+      summary: Lista estantes/coleções personalizadas do usuário
+      tags:
+        - collections
+      security:
+        - FirebaseBearerAuth: []
+      responses:
+        '200':
+          description: Lista de coleções
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createCollection
+      summary: Cria uma nova estante/coleção personalizada
+      tags:
+        - collections
+      security:
+        - FirebaseBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCollectionRequest'
+      responses:
+        '201':
+          description: Coleção criada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/collections/{collectionId}:
+    delete:
+      operationId: deleteCollection
+      summary: Remove uma estante/coleção personalizada
+      tags:
+        - collections
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Coleção removida
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -356,6 +544,7 @@ components:
         - chaptersRead
         - totalChapters
         - currentStreakDays
+        - longestStreakDays
       properties:
         activePlanId:
           type:
@@ -366,6 +555,8 @@ components:
         totalChapters:
           type: integer
         currentStreakDays:
+          type: integer
+        longestStreakDays:
           type: integer
 
     DashboardSummary:
@@ -464,6 +655,20 @@ components:
         planType:
           $ref: '#/components/schemas/BiblePlanType'
 
+    UpdateBiblePlanRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        status:
+          type: string
+          enum:
+            - active
+            - archived
+
     ToggleBibleChaptersRequest:
       type: object
       additionalProperties: false
@@ -482,6 +687,32 @@ components:
             minimum: 1
         completed:
           type: boolean
+
+    BibleActivityResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - planId
+        - month
+        - days
+        - totalChaptersInMonth
+        - currentStreakDays
+        - longestStreakDays
+      properties:
+        planId:
+          type: string
+        month:
+          type: string
+        days:
+          type: object
+          additionalProperties:
+            type: integer
+        totalChaptersInMonth:
+          type: integer
+        currentStreakDays:
+          type: integer
+        longestStreakDays:
+          type: integer
 
     MediaStatus:
       type: string
@@ -698,3 +929,59 @@ components:
             type: string
         notes:
           type: string
+
+    Collection:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - description
+        - allowedTypes
+        - itemCount
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        allowedTypes:
+          type: array
+          items:
+            type: string
+        itemCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CollectionListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Collection'
+
+    CreateCollectionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 300

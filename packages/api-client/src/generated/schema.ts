@@ -73,6 +73,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bible/plans/{planId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove um plano de leitura bíblica */
+        delete: operations["deleteBiblePlan"];
+        options?: never;
+        head?: never;
+        /** Atualiza nome ou status de um plano bíblico */
+        patch: operations["updateBiblePlan"];
+        trace?: never;
+    };
     "/v1/bible/plans/{planId}/chapters": {
         parameters: {
             query?: never;
@@ -90,6 +108,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bible/plans/{planId}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retorna atividade mensal e streaks de leitura de um plano bíblico */
+        get: operations["getBibleActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/books": {
         parameters: {
             query?: never;
@@ -97,7 +132,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lista os livros do usuário com paginação por cursor */
+        /** Lista os livros do usuário com busca e paginação por cursor */
         get: operations["listBooks"];
         put?: never;
         /** Adiciona um livro à estante do usuário */
@@ -115,7 +150,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Busca detalhes de um livro específico */
+        get: operations["getBook"];
         put?: never;
         post?: never;
         /** Remove um livro da estante do usuário */
@@ -124,6 +160,41 @@ export interface paths {
         head?: never;
         /** Atualiza dados ou progresso de leitura de um livro */
         patch: operations["updateBook"];
+        trace?: never;
+    };
+    "/v1/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista estantes/coleções personalizadas do usuário */
+        get: operations["listCollections"];
+        put?: never;
+        /** Cria uma nova estante/coleção personalizada */
+        post: operations["createCollection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/collections/{collectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove uma estante/coleção personalizada */
+        delete: operations["deleteCollection"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -158,6 +229,7 @@ export interface components {
             chaptersRead: number;
             totalChapters: number;
             currentStreakDays: number;
+            longestStreakDays: number;
         };
         DashboardSummary: {
             books: components["schemas"]["DashboardBooksSummary"];
@@ -192,10 +264,25 @@ export interface components {
             name: string;
             planType: components["schemas"]["BiblePlanType"];
         };
+        UpdateBiblePlanRequest: {
+            name?: string;
+            /** @enum {string} */
+            status?: "active" | "archived";
+        };
         ToggleBibleChaptersRequest: {
             bookCode: string;
             chapters: number[];
             completed: boolean;
+        };
+        BibleActivityResponse: {
+            planId: string;
+            month: string;
+            days: {
+                [key: string]: number;
+            };
+            totalChaptersInMonth: number;
+            currentStreakDays: number;
+            longestStreakDays: number;
         };
         /** @enum {string} */
         MediaStatus: "planned" | "in_progress" | "completed" | "paused" | "dropped";
@@ -260,6 +347,24 @@ export interface components {
             publisher?: string | null;
             tags?: string[];
             notes?: string;
+        };
+        Collection: {
+            id: string;
+            name: string;
+            description: string;
+            allowedTypes: string[];
+            itemCount: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CollectionListResponse: {
+            items: components["schemas"]["Collection"][];
+        };
+        CreateCollectionRequest: {
+            name: string;
+            description?: string;
         };
     };
     responses: {
@@ -407,6 +512,57 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
+    deleteBiblePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plano removido */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateBiblePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBiblePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Plano atualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiblePlan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     toggleBibleChapters: {
         parameters: {
             query?: never;
@@ -436,10 +592,42 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getBibleActivity: {
+        parameters: {
+            query?: {
+                /** @description Mês no formato YYYY-MM (padrão mês atual UTC) */
+                month?: string;
+            };
+            header?: never;
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Atividade mensal e streaks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BibleActivityResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listBooks: {
         parameters: {
             query?: {
                 status?: components["schemas"]["MediaStatus"];
+                /** @description Busca case-insensitive por título ou autor */
+                q?: string;
+                /** @description Filtra por tag exata */
+                tag?: string;
                 limit?: number;
                 cursor?: string;
             };
@@ -486,6 +674,30 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    getBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Detalhes do livro */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookItem"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     deleteBook: {
@@ -535,6 +747,75 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listCollections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista de coleções */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCollectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Coleção criada */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    deleteCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Coleção removida */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
         };
