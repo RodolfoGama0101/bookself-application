@@ -16,7 +16,7 @@ import { Progress } from '@/components/ui/progress';
 import { useBookself } from '@/lib/bookself-provider';
 
 export default function DashboardPage() {
-  const { activePlan, activityDays, books } = useBookself();
+  const { activePlan, activityDays, books, mediaItems } = useBookself();
 
   const bibleSummary = useMemo(
     () => calculateBibleProgress(activePlan?.completedChapters ?? {}),
@@ -221,7 +221,11 @@ export default function DashboardPage() {
             </div>
 
             <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-              {bibleSummary.completedBooks} de 66 livros bíblicos concluídos neste ciclo.
+              {bibleSummary.completedBooks} de 66 livros bíblicos concluídos neste ciclo ·{' '}
+              <Link href="/media" className="font-medium text-primary underline">
+                {mediaItems.length} itens em Mídias (filmes, séries e músicas)
+              </Link>
+              .
             </div>
           </CardContent>
         </Card>

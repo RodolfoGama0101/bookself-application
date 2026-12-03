@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, LayoutDashboard, Library, UserCheck } from 'lucide-react';
+import { BookOpen, Clapperboard, LayoutDashboard, Library, UserCheck } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ApiStatusBadge } from '@/components/api-status-badge';
@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/bible', label: 'Bíblia', icon: BookOpen },
   { href: '/books', label: 'Livros', icon: Library },
+  { href: '/media', label: 'Mídias', icon: Clapperboard },
 ] as const;
 
 export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {

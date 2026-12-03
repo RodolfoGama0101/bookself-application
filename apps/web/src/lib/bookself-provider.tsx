@@ -5,6 +5,7 @@ import {
   BIBLE_BOOKS,
   type CreateBiblePlanInput,
   type CreateBookInput,
+  type CreateMediaItemInput,
   type MediaStatus,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
@@ -14,12 +15,14 @@ import { useAuth } from '@/lib/auth-provider';
 
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
+export type MediaItem = components['schemas']['MediaItem'];
 
 interface PersistedState {
   plans: BiblePlan[];
   activePlanId: string;
   activityDays: Record<string, number>;
   books: BookItem[];
+  mediaItems: MediaItem[];
 }
 
 const STORAGE_KEY = 'bookself.web.v1';
@@ -102,6 +105,52 @@ function createInitialState(): PersistedState {
         updatedAt: now,
       },
     ],
+    mediaItems: [
+      {
+        id: 'local-media-1',
+        type: 'movie',
+        title: 'O Príncipe do Egito',
+        coverUrl: null,
+        status: 'completed',
+        rating: 5,
+        tags: ['animação', 'bíblico'],
+        collectionIds: [],
+        notes: 'Trilha sonora marcante.',
+        details: {
+          creator: 'Brenda Chapman & Steve Hickner',
+          releaseYear: 1998,
+          runtimeMinutes: 99,
+          totalEpisodes: null,
+          currentEpisode: null,
+          album: null,
+          totalTracks: null,
+        },
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'local-media-2',
+        type: 'series',
+        title: 'The Chosen',
+        coverUrl: null,
+        status: 'in_progress',
+        rating: null,
+        tags: ['drama'],
+        collectionIds: [],
+        notes: 'Assistindo em família.',
+        details: {
+          creator: 'Dallas Jenkins',
+          releaseYear: 2019,
+          runtimeMinutes: null,
+          totalEpisodes: 32,
+          currentEpisode: 12,
+          album: null,
+          totalTracks: null,
+        },
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
   };
 }
 
@@ -111,6 +160,7 @@ interface BookselfContextValue {
   activePlan: BiblePlan | null;
   activityDays: Record<string, number>;
   books: BookItem[];
+  mediaItems: MediaItem[];
   selectPlan: (planId: string) => void;
   createPlan: (input: CreateBiblePlanInput) => Promise<void>;
   deletePlan: (planId: string) => Promise<void>;
@@ -127,6 +177,17 @@ interface BookselfContextValue {
     },
   ) => Promise<void>;
   deleteBook: (bookId: string) => Promise<void>;
+  addMediaItem: (input: CreateMediaItemInput) => Promise<void>;
+  updateMediaItem: (
+    itemId: string,
+    patch: {
+      status?: MediaStatus;
+      rating?: number | null;
+      currentEpisode?: number | null;
+      notes?: string;
+    },
+  ) => Promise<void>;
+  deleteMediaItem: (itemId: string) => Promise<void>;
 }
 
 const BookselfContext = createContext<BookselfContextValue | null>(null);
@@ -156,12 +217,13 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<PersistedState>;
         if (Array.isArray(parsed.plans) && Array.isArray(parsed.books)) {
-          setState({
-            plans: parsed.plans,
-            activePlanId: parsed.activePlanId ?? parsed.plans[0]?.id ?? '',
+          setState((prev) => ({
+            plans: parsed.plans ?? prev.plans,
+            activePlanId: parsed.activePlanId ?? parsed.plans?.[0]?.id ?? '',
             activityDays: parsed.activityDays ?? {},
-            books: parsed.books,
-          });
+            books: parsed.books ?? prev.books,
+            mediaItems: Array.isArray(parsed.mediaItems) ? parsed.mediaItems : prev.mediaItems,
+          }));
         }
       }
     } catch {
@@ -192,9 +254,10 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         setApiOnline(isOnline);
         if (!isOnline) return;
 
-        const [plansRes, booksRes] = await Promise.all([
+        const [plansRes, booksRes, mediaRes] = await Promise.all([
           client.GET('/v1/bible/plans'),
           client.GET('/v1/books', { params: { query: { limit: 50 } } }),
+          client.GET('/v1/media', { params: { query: { limit: 50 } } }),
         ]);
 
         if (!active) return;
@@ -225,6 +288,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           activePlanId: firstPlanId || prev.activePlanId,
           activityDays: loadedActivity,
           books: booksRes.data?.items ?? prev.books,
+          mediaItems: mediaRes.data?.items ?? prev.mediaItems,
         }));
       } catch {
         if (!active) return;
@@ -507,6 +571,113 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
     [apiOnline, client],
   );
 
+  const addMediaItem = useCallback(
+    async (input: CreateMediaItemInput) => {
+      if (apiOnline) {
+        const { data } = await client.POST('/v1/media', { body: input });
+        if (data) {
+          setState((prev) => ({ ...prev, mediaItems: [data, ...prev.mediaItems] }));
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      const created: MediaItem = {
+        id: `local-media-${Date.now()}`,
+        type: input.type,
+        title: input.title,
+        coverUrl: null,
+        status: input.status,
+        rating: null,
+        tags: input.tags,
+        collectionIds: [],
+        notes: input.notes,
+        details: {
+          creator: input.creator ?? null,
+          releaseYear: input.releaseYear ?? null,
+          runtimeMinutes: input.runtimeMinutes ?? null,
+          totalEpisodes: input.totalEpisodes ?? null,
+          currentEpisode: input.currentEpisode ?? null,
+          album: input.album ?? null,
+          totalTracks: input.totalTracks ?? null,
+        },
+        createdAt: now,
+        updatedAt: now,
+      };
+      setState((prev) => ({ ...prev, mediaItems: [created, ...prev.mediaItems] }));
+    },
+    [apiOnline, client],
+  );
+
+  const updateMediaItem = useCallback(
+    async (
+      itemId: string,
+      patch: {
+        status?: MediaStatus;
+        rating?: number | null;
+        currentEpisode?: number | null;
+        notes?: string;
+      },
+    ) => {
+      if (apiOnline) {
+        const { data } = await client.PATCH('/v1/media/{itemId}', {
+          params: { path: { itemId } },
+          body: patch,
+        });
+        if (data) {
+          setState((prev) => ({
+            ...prev,
+            mediaItems: prev.mediaItems.map((item) => (item.id === itemId ? data : item)),
+          }));
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      setState((prev) => ({
+        ...prev,
+        mediaItems: prev.mediaItems.map((item) => {
+          if (item.id !== itemId) return item;
+          const totalEp = item.details.totalEpisodes;
+          const nextEp =
+            patch.currentEpisode !== undefined
+              ? patch.currentEpisode !== null && totalEp !== null && totalEp !== undefined
+                ? Math.max(0, Math.min(totalEp, patch.currentEpisode))
+                : patch.currentEpisode
+              : item.details.currentEpisode;
+
+          return {
+            ...item,
+            status: patch.status ?? item.status,
+            rating: patch.rating !== undefined ? patch.rating : item.rating,
+            notes: patch.notes !== undefined ? patch.notes : item.notes,
+            details: {
+              ...item.details,
+              currentEpisode: nextEp,
+            },
+            updatedAt: now,
+          };
+        }),
+      }));
+    },
+    [apiOnline, client],
+  );
+
+  const deleteMediaItem = useCallback(
+    async (itemId: string) => {
+      if (apiOnline) {
+        await client.DELETE('/v1/media/{itemId}', {
+          params: { path: { itemId } },
+        });
+      }
+      setState((prev) => ({
+        ...prev,
+        mediaItems: prev.mediaItems.filter((item) => item.id !== itemId),
+      }));
+    },
+    [apiOnline, client],
+  );
+
   const value = useMemo<BookselfContextValue>(
     () => ({
       apiOnline,
@@ -514,6 +685,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       activePlan,
       activityDays: state.activityDays,
       books: state.books,
+      mediaItems: state.mediaItems,
       selectPlan,
       createPlan,
       deletePlan,
@@ -522,21 +694,28 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       addBook,
       updateBook,
       deleteBook,
+      addMediaItem,
+      updateMediaItem,
+      deleteMediaItem,
     }),
     [
       activePlan,
       addBook,
+      addMediaItem,
       apiOnline,
       createPlan,
       deleteBook,
+      deleteMediaItem,
       deletePlan,
       selectPlan,
       state.activityDays,
       state.books,
+      state.mediaItems,
       state.plans,
       toggleChapters,
       toggleWholeBook,
       updateBook,
+      updateMediaItem,
     ],
   );
 
