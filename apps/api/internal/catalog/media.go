@@ -11,6 +11,15 @@ const (
 	MediaTypeSeries MediaType = "series"
 )
 
+func IsValidCatalogMediaType(mediaType MediaType) bool {
+	switch mediaType {
+	case MediaTypeMovie, MediaTypeSeries, MediaTypeMusic:
+		return true
+	default:
+		return false
+	}
+}
+
 type MediaStatus string
 
 const (
@@ -71,4 +80,29 @@ type BookItem struct {
 	FinishedAt    *time.Time  `json:"finishedAt"`
 	CreatedAt     time.Time   `json:"createdAt"`
 	UpdatedAt     time.Time   `json:"updatedAt"`
+}
+
+type MediaDetails struct {
+	Creator        *string `json:"creator"`
+	ReleaseYear    *int    `json:"releaseYear"`
+	RuntimeMinutes *int    `json:"runtimeMinutes"`
+	TotalEpisodes  *int    `json:"totalEpisodes"`
+	CurrentEpisode *int    `json:"currentEpisode"`
+	Album          *string `json:"album"`
+	TotalTracks    *int    `json:"totalTracks"`
+}
+
+type MediaItem struct {
+	ID            string       `json:"id"`
+	Type          MediaType    `json:"type"`
+	Title         string       `json:"title"`
+	CoverURL      *string      `json:"coverUrl"`
+	Status        MediaStatus  `json:"status"`
+	Rating        *int         `json:"rating"`
+	Tags          []string     `json:"tags"`
+	CollectionIDs []string     `json:"collectionIds"`
+	Notes         string       `json:"notes"`
+	Details       MediaDetails `json:"details"`
+	CreatedAt     time.Time    `json:"createdAt"`
+	UpdatedAt     time.Time    `json:"updatedAt"`
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/bible"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/books"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/collections"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/config"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
@@ -28,6 +29,7 @@ type persistedState struct {
 	Bible       bible.Snapshot       `json:"bible"`
 	Books       books.Snapshot       `json:"books"`
 	Collections collections.Snapshot `json:"collections"`
+	Catalog     catalog.Snapshot     `json:"catalog"`
 }
 
 func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
@@ -38,6 +40,7 @@ func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
 	bibleRepo := bible.NewMemoryRepository()
 	booksRepo := books.NewMemoryRepository()
 	collectionsRepo := collections.NewMemoryRepository()
+	catalogRepo := catalog.NewMemoryRepository()
 
 	if cfg.StorageBackend == "file" && cfg.DataFile != "" {
 		fileStore := store.NewFileStore[persistedState](cfg.DataFile)
@@ -47,6 +50,7 @@ func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
 			bibleRepo.Import(loaded.Bible)
 			booksRepo.Import(loaded.Books)
 			collectionsRepo.Import(loaded.Collections)
+			catalogRepo.Import(loaded.Catalog)
 			logger.Info("loaded local snapshot", "path", cfg.DataFile)
 		}
 
@@ -55,6 +59,7 @@ func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
 				Bible:       bibleRepo.Export(),
 				Books:       booksRepo.Export(),
 				Collections: collectionsRepo.Export(),
+				Catalog:     catalogRepo.Export(),
 			}
 			if err := fileStore.Save(snap); err != nil {
 				logger.Error("failed to persist local snapshot", "path", cfg.DataFile, "error", err)
@@ -64,11 +69,13 @@ func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
 		bibleRepo.SetOnChange(persist)
 		booksRepo.SetOnChange(persist)
 		collectionsRepo.SetOnChange(persist)
+		catalogRepo.SetOnChange(persist)
 	}
 
 	bibleHandler := bible.NewHandler(bibleRepo)
 	booksHandler := books.NewHandler(booksRepo)
 	collectionsHandler := collections.NewHandler(collectionsRepo)
+	catalogHandler := catalog.NewHandler(catalogRepo)
 	usersHandler := users.NewHandler(booksRepo, bibleRepo)
 
 	publicMux := http.NewServeMux()
@@ -91,6 +98,10 @@ func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
 	protectedMux.HandleFunc("GET /v1/collections", collectionsHandler.List)
 	protectedMux.HandleFunc("POST /v1/collections", collectionsHandler.Create)
 	protectedMux.HandleFunc("DELETE /v1/collections/{collectionId}", collectionsHandler.Delete)
+	protectedMux.HandleFunc("GET /v1/media", catalogHandler.List)
+	protectedMux.HandleFunc("POST /v1/media", catalogHandler.Create)
+	protectedMux.HandleFunc("PATCH /v1/media/{itemId}", catalogHandler.Update)
+	protectedMux.HandleFunc("DELETE /v1/media/{itemId}", catalogHandler.Delete)
 
 	publicMux.Handle("/v1/", httpapi.Auth(verifier)(protectedMux))
 
@@ -113,9 +124,27 @@ func handleHealth(logger *slog.Logger) http.HandlerFunc {
 	}
 }
 
+func runHealthcheck(port string) int {
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get("http://127.0.0.1:" + port + "/health")
+	if err != nil {
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
+}
+
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg := config.Load()
+
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(runHealthcheck(cfg.Port))
+	}
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
