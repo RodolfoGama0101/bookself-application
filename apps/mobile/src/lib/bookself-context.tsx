@@ -1,7 +1,9 @@
 import type { components } from '@bookself/api-client';
 import { BIBLE_BOOKS, type CreateBookInput, TOTAL_BIBLE_CHAPTERS } from '@bookself/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { createMobileApiClient } from './api';
+import { getMobileAuthToken, getMobileFirebaseAuth } from './firebase';
 
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
@@ -82,6 +84,8 @@ function recountPlan(completedChapters: Record<string, number[]>): number {
 
 interface BookselfContextValue {
   apiOnline: boolean | null;
+  authMode: 'firebase' | 'dev';
+  authEmail: string | null;
   activePlan: BiblePlan | null;
   activityDays: Record<string, number>;
   books: BookItem[];
@@ -98,8 +102,24 @@ const BookselfContext = createContext<BookselfContextValue | null>(null);
 export function BookselfProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   const [state, setState] = useState<MobileState>(() => createInitialMobileState());
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [authEmail, setAuthEmail] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'firebase' | 'dev'>('dev');
 
-  const client = useMemo(() => createMobileApiClient(() => 'dev:demo-user'), []);
+  useEffect(() => {
+    const auth = getMobileFirebaseAuth();
+    if (!auth) return;
+    return onAuthStateChanged(auth, (user) => {
+      if (user) {
+        setAuthMode('firebase');
+        setAuthEmail(user.email ?? user.uid);
+      } else {
+        setAuthMode('dev');
+        setAuthEmail(null);
+      }
+    });
+  }, []);
+
+  const client = useMemo(() => createMobileApiClient(() => getMobileAuthToken('demo-user')), []);
 
   useEffect(() => {
     let active = true;
@@ -359,6 +379,8 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   const value = useMemo<BookselfContextValue>(
     () => ({
       apiOnline,
+      authMode,
+      authEmail,
       activePlan,
       activityDays: state.activityDays,
       books: state.books,
@@ -374,6 +396,8 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       addBook,
       advancePages,
       apiOnline,
+      authEmail,
+      authMode,
       deleteBook,
       markCompleted,
       state.activityDays,

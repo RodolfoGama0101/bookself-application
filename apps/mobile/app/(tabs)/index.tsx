@@ -9,7 +9,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { useBookselfMobile } from '../../src/lib/bookself-context';
 
 export default function HomeTabScreen() {
-  const { apiOnline, activePlan, activityDays, books } = useBookselfMobile();
+  const { apiOnline, authMode, authEmail, activePlan, activityDays, books } = useBookselfMobile();
 
   const bibleProgress = useMemo(
     () => calculateBibleProgress(activePlan?.completedChapters ?? {}),
@@ -51,6 +51,9 @@ export default function HomeTabScreen() {
             : apiOnline === false
               ? 'Modo Local (Offline)'
               : 'Verificando...'}
+        </Text>
+        <Text className="mt-1 text-xs text-stone-500">
+          Sessão: {authMode === 'firebase' ? (authEmail ?? 'Firebase Auth') : 'dev:demo-user'}
         </Text>
       </View>
 
