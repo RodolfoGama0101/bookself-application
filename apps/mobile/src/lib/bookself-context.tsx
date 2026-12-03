@@ -1,5 +1,10 @@
 import type { components } from '@bookself/api-client';
-import { BIBLE_BOOKS, type CreateBookInput, TOTAL_BIBLE_CHAPTERS } from '@bookself/shared';
+import {
+  BIBLE_BOOKS,
+  type CreateBookInput,
+  type CreateMediaItemInput,
+  TOTAL_BIBLE_CHAPTERS,
+} from '@bookself/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { createMobileApiClient } from './api';
@@ -7,12 +12,14 @@ import { getMobileAuthToken, getMobileFirebaseAuth } from './firebase';
 
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
+export type MediaItem = components['schemas']['MediaItem'];
 
 interface MobileState {
   plans: BiblePlan[];
   activePlanId: string;
   activityDays: Record<string, number>;
   books: BookItem[];
+  mediaItems: MediaItem[];
 }
 
 function todayIso(): string {
@@ -69,6 +76,30 @@ function createInitialMobileState(): MobileState {
         updatedAt: now,
       },
     ],
+    mediaItems: [
+      {
+        id: 'mobile-media-1',
+        type: 'series',
+        title: 'The Chosen',
+        coverUrl: null,
+        status: 'in_progress',
+        rating: null,
+        tags: ['drama'],
+        collectionIds: [],
+        notes: 'Acompanhando episódios.',
+        details: {
+          creator: 'Dallas Jenkins',
+          releaseYear: 2019,
+          runtimeMinutes: null,
+          totalEpisodes: 32,
+          currentEpisode: 12,
+          album: null,
+          totalTracks: null,
+        },
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
   };
 }
 
@@ -89,12 +120,17 @@ interface BookselfContextValue {
   activePlan: BiblePlan | null;
   activityDays: Record<string, number>;
   books: BookItem[];
+  mediaItems: MediaItem[];
   toggleChapters: (bookCode: string, chapters: number[], completed: boolean) => Promise<void>;
   toggleWholeBook: (bookCode: string, completed: boolean) => Promise<void>;
   addBook: (input: CreateBookInput) => Promise<void>;
   advancePages: (bookId: string, delta: number) => Promise<void>;
   markCompleted: (bookId: string) => Promise<void>;
   deleteBook: (bookId: string) => Promise<void>;
+  addMediaItem: (input: CreateMediaItemInput) => Promise<void>;
+  advanceEpisode: (itemId: string) => Promise<void>;
+  markMediaCompleted: (itemId: string) => Promise<void>;
+  deleteMediaItem: (itemId: string) => Promise<void>;
 }
 
 const BookselfContext = createContext<BookselfContextValue | null>(null);
@@ -133,9 +169,10 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         setApiOnline(isOnline);
         if (!isOnline) return;
 
-        const [plansRes, booksRes] = await Promise.all([
+        const [plansRes, booksRes, mediaRes] = await Promise.all([
           client.GET('/v1/bible/plans'),
           client.GET('/v1/books', { params: { query: { limit: 50 } } }),
+          client.GET('/v1/media', { params: { query: { limit: 50 } } }),
         ]);
 
         if (!active) return;
@@ -165,6 +202,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           activePlanId: firstPlanId || prev.activePlanId,
           activityDays,
           books: booksRes.data?.items ?? prev.books,
+          mediaItems: mediaRes.data?.items ?? prev.mediaItems,
         }));
       } catch {
         if (!active) return;
@@ -376,6 +414,146 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
     [apiOnline, client],
   );
 
+  const addMediaItem = useCallback(
+    async (input: CreateMediaItemInput) => {
+      if (apiOnline) {
+        const { data } = await client.POST('/v1/media', { body: input });
+        if (data) {
+          setState((prev) => ({ ...prev, mediaItems: [data, ...prev.mediaItems] }));
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      const created: MediaItem = {
+        id: `mobile-media-${Date.now()}`,
+        type: input.type,
+        title: input.title,
+        coverUrl: null,
+        status: input.status,
+        rating: null,
+        tags: input.tags,
+        collectionIds: [],
+        notes: input.notes,
+        details: {
+          creator: input.creator ?? null,
+          releaseYear: input.releaseYear ?? null,
+          runtimeMinutes: input.runtimeMinutes ?? null,
+          totalEpisodes: input.totalEpisodes ?? null,
+          currentEpisode: input.currentEpisode ?? null,
+          album: input.album ?? null,
+          totalTracks: input.totalTracks ?? null,
+        },
+        createdAt: now,
+        updatedAt: now,
+      };
+      setState((prev) => ({ ...prev, mediaItems: [created, ...prev.mediaItems] }));
+    },
+    [apiOnline, client],
+  );
+
+  const advanceEpisode = useCallback(
+    async (itemId: string) => {
+      const target = state.mediaItems.find((m) => m.id === itemId);
+      if (!target) return;
+
+      const totalEp = target.details.totalEpisodes ?? 0;
+      const currEp = target.details.currentEpisode ?? 0;
+      const nextEp = totalEp > 0 ? Math.min(totalEp, currEp + 1) : currEp + 1;
+      const nextStatus: MediaItem['status'] =
+        totalEp > 0 && nextEp >= totalEp ? 'completed' : 'in_progress';
+
+      if (apiOnline) {
+        const { data } = await client.PATCH('/v1/media/{itemId}', {
+          params: { path: { itemId } },
+          body: { currentEpisode: nextEp, status: nextStatus },
+        });
+        if (data) {
+          setState((prev) => ({
+            ...prev,
+            mediaItems: prev.mediaItems.map((m) => (m.id === itemId ? data : m)),
+          }));
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      setState((prev) => ({
+        ...prev,
+        mediaItems: prev.mediaItems.map((m) =>
+          m.id === itemId
+            ? {
+                ...m,
+                status: nextStatus,
+                details: { ...m.details, currentEpisode: nextEp },
+                updatedAt: now,
+              }
+            : m,
+        ),
+      }));
+    },
+    [apiOnline, client, state.mediaItems],
+  );
+
+  const markMediaCompleted = useCallback(
+    async (itemId: string) => {
+      const target = state.mediaItems.find((m) => m.id === itemId);
+      if (!target) return;
+      const totalEp = target.details.totalEpisodes ?? null;
+
+      if (apiOnline) {
+        const { data } = await client.PATCH('/v1/media/{itemId}', {
+          params: { path: { itemId } },
+          body: {
+            status: 'completed',
+            ...(totalEp !== null ? { currentEpisode: totalEp } : {}),
+          },
+        });
+        if (data) {
+          setState((prev) => ({
+            ...prev,
+            mediaItems: prev.mediaItems.map((m) => (m.id === itemId ? data : m)),
+          }));
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      setState((prev) => ({
+        ...prev,
+        mediaItems: prev.mediaItems.map((m) =>
+          m.id === itemId
+            ? {
+                ...m,
+                status: 'completed',
+                details: {
+                  ...m.details,
+                  ...(totalEp !== null ? { currentEpisode: totalEp } : {}),
+                },
+                updatedAt: now,
+              }
+            : m,
+        ),
+      }));
+    },
+    [apiOnline, client, state.mediaItems],
+  );
+
+  const deleteMediaItem = useCallback(
+    async (itemId: string) => {
+      if (apiOnline) {
+        await client.DELETE('/v1/media/{itemId}', {
+          params: { path: { itemId } },
+        });
+      }
+      setState((prev) => ({
+        ...prev,
+        mediaItems: prev.mediaItems.filter((m) => m.id !== itemId),
+      }));
+    },
+    [apiOnline, client],
+  );
+
   const value = useMemo<BookselfContextValue>(
     () => ({
       apiOnline,
@@ -384,24 +562,34 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       activePlan,
       activityDays: state.activityDays,
       books: state.books,
+      mediaItems: state.mediaItems,
       toggleChapters,
       toggleWholeBook,
       addBook,
       advancePages,
       markCompleted,
       deleteBook,
+      addMediaItem,
+      advanceEpisode,
+      markMediaCompleted,
+      deleteMediaItem,
     }),
     [
       activePlan,
       addBook,
+      addMediaItem,
+      advanceEpisode,
       advancePages,
       apiOnline,
       authEmail,
       authMode,
       deleteBook,
+      deleteMediaItem,
       markCompleted,
+      markMediaCompleted,
       state.activityDays,
       state.books,
+      state.mediaItems,
       toggleChapters,
       toggleWholeBook,
     ],

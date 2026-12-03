@@ -14,6 +14,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" options={{ title: 'Início' }} />
       <Tabs.Screen name="bible" options={{ title: 'Bíblia' }} />
       <Tabs.Screen name="books" options={{ title: 'Livros' }} />
+      <Tabs.Screen name="media" options={{ title: 'Mídias' }} />
     </Tabs>
   );
 }
