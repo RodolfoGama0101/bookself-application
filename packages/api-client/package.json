@@ -7,9 +7,14 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/*.test.ts"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.13.5"
   },
   "devDependencies": {
-    "@bookself/config": "workspace:*"
+    "@bookself/config": "workspace:*",
+    "@types/node": "^22.15.0"
   }
 }

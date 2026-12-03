@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bookself API
-  version: 0.1.0
+  version: 0.2.0
   description: >
     Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
     Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
@@ -18,12 +18,241 @@ paths:
       tags:
         - platform
       responses:
-        "200":
+        '200':
           description: Serviço operacional
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/HealthResponse"
+                $ref: '#/components/schemas/HealthResponse'
+
+  /v1/me:
+    get:
+      operationId: getMe
+      summary: Retorna o perfil do usuário autenticado
+      tags:
+        - users
+      security:
+        - FirebaseBearerAuth: []
+      responses:
+        '200':
+          description: Perfil do usuário
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      summary: Resumo agregado do usuário (livros e leitura bíblica)
+      tags:
+        - users
+      security:
+        - FirebaseBearerAuth: []
+      responses:
+        '200':
+          description: Resumo do dashboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/bible/plans:
+    get:
+      operationId: listBiblePlans
+      summary: Lista os planos de leitura bíblica do usuário
+      tags:
+        - bible
+      security:
+        - FirebaseBearerAuth: []
+      responses:
+        '200':
+          description: Lista de planos bíblicos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BiblePlanListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createBiblePlan
+      summary: Cria um novo plano de leitura bíblica
+      tags:
+        - bible
+      security:
+        - FirebaseBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBiblePlanRequest'
+      responses:
+        '201':
+          description: Plano criado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BiblePlan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/bible/plans/{planId}/chapters:
+    put:
+      operationId: toggleBibleChapters
+      summary: Marca ou desmarca capítulos lidos em um plano bíblico
+      tags:
+        - bible
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToggleBibleChaptersRequest'
+      responses:
+        '200':
+          description: Plano atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BiblePlan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/books:
+    get:
+      operationId: listBooks
+      summary: Lista os livros do usuário com paginação por cursor
+      tags:
+        - books
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MediaStatus'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Lista paginada de livros
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createBook
+      summary: Adiciona um livro à estante do usuário
+      tags:
+        - books
+      security:
+        - FirebaseBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookRequest'
+      responses:
+        '201':
+          description: Livro criado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/books/{bookId}:
+    patch:
+      operationId: updateBook
+      summary: Atualiza dados ou progresso de leitura de um livro
+      tags:
+        - books
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBookRequest'
+      responses:
+        '200':
+          description: Livro atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteBook
+      summary: Remove um livro da estante do usuário
+      tags:
+        - books
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Livro removido
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
 components:
   securitySchemes:
@@ -33,7 +262,39 @@ components:
       bearerFormat: JWT
       description: Firebase Authentication ID Token
 
+  responses:
+    BadRequest:
+      description: Requisição inválida
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Token ausente ou inválido
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Recurso não encontrado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
   schemas:
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
     HealthResponse:
       type: object
       additionalProperties: false
@@ -47,3 +308,393 @@ components:
         service:
           type: string
           example: bookself-api
+
+    UserProfile:
+      type: object
+      additionalProperties: false
+      required:
+        - uid
+        - email
+        - displayName
+        - timezone
+      properties:
+        uid:
+          type: string
+        email:
+          type: string
+        displayName:
+          type: string
+        timezone:
+          type: string
+
+    DashboardBooksSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - total
+        - planned
+        - inProgress
+        - completed
+        - pagesReadTotal
+      properties:
+        total:
+          type: integer
+        planned:
+          type: integer
+        inProgress:
+          type: integer
+        completed:
+          type: integer
+        pagesReadTotal:
+          type: integer
+
+    DashboardBibleSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - activePlanId
+        - chaptersRead
+        - totalChapters
+        - currentStreakDays
+      properties:
+        activePlanId:
+          type:
+            - string
+            - 'null'
+        chaptersRead:
+          type: integer
+        totalChapters:
+          type: integer
+        currentStreakDays:
+          type: integer
+
+    DashboardSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - books
+        - bible
+        - updatedAt
+      properties:
+        books:
+          $ref: '#/components/schemas/DashboardBooksSummary'
+        bible:
+          $ref: '#/components/schemas/DashboardBibleSummary'
+        updatedAt:
+          type: string
+          format: date-time
+
+    BiblePlanType:
+      type: string
+      enum:
+        - free
+        - sequential
+        - chronological
+
+    BiblePlanStatus:
+      type: string
+      enum:
+        - active
+        - completed
+        - archived
+
+    BiblePlan:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - planType
+        - status
+        - completedCount
+        - completedChapters
+        - startedAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        planType:
+          $ref: '#/components/schemas/BiblePlanType'
+        status:
+          $ref: '#/components/schemas/BiblePlanStatus'
+        completedCount:
+          type: integer
+        completedChapters:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: integer
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    BiblePlanListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BiblePlan'
+
+    CreateBiblePlanRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - planType
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        planType:
+          $ref: '#/components/schemas/BiblePlanType'
+
+    ToggleBibleChaptersRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - bookCode
+        - chapters
+        - completed
+      properties:
+        bookCode:
+          type: string
+        chapters:
+          type: array
+          minItems: 1
+          items:
+            type: integer
+            minimum: 1
+        completed:
+          type: boolean
+
+    MediaStatus:
+      type: string
+      enum:
+        - planned
+        - in_progress
+        - completed
+        - paused
+        - dropped
+
+    BookFormat:
+      type: string
+      enum:
+        - physical
+        - ebook
+        - audiobook
+
+    BookDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - author
+        - totalPages
+        - currentPage
+        - format
+      properties:
+        author:
+          type: string
+        isbn:
+          type:
+            - string
+            - 'null'
+        publisher:
+          type:
+            - string
+            - 'null'
+        totalPages:
+          type: integer
+          minimum: 1
+        currentPage:
+          type: integer
+          minimum: 0
+        format:
+          $ref: '#/components/schemas/BookFormat'
+
+    BookItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - title
+        - status
+        - tags
+        - collectionIds
+        - notes
+        - details
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum:
+            - book
+        title:
+          type: string
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/MediaStatus'
+        rating:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 5
+        tags:
+          type: array
+          items:
+            type: string
+        collectionIds:
+          type: array
+          items:
+            type: string
+        notes:
+          type: string
+        details:
+          $ref: '#/components/schemas/BookDetails'
+        startedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        finishedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    BookListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookItem'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+
+    CreateBookRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - author
+        - totalPages
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        author:
+          type: string
+          minLength: 1
+          maxLength: 200
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/MediaStatus'
+        totalPages:
+          type: integer
+          minimum: 1
+        currentPage:
+          type: integer
+          minimum: 0
+        format:
+          $ref: '#/components/schemas/BookFormat'
+        isbn:
+          type:
+            - string
+            - 'null'
+        publisher:
+          type:
+            - string
+            - 'null'
+        tags:
+          type: array
+          items:
+            type: string
+        notes:
+          type: string
+
+    UpdateBookRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        author:
+          type: string
+          minLength: 1
+          maxLength: 200
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/MediaStatus'
+        rating:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 5
+        totalPages:
+          type: integer
+          minimum: 1
+        currentPage:
+          type: integer
+          minimum: 0
+        format:
+          $ref: '#/components/schemas/BookFormat'
+        isbn:
+          type:
+            - string
+            - 'null'
+        publisher:
+          type:
+            - string
+            - 'null'
+        tags:
+          type: array
+          items:
+            type: string
+        notes:
+          type: string

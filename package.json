@@ -15,6 +15,7 @@
     "format:check": "prettier --check .",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "api:generate": "openapi-typescript apps/api/openapi/openapi.yaml -o packages/api-client/src/generated/schema.ts",
     "prepare": "lefthook install"
   },
   "devDependencies": {
@@ -24,6 +25,7 @@
     "eslint": "^9.25.0",
     "eslint-config-prettier": "^10.1.2",
     "lefthook": "^1.11.0",
+    "openapi-typescript": "^7.6.1",
     "prettier": "^3.5.3",
     "turbo": "^2.5.0",
     "typescript": "^5.8.0",

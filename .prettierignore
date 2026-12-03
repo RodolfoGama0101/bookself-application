@@ -1,7 +1,12 @@
 node_modules
 .next
+apps/web/.next
+apps/web/next-env.d.ts
+apps/mobile/.expo
+apps/mobile/nativewind-env.d.ts
 .turbo
 dist
 build
 pnpm-lock.yaml
 apps/api
+packages/api-client/src/generated
