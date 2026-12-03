@@ -12,6 +12,7 @@ import (
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/bible"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/books"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/collections"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/config"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/users"
@@ -29,9 +30,11 @@ func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
 
 	bibleRepo := bible.NewMemoryRepository()
 	booksRepo := books.NewMemoryRepository()
+	collectionsRepo := collections.NewMemoryRepository()
 
 	bibleHandler := bible.NewHandler(bibleRepo)
 	booksHandler := books.NewHandler(booksRepo)
+	collectionsHandler := collections.NewHandler(collectionsRepo)
 	usersHandler := users.NewHandler(booksRepo, bibleRepo)
 
 	publicMux := http.NewServeMux()
@@ -42,11 +45,18 @@ func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
 	protectedMux.HandleFunc("GET /v1/dashboard/summary", usersHandler.DashboardSummary)
 	protectedMux.HandleFunc("GET /v1/bible/plans", bibleHandler.ListPlans)
 	protectedMux.HandleFunc("POST /v1/bible/plans", bibleHandler.CreatePlan)
+	protectedMux.HandleFunc("PATCH /v1/bible/plans/{planId}", bibleHandler.UpdatePlan)
+	protectedMux.HandleFunc("DELETE /v1/bible/plans/{planId}", bibleHandler.DeletePlan)
 	protectedMux.HandleFunc("PUT /v1/bible/plans/{planId}/chapters", bibleHandler.ToggleChapters)
+	protectedMux.HandleFunc("GET /v1/bible/plans/{planId}/activity", bibleHandler.GetActivity)
 	protectedMux.HandleFunc("GET /v1/books", booksHandler.List)
 	protectedMux.HandleFunc("POST /v1/books", booksHandler.Create)
+	protectedMux.HandleFunc("GET /v1/books/{bookId}", booksHandler.GetByID)
 	protectedMux.HandleFunc("PATCH /v1/books/{bookId}", booksHandler.Update)
 	protectedMux.HandleFunc("DELETE /v1/books/{bookId}", booksHandler.Delete)
+	protectedMux.HandleFunc("GET /v1/collections", collectionsHandler.List)
+	protectedMux.HandleFunc("POST /v1/collections", collectionsHandler.Create)
+	protectedMux.HandleFunc("DELETE /v1/collections/{collectionId}", collectionsHandler.Delete)
 
 	publicMux.Handle("/v1/", httpapi.Auth(verifier)(protectedMux))
 

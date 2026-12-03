@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,19 +20,24 @@ var (
 type Repository interface {
 	ListPlans(ctx context.Context, uid string) ([]Plan, error)
 	CreatePlan(ctx context.Context, uid, name string, planType PlanType) (Plan, error)
+	UpdatePlan(ctx context.Context, uid, planID string, name *string, status *PlanStatus) (Plan, error)
+	DeletePlan(ctx context.Context, uid, planID string) error
 	ToggleChapters(ctx context.Context, uid, planID, bookCode string, chapters []int, completed bool) (Plan, error)
+	GetActivity(ctx context.Context, uid, planID, month string) (ActivityResponse, error)
 	ActiveSummary(ctx context.Context, uid string) (Summary, error)
 }
 
 type MemoryRepository struct {
-	mu    sync.RWMutex
-	seq   atomic.Uint64
-	plans map[string]map[string]Plan
+	mu       sync.RWMutex
+	seq      atomic.Uint64
+	plans    map[string]map[string]Plan
+	activity map[string]map[string]map[string]int
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
-		plans: make(map[string]map[string]Plan),
+		plans:    make(map[string]map[string]Plan),
+		activity: make(map[string]map[string]map[string]int),
 	}
 }
 
@@ -77,6 +83,48 @@ func (r *MemoryRepository) CreatePlan(_ context.Context, uid, name string, planT
 	return clonePlan(plan), nil
 }
 
+func (r *MemoryRepository) UpdatePlan(
+	_ context.Context,
+	uid, planID string,
+	name *string,
+	status *PlanStatus,
+) (Plan, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	userPlans := r.plans[uid]
+	plan, ok := userPlans[planID]
+	if !ok {
+		return Plan{}, ErrPlanNotFound
+	}
+
+	if name != nil {
+		plan.Name = *name
+	}
+	if status != nil {
+		plan.Status = *status
+	}
+	plan.UpdatedAt = time.Now().UTC()
+	userPlans[planID] = plan
+
+	return clonePlan(plan), nil
+}
+
+func (r *MemoryRepository) DeletePlan(_ context.Context, uid, planID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	userPlans := r.plans[uid]
+	if _, ok := userPlans[planID]; !ok {
+		return ErrPlanNotFound
+	}
+	delete(userPlans, planID)
+	if r.activity[uid] != nil {
+		delete(r.activity[uid], planID)
+	}
+	return nil
+}
+
 func (r *MemoryRepository) ToggleChapters(
 	_ context.Context,
 	uid, planID, bookCode string,
@@ -103,10 +151,15 @@ func (r *MemoryRepository) ToggleChapters(
 		chapterSet[existing] = struct{}{}
 	}
 
+	addedDelta := 0
 	for _, ch := range chapters {
+		_, existed := chapterSet[ch]
 		if completed {
-			chapterSet[ch] = struct{}{}
-		} else {
+			if !existed {
+				chapterSet[ch] = struct{}{}
+				addedDelta++
+			}
+		} else if existed {
 			delete(chapterSet, ch)
 		}
 	}
@@ -133,13 +186,59 @@ func (r *MemoryRepository) ToggleChapters(
 	if totalCount >= TotalBibleChapters {
 		plan.Status = PlanStatusCompleted
 		plan.FinishedAt = &now
-	} else {
+	} else if plan.Status != PlanStatusArchived {
 		plan.Status = PlanStatusActive
 		plan.FinishedAt = nil
 	}
 
+	if addedDelta > 0 {
+		if r.activity[uid] == nil {
+			r.activity[uid] = make(map[string]map[string]int)
+		}
+		if r.activity[uid][planID] == nil {
+			r.activity[uid][planID] = make(map[string]int)
+		}
+		dayKey := now.Format("2006-01-02")
+		r.activity[uid][planID][dayKey] += addedDelta
+	}
+
 	userPlans[planID] = plan
 	return clonePlan(plan), nil
+}
+
+func (r *MemoryRepository) GetActivity(_ context.Context, uid, planID, month string) (ActivityResponse, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if _, ok := r.plans[uid][planID]; !ok {
+		return ActivityResponse{}, ErrPlanNotFound
+	}
+
+	now := time.Now().UTC()
+	if month == "" {
+		month = now.Format("2006-01")
+	}
+
+	allDays := r.activity[uid][planID]
+	monthDays := make(map[string]int)
+	totalInMonth := 0
+	prefix := month + "-"
+	for dayKey, count := range allDays {
+		if strings.HasPrefix(dayKey, prefix) && count > 0 {
+			monthDays[dayKey] = count
+			totalInMonth += count
+		}
+	}
+
+	currentStreak, longestStreak := CalculateStreak(allDays, now)
+	return ActivityResponse{
+		PlanID:               planID,
+		Month:                month,
+		Days:                 monthDays,
+		TotalChaptersInMonth: totalInMonth,
+		CurrentStreakDays:    currentStreak,
+		LongestStreakDays:    longestStreak,
+	}, nil
 }
 
 func (r *MemoryRepository) ActiveSummary(_ context.Context, uid string) (Summary, error) {
@@ -151,6 +250,7 @@ func (r *MemoryRepository) ActiveSummary(_ context.Context, uid string) (Summary
 		ChaptersRead:      0,
 		TotalChapters:     TotalBibleChapters,
 		CurrentStreakDays: 0,
+		LongestStreakDays: 0,
 	}
 
 	userPlans := r.plans[uid]
@@ -173,9 +273,9 @@ func (r *MemoryRepository) ActiveSummary(_ context.Context, uid string) (Summary
 		id := latest.ID
 		summary.ActivePlanID = &id
 		summary.ChaptersRead = latest.CompletedCount
-		if latest.CompletedCount > 0 {
-			summary.CurrentStreakDays = 1
-		}
+		current, longest := CalculateStreak(r.activity[uid][id], time.Now().UTC())
+		summary.CurrentStreakDays = current
+		summary.LongestStreakDays = longest
 	}
 
 	return summary, nil

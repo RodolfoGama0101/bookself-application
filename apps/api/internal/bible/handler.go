@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 )
@@ -24,6 +25,11 @@ type listPlansResponse struct {
 type createPlanRequest struct {
 	Name     string   `json:"name"`
 	PlanType PlanType `json:"planType"`
+}
+
+type updatePlanRequest struct {
+	Name   *string     `json:"name"`
+	Status *PlanStatus `json:"status"`
 }
 
 type toggleChaptersRequest struct {
@@ -80,6 +86,83 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 	_ = httpapi.WriteJSON(w, http.StatusCreated, plan)
 }
 
+func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
+	uid, ok := httpapi.UserIDFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	planID := strings.TrimSpace(r.PathValue("planId"))
+	if planID == "" {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing planId")
+		return
+	}
+
+	var req updatePlanRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")
+		return
+	}
+
+	if req.Name == nil && req.Status == nil {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "provide at least one field to update")
+		return
+	}
+
+	var trimmedName *string
+	if req.Name != nil {
+		val := strings.TrimSpace(*req.Name)
+		if val == "" || len(val) > 100 {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "name must be between 1 and 100 characters")
+			return
+		}
+		trimmedName = &val
+	}
+
+	if req.Status != nil && *req.Status != PlanStatusActive && *req.Status != PlanStatusArchived {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "status must be active or archived")
+		return
+	}
+
+	plan, err := h.repo.UpdatePlan(r.Context(), uid, planID, trimmedName, req.Status)
+	if err != nil {
+		if errors.Is(err, ErrPlanNotFound) {
+			httpapi.WriteError(w, http.StatusNotFound, "not_found", "bible plan not found")
+			return
+		}
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to update bible plan")
+		return
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, plan)
+}
+
+func (h *Handler) DeletePlan(w http.ResponseWriter, r *http.Request) {
+	uid, ok := httpapi.UserIDFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	planID := strings.TrimSpace(r.PathValue("planId"))
+	if planID == "" {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing planId")
+		return
+	}
+
+	if err := h.repo.DeletePlan(r.Context(), uid, planID); err != nil {
+		if errors.Is(err, ErrPlanNotFound) {
+			httpapi.WriteError(w, http.StatusNotFound, "not_found", "bible plan not found")
+			return
+		}
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to delete bible plan")
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) ToggleChapters(w http.ResponseWriter, r *http.Request) {
 	uid, ok := httpapi.UserIDFromContext(r.Context())
 	if !ok {
@@ -119,4 +202,38 @@ func (h *Handler) ToggleChapters(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_ = httpapi.WriteJSON(w, http.StatusOK, plan)
+}
+
+func (h *Handler) GetActivity(w http.ResponseWriter, r *http.Request) {
+	uid, ok := httpapi.UserIDFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	planID := strings.TrimSpace(r.PathValue("planId"))
+	if planID == "" {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing planId")
+		return
+	}
+
+	month := strings.TrimSpace(r.URL.Query().Get("month"))
+	if month != "" {
+		if _, err := time.Parse("2006-01", month); err != nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "month must be in YYYY-MM format")
+			return
+		}
+	}
+
+	activity, err := h.repo.GetActivity(r.Context(), uid, planID, month)
+	if err != nil {
+		if errors.Is(err, ErrPlanNotFound) {
+			httpapi.WriteError(w, http.StatusNotFound, "not_found", "bible plan not found")
+			return
+		}
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load bible activity")
+		return
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, activity)
 }

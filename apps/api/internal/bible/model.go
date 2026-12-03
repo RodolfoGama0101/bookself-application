@@ -44,4 +44,14 @@ type Summary struct {
 	ChaptersRead      int     `json:"chaptersRead"`
 	TotalChapters     int     `json:"totalChapters"`
 	CurrentStreakDays int     `json:"currentStreakDays"`
+	LongestStreakDays int     `json:"longestStreakDays"`
+}
+
+type ActivityResponse struct {
+	PlanID               string         `json:"planId"`
+	Month                string         `json:"month"`
+	Days                 map[string]int `json:"days"`
+	TotalChaptersInMonth int            `json:"totalChaptersInMonth"`
+	CurrentStreakDays    int            `json:"currentStreakDays"`
+	LongestStreakDays    int            `json:"longestStreakDays"`
 }

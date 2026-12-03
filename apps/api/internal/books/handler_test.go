@@ -18,6 +18,7 @@ func TestBooksHandlers(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/books", handler.List)
 	mux.HandleFunc("POST /v1/books", handler.Create)
+	mux.HandleFunc("GET /v1/books/{bookId}", handler.GetByID)
 	mux.HandleFunc("PATCH /v1/books/{bookId}", handler.Update)
 	mux.HandleFunc("DELETE /v1/books/{bookId}", handler.Delete)
 
@@ -87,6 +88,30 @@ func TestBooksHandlers(t *testing.T) {
 	authRouter.ServeHTTP(patchRec, patchReq)
 	if patchRec.Code != http.StatusOK {
 		t.Fatalf("owner update status = %d, want %d (%s)", patchRec.Code, http.StatusOK, patchRec.Body.String())
+	}
+
+	// Valid get by ID + search filter
+	getReq := httptest.NewRequest(http.MethodGet, "/v1/books/"+created.ID, nil)
+	getReq.Header.Set("Authorization", "Bearer dev:user-1")
+	getRec := httptest.NewRecorder()
+	authRouter.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get by id status = %d, want %d", getRec.Code, http.StatusOK)
+	}
+
+	searchReq := httptest.NewRequest(http.MethodGet, "/v1/books?q=agostinho", nil)
+	searchReq.Header.Set("Authorization", "Bearer dev:user-1")
+	searchRec := httptest.NewRecorder()
+	authRouter.ServeHTTP(searchRec, searchReq)
+	if searchRec.Code != http.StatusOK {
+		t.Fatalf("search status = %d, want %d", searchRec.Code, http.StatusOK)
+	}
+	var listed listBooksResponse
+	if err := json.NewDecoder(searchRec.Body).Decode(&listed); err != nil {
+		t.Fatalf("decode search list: %v", err)
+	}
+	if len(listed.Items) != 1 || listed.Items[0].ID != created.ID {
+		t.Fatalf("unexpected search results: %+v", listed.Items)
 	}
 
 	// Delete by owner

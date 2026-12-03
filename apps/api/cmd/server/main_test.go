@@ -61,6 +61,13 @@ func TestHealthAndAuthRouting(t *testing.T) {
 			authHeader: "Bearer dev:user-123",
 			wantStatus: http.StatusOK,
 		},
+		{
+			name:       "allows authenticated GET /v1/collections with dev token",
+			method:     http.MethodGet,
+			target:     "/v1/collections",
+			authHeader: "Bearer dev:user-123",
+			wantStatus: http.StatusOK,
+		},
 	}
 
 	for _, tc := range tests {

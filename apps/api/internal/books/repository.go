@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,6 +21,8 @@ var (
 
 type ListParams struct {
 	Status *catalog.MediaStatus
+	Query  string
+	Tag    string
 	Limit  int
 	Cursor string
 }
@@ -68,6 +71,7 @@ type Summary struct {
 
 type Repository interface {
 	List(ctx context.Context, uid string, params ListParams) (ListResult, error)
+	GetByID(ctx context.Context, uid, bookID string) (catalog.BookItem, error)
 	Create(ctx context.Context, uid string, input CreateInput) (catalog.BookItem, error)
 	Update(ctx context.Context, uid, bookID string, input UpdateInput) (catalog.BookItem, error)
 	Delete(ctx context.Context, uid, bookID string) error
@@ -98,10 +102,23 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 		limit = 50
 	}
 
+	qLower := strings.ToLower(strings.TrimSpace(params.Query))
+	tagFilter := strings.TrimSpace(params.Tag)
+
 	userBooks := r.books[uid]
 	filtered := make([]catalog.BookItem, 0, len(userBooks))
 	for _, book := range userBooks {
 		if params.Status != nil && book.Status != *params.Status {
+			continue
+		}
+		if qLower != "" {
+			matchesTitle := strings.Contains(strings.ToLower(book.Title), qLower)
+			matchesAuthor := strings.Contains(strings.ToLower(book.Details.Author), qLower)
+			if !matchesTitle && !matchesAuthor {
+				continue
+			}
+		}
+		if tagFilter != "" && !slices.Contains(book.Tags, tagFilter) {
 			continue
 		}
 		filtered = append(filtered, cloneBook(book))
@@ -141,6 +158,17 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 		Items:      filtered[startIndex:endIndex],
 		NextCursor: nextCursor,
 	}, nil
+}
+
+func (r *MemoryRepository) GetByID(_ context.Context, uid, bookID string) (catalog.BookItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	item, ok := r.books[uid][bookID]
+	if !ok {
+		return catalog.BookItem{}, ErrBookNotFound
+	}
+	return cloneBook(item), nil
 }
 
 func (r *MemoryRepository) Create(_ context.Context, uid string, input CreateInput) (catalog.BookItem, error) {

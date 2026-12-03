@@ -82,6 +82,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params.Cursor = strings.TrimSpace(query.Get("cursor"))
+	params.Query = strings.TrimSpace(query.Get("q"))
+	params.Tag = strings.TrimSpace(query.Get("tag"))
 
 	result, err := h.repo.List(r.Context(), uid, params)
 	if err != nil {
@@ -93,6 +95,32 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		Items:      result.Items,
 		NextCursor: result.NextCursor,
 	})
+}
+
+func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
+	uid, ok := httpapi.UserIDFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	bookID := strings.TrimSpace(r.PathValue("bookId"))
+	if bookID == "" {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing bookId")
+		return
+	}
+
+	item, err := h.repo.GetByID(r.Context(), uid, bookID)
+	if err != nil {
+		if errors.Is(err, ErrBookNotFound) {
+			httpapi.WriteError(w, http.StatusNotFound, "not_found", "book not found")
+			return
+		}
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to fetch book")
+		return
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, item)
 }
 
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {

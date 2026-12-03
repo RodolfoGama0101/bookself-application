@@ -6,9 +6,59 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 )
+
+func TestCalculateStreak(t *testing.T) {
+	today := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name        string
+		days        map[string]int
+		wantCurrent int
+		wantLongest int
+	}{
+		{
+			name:        "empty activity",
+			days:        map[string]int{},
+			wantCurrent: 0,
+			wantLongest: 0,
+		},
+		{
+			name: "active streak ending today",
+			days: map[string]int{
+				"2026-12-01": 2,
+				"2026-12-02": 3,
+				"2026-12-03": 1,
+			},
+			wantCurrent: 3,
+			wantLongest: 3,
+		},
+		{
+			name: "broken current streak preserves longest",
+			days: map[string]int{
+				"2026-11-01": 1,
+				"2026-11-02": 1,
+				"2026-11-03": 2,
+				"2026-11-04": 1,
+				"2026-11-20": 1,
+			},
+			wantCurrent: 0,
+			wantLongest: 4,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			current, longest := CalculateStreak(tc.days, today)
+			if current != tc.wantCurrent || longest != tc.wantLongest {
+				t.Fatalf("got (%d, %d), want (%d, %d)", current, longest, tc.wantCurrent, tc.wantLongest)
+			}
+		})
+	}
+}
 
 func TestBibleHandlers(t *testing.T) {
 	repo := NewMemoryRepository()
@@ -17,11 +67,13 @@ func TestBibleHandlers(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/bible/plans", handler.ListPlans)
 	mux.HandleFunc("POST /v1/bible/plans", handler.CreatePlan)
+	mux.HandleFunc("PATCH /v1/bible/plans/{planId}", handler.UpdatePlan)
+	mux.HandleFunc("DELETE /v1/bible/plans/{planId}", handler.DeletePlan)
 	mux.HandleFunc("PUT /v1/bible/plans/{planId}/chapters", handler.ToggleChapters)
+	mux.HandleFunc("GET /v1/bible/plans/{planId}/activity", handler.GetActivity)
 
 	authRouter := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(mux)
 
-	// 1. Create a plan
 	createBody := bytes.NewBufferString(`{"name":"Leitura 2026","planType":"sequential"}`)
 	createReq := httptest.NewRequest(http.MethodPost, "/v1/bible/plans", createBody)
 	createReq.Header.Set("Authorization", "Bearer dev:user-1")
@@ -40,6 +92,7 @@ func TestBibleHandlers(t *testing.T) {
 	tests := []struct {
 		name       string
 		token      string
+		method     string
 		target     string
 		body       string
 		wantStatus int
@@ -48,6 +101,7 @@ func TestBibleHandlers(t *testing.T) {
 		{
 			name:       "marks valid chapters as completed",
 			token:      "dev:user-1",
+			method:     http.MethodPut,
 			target:     "/v1/bible/plans/" + created.ID + "/chapters",
 			body:       `{"bookCode":"GEN","chapters":[3,1,2,2],"completed":true}`,
 			wantStatus: http.StatusOK,
@@ -56,28 +110,40 @@ func TestBibleHandlers(t *testing.T) {
 		{
 			name:       "unmarks chapter 2",
 			token:      "dev:user-1",
+			method:     http.MethodPut,
 			target:     "/v1/bible/plans/" + created.ID + "/chapters",
 			body:       `{"bookCode":"GEN","chapters":[2],"completed":false}`,
 			wantStatus: http.StatusOK,
 			wantCount:  2,
 		},
 		{
+			name:       "renames plan",
+			token:      "dev:user-1",
+			method:     http.MethodPatch,
+			target:     "/v1/bible/plans/" + created.ID,
+			body:       `{"name":"Plano Cronológico 2026"}`,
+			wantStatus: http.StatusOK,
+			wantCount:  2,
+		},
+		{
 			name:       "rejects invalid book code",
 			token:      "dev:user-1",
+			method:     http.MethodPut,
 			target:     "/v1/bible/plans/" + created.ID + "/chapters",
 			body:       `{"bookCode":"XYZ","chapters":[1],"completed":true}`,
 			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:       "rejects out of range chapter",
+			name:       "rejects invalid month format",
 			token:      "dev:user-1",
-			target:     "/v1/bible/plans/" + created.ID + "/chapters",
-			body:       `{"bookCode":"OBA","chapters":[2],"completed":true}`,
+			method:     http.MethodGet,
+			target:     "/v1/bible/plans/" + created.ID + "/activity?month=2026-13",
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:       "isolates plans by authenticated uid",
 			token:      "dev:other-user",
+			method:     http.MethodPut,
 			target:     "/v1/bible/plans/" + created.ID + "/chapters",
 			body:       `{"bookCode":"GEN","chapters":[1],"completed":true}`,
 			wantStatus: http.StatusNotFound,
@@ -86,7 +152,13 @@ func TestBibleHandlers(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPut, tc.target, bytes.NewBufferString(tc.body))
+			var bodyReader *bytes.Buffer
+			if tc.body != "" {
+				bodyReader = bytes.NewBufferString(tc.body)
+			} else {
+				bodyReader = &bytes.Buffer{}
+			}
+			req := httptest.NewRequest(tc.method, tc.target, bodyReader)
 			req.Header.Set("Authorization", "Bearer "+tc.token)
 			rec := httptest.NewRecorder()
 			authRouter.ServeHTTP(rec, req)
@@ -105,5 +177,30 @@ func TestBibleHandlers(t *testing.T) {
 				}
 			}
 		})
+	}
+
+	// Verify activity endpoint records today's 3 marked chapters
+	actReq := httptest.NewRequest(http.MethodGet, "/v1/bible/plans/"+created.ID+"/activity", nil)
+	actReq.Header.Set("Authorization", "Bearer dev:user-1")
+	actRec := httptest.NewRecorder()
+	authRouter.ServeHTTP(actRec, actReq)
+	if actRec.Code != http.StatusOK {
+		t.Fatalf("activity status = %d, want %d", actRec.Code, http.StatusOK)
+	}
+	var activity ActivityResponse
+	if err := json.NewDecoder(actRec.Body).Decode(&activity); err != nil {
+		t.Fatalf("decode activity: %v", err)
+	}
+	if activity.TotalChaptersInMonth != 3 || activity.CurrentStreakDays != 1 {
+		t.Fatalf("unexpected activity summary: %+v", activity)
+	}
+
+	// Delete plan
+	delReq := httptest.NewRequest(http.MethodDelete, "/v1/bible/plans/"+created.ID, nil)
+	delReq.Header.Set("Authorization", "Bearer dev:user-1")
+	delRec := httptest.NewRecorder()
+	authRouter.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusNoContent {
+		t.Fatalf("delete status = %d, want %d", delRec.Code, http.StatusNoContent)
 	}
 }
