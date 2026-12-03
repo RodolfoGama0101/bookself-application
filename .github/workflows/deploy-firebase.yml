@@ -1,0 +1,25 @@
+name: Deploy Firebase Rules & Indexes
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/firebase/**'
+
+jobs:
+  deploy-firebase:
+    name: Deploy Firestore Rules & Indexes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        if: false
+
+      - name: Deploy Firestore Rules and Indexes
+        uses: w9jds/firebase-action@master
+        with:
+          args: deploy --only firestore:rules,firestore:indexes --project ${{ vars.GCP_PROJECT_ID }} --config infra/firebase/firebase.json
+        env:
+          GCP_SA_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

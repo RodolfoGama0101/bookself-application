@@ -10,9 +10,9 @@ Projetado com foco em **custo zero de operação** utilizando o **Free Tier do G
 
 - **Backend (`apps/api`)**: Go 1.24+, arquitetura modular por domínio, OpenAPI 3.1, deploy em **Google Cloud Run**.
 - **Banco e Auth (`infra/firebase`)**: **Cloud Firestore** + **Firebase Authentication** (acessados exclusivamente pela API Go).
-- **Web (`apps/web`)**: Next.js (App Router) + Tailwind CSS + shadcn/ui _(bootstrap na Fase 1)_.
-- **Mobile (`apps/mobile`)**: React Native (Expo + Expo Router) + NativeWind _(bootstrap na Fase 1)_.
-- **Shared (`packages/*`)**: `@bookself/shared` (catálogo dos 66 livros da Bíblia, tipos e helpers), `@bookself/api-client` (cliente gerado via OpenAPI) e `@bookself/config`.
+- **Web (`apps/web`)**: Next.js 15 (App Router) + Tailwind CSS + shadcn/ui + busca Open Library.
+- **Mobile (`apps/mobile`)**: React Native (Expo 53 + Expo Router) + NativeWind v4.
+- **Shared (`packages/*`)**: `@bookself/shared` (catálogo dos 66 livros da Bíblia, schemas Zod, progresso e streaks), `@bookself/api-client` (cliente gerado via OpenAPI) e `@bookself/config`.
 - **Qualidade & Governança**: pnpm workspaces, Turborepo, ESLint, Prettier, Lefthook e Commitlint (Conventional Commits).
 
 ---
@@ -30,27 +30,35 @@ Projetado com foco em **custo zero de operação** utilizando o **Free Tier do G
 
 ---
 
-## Comandos Principais
+## Como Rodar Localmente
 
 ```bash
-# Instalar dependências do monorepo
+# 1. Instalar dependências do monorepo
 pnpm install
 
-# Lint e checagem de formatação (ESLint + Prettier)
-pnpm lint
-pnpm format:check
+# 2. Subir Web (Next.js) — funciona em modo offline ou conectado à API Go
+pnpm web:dev
 
-# Corrigir lint e formatação automaticamente
-pnpm lint:fix
-pnpm format
+# 3. Subir API Go (em outro terminal, requer Go 1.24+)
+cd apps/api && STORAGE_BACKEND=file go run ./cmd/server
 
-# Verificação de tipos em todos os pacotes TypeScript
-pnpm typecheck
+# 4. Subir Mobile (Expo)
+pnpm mobile:dev
 
-# Executar testes TypeScript do monorepo
-pnpm test
+# 5. Subir Firebase Emulators (opcional para testar Auth real localmente)
+pnpm emulators
+```
 
-# Executar testes da API Go
+---
+
+## Comandos de Qualidade e Contrato
+
+```bash
+pnpm lint          # ESLint em todo o workspace
+pnpm format:check  # Checagem de formatação Prettier
+pnpm typecheck     # TypeScript strict em todos os pacotes/apps
+pnpm test          # Testes unitários JS/TS
+pnpm api:generate  # Regenera packages/api-client a partir do OpenAPI
 cd apps/api && go test -race ./...
 ```
 
@@ -61,4 +69,5 @@ cd apps/api && go test -race ./...
 - [AGENTS.md](./AGENTS.md) — Padrões de projeto, regras de arquitetura, Conventional Commits e checklist de qualidade.
 - [docs/architecture.md](./docs/architecture.md) — Arquitetura do sistema, estratégia de Free Tier e roadmap.
 - [docs/data-model.md](./docs/data-model.md) — Modelagem do Cloud Firestore e regras de acesso.
+- [docs/deployment-gcp.md](./docs/deployment-gcp.md) — Guia de provisionamento e deploy gratuito no Google Cloud / Firebase / Vercel / Expo.
 - [docs/adr/0001-tech-stack-and-monorepo.md](./docs/adr/0001-tech-stack-and-monorepo.md) — Registro da decisão arquitetural inicial.
