@@ -1,10 +1,11 @@
 'use client';
 
-import { BookOpen, LayoutDashboard, Library } from 'lucide-react';
+import { BookOpen, LayoutDashboard, Library, UserCheck } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ApiStatusBadge } from '@/components/api-status-badge';
 import { Badge } from '@/components/ui/badge';
+import { useAuth } from '@/lib/auth-provider';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
@@ -15,6 +16,7 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
+  const { user, authMode, devUid } = useAuth();
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -25,7 +27,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               <BookOpen className="h-5 w-5 text-primary" />
               <span className="text-lg font-bold tracking-tight">Bookself</span>
               <Badge variant="secondary" className="hidden sm:inline-flex">
-                v0.3
+                v0.4
               </Badge>
             </Link>
 
@@ -52,7 +54,23 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             </nav>
           </div>
 
-          <ApiStatusBadge />
+          <div className="flex items-center gap-2">
+            <ApiStatusBadge />
+            <Link
+              href="/login"
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+                pathname === '/login'
+                  ? 'border-primary bg-secondary text-foreground'
+                  : 'border-border bg-background text-muted-foreground hover:bg-secondary hover:text-foreground',
+              )}
+            >
+              <UserCheck className="h-3.5 w-3.5" />
+              <span className="max-w-[140px] truncate">
+                {authMode === 'firebase' ? (user?.email ?? user?.uid) : `dev:${devUid}`}
+              </span>
+            </Link>
+          </div>
         </div>
       </header>
 

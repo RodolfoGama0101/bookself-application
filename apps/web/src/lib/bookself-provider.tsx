@@ -10,6 +10,7 @@ import {
 } from '@bookself/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { createWebApiClient } from '@/lib/api';
+import { useAuth } from '@/lib/auth-provider';
 
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
@@ -106,8 +107,6 @@ function createInitialState(): PersistedState {
 
 interface BookselfContextValue {
   apiOnline: boolean | null;
-  devUserId: string;
-  setDevUserId: (uid: string) => void;
   plans: BiblePlan[];
   activePlan: BiblePlan | null;
   activityDays: Record<string, number>;
@@ -143,12 +142,13 @@ function recountPlan(completedChapters: Record<string, number[]>): number {
 }
 
 export function BookselfProvider({ children }: Readonly<{ children: React.ReactNode }>) {
+  const { getToken, user, devUid } = useAuth();
   const [state, setState] = useState<PersistedState>(() => createInitialState());
   const [hydrated, setHydrated] = useState(false);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
-  const [devUserId, setDevUserId] = useState('demo-user');
 
-  const client = useMemo(() => createWebApiClient(() => `dev:${devUserId}`), [devUserId]);
+  const authIdentity = user?.uid ?? `dev:${devUid}`;
+  const client = useMemo(() => createWebApiClient(getToken), [getToken]);
 
   useEffect(() => {
     try {
@@ -236,7 +236,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
     return () => {
       active = false;
     };
-  }, [client]);
+  }, [authIdentity, client]);
 
   const activePlan = useMemo(
     () => state.plans.find((plan) => plan.id === state.activePlanId) ?? state.plans[0] ?? null,
@@ -510,8 +510,6 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   const value = useMemo<BookselfContextValue>(
     () => ({
       apiOnline,
-      devUserId,
-      setDevUserId,
       plans: state.plans,
       activePlan,
       activityDays: state.activityDays,
@@ -532,7 +530,6 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       createPlan,
       deleteBook,
       deletePlan,
-      devUserId,
       selectPlan,
       state.activityDays,
       state.books,

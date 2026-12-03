@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AppShell } from '@/components/app-shell';
+import { AuthProvider } from '@/lib/auth-provider';
 import { BookselfProvider } from '@/lib/bookself-provider';
 import './globals.css';
 
@@ -13,9 +14,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="pt-BR">
       <body className="min-h-screen font-sans">
-        <BookselfProvider>
-          <AppShell>{children}</AppShell>
-        </BookselfProvider>
+        <AuthProvider>
+          <BookselfProvider>
+            <AppShell>{children}</AppShell>
+          </BookselfProvider>
+        </AuthProvider>
       </body>
     </html>
   );

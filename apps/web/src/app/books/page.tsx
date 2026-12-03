@@ -6,7 +6,7 @@ import {
   createBookSchema,
   type MediaStatus,
 } from '@bookself/shared';
-import { CheckCircle2, Plus, Star, Trash2 } from 'lucide-react';
+import { CheckCircle2, Plus, Search, Star, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import { Progress } from '@/components/ui/progress';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useBookself } from '@/lib/bookself-provider';
+import { type OpenLibrarySuggestion, searchOpenLibraryBooks } from '@/lib/open-library';
 
 const STATUS_LABELS: Record<MediaStatus, string> = {
   planned: 'Planejado',
@@ -45,8 +46,16 @@ export default function BooksPage() {
   const [currentPage, setCurrentPage] = useState('0');
   const [status, setStatus] = useState<MediaStatus>('in_progress');
   const [format, setFormat] = useState<BookFormat>('physical');
+  const [isbn, setIsbn] = useState('');
+  const [publisher, setPublisher] = useState('');
+  const [coverUrl, setCoverUrl] = useState('');
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+
+  const [olQuery, setOlQuery] = useState('');
+  const [olLoading, setOlLoading] = useState(false);
+  const [olError, setOlError] = useState<string | null>(null);
+  const [olSuggestions, setOlSuggestions] = useState<OpenLibrarySuggestion[]>([]);
 
   const filteredBooks = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -63,6 +72,36 @@ export default function BooksPage() {
     });
   }, [books, search, statusFilter]);
 
+  async function handleSearchOpenLibrary() {
+    setOlError(null);
+    if (olQuery.trim().length < 2) {
+      setOlError('Digite ao menos 2 caracteres para buscar no Open Library.');
+      return;
+    }
+    setOlLoading(true);
+    try {
+      const results = await searchOpenLibraryBooks(olQuery);
+      setOlSuggestions(results);
+      if (results.length === 0) {
+        setOlError('Nenhum resultado encontrado no Open Library.');
+      }
+    } catch (err) {
+      setOlError(err instanceof Error ? err.message : 'Erro ao buscar no Open Library');
+    } finally {
+      setOlLoading(false);
+    }
+  }
+
+  function applySuggestion(item: OpenLibrarySuggestion) {
+    setTitle(item.title);
+    setAuthor(item.author);
+    if (item.totalPages) setTotalPages(String(item.totalPages));
+    setIsbn(item.isbn ?? '');
+    setPublisher(item.publisher ?? '');
+    setCoverUrl(item.coverUrl ?? '');
+    setOlSuggestions([]);
+  }
+
   async function handleCreateBook(event: React.FormEvent) {
     event.preventDefault();
     setFormError(null);
@@ -74,6 +113,9 @@ export default function BooksPage() {
       currentPage: Number(currentPage),
       status,
       format,
+      isbn: isbn.trim() || null,
+      publisher: publisher.trim() || null,
+      coverUrl: coverUrl.trim() || null,
       notes,
     });
 
@@ -87,7 +129,12 @@ export default function BooksPage() {
     setAuthor('');
     setTotalPages('250');
     setCurrentPage('0');
+    setIsbn('');
+    setPublisher('');
+    setCoverUrl('');
     setNotes('');
+    setOlQuery('');
+    setOlSuggestions([]);
     setShowForm(false);
   }
 
@@ -113,7 +160,51 @@ export default function BooksPage() {
             <CardTitle>Adicionar Livro</CardTitle>
             <CardDescription>Validado com Zod compartilhado (@bookself/shared).</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+              <Label htmlFor="ol-search" className="text-xs">
+                Preenchimento automático (Open Library API gratuita)
+              </Label>
+              <div className="flex gap-2">
+                <Input
+                  id="ol-search"
+                  placeholder="Buscar por título ou ISBN (ex: Mere Christianity)"
+                  value={olQuery}
+                  onChange={(e) => setOlQuery(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={olLoading}
+                  onClick={() => void handleSearchOpenLibrary()}
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  {olLoading ? 'Buscando...' : 'Buscar'}
+                </Button>
+              </div>
+              {olError ? <p className="text-xs text-red-600">{olError}</p> : null}
+              {olSuggestions.length > 0 ? (
+                <div className="space-y-1.5 pt-1">
+                  {olSuggestions.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => applySuggestion(item)}
+                      className="flex w-full items-center justify-between rounded-md border bg-background px-3 py-2 text-left text-xs hover:bg-secondary"
+                    >
+                      <span className="font-medium">
+                        {item.title} — <span className="text-muted-foreground">{item.author}</span>
+                      </span>
+                      <span className="text-muted-foreground">
+                        {item.totalPages ? `${item.totalPages} pág.` : 'Selecionar'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
             <form onSubmit={handleCreateBook} className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="book-title">Título</Label>
