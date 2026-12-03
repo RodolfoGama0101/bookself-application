@@ -197,6 +197,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista filmes, séries e músicas do usuário com paginação por cursor */
+        get: operations["listMediaItems"];
+        put?: never;
+        /** Adiciona um filme, série ou música ao catálogo do usuário */
+        post: operations["createMediaItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/media/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove um item de mídia do catálogo */
+        delete: operations["deleteMediaItem"];
+        options?: never;
+        head?: never;
+        /** Atualiza dados, status ou progresso de episódios de uma mídia */
+        patch: operations["updateMediaItem"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -365,6 +401,65 @@ export interface components {
         CreateCollectionRequest: {
             name: string;
             description?: string;
+        };
+        /** @enum {string} */
+        CatalogMediaType: "movie" | "series" | "music";
+        MediaDetails: {
+            creator?: string | null;
+            releaseYear?: number | null;
+            runtimeMinutes?: number | null;
+            totalEpisodes?: number | null;
+            currentEpisode?: number | null;
+            album?: string | null;
+            totalTracks?: number | null;
+        };
+        MediaItem: {
+            id: string;
+            type: components["schemas"]["CatalogMediaType"];
+            title: string;
+            coverUrl?: string | null;
+            status: components["schemas"]["MediaStatus"];
+            rating?: number | null;
+            tags: string[];
+            collectionIds: string[];
+            notes: string;
+            details: components["schemas"]["MediaDetails"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MediaListResponse: {
+            items: components["schemas"]["MediaItem"][];
+            nextCursor: string | null;
+        };
+        CreateMediaItemRequest: {
+            title: string;
+            type: components["schemas"]["CatalogMediaType"];
+            status?: components["schemas"]["MediaStatus"];
+            creator?: string | null;
+            releaseYear?: number | null;
+            runtimeMinutes?: number | null;
+            totalEpisodes?: number | null;
+            currentEpisode?: number | null;
+            album?: string | null;
+            totalTracks?: number | null;
+            tags?: string[];
+            notes?: string;
+        };
+        UpdateMediaItemRequest: {
+            title?: string;
+            status?: components["schemas"]["MediaStatus"];
+            rating?: number | null;
+            creator?: string | null;
+            releaseYear?: number | null;
+            runtimeMinutes?: number | null;
+            totalEpisodes?: number | null;
+            currentEpisode?: number | null;
+            album?: string | null;
+            totalTracks?: number | null;
+            tags?: string[];
+            notes?: string;
         };
     };
     responses: {
@@ -816,6 +911,111 @@ export interface operations {
                 };
                 content?: never;
             };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listMediaItems: {
+        parameters: {
+            query?: {
+                type?: components["schemas"]["CatalogMediaType"];
+                status?: components["schemas"]["MediaStatus"];
+                q?: string;
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista paginada de mídias */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createMediaItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMediaItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Mídia criada */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaItem"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    deleteMediaItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mídia removida */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateMediaItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMediaItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Mídia atualizada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaItem"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
         };

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createBiblePlanSchema, createBookSchema, toggleBibleChaptersSchema } from './schemas.ts';
+import {
+  createBiblePlanSchema,
+  createBookSchema,
+  createMediaItemSchema,
+  toggleBibleChaptersSchema,
+} from './schemas.ts';
 
 describe('shared zod schemas', () => {
   it('validates createBookSchema and rejects currentPage > totalPages', () => {
@@ -51,5 +56,44 @@ describe('shared zod schemas', () => {
       completed: true,
     });
     assert.equal(invalidChapter.success, false);
+  });
+
+  it('validates createMediaItemSchema for movies, series and music', () => {
+    const movie = createMediaItemSchema.safeParse({
+      title: 'O Príncipe do Egito',
+      type: 'movie',
+      creator: 'Brenda Chapman',
+      releaseYear: 1998,
+      runtimeMinutes: 99,
+      status: 'completed',
+    });
+    assert.equal(movie.success, true);
+
+    const series = createMediaItemSchema.safeParse({
+      title: 'The Chosen',
+      type: 'series',
+      totalEpisodes: 32,
+      currentEpisode: 16,
+      status: 'in_progress',
+    });
+    assert.equal(series.success, true);
+
+    const invalidSeries = createMediaItemSchema.safeParse({
+      title: 'The Chosen',
+      type: 'series',
+      totalEpisodes: 8,
+      currentEpisode: 10,
+    });
+    assert.equal(invalidSeries.success, false);
+
+    const music = createMediaItemSchema.safeParse({
+      title: 'Messiah',
+      type: 'music',
+      creator: 'Georg Friedrich Händel',
+      album: 'Oratorio HWV 56',
+      totalTracks: 53,
+      releaseYear: 1741,
+    });
+    assert.equal(music.success, true);
   });
 });

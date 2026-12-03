@@ -13,6 +13,8 @@ export const mediaStatusSchema = z.enum([
 
 export const bookFormatSchema = z.enum(['physical', 'ebook', 'audiobook']);
 
+export const catalogMediaTypeSchema = z.enum(['movie', 'series', 'music']);
+
 export const biblePlanTypeSchema = z.enum(['free', 'sequential', 'chronological']);
 
 export const createBiblePlanSchema = z.object({
@@ -105,14 +107,83 @@ export const updateBookSchema = z
     },
   );
 
+export const createMediaItemSchema = z
+  .object({
+    title: z.string().trim().min(1, 'Título é obrigatório').max(200),
+    type: catalogMediaTypeSchema,
+    status: mediaStatusSchema.optional().default('planned'),
+    creator: z.string().trim().max(200).nullable().optional(),
+    releaseYear: z.number().int().min(1000).max(2100).nullable().optional(),
+    runtimeMinutes: z.number().int().min(1).max(2000).nullable().optional(),
+    totalEpisodes: z.number().int().min(1).max(5000).nullable().optional(),
+    currentEpisode: z.number().int().min(0).max(5000).nullable().optional(),
+    album: z.string().trim().max(200).nullable().optional(),
+    totalTracks: z.number().int().min(1).max(500).nullable().optional(),
+    tags: z.array(z.string().trim().min(1)).optional().default([]),
+    notes: z.string().max(5000).optional().default(''),
+  })
+  .refine(
+    (data) => {
+      if (
+        data.currentEpisode !== undefined &&
+        data.currentEpisode !== null &&
+        data.totalEpisodes !== undefined &&
+        data.totalEpisodes !== null
+      ) {
+        return data.currentEpisode <= data.totalEpisodes;
+      }
+      return true;
+    },
+    {
+      message: 'O episódio atual não pode ser maior que o total de episódios',
+      path: ['currentEpisode'],
+    },
+  );
+
+export const updateMediaItemSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    status: mediaStatusSchema.optional(),
+    rating: z.number().int().min(1).max(5).nullable().optional(),
+    creator: z.string().trim().max(200).nullable().optional(),
+    releaseYear: z.number().int().min(1000).max(2100).nullable().optional(),
+    runtimeMinutes: z.number().int().min(1).max(2000).nullable().optional(),
+    totalEpisodes: z.number().int().min(1).max(5000).nullable().optional(),
+    currentEpisode: z.number().int().min(0).max(5000).nullable().optional(),
+    album: z.string().trim().max(200).nullable().optional(),
+    totalTracks: z.number().int().min(1).max(500).nullable().optional(),
+    tags: z.array(z.string().trim().min(1)).optional(),
+    notes: z.string().max(5000).optional(),
+  })
+  .refine(
+    (data) => {
+      if (
+        data.currentEpisode !== undefined &&
+        data.currentEpisode !== null &&
+        data.totalEpisodes !== undefined &&
+        data.totalEpisodes !== null
+      ) {
+        return data.currentEpisode <= data.totalEpisodes;
+      }
+      return true;
+    },
+    {
+      message: 'O episódio atual não pode ser maior que o total de episódios',
+      path: ['currentEpisode'],
+    },
+  );
+
 export const createCollectionSchema = z.object({
   name: z.string().trim().min(1, 'Nome da estante é obrigatório').max(80),
   description: z.string().trim().max(300).optional().default(''),
 });
 
+export type CatalogMediaType = z.infer<typeof catalogMediaTypeSchema>;
 export type CreateBiblePlanInput = z.infer<typeof createBiblePlanSchema>;
 export type UpdateBiblePlanInput = z.infer<typeof updateBiblePlanSchema>;
 export type ToggleBibleChaptersInput = z.infer<typeof toggleBibleChaptersSchema>;
 export type CreateBookInput = z.infer<typeof createBookSchema>;
 export type UpdateBookInput = z.infer<typeof updateBookSchema>;
+export type CreateMediaItemInput = z.infer<typeof createMediaItemSchema>;
+export type UpdateMediaItemInput = z.infer<typeof updateMediaItemSchema>;
 export type CreateCollectionInput = z.infer<typeof createCollectionSchema>;

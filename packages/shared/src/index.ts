@@ -17,12 +17,16 @@ export {
 export {
   biblePlanTypeSchema,
   bookFormatSchema,
+  type CatalogMediaType,
+  catalogMediaTypeSchema,
   type CreateBiblePlanInput,
   createBiblePlanSchema,
   type CreateBookInput,
   createBookSchema,
   type CreateCollectionInput,
   createCollectionSchema,
+  type CreateMediaItemInput,
+  createMediaItemSchema,
   mediaStatusSchema,
   type ToggleBibleChaptersInput,
   toggleBibleChaptersSchema,
@@ -30,4 +34,6 @@ export {
   updateBiblePlanSchema,
   type UpdateBookInput,
   updateBookSchema,
+  type UpdateMediaItemInput,
+  updateMediaItemSchema,
 } from './schemas.ts';

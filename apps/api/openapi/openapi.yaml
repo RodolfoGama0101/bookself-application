@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bookself API
-  version: 0.3.0
+  version: 0.4.0
   description: >
     Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
     Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
@@ -437,6 +437,133 @@ paths:
       responses:
         '204':
           description: Coleção removida
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/media:
+    get:
+      operationId: listMediaItems
+      summary: Lista filmes, séries e músicas do usuário com paginação por cursor
+      tags:
+        - catalog
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CatalogMediaType'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MediaStatus'
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Lista paginada de mídias
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createMediaItem
+      summary: Adiciona um filme, série ou música ao catálogo do usuário
+      tags:
+        - catalog
+      security:
+        - FirebaseBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMediaItemRequest'
+      responses:
+        '201':
+          description: Mídia criada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/media/{itemId}:
+    patch:
+      operationId: updateMediaItem
+      summary: Atualiza dados, status ou progresso de episódios de uma mídia
+      tags:
+        - catalog
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMediaItemRequest'
+      responses:
+        '200':
+          description: Mídia atualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteMediaItem
+      summary: Remove um item de mídia do catálogo
+      tags:
+        - catalog
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Mídia removida
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -985,3 +1112,212 @@ components:
         description:
           type: string
           maxLength: 300
+
+    CatalogMediaType:
+      type: string
+      enum:
+        - movie
+        - series
+        - music
+
+    MediaDetails:
+      type: object
+      additionalProperties: false
+      properties:
+        creator:
+          type:
+            - string
+            - 'null'
+        releaseYear:
+          type:
+            - integer
+            - 'null'
+        runtimeMinutes:
+          type:
+            - integer
+            - 'null'
+        totalEpisodes:
+          type:
+            - integer
+            - 'null'
+        currentEpisode:
+          type:
+            - integer
+            - 'null'
+        album:
+          type:
+            - string
+            - 'null'
+        totalTracks:
+          type:
+            - integer
+            - 'null'
+
+    MediaItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - title
+        - status
+        - tags
+        - collectionIds
+        - notes
+        - details
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        type:
+          $ref: '#/components/schemas/CatalogMediaType'
+        title:
+          type: string
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/MediaStatus'
+        rating:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 5
+        tags:
+          type: array
+          items:
+            type: string
+        collectionIds:
+          type: array
+          items:
+            type: string
+        notes:
+          type: string
+        details:
+          $ref: '#/components/schemas/MediaDetails'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    MediaListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaItem'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+
+    CreateMediaItemRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - type
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        type:
+          $ref: '#/components/schemas/CatalogMediaType'
+        status:
+          $ref: '#/components/schemas/MediaStatus'
+        creator:
+          type:
+            - string
+            - 'null'
+        releaseYear:
+          type:
+            - integer
+            - 'null'
+        runtimeMinutes:
+          type:
+            - integer
+            - 'null'
+        totalEpisodes:
+          type:
+            - integer
+            - 'null'
+        currentEpisode:
+          type:
+            - integer
+            - 'null'
+        album:
+          type:
+            - string
+            - 'null'
+        totalTracks:
+          type:
+            - integer
+            - 'null'
+        tags:
+          type: array
+          items:
+            type: string
+        notes:
+          type: string
+
+    UpdateMediaItemRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        status:
+          $ref: '#/components/schemas/MediaStatus'
+        rating:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 5
+        creator:
+          type:
+            - string
+            - 'null'
+        releaseYear:
+          type:
+            - integer
+            - 'null'
+        runtimeMinutes:
+          type:
+            - integer
+            - 'null'
+        totalEpisodes:
+          type:
+            - integer
+            - 'null'
+        currentEpisode:
+          type:
+            - integer
+            - 'null'
+        album:
+          type:
+            - string
+            - 'null'
+        totalTracks:
+          type:
+            - integer
+            - 'null'
+        tags:
+          type: array
+          items:
+            type: string
+        notes:
+          type: string
