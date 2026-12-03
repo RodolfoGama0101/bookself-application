@@ -7,6 +7,15 @@ export {
   TOTAL_BIBLE_CHAPTERS,
   type Testament,
 } from './bible-books.ts';
+export {
+  DESIGN_TOKENS,
+  getStatusTone,
+  type ResolvedTheme,
+  resolveThemeColors,
+  type SemanticColorPalette,
+  type StatusTone,
+  type ThemeMode,
+} from './design-tokens.ts';
 export type { BookFormat, MediaStatus, MediaType } from './media.ts';
 export {
   type BookProgress,
