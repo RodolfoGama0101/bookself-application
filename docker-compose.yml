@@ -1,0 +1,85 @@
+services:
+  firebase-emulators:
+    build:
+      context: ./infra/firebase
+      dockerfile: Dockerfile.emulators
+    ports:
+      - '4000:4000'
+      - '8081:8081'
+      - '9099:9099'
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:4000']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    ports:
+      - '8080:8080'
+    environment:
+      PORT: '8080'
+      APP_ENV: development
+      GCP_PROJECT_ID: bookself-local
+      AUTH_MODE: dev
+      STORAGE_BACKEND: file
+      DATA_FILE: /data/bookself-data.json
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      FIRESTORE_EMULATOR_HOST: firebase-emulators:8081
+      FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
+    volumes:
+      - api-data:/data
+    depends_on:
+      firebase-emulators:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', '/app/server', 'healthcheck']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8080
+        NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
+        NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: http://127.0.0.1:9099
+        NEXT_PUBLIC_FIREBASE_API_KEY: demo-api-key
+        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: bookself-local.firebaseapp.com
+        NEXT_PUBLIC_FIREBASE_PROJECT_ID: bookself-local
+    ports:
+      - '3000:3000'
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  api-tests:
+    image: golang:1.24-bookworm
+    profiles: ['test']
+    working_dir: /src
+    volumes:
+      - ./apps/api:/src
+    command: sh -c "go vet ./... && go test -v -race ./..."
+
+  js-tests:
+    image: node:24-alpine
+    profiles: ['test']
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    command: node --test packages/shared/src/*.test.ts packages/api-client/src/*.test.ts
+
+volumes:
+  api-data:

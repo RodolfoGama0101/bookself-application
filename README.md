@@ -10,7 +10,7 @@ Projetado com foco em **custo zero de operação** utilizando o **Free Tier do G
 
 - **Backend (`apps/api`)**: Go 1.24+, arquitetura modular por domínio, OpenAPI 3.1, deploy em **Google Cloud Run**.
 - **Banco e Auth (`infra/firebase`)**: **Cloud Firestore** + **Firebase Authentication** (acessados exclusivamente pela API Go).
-- **Web (`apps/web`)**: Next.js 15 (App Router) + Tailwind CSS + shadcn/ui + busca Open Library.
+- **Web (`apps/web`)**: Next.js 15 (App Router) + Tailwind CSS + shadcn/ui + busca Open Library + catálogo multi-mídia.
 - **Mobile (`apps/mobile`)**: React Native (Expo 53 + Expo Router) + NativeWind v4.
 - **Shared (`packages/*`)**: `@bookself/shared` (catálogo dos 66 livros da Bíblia, schemas Zod, progresso e streaks), `@bookself/api-client` (cliente gerado via OpenAPI) e `@bookself/config`.
 - **Qualidade & Governança**: pnpm workspaces, Turborepo, ESLint, Prettier, Lefthook e Commitlint (Conventional Commits).
@@ -48,6 +48,23 @@ pnpm mobile:dev
 # 5. Subir Firebase Emulators (opcional para testar Auth real localmente)
 pnpm emulators
 ```
+
+---
+
+## Ambiente de Testes com Docker (1 comando)
+
+Com o Docker Desktop aberto, você pode controlar toda a stack (`Web`, `API Go` e `Firebase Emulators`) com um único comando na raiz:
+
+```powershell
+.\bookself up      # Sobe Web (:3000), API Go (:8080) e Firebase Emulators (:4000/:8081/:9099)
+.\bookself status  # Mostra status dos containers e testa os endpoints HTTP
+.\bookself test    # Executa go vet + go test -race e testes JS/TS dentro do Docker
+.\bookself logs    # Acompanha logs em tempo real (opcional: .\bookself logs api)
+.\bookself down    # Desliga os containers preservando o volume de dados
+.\bookself reset   # Desliga tudo e limpa o volume de dados local
+```
+
+_(Também disponível via `pnpm env:up`, `pnpm env:status`, `pnpm env:down`, `pnpm env:test` ou `./scripts/env.sh` no Linux/macOS.)_
 
 ---
 
