@@ -5,32 +5,32 @@
 @layer base {
   :root {
     color-scheme: light;
-    --background: 210 40% 98%;
-    --foreground: 222 47% 11%;
+    --background: 220 20% 97.5%;
+    --foreground: 221 43% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
-    --surface-subtle: 210 40% 96%;
-    --primary: 221 83% 53%;
+    --card-foreground: 221 43% 11%;
+    --surface-subtle: 218 33% 96%;
+    --primary: 224 76% 48%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 214 100% 97%;
-    --secondary-foreground: 224 76% 40%;
-    --muted: 210 40% 96%;
-    --muted-foreground: 215 16% 47%;
+    --secondary: 220 100% 96.5%;
+    --secondary-foreground: 224 64% 33%;
+    --muted: 214 29% 95%;
+    --muted-foreground: 215 16% 43%;
     --accent: 204 94% 94%;
     --accent-foreground: 201 96% 32%;
-    --border: 214 32% 91%;
-    --input: 213 27% 84%;
-    --ring: 221 83% 53%;
-    --success: 175 84% 32%;
+    --border: 217 29% 91%;
+    --input: 215 27% 84%;
+    --ring: 224 76% 48%;
+    --success: 175 77% 26%;
     --success-subtle: 167 85% 89%;
     --success-foreground: 175 68% 22%;
-    --warning: 32 95% 44%;
+    --warning: 32 91% 37%;
     --warning-subtle: 48 96% 89%;
     --warning-foreground: 23 82% 31%;
     --destructive: 0 72% 51%;
     --destructive-subtle: 0 93% 94%;
     --destructive-foreground: 0 70% 35%;
-    --info: 200 98% 39%;
+    --info: 201 96% 32%;
     --info-subtle: 204 94% 94%;
     --info-foreground: 201 90% 27%;
     --radius: 0.75rem;
@@ -38,11 +38,11 @@
 
   .dark {
     color-scheme: dark;
-    --background: 222 49% 8%;
-    --foreground: 210 40% 96%;
+    --background: 223 47% 7.5%;
+    --foreground: 214 32% 96%;
     --card: 221 39% 11%;
-    --card-foreground: 210 40% 96%;
-    --surface-subtle: 219 39% 14%;
+    --card-foreground: 214 32% 96%;
+    --surface-subtle: 219 40% 14%;
     --primary: 217 91% 60%;
     --primary-foreground: 0 0% 100%;
     --secondary: 224 57% 21%;
@@ -57,7 +57,7 @@
     --success: 172 66% 50%;
     --success-subtle: 176 61% 19%;
     --success-foreground: 170 77% 64%;
-    --warning: 43 96% 56%;
+    --warning: 38 92% 50%;
     --warning-subtle: 26 90% 14%;
     --warning-foreground: 46 97% 65%;
     --destructive: 0 91% 71%;

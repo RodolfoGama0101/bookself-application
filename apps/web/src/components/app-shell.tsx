@@ -3,6 +3,7 @@
 import { BookOpen, Clapperboard, LayoutDashboard, Library, UserCheck } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import bookselfIcon from '@/app/icon.png';
 import { ApiStatusBadge } from '@/components/api-status-badge';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { useAuth } from '@/lib/auth-provider';
@@ -15,31 +16,6 @@ const NAV_ITEMS = [
   { href: '/media', label: 'Mídias', icon: Clapperboard },
 ] as const;
 
-function BookselfEmblem() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className="h-4 w-4 text-primary-foreground"
-    >
-      <path
-        d="M4.5 5.5C4.5 4.95 4.95 4.5 5.5 4.5H10.2C11.19 4.5 12 5.31 12 6.3V19.2C11.35 18.62 10.5 18.3 9.6 18.3H5.5C4.95 18.3 4.5 17.85 4.5 17.3V5.5Z"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M19.5 5.5C19.5 4.95 19.05 4.5 18.5 4.5H13.8C12.81 4.5 12 5.31 12 6.3V19.2C12.65 18.62 13.5 18.3 14.4 18.3H18.5C19.05 18.3 19.5 17.85 19.5 17.3V5.5Z"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinejoin="round"
-      />
-      <path d="M12 6.2V19.2" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
   const { user, authMode, devUid } = useAuth();
@@ -50,10 +26,17 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex h-full items-center gap-8">
             <Link href="/" className="flex items-center gap-2.5 focus-visible:outline-none">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-                <BookselfEmblem />
+              <img
+                src={bookselfIcon.src}
+                alt=""
+                width={32}
+                height={32}
+                aria-hidden="true"
+                className="h-8 w-8 rounded-lg shadow-sm ring-1 ring-inset ring-black/10 dark:ring-white/10"
+              />
+              <span className="font-serif text-lg font-bold tracking-tight text-foreground">
+                Bookself
               </span>
-              <span className="text-lg font-bold tracking-tight text-foreground">Bookself</span>
             </Link>
 
             <nav

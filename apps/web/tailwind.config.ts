@@ -17,6 +17,14 @@ const config: Config = {
           'Roboto',
           'sans-serif',
         ],
+        serif: [
+          '"Lora Variable"',
+          '"Lora"',
+          'Georgia',
+          '"Iowan Old Style"',
+          '"Palatino Linotype"',
+          'serif',
+        ],
       },
       colors: {
         border: 'hsl(var(--border))',

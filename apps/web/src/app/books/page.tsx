@@ -5,11 +5,26 @@ import {
   calculateBookProgress,
   createBookSchema,
   getStatusTone,
+  type GoogleBookSuggestion,
   type MediaStatus,
   type StatusTone,
+  updateBookSchema,
 } from '@bookself/shared';
-import { BookOpen, CheckCircle2, Library, Plus, Search, Star, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import {
+  BookOpen,
+  CheckCircle2,
+  ImagePlus,
+  Library,
+  Pencil,
+  Plus,
+  Search,
+  Sparkles,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { BookCover } from '@/components/book-cover';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,8 +36,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { useBookself } from '@/lib/bookself-provider';
-import { type OpenLibrarySuggestion, searchOpenLibraryBooks } from '@/lib/open-library';
+import { type BookItem, useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
 
 const STATUS_LABELS: Record<MediaStatus, string> = {
@@ -47,8 +61,19 @@ const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
   destructive: 'destructive',
 };
 
+function parseTagsInput(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean),
+    ),
+  );
+}
+
 export default function BooksPage() {
-  const { books, addBook, updateBook, deleteBook } = useBookself();
+  const { books, addBook, updateBook, deleteBook, searchExternalBooks } = useBookself();
 
   const [statusFilter, setStatusFilter] = useState<'all' | MediaStatus>('all');
   const [search, setSearch] = useState('');
@@ -63,13 +88,32 @@ export default function BooksPage() {
   const [isbn, setIsbn] = useState('');
   const [publisher, setPublisher] = useState('');
   const [coverUrl, setCoverUrl] = useState('');
+  const [tagsInput, setTagsInput] = useState('');
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
-  const [olQuery, setOlQuery] = useState('');
-  const [olLoading, setOlLoading] = useState(false);
-  const [olError, setOlError] = useState<string | null>(null);
-  const [olSuggestions, setOlSuggestions] = useState<OpenLibrarySuggestion[]>([]);
+  const [gbQuery, setGbQuery] = useState('');
+  const [gbLoading, setGbLoading] = useState(false);
+  const [gbError, setGbError] = useState<string | null>(null);
+  const [gbSuggestions, setGbSuggestions] = useState<GoogleBookSuggestion[]>([]);
+  const searchAbortRef = useRef<AbortController | null>(null);
+
+  const [editingBook, setEditingBook] = useState<BookItem | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editAuthor, setEditAuthor] = useState('');
+  const [editTotalPages, setEditTotalPages] = useState('1');
+  const [editCurrentPage, setEditCurrentPage] = useState('0');
+  const [editStatus, setEditStatus] = useState<MediaStatus>('in_progress');
+  const [editFormat, setEditFormat] = useState<BookFormat>('physical');
+  const [editPublisher, setEditPublisher] = useState('');
+  const [editIsbn, setEditIsbn] = useState('');
+  const [editCoverUrl, setEditCoverUrl] = useState('');
+  const [editTagsInput, setEditTagsInput] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [coverLookupLoading, setCoverLookupLoading] = useState(false);
+  const [coverLookupResults, setCoverLookupResults] = useState<GoogleBookSuggestion[]>([]);
+  const [coverLookupError, setCoverLookupError] = useState<string | null>(null);
 
   const statusCounts = useMemo(() => {
     const counts: Record<'all' | MediaStatus, number> = {
@@ -86,6 +130,11 @@ export default function BooksPage() {
     return counts;
   }, [books]);
 
+  const totalPagesRead = useMemo(
+    () => books.reduce((sum, book) => sum + book.details.currentPage, 0),
+    [books],
+  );
+
   const filteredBooks = useMemo(() => {
     const q = search.trim().toLowerCase();
     return books.filter((book) => {
@@ -93,7 +142,9 @@ export default function BooksPage() {
       if (
         q &&
         !book.title.toLowerCase().includes(q) &&
-        !book.details.author.toLowerCase().includes(q)
+        !book.details.author.toLowerCase().includes(q) &&
+        !(book.details.publisher ?? '').toLowerCase().includes(q) &&
+        !book.tags.some((t) => t.toLowerCase().includes(q))
       ) {
         return false;
       }
@@ -101,34 +152,69 @@ export default function BooksPage() {
     });
   }, [books, search, statusFilter]);
 
-  async function handleSearchOpenLibrary() {
-    setOlError(null);
-    if (olQuery.trim().length < 2) {
-      setOlError('Digite ao menos 2 caracteres para buscar no Open Library.');
+  async function handleSearchGoogleBooks() {
+    setGbError(null);
+    const trimmed = gbQuery.trim();
+    if (trimmed.length < 2) {
+      setGbError('Digite ao menos 2 caracteres para buscar no Google Books.');
       return;
     }
-    setOlLoading(true);
+
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
+    setGbLoading(true);
     try {
-      const results = await searchOpenLibraryBooks(olQuery);
-      setOlSuggestions(results);
+      const results = await searchExternalBooks(trimmed, {
+        limit: 8,
+        signal: controller.signal,
+      });
+      setGbSuggestions(results);
       if (results.length === 0) {
-        setOlError('Nenhum resultado encontrado no Open Library.');
+        setGbError('Nenhum livro encontrado no Google Books para essa busca.');
       }
     } catch (err) {
-      setOlError(err instanceof Error ? err.message : 'Erro ao buscar no Open Library');
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setGbError(err instanceof Error ? err.message : 'Erro ao buscar no Google Books.');
     } finally {
-      setOlLoading(false);
+      setGbLoading(false);
     }
   }
 
-  function applySuggestion(item: OpenLibrarySuggestion) {
+  function applySuggestion(item: GoogleBookSuggestion) {
     setTitle(item.title);
     setAuthor(item.author);
     if (item.totalPages) setTotalPages(String(item.totalPages));
     setIsbn(item.isbn ?? '');
     setPublisher(item.publisher ?? '');
     setCoverUrl(item.coverUrl ?? '');
-    setOlSuggestions([]);
+    if (item.categories.length > 0) {
+      setTagsInput(item.categories.join(', '));
+    }
+    if (!notes.trim() && item.description) {
+      setNotes(item.description);
+    }
+    setGbSuggestions([]);
+    setGbError(null);
+  }
+
+  function resetCreateForm() {
+    setTitle('');
+    setAuthor('');
+    setTotalPages('250');
+    setCurrentPage('0');
+    setStatus('in_progress');
+    setFormat('physical');
+    setIsbn('');
+    setPublisher('');
+    setCoverUrl('');
+    setTagsInput('');
+    setNotes('');
+    setFormError(null);
+    setGbQuery('');
+    setGbSuggestions([]);
+    setGbError(null);
   }
 
   async function handleCreateBook(event: React.FormEvent) {
@@ -145,6 +231,7 @@ export default function BooksPage() {
       isbn: isbn.trim() || null,
       publisher: publisher.trim() || null,
       coverUrl: coverUrl.trim() || null,
+      tags: parseTagsInput(tagsInput),
       notes,
     });
 
@@ -154,24 +241,84 @@ export default function BooksPage() {
     }
 
     await addBook(parsed.data);
-    setTitle('');
-    setAuthor('');
-    setTotalPages('250');
-    setCurrentPage('0');
-    setIsbn('');
-    setPublisher('');
-    setCoverUrl('');
-    setNotes('');
-    setOlQuery('');
-    setOlSuggestions([]);
+    resetCreateForm();
     setShowForm(false);
+  }
+
+  function startEditing(book: BookItem) {
+    setEditingBook(book);
+    setEditTitle(book.title);
+    setEditAuthor(book.details.author);
+    setEditTotalPages(String(book.details.totalPages));
+    setEditCurrentPage(String(book.details.currentPage));
+    setEditStatus(book.status);
+    setEditFormat(book.details.format);
+    setEditPublisher(book.details.publisher ?? '');
+    setEditIsbn(book.details.isbn ?? '');
+    setEditCoverUrl(book.coverUrl ?? '');
+    setEditTagsInput(book.tags.join(', '));
+    setEditNotes(book.notes);
+    setEditError(null);
+    setCoverLookupResults([]);
+    setCoverLookupError(null);
+  }
+
+  async function handleFindCoverForEditingBook() {
+    if (!editingBook) return;
+    const query = `${editTitle.trim()} ${editAuthor.trim()}`.trim();
+    if (query.length < 2) {
+      setCoverLookupError('Informe título ou autor para buscar capa.');
+      return;
+    }
+
+    setCoverLookupLoading(true);
+    setCoverLookupError(null);
+    try {
+      const results = await searchExternalBooks(query, { limit: 6 });
+      setCoverLookupResults(results);
+      if (results.length === 0) {
+        setCoverLookupError('Nenhuma capa encontrada no Google Books.');
+      }
+    } catch (err) {
+      setCoverLookupError(err instanceof Error ? err.message : 'Falha ao buscar capa.');
+    } finally {
+      setCoverLookupLoading(false);
+    }
+  }
+
+  async function handleSaveEdit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editingBook) return;
+    setEditError(null);
+
+    const parsed = updateBookSchema.safeParse({
+      title: editTitle,
+      author: editAuthor,
+      totalPages: Number(editTotalPages),
+      currentPage: Number(editCurrentPage),
+      status: editStatus,
+      format: editFormat,
+      publisher: editPublisher.trim() || null,
+      isbn: editIsbn.trim() || null,
+      coverUrl: editCoverUrl.trim() || null,
+      tags: parseTagsInput(editTagsInput),
+      notes: editNotes,
+    });
+
+    if (!parsed.success) {
+      setEditError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+      return;
+    }
+
+    await updateBook(editingBook.id, parsed.data);
+    setEditingBook(null);
   }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Estante de livros"
-        description="Gerencie progresso por página, formato, notas e avaliações da sua biblioteca pessoal."
+        description="Busque títulos no Google Books com capas oficiais e acompanhe seu progresso por páginas."
         badge={
           <Badge variant="secondary" className="tabular-nums">
             {books.length} {books.length === 1 ? 'livro' : 'livros'}
@@ -181,7 +328,10 @@ export default function BooksPage() {
           <Button
             size="sm"
             variant={showForm ? 'outline' : 'default'}
-            onClick={() => setShowForm((prev) => !prev)}
+            onClick={() => {
+              setShowForm((prev) => !prev);
+              setEditingBook(null);
+            }}
           >
             <Plus className="h-4 w-4" />
             {showForm ? 'Fechar formulário' : 'Novo livro'}
@@ -189,152 +339,512 @@ export default function BooksPage() {
         }
       />
 
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
+          <p className="text-xs font-medium text-muted-foreground">Na estante</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-foreground">{statusCounts.all}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
+          <p className="text-xs font-medium text-muted-foreground">Lendo agora</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-primary">
+            {statusCounts.in_progress}
+          </p>
+        </div>
+        <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
+          <p className="text-xs font-medium text-muted-foreground">Concluídos</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-success">
+            {statusCounts.completed}
+          </p>
+        </div>
+        <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
+          <p className="text-xs font-medium text-muted-foreground">Páginas lidas</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-foreground">{totalPagesRead}</p>
+        </div>
+      </section>
+
       {showForm ? (
         <Card>
           <CardHeader>
-            <CardTitle>Adicionar livro</CardTitle>
+            <CardTitle className="font-serif">Adicionar livro</CardTitle>
             <CardDescription>
-              Busque metadados no Open Library ou preencha os campos manualmente.
+              Pesquise pelo título, autor ou ISBN no Google Books para preencher capa e metadados
+              automaticamente.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="space-y-2.5 rounded-xl border border-primary/20 bg-secondary/40 p-4">
-              <Label htmlFor="ol-search">Preenchimento automático (Open Library)</Label>
-              <div className="flex gap-2">
+          <CardContent className="space-y-6">
+            <div className="space-y-3 rounded-xl border border-primary/20 bg-secondary/40 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="google-books-search" className="flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-primary" />
+                  <span>Buscar no Google Books</span>
+                </Label>
+                <span className="text-[11px] text-muted-foreground">Capas, ISBN e páginas</span>
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <div className="relative flex-1">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
-                    id="ol-search"
-                    placeholder="Buscar por título ou ISBN (ex: Mere Christianity)"
-                    value={olQuery}
-                    onChange={(e) => setOlQuery(e.target.value)}
-                    className="pl-9"
+                    id="google-books-search"
+                    placeholder="Ex: Cristianismo Puro e Simples, C. S. Lewis ou ISBN"
+                    value={gbQuery}
+                    onChange={(e) => setGbQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleSearchGoogleBooks();
+                      }
+                    }}
+                    className="bg-card pl-9"
                   />
                 </div>
                 <Button
                   type="button"
-                  variant="secondary"
-                  disabled={olLoading}
-                  onClick={() => void handleSearchOpenLibrary()}
+                  variant="default"
+                  disabled={gbLoading}
+                  onClick={() => void handleSearchGoogleBooks()}
                 >
-                  {olLoading ? 'Buscando...' : 'Buscar'}
+                  {gbLoading ? 'Buscando...' : 'Buscar'}
                 </Button>
               </div>
-              {olError ? <Alert tone="error">{olError}</Alert> : null}
-              {olSuggestions.length > 0 ? (
-                <div className="space-y-1.5 pt-1">
-                  {olSuggestions.map((item) => (
+
+              {gbError ? <Alert tone="error">{gbError}</Alert> : null}
+
+              {gbLoading ? (
+                <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
+                  {[1, 2, 3, 4].map((slot) => (
+                    <div
+                      key={slot}
+                      className="flex animate-pulse items-center gap-3 rounded-xl border border-border bg-card p-3"
+                    >
+                      <div className="h-[78px] w-[52px] shrink-0 rounded-lg bg-muted" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-3.5 w-3/4 rounded bg-muted" />
+                        <div className="h-3 w-1/2 rounded bg-muted" />
+                        <div className="h-2.5 w-1/3 rounded bg-muted" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {!gbLoading && gbSuggestions.length > 0 ? (
+                <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
+                  {gbSuggestions.map((item) => (
                     <button
-                      key={item.key}
+                      key={item.id}
                       type="button"
                       onClick={() => applySuggestion(item)}
-                      className="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left text-xs transition-colors hover:border-primary/40 hover:bg-secondary/50"
+                      className="flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:border-primary/50 hover:bg-secondary/40"
                     >
-                      <span className="truncate font-medium text-foreground">
-                        {item.title}{' '}
-                        <span className="font-normal text-muted-foreground">({item.author})</span>
-                      </span>
-                      <span className="shrink-0 tabular-nums text-primary">
-                        {item.totalPages ? `${item.totalPages} pág.` : 'Selecionar'}
-                      </span>
+                      <BookCover
+                        title={item.title}
+                        author={item.author}
+                        coverUrl={item.coverUrl}
+                        size="sm"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                          {item.title}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">{item.author}</p>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] tabular-nums text-muted-foreground">
+                          {item.publisher ? (
+                            <span className="truncate max-w-[140px]">{item.publisher}</span>
+                          ) : null}
+                          {item.publishYear ? <span>{item.publishYear}</span> : null}
+                          {item.totalPages ? (
+                            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                              {item.totalPages} pág.
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </div>
                     </button>
                   ))}
                 </div>
               ) : null}
             </div>
 
-            <form onSubmit={handleCreateBook} className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="book-title">Título</Label>
-                <Input
-                  id="book-title"
-                  placeholder="Ex: O Peregrino"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+            <form
+              onSubmit={handleCreateBook}
+              className="grid gap-6 lg:grid-cols-[112px_1fr] lg:items-start"
+            >
+              <div className="flex flex-row items-center gap-4 lg:flex-col lg:items-center">
+                <BookCover
+                  title={title || 'Novo livro'}
+                  author={author || 'Autor'}
+                  coverUrl={coverUrl || null}
+                  size="lg"
                 />
+                <p className="text-center text-[11px] leading-snug text-muted-foreground">
+                  Prévia da capa
+                </p>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="book-author">Autor</Label>
-                <Input
-                  id="book-author"
-                  placeholder="Ex: John Bunyan"
-                  value={author}
-                  onChange={(e) => setAuthor(e.target.value)}
-                />
-              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="book-title">Título</Label>
+                  <Input
+                    id="book-title"
+                    placeholder="Ex: O Peregrino"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                  />
+                </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="book-pages">Total de páginas</Label>
-                <Input
-                  id="book-pages"
-                  type="number"
-                  min={1}
-                  value={totalPages}
-                  onChange={(e) => setTotalPages(e.target.value)}
-                />
-              </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="book-author">Autor</Label>
+                  <Input
+                    id="book-author"
+                    placeholder="Ex: John Bunyan"
+                    value={author}
+                    onChange={(e) => setAuthor(e.target.value)}
+                  />
+                </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="book-current">Página atual</Label>
-                <Input
-                  id="book-current"
-                  type="number"
-                  min={0}
-                  value={currentPage}
-                  onChange={(e) => setCurrentPage(e.target.value)}
-                />
-              </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="book-pages">Total de páginas</Label>
+                  <Input
+                    id="book-pages"
+                    type="number"
+                    min={1}
+                    value={totalPages}
+                    onChange={(e) => setTotalPages(e.target.value)}
+                  />
+                </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="book-status">Status</Label>
-                <Select
-                  id="book-status"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as MediaStatus)}
+                <div className="space-y-1.5">
+                  <Label htmlFor="book-current">Página atual</Label>
+                  <Input
+                    id="book-current"
+                    type="number"
+                    min={0}
+                    value={currentPage}
+                    onChange={(e) => setCurrentPage(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="book-status">Status</Label>
+                  <Select
+                    id="book-status"
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as MediaStatus)}
+                  >
+                    <option value="planned">Planejado</option>
+                    <option value="in_progress">Lendo</option>
+                    <option value="completed">Concluído</option>
+                    <option value="paused">Pausado</option>
+                    <option value="dropped">Abandonado</option>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="book-format">Formato</Label>
+                  <Select
+                    id="book-format"
+                    value={format}
+                    onChange={(e) => setFormat(e.target.value as BookFormat)}
+                  >
+                    <option value="physical">Físico</option>
+                    <option value="ebook">E-book</option>
+                    <option value="audiobook">Audiobook</option>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="book-publisher">Editora</Label>
+                  <Input
+                    id="book-publisher"
+                    placeholder="Ex: Thomas Nelson Brasil"
+                    value={publisher}
+                    onChange={(e) => setPublisher(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="book-isbn">ISBN</Label>
+                  <Input
+                    id="book-isbn"
+                    placeholder="Ex: 9788578601843"
+                    value={isbn}
+                    onChange={(e) => setIsbn(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="book-cover-url">URL da capa</Label>
+                  <Input
+                    id="book-cover-url"
+                    type="url"
+                    placeholder="https://books.google.com/..."
+                    value={coverUrl}
+                    onChange={(e) => setCoverUrl(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="book-tags">Tags (separadas por vírgula)</Label>
+                  <Input
+                    id="book-tags"
+                    placeholder="Ex: teologia, clássicos, apologética"
+                    value={tagsInput}
+                    onChange={(e) => setTagsInput(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="book-notes">Notas</Label>
+                  <Textarea
+                    id="book-notes"
+                    placeholder="Impressões, citações ou observações..."
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
+                </div>
+
+                {formError ? (
+                  <Alert tone="error" className="sm:col-span-2">
+                    {formError}
+                  </Alert>
+                ) : null}
+
+                <div className="flex justify-end gap-2 sm:col-span-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      resetCreateForm();
+                      setShowForm(false);
+                    }}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button type="submit">Adicionar livro</Button>
+                </div>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {editingBook ? (
+        <Card className="border-primary/35">
+          <CardHeader className="flex-row items-start justify-between gap-4">
+            <div>
+              <CardTitle className="font-serif">Editar livro</CardTitle>
+              <CardDescription>
+                Atualize página atual, status, metadados ou busque a capa oficial no Google Books.
+              </CardDescription>
+            </div>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label="Fechar edição"
+              onClick={() => setEditingBook(null)}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <form
+              onSubmit={handleSaveEdit}
+              className="grid gap-6 lg:grid-cols-[120px_1fr] lg:items-start"
+            >
+              <div className="flex flex-col items-center gap-2.5">
+                <BookCover
+                  title={editTitle || editingBook.title}
+                  author={editAuthor || editingBook.details.author}
+                  coverUrl={editCoverUrl || null}
+                  size="lg"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="soft"
+                  disabled={coverLookupLoading}
+                  onClick={() => void handleFindCoverForEditingBook()}
+                  className="w-full text-xs"
                 >
-                  <option value="planned">Planejado</option>
-                  <option value="in_progress">Lendo</option>
-                  <option value="completed">Concluído</option>
-                  <option value="paused">Pausado</option>
-                  <option value="dropped">Abandonado</option>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="book-format">Formato</Label>
-                <Select
-                  id="book-format"
-                  value={format}
-                  onChange={(e) => setFormat(e.target.value as BookFormat)}
-                >
-                  <option value="physical">Físico</option>
-                  <option value="ebook">E-book</option>
-                  <option value="audiobook">Audiobook</option>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="book-notes">Notas</Label>
-                <Textarea
-                  id="book-notes"
-                  placeholder="Impressões, citações ou observações..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                />
-              </div>
-
-              {formError ? (
-                <Alert tone="error" className="sm:col-span-2">
-                  {formError}
-                </Alert>
-              ) : null}
-
-              <div className="flex justify-end gap-2 sm:col-span-2">
-                <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
-                  Cancelar
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  {coverLookupLoading ? 'Buscando...' : 'Buscar capa'}
                 </Button>
-                <Button type="submit">Adicionar livro</Button>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                {coverLookupError ? (
+                  <Alert tone="error" className="sm:col-span-2">
+                    {coverLookupError}
+                  </Alert>
+                ) : null}
+
+                {coverLookupResults.length > 0 ? (
+                  <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/60 p-3 sm:col-span-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-foreground">
+                        Escolha uma capa do Google Books
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCoverLookupResults([])}
+                        className="text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        Fechar
+                      </button>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {coverLookupResults.map((candidate) => (
+                        <button
+                          key={candidate.id}
+                          type="button"
+                          onClick={() => {
+                            if (candidate.coverUrl) setEditCoverUrl(candidate.coverUrl);
+                            if (!editIsbn && candidate.isbn) setEditIsbn(candidate.isbn);
+                            if (!editPublisher && candidate.publisher) {
+                              setEditPublisher(candidate.publisher);
+                            }
+                            setCoverLookupResults([]);
+                          }}
+                          className="flex items-center gap-2.5 rounded-lg border border-border bg-card p-2 text-left transition-colors hover:border-primary/50"
+                        >
+                          <BookCover
+                            title={candidate.title}
+                            author={candidate.author}
+                            coverUrl={candidate.coverUrl}
+                            size="xs"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="line-clamp-2 text-xs font-medium text-foreground">
+                              {candidate.title}
+                            </p>
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              {candidate.publisher ?? candidate.author}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-title">Título</Label>
+                  <Input
+                    id="edit-title"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-author">Autor</Label>
+                  <Input
+                    id="edit-author"
+                    value={editAuthor}
+                    onChange={(e) => setEditAuthor(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-current-page">Página atual</Label>
+                  <Input
+                    id="edit-current-page"
+                    type="number"
+                    min={0}
+                    value={editCurrentPage}
+                    onChange={(e) => setEditCurrentPage(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-total-pages">Total de páginas</Label>
+                  <Input
+                    id="edit-total-pages"
+                    type="number"
+                    min={1}
+                    value={editTotalPages}
+                    onChange={(e) => setEditTotalPages(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-status">Status</Label>
+                  <Select
+                    id="edit-status"
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as MediaStatus)}
+                  >
+                    <option value="planned">Planejado</option>
+                    <option value="in_progress">Lendo</option>
+                    <option value="completed">Concluído</option>
+                    <option value="paused">Pausado</option>
+                    <option value="dropped">Abandonado</option>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-format">Formato</Label>
+                  <Select
+                    id="edit-format"
+                    value={editFormat}
+                    onChange={(e) => setEditFormat(e.target.value as BookFormat)}
+                  >
+                    <option value="physical">Físico</option>
+                    <option value="ebook">E-book</option>
+                    <option value="audiobook">Audiobook</option>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-publisher">Editora</Label>
+                  <Input
+                    id="edit-publisher"
+                    value={editPublisher}
+                    onChange={(e) => setEditPublisher(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-isbn">ISBN</Label>
+                  <Input
+                    id="edit-isbn"
+                    value={editIsbn}
+                    onChange={(e) => setEditIsbn(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="edit-cover-url">URL da capa</Label>
+                  <Input
+                    id="edit-cover-url"
+                    type="url"
+                    value={editCoverUrl}
+                    onChange={(e) => setEditCoverUrl(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="edit-tags">Tags</Label>
+                  <Input
+                    id="edit-tags"
+                    value={editTagsInput}
+                    onChange={(e) => setEditTagsInput(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="edit-notes">Notas</Label>
+                  <Textarea
+                    id="edit-notes"
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                  />
+                </div>
+
+                {editError ? (
+                  <Alert tone="error" className="sm:col-span-2">
+                    {editError}
+                  </Alert>
+                ) : null}
+
+                <div className="flex justify-end gap-2 sm:col-span-2">
+                  <Button type="button" variant="outline" onClick={() => setEditingBook(null)}>
+                    Cancelar
+                  </Button>
+                  <Button type="submit">Salvar alterações</Button>
+                </div>
               </div>
             </form>
           </CardContent>
@@ -345,7 +855,7 @@ export default function BooksPage() {
         <div className="relative w-full sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Buscar por título ou autor"
+            placeholder="Filtrar por título, autor ou tag"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9"
@@ -386,7 +896,7 @@ export default function BooksPage() {
             <EmptyState
               icon={Library}
               title="Sua estante está vazia"
-              description="Adicione o livro que você está lendo ou busque metadados pelo Open Library."
+              description="Adicione o livro que você está lendo ou busque metadados e capas pelo Google Books."
               className="md:col-span-2"
               action={
                 !showForm ? (
@@ -399,7 +909,7 @@ export default function BooksPage() {
             />
           ) : (
             <EmptyState
-              icon={Library}
+              icon={BookOpen}
               title="Nenhum livro combina com os filtros"
               description="Tente outro termo de busca ou visualize todos os status da estante."
               className="md:col-span-2"
@@ -429,32 +939,43 @@ export default function BooksPage() {
               <Card key={book.id} interactive className="flex flex-col justify-between">
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-start gap-3.5">
-                      <div
-                        className={cn(
-                          'flex h-[88px] w-[60px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-secondary text-primary',
-                          !book.coverUrl && 'border-l-[3px] border-l-primary/50',
-                        )}
-                      >
-                        {book.coverUrl ? (
-                          <img
-                            src={book.coverUrl}
-                            alt={`Capa de ${book.title}`}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <BookOpen className="h-5 w-5" />
-                        )}
-                      </div>
+                    <div className="flex min-w-0 items-start gap-4">
+                      <BookCover
+                        title={book.title}
+                        author={book.details.author}
+                        coverUrl={book.coverUrl}
+                        size="md"
+                      />
 
                       <div className="min-w-0 space-y-1.5">
-                        <CardTitle className="line-clamp-2">{book.title}</CardTitle>
+                        <CardTitle className="font-serif line-clamp-2">{book.title}</CardTitle>
                         <CardDescription className="truncate">
                           {book.details.author}
                         </CardDescription>
-                        <Badge variant="outline" className="text-[11px]">
-                          {FORMAT_LABELS[book.details.format]}
-                        </Badge>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <Badge variant="outline" className="text-[11px]">
+                            {FORMAT_LABELS[book.details.format]}
+                          </Badge>
+                          {book.details.publisher ? (
+                            <span className="truncate text-[11px] text-muted-foreground max-w-[160px]">
+                              {book.details.publisher}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {book.tags.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {book.tags.slice(0, 3).map((tag) => (
+                              <span
+                                key={tag}
+                                className="rounded-md bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
                     </div>
 
@@ -528,7 +1049,7 @@ export default function BooksPage() {
                               });
                             }}
                           >
-                            +10 páginas
+                            +10 pág.
                           </Button>
                           <Button
                             size="sm"
@@ -545,6 +1066,16 @@ export default function BooksPage() {
                           </Button>
                         </>
                       ) : null}
+
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-9 w-9 text-muted-foreground hover:text-foreground"
+                        aria-label={`Editar ${book.title}`}
+                        onClick={() => startEditing(book)}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
 
                       <Button
                         size="icon"

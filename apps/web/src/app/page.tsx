@@ -2,6 +2,7 @@
 
 import {
   BIBLE_BOOKS,
+  BIBLE_TRANSLATION,
   calculateBibleProgress,
   calculateBookProgress,
   calculateReadingStreak,
@@ -11,6 +12,7 @@ import {
 import { BookOpen, Film, Flame, Library, Music, Tv } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo } from 'react';
+import { BookCover } from '@/components/book-cover';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -123,11 +125,16 @@ export default function DashboardPage() {
           <div className="space-y-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">
-                  {activePlan ? `Plano ativo: ${activePlan.name}` : 'Sem plano bíblico ativo'}
-                </p>
-                <h2 className="text-lg font-semibold tracking-[-0.01em] text-foreground">
-                  Leitura bíblica
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {activePlan ? `Plano ativo: ${activePlan.name}` : 'Sem plano bíblico ativo'}
+                  </p>
+                  <Badge variant="outline" className="px-2 py-0 text-[10px]">
+                    {BIBLE_TRANSLATION.code}
+                  </Badge>
+                </div>
+                <h2 className="font-serif text-lg font-semibold tracking-[-0.01em] text-foreground">
+                  Leitura bíblica ({BIBLE_TRANSLATION.name})
                 </h2>
               </div>
               <Link
@@ -155,7 +162,7 @@ export default function DashboardPage() {
             <div className="space-y-2">
               <div
                 className="flex items-center gap-3"
-                aria-label="Panorama dos 66 livros da Bíblia"
+                aria-label="Panorama dos 66 livros da Bíblia ARC"
               >
                 <div className="flex flex-[39] items-center gap-[2px]">
                   {oldTestamentBooks.map((book) => {
@@ -163,10 +170,15 @@ export default function DashboardPage() {
                     const stateColor =
                       read >= book.chapters ? 'bg-primary' : read > 0 ? 'bg-info' : 'bg-muted';
                     return (
-                      <span
+                      <Link
                         key={book.code}
-                        title={`${book.namePt}: ${read}/${book.chapters} capítulos`}
-                        className={cn('h-7 flex-1 rounded-[2px] transition-colors', stateColor)}
+                        href={`/bible?book=${book.code}`}
+                        title={`${book.namePt} (${book.abbrPt}): ${read}/${book.chapters} capítulos`}
+                        aria-label={`${book.namePt}: ${read} de ${book.chapters} capítulos`}
+                        className={cn(
+                          'h-7 flex-1 rounded-[2px] transition-opacity hover:opacity-80',
+                          stateColor,
+                        )}
                       />
                     );
                   })}
@@ -177,10 +189,15 @@ export default function DashboardPage() {
                     const stateColor =
                       read >= book.chapters ? 'bg-primary' : read > 0 ? 'bg-info' : 'bg-muted';
                     return (
-                      <span
+                      <Link
                         key={book.code}
-                        title={`${book.namePt}: ${read}/${book.chapters} capítulos`}
-                        className={cn('h-7 flex-1 rounded-[2px] transition-colors', stateColor)}
+                        href={`/bible?book=${book.code}`}
+                        title={`${book.namePt} (${book.abbrPt}): ${read}/${book.chapters} capítulos`}
+                        aria-label={`${book.namePt}: ${read} de ${book.chapters} capítulos`}
+                        className={cn(
+                          'h-7 flex-1 rounded-[2px] transition-opacity hover:opacity-80',
+                          stateColor,
+                        )}
                       />
                     );
                   })}
@@ -332,31 +349,22 @@ export default function DashboardPage() {
                   book.details.totalPages,
                 );
                 return (
-                  <div
+                  <Link
                     key={book.id}
-                    className="flex items-start gap-4 rounded-xl border border-border/80 bg-surface-subtle/50 p-3.5 transition-colors hover:border-primary/35"
+                    href="/books"
+                    className="flex items-start gap-4 rounded-xl border border-border/80 bg-surface-subtle/50 p-3.5 transition-colors hover:border-primary/40"
                   >
-                    <div
-                      className={cn(
-                        'flex h-16 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-secondary text-primary',
-                        !book.coverUrl && 'border-l-[3px] border-l-primary/50',
-                      )}
-                    >
-                      {book.coverUrl ? (
-                        <img
-                          src={book.coverUrl}
-                          alt={`Capa de ${book.title}`}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <BookOpen className="h-4 w-4" />
-                      )}
-                    </div>
+                    <BookCover
+                      title={book.title}
+                      author={book.details.author}
+                      coverUrl={book.coverUrl}
+                      size="xs"
+                    />
 
                     <div className="min-w-0 flex-1 space-y-2">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-foreground">
+                          <p className="font-serif truncate text-sm font-semibold text-foreground">
                             {book.title}
                           </p>
                           <p className="truncate text-xs text-muted-foreground">
@@ -377,7 +385,7 @@ export default function DashboardPage() {
                         <span>Faltam {progress.remainingPages} páginas</span>
                       </div>
                     </div>
-                  </div>
+                  </Link>
                 );
               })
             )}

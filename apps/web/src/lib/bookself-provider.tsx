@@ -3,15 +3,18 @@
 import type { components } from '@bookself/api-client';
 import {
   BIBLE_BOOKS,
+  type BookFormat,
   type CreateBiblePlanInput,
   type CreateBookInput,
   type CreateMediaItemInput,
+  type GoogleBookSuggestion,
   type MediaStatus,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { createWebApiClient } from '@/lib/api';
 import { useAuth } from '@/lib/auth-provider';
+import { searchGoogleBooks } from '@/lib/google-books';
 
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
@@ -39,7 +42,8 @@ function createInitialState(): PersistedState {
     plans: [
       {
         id: 'local-plan-1',
-        name: 'Leitura Anual',
+        name: 'Leitura Anual ARC',
+        translation: 'ARC',
         planType: 'sequential',
         status: 'active',
         completedCount: 12,
@@ -170,13 +174,25 @@ interface BookselfContextValue {
   updateBook: (
     bookId: string,
     patch: {
+      title?: string;
+      author?: string;
+      coverUrl?: string | null;
+      totalPages?: number;
       currentPage?: number;
       status?: MediaStatus;
+      format?: BookFormat;
+      isbn?: string | null;
+      publisher?: string | null;
       rating?: number | null;
+      tags?: string[];
       notes?: string;
     },
   ) => Promise<void>;
   deleteBook: (bookId: string) => Promise<void>;
+  searchExternalBooks: (
+    query: string,
+    options?: { limit?: number; signal?: AbortSignal },
+  ) => Promise<GoogleBookSuggestion[]>;
   addMediaItem: (input: CreateMediaItemInput) => Promise<void>;
   updateMediaItem: (
     itemId: string,
@@ -218,7 +234,10 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         const parsed = JSON.parse(raw) as Partial<PersistedState>;
         if (Array.isArray(parsed.plans) && Array.isArray(parsed.books)) {
           setState((prev) => ({
-            plans: parsed.plans ?? prev.plans,
+            plans: (parsed.plans ?? prev.plans).map((plan) => ({
+              ...plan,
+              translation: plan.translation ?? 'ARC',
+            })),
             activePlanId: parsed.activePlanId ?? parsed.plans?.[0]?.id ?? '',
             activityDays: parsed.activityDays ?? {},
             books: parsed.books ?? prev.books,
@@ -329,6 +348,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       const newPlan: BiblePlan = {
         id: `local-plan-${Date.now()}`,
         name: input.name,
+        translation: 'ARC',
         planType: input.planType,
         status: 'active',
         completedCount: 0,
@@ -503,9 +523,17 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
     async (
       bookId: string,
       patch: {
+        title?: string;
+        author?: string;
+        coverUrl?: string | null;
+        totalPages?: number;
         currentPage?: number;
         status?: MediaStatus;
+        format?: BookFormat;
+        isbn?: string | null;
+        publisher?: string | null;
         rating?: number | null;
+        tags?: string[];
         notes?: string;
       },
     ) => {
@@ -528,20 +556,29 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         ...prev,
         books: prev.books.map((book) => {
           if (book.id !== bookId) return book;
+          const nextTotalPages = patch.totalPages ?? book.details.totalPages;
           const nextPage =
             patch.currentPage !== undefined
-              ? Math.max(0, Math.min(book.details.totalPages, patch.currentPage))
-              : book.details.currentPage;
+              ? Math.max(0, Math.min(nextTotalPages, patch.currentPage))
+              : Math.min(nextTotalPages, book.details.currentPage);
           const nextStatus = patch.status ?? book.status;
 
           return {
             ...book,
+            title: patch.title ?? book.title,
+            coverUrl: patch.coverUrl !== undefined ? patch.coverUrl : book.coverUrl,
             status: nextStatus,
             rating: patch.rating !== undefined ? patch.rating : book.rating,
+            tags: patch.tags !== undefined ? patch.tags : book.tags,
             notes: patch.notes !== undefined ? patch.notes : book.notes,
             details: {
               ...book.details,
+              author: patch.author ?? book.details.author,
+              isbn: patch.isbn !== undefined ? patch.isbn : book.details.isbn,
+              publisher: patch.publisher !== undefined ? patch.publisher : book.details.publisher,
+              totalPages: nextTotalPages,
               currentPage: nextPage,
+              format: patch.format ?? book.details.format,
             },
             startedAt:
               (nextStatus === 'in_progress' || nextStatus === 'completed') && !book.startedAt
@@ -553,6 +590,17 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         }),
       }));
     },
+    [apiOnline, client],
+  );
+
+  const searchExternalBooks = useCallback(
+    (query: string, options?: { limit?: number; signal?: AbortSignal }) =>
+      searchGoogleBooks(query, {
+        client,
+        apiOnline,
+        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+        ...(options?.signal ? { signal: options.signal } : {}),
+      }),
     [apiOnline, client],
   );
 
@@ -694,6 +742,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       addBook,
       updateBook,
       deleteBook,
+      searchExternalBooks,
       addMediaItem,
       updateMediaItem,
       deleteMediaItem,
@@ -707,6 +756,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       deleteBook,
       deleteMediaItem,
       deletePlan,
+      searchExternalBooks,
       selectPlan,
       state.activityDays,
       state.books,
