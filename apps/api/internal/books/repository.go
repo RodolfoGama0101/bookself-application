@@ -62,11 +62,11 @@ type UpdateInput struct {
 }
 
 type Summary struct {
-	Total          int `json:"total"`
-	Planned        int `json:"planned"`
-	InProgress     int `json:"inProgress"`
-	Completed      int `json:"completed"`
-	PagesReadTotal int `json:"pagesReadTotal"`
+	Total          int `json:"total" firestore:"total"`
+	Planned        int `json:"planned" firestore:"planned"`
+	InProgress     int `json:"inProgress" firestore:"inProgress"`
+	Completed      int `json:"completed" firestore:"completed"`
+	PagesReadTotal int `json:"pagesReadTotal" firestore:"pagesReadTotal"`
 }
 
 type Repository interface {

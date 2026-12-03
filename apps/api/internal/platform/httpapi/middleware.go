@@ -42,6 +42,21 @@ func (v DevTokenVerifier) VerifyIDToken(_ context.Context, rawToken string) (str
 	return uid, nil
 }
 
+type HybridTokenVerifier struct {
+	Primary TokenVerifier
+	Dev     DevTokenVerifier
+}
+
+func (v HybridTokenVerifier) VerifyIDToken(ctx context.Context, rawToken string) (string, error) {
+	if v.Dev.AllowDevTokens && strings.HasPrefix(rawToken, "dev:") {
+		return v.Dev.VerifyIDToken(ctx, rawToken)
+	}
+	if v.Primary == nil {
+		return "", ErrInvalidToken
+	}
+	return v.Primary.VerifyIDToken(ctx, rawToken)
+}
+
 func WithUserID(ctx context.Context, uid string) context.Context {
 	return context.WithValue(ctx, userIDContextKey, uid)
 }

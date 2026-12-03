@@ -15,6 +15,7 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/collections"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/config"
+	fbplatform "github.com/rodolfo/bookself-aplication/apps/api/internal/platform/firebase"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/store"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/users"
@@ -33,43 +34,100 @@ type persistedState struct {
 }
 
 func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
-	verifier := httpapi.DevTokenVerifier{
-		AllowDevTokens: cfg.AppEnv != "production" && cfg.AuthMode != "firebase",
+	handler, _, err := buildApp(context.Background(), logger, cfg)
+	if err != nil {
+		logger.Error("failed to initialize app router", "error", err)
+		os.Exit(1)
+	}
+	return handler
+}
+
+func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http.Handler, func(), error) {
+	needsFirebase := cfg.StorageBackend == "firestore" || cfg.AuthMode == "firebase" || cfg.AuthMode == "hybrid"
+
+	var fbClients *fbplatform.Clients
+	cleanup := func() {}
+	if needsFirebase {
+		clients, err := fbplatform.NewClients(ctx, cfg.GCPProjectID)
+		if err != nil {
+			return nil, cleanup, err
+		}
+		fbClients = clients
+		cleanup = func() {
+			if closeErr := fbClients.Close(); closeErr != nil {
+				logger.Error("failed to close firestore client", "error", closeErr)
+			}
+		}
 	}
 
-	bibleRepo := bible.NewMemoryRepository()
-	booksRepo := books.NewMemoryRepository()
-	collectionsRepo := collections.NewMemoryRepository()
-	catalogRepo := catalog.NewMemoryRepository()
+	allowDev := cfg.AppEnv != "production"
+	devVerifier := httpapi.DevTokenVerifier{AllowDevTokens: allowDev}
 
-	if cfg.StorageBackend == "file" && cfg.DataFile != "" {
-		fileStore := store.NewFileStore[persistedState](cfg.DataFile)
-		if loaded, found, err := fileStore.Load(); err != nil {
-			logger.Warn("failed to load persisted state file", "path", cfg.DataFile, "error", err)
-		} else if found {
-			bibleRepo.Import(loaded.Bible)
-			booksRepo.Import(loaded.Books)
-			collectionsRepo.Import(loaded.Collections)
-			catalogRepo.Import(loaded.Catalog)
-			logger.Info("loaded local snapshot", "path", cfg.DataFile)
+	var verifier httpapi.TokenVerifier
+	switch cfg.AuthMode {
+	case "firebase":
+		verifier = fbplatform.TokenVerifier{Auth: fbClients.Auth}
+	case "hybrid":
+		verifier = httpapi.HybridTokenVerifier{
+			Primary: fbplatform.TokenVerifier{Auth: fbClients.Auth},
+			Dev:     devVerifier,
+		}
+	default:
+		verifier = devVerifier
+	}
+
+	var (
+		bibleRepo       bible.Repository
+		booksRepo       books.Repository
+		collectionsRepo collections.Repository
+		catalogRepo     catalog.Repository
+	)
+
+	if cfg.StorageBackend == "firestore" {
+		bibleRepo = bible.NewFirestoreRepository(fbClients.Firestore)
+		booksRepo = books.NewFirestoreRepository(fbClients.Firestore)
+		collectionsRepo = collections.NewFirestoreRepository(fbClients.Firestore)
+		catalogRepo = catalog.NewFirestoreRepository(fbClients.Firestore)
+	} else {
+		memBible := bible.NewMemoryRepository()
+		memBooks := books.NewMemoryRepository()
+		memCollections := collections.NewMemoryRepository()
+		memCatalog := catalog.NewMemoryRepository()
+
+		if cfg.StorageBackend == "file" && cfg.DataFile != "" {
+			fileStore := store.NewFileStore[persistedState](cfg.DataFile)
+			if loaded, found, err := fileStore.Load(); err != nil {
+				logger.Warn("failed to load persisted state file", "path", cfg.DataFile, "error", err)
+			} else if found {
+				memBible.Import(loaded.Bible)
+				memBooks.Import(loaded.Books)
+				memCollections.Import(loaded.Collections)
+				memCatalog.Import(loaded.Catalog)
+				logger.Info("loaded local snapshot", "path", cfg.DataFile)
+			}
+
+			persist := func() {
+				snap := persistedState{
+					Bible:       memBible.Export(),
+					Books:       memBooks.Export(),
+					Collections: memCollections.Export(),
+					Catalog:     memCatalog.Export(),
+				}
+				if err := fileStore.Save(snap); err != nil {
+					logger.Error("failed to persist local snapshot", "path", cfg.DataFile, "error", err)
+				}
+			}
+
+			memBible.SetOnChange(persist)
+			memBooks.SetOnChange(persist)
+			memCollections.SetOnChange(persist)
+			memCatalog.SetOnChange(persist)
 		}
 
-		persist := func() {
-			snap := persistedState{
-				Bible:       bibleRepo.Export(),
-				Books:       booksRepo.Export(),
-				Collections: collectionsRepo.Export(),
-				Catalog:     catalogRepo.Export(),
-			}
-			if err := fileStore.Save(snap); err != nil {
-				logger.Error("failed to persist local snapshot", "path", cfg.DataFile, "error", err)
-			}
-		}
-
-		bibleRepo.SetOnChange(persist)
-		booksRepo.SetOnChange(persist)
-		collectionsRepo.SetOnChange(persist)
-		catalogRepo.SetOnChange(persist)
+		bibleRepo = memBible
+		booksRepo = memBooks
+		collectionsRepo = memCollections
+		catalogRepo = memCatalog
 	}
 
 	bibleHandler := bible.NewHandler(bibleRepo)
@@ -109,7 +167,7 @@ func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
 	handler = httpapi.CORS(cfg.CORSAllowedOrigins)(handler)
 	handler = httpapi.Logging(logger)(handler)
 	handler = httpapi.Recover(logger)(handler)
-	return handler
+	return handler, cleanup, nil
 }
 
 func handleHealth(logger *slog.Logger) http.HandlerFunc {
@@ -146,17 +204,24 @@ func main() {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	handler, cleanup, err := buildApp(ctx, logger, cfg)
+	if err != nil {
+		logger.Error("failed to initialize application", "error", err)
+		os.Exit(1)
+	}
+	defer cleanup()
+
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           newRouter(logger, cfg),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	go func() {
 		logger.Info(

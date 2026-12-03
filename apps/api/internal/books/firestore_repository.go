@@ -1,0 +1,430 @@
+package books
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"cloud.google.com/go/firestore"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
+	"google.golang.org/api/iterator"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+type FirestoreRepository struct {
+	client *firestore.Client
+}
+
+func NewFirestoreRepository(client *firestore.Client) *FirestoreRepository {
+	return &FirestoreRepository{client: client}
+}
+
+type fsBookDetails struct {
+	Author      string `firestore:"author"`
+	ISBN        string `firestore:"isbn,omitempty"`
+	Publisher   string `firestore:"publisher,omitempty"`
+	TotalPages  int    `firestore:"totalPages"`
+	CurrentPage int    `firestore:"currentPage"`
+	Format      string `firestore:"format"`
+}
+
+type fsBookDoc struct {
+	Type          string        `firestore:"type"`
+	Title         string        `firestore:"title"`
+	TitleLower    string        `firestore:"titleLower"`
+	CoverURL      *string       `firestore:"coverUrl"`
+	Status        string        `firestore:"status"`
+	Rating        *int          `firestore:"rating"`
+	Tags          []string      `firestore:"tags"`
+	CollectionIDs []string      `firestore:"collectionIds"`
+	Notes         string        `firestore:"notes"`
+	Details       fsBookDetails `firestore:"details"`
+	StartedAt     *time.Time    `firestore:"startedAt"`
+	FinishedAt    *time.Time    `firestore:"finishedAt"`
+	CreatedAt     time.Time     `firestore:"createdAt"`
+	UpdatedAt     time.Time     `firestore:"updatedAt"`
+}
+
+func (r *FirestoreRepository) mediaCollection(uid string) *firestore.CollectionRef {
+	return r.client.Collection("users").Doc(uid).Collection("mediaItems")
+}
+
+func (r *FirestoreRepository) summaryDoc(uid string) *firestore.DocumentRef {
+	return r.client.Collection("users").Doc(uid).Collection("stats").Doc("summary")
+}
+
+func docToBook(id string, d fsBookDoc) catalog.BookItem {
+	var isbnPtr *string
+	if d.Details.ISBN != "" {
+		isbn := d.Details.ISBN
+		isbnPtr = &isbn
+	}
+	var pubPtr *string
+	if d.Details.Publisher != "" {
+		pub := d.Details.Publisher
+		pubPtr = &pub
+	}
+	tags := d.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	colIDs := d.CollectionIDs
+	if colIDs == nil {
+		colIDs = []string{}
+	}
+
+	return catalog.BookItem{
+		ID:            id,
+		Type:          catalog.MediaTypeBook,
+		Title:         d.Title,
+		CoverURL:      d.CoverURL,
+		Status:        catalog.MediaStatus(d.Status),
+		Rating:        d.Rating,
+		Tags:          tags,
+		CollectionIDs: colIDs,
+		Notes:         d.Notes,
+		Details: catalog.BookDetails{
+			Author:      d.Details.Author,
+			ISBN:        isbnPtr,
+			Publisher:   pubPtr,
+			TotalPages:  d.Details.TotalPages,
+			CurrentPage: d.Details.CurrentPage,
+			Format:      catalog.BookFormat(d.Details.Format),
+		},
+		StartedAt:  d.StartedAt,
+		FinishedAt: d.FinishedAt,
+		CreatedAt:  d.CreatedAt,
+		UpdatedAt:  d.UpdatedAt,
+	}
+}
+
+func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListParams) (ListResult, error) {
+	limit := params.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	q := r.mediaCollection(uid).Where("type", "==", string(catalog.MediaTypeBook))
+	if params.Status != nil {
+		q = q.Where("status", "==", string(*params.Status))
+	}
+	q = q.OrderBy("updatedAt", firestore.Desc)
+
+	if params.Cursor != "" {
+		cursorSnap, err := r.mediaCollection(uid).Doc(params.Cursor).Get(ctx)
+		if err == nil {
+			q = q.StartAfter(cursorSnap)
+		}
+	}
+
+	qLower := strings.ToLower(strings.TrimSpace(params.Query))
+	tagFilter := strings.TrimSpace(params.Tag)
+
+	iter := q.Documents(ctx)
+	defer iter.Stop()
+
+	items := make([]catalog.BookItem, 0, limit)
+	var nextCursor *string
+
+	for {
+		doc, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return ListResult{}, fmt.Errorf("iterate books in firestore: %w", err)
+		}
+
+		var d fsBookDoc
+		if err := doc.DataTo(&d); err != nil {
+			return ListResult{}, fmt.Errorf("decode book %s: %w", doc.Ref.ID, err)
+		}
+
+		book := docToBook(doc.Ref.ID, d)
+		if qLower != "" {
+			matchesTitle := strings.Contains(strings.ToLower(book.Title), qLower)
+			matchesAuthor := strings.Contains(strings.ToLower(book.Details.Author), qLower)
+			if !matchesTitle && !matchesAuthor {
+				continue
+			}
+		}
+		if tagFilter != "" && !slices.Contains(book.Tags, tagFilter) {
+			continue
+		}
+
+		if len(items) < limit {
+			items = append(items, book)
+		} else {
+			lastID := items[len(items)-1].ID
+			nextCursor = &lastID
+			break
+		}
+	}
+
+	return ListResult{
+		Items:      items,
+		NextCursor: nextCursor,
+	}, nil
+}
+
+func (r *FirestoreRepository) GetByID(ctx context.Context, uid, bookID string) (catalog.BookItem, error) {
+	snap, err := r.mediaCollection(uid).Doc(bookID).Get(ctx)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return catalog.BookItem{}, ErrBookNotFound
+		}
+		return catalog.BookItem{}, fmt.Errorf("get book %s: %w", bookID, err)
+	}
+
+	var d fsBookDoc
+	if err := snap.DataTo(&d); err != nil {
+		return catalog.BookItem{}, fmt.Errorf("decode book %s: %w", bookID, err)
+	}
+	if d.Type != string(catalog.MediaTypeBook) {
+		return catalog.BookItem{}, ErrBookNotFound
+	}
+	return docToBook(snap.Ref.ID, d), nil
+}
+
+func (r *FirestoreRepository) Create(ctx context.Context, uid string, input CreateInput) (catalog.BookItem, error) {
+	if input.CurrentPage > input.TotalPages {
+		return catalog.BookItem{}, ErrInvalidProgress
+	}
+
+	now := time.Now().UTC()
+	docRef := r.mediaCollection(uid).NewDoc()
+
+	tags := slices.Clone(input.Tags)
+	if tags == nil {
+		tags = []string{}
+	}
+
+	var startedAt *time.Time
+	var finishedAt *time.Time
+	if input.Status == catalog.StatusInProgress || input.Status == catalog.StatusCompleted {
+		startedAt = &now
+	}
+	if input.Status == catalog.StatusCompleted {
+		finishedAt = &now
+	}
+
+	isbn := ""
+	if input.ISBN != nil {
+		isbn = *input.ISBN
+	}
+	pub := ""
+	if input.Publisher != nil {
+		pub = *input.Publisher
+	}
+
+	d := fsBookDoc{
+		Type:          string(catalog.MediaTypeBook),
+		Title:         input.Title,
+		TitleLower:    strings.ToLower(input.Title),
+		CoverURL:      input.CoverURL,
+		Status:        string(input.Status),
+		Rating:        nil,
+		Tags:          tags,
+		CollectionIDs: []string{},
+		Notes:         input.Notes,
+		Details: fsBookDetails{
+			Author:      input.Author,
+			ISBN:        isbn,
+			Publisher:   pub,
+			TotalPages:  input.TotalPages,
+			CurrentPage: input.CurrentPage,
+			Format:      string(input.Format),
+		},
+		StartedAt:  startedAt,
+		FinishedAt: finishedAt,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+
+	if _, err := docRef.Set(ctx, d); err != nil {
+		return catalog.BookItem{}, fmt.Errorf("create book in firestore: %w", err)
+	}
+
+	if err := r.syncSummary(ctx, uid); err != nil {
+		return catalog.BookItem{}, err
+	}
+
+	return docToBook(docRef.ID, d), nil
+}
+
+func (r *FirestoreRepository) Update(ctx context.Context, uid, bookID string, input UpdateInput) (catalog.BookItem, error) {
+	docRef := r.mediaCollection(uid).Doc(bookID)
+	snap, err := docRef.Get(ctx)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return catalog.BookItem{}, ErrBookNotFound
+		}
+		return catalog.BookItem{}, fmt.Errorf("get book %s: %w", bookID, err)
+	}
+
+	var d fsBookDoc
+	if err := snap.DataTo(&d); err != nil {
+		return catalog.BookItem{}, fmt.Errorf("decode book %s: %w", bookID, err)
+	}
+	if d.Type != string(catalog.MediaTypeBook) {
+		return catalog.BookItem{}, ErrBookNotFound
+	}
+
+	if input.Title != nil {
+		d.Title = *input.Title
+		d.TitleLower = strings.ToLower(*input.Title)
+	}
+	if input.Author != nil {
+		d.Details.Author = *input.Author
+	}
+	if input.CoverURL != nil {
+		d.CoverURL = *input.CoverURL
+	}
+	if input.TotalPages != nil {
+		d.Details.TotalPages = *input.TotalPages
+	}
+	if input.CurrentPage != nil {
+		d.Details.CurrentPage = *input.CurrentPage
+	}
+	if d.Details.CurrentPage > d.Details.TotalPages {
+		return catalog.BookItem{}, ErrInvalidProgress
+	}
+	if input.Format != nil {
+		d.Details.Format = string(*input.Format)
+	}
+	if input.ISBN != nil {
+		if *input.ISBN != nil {
+			d.Details.ISBN = **input.ISBN
+		} else {
+			d.Details.ISBN = ""
+		}
+	}
+	if input.Publisher != nil {
+		if *input.Publisher != nil {
+			d.Details.Publisher = **input.Publisher
+		} else {
+			d.Details.Publisher = ""
+		}
+	}
+	if input.Rating != nil {
+		d.Rating = *input.Rating
+	}
+	if input.Tags != nil {
+		d.Tags = slices.Clone(*input.Tags)
+	}
+	if input.Notes != nil {
+		d.Notes = *input.Notes
+	}
+
+	now := time.Now().UTC()
+	if input.Status != nil {
+		d.Status = string(*input.Status)
+		if (*input.Status == catalog.StatusInProgress || *input.Status == catalog.StatusCompleted) && d.StartedAt == nil {
+			d.StartedAt = &now
+		}
+		if *input.Status == catalog.StatusCompleted {
+			d.FinishedAt = &now
+		} else {
+			d.FinishedAt = nil
+		}
+	}
+	d.UpdatedAt = now
+
+	if _, err := docRef.Set(ctx, d); err != nil {
+		return catalog.BookItem{}, fmt.Errorf("update book %s: %w", bookID, err)
+	}
+
+	if err := r.syncSummary(ctx, uid); err != nil {
+		return catalog.BookItem{}, err
+	}
+
+	return docToBook(bookID, d), nil
+}
+
+func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) error {
+	docRef := r.mediaCollection(uid).Doc(bookID)
+	snap, err := docRef.Get(ctx)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return ErrBookNotFound
+		}
+		return fmt.Errorf("check book %s: %w", bookID, err)
+	}
+
+	var d fsBookDoc
+	if err := snap.DataTo(&d); err != nil {
+		return fmt.Errorf("decode book %s: %w", bookID, err)
+	}
+	if d.Type != string(catalog.MediaTypeBook) {
+		return ErrBookNotFound
+	}
+
+	if _, err := docRef.Delete(ctx); err != nil {
+		return fmt.Errorf("delete book %s: %w", bookID, err)
+	}
+
+	return r.syncSummary(ctx, uid)
+}
+
+func (r *FirestoreRepository) syncSummary(ctx context.Context, uid string) error {
+	iter := r.mediaCollection(uid).Where("type", "==", string(catalog.MediaTypeBook)).Documents(ctx)
+	defer iter.Stop()
+
+	var s Summary
+	for {
+		doc, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("recount books summary: %w", err)
+		}
+		var d fsBookDoc
+		if err := doc.DataTo(&d); err != nil {
+			return fmt.Errorf("decode book %s for summary: %w", doc.Ref.ID, err)
+		}
+		s.Total++
+		s.PagesReadTotal += d.Details.CurrentPage
+		switch catalog.MediaStatus(d.Status) {
+		case catalog.StatusPlanned:
+			s.Planned++
+		case catalog.StatusInProgress:
+			s.InProgress++
+		case catalog.StatusCompleted:
+			s.Completed++
+		}
+	}
+
+	_, err := r.summaryDoc(uid).Set(ctx, map[string]any{
+		"books":     s,
+		"updatedAt": time.Now().UTC(),
+	}, firestore.MergeAll)
+	if err != nil {
+		return fmt.Errorf("sync books summary: %w", err)
+	}
+	return nil
+}
+
+func (r *FirestoreRepository) Summary(ctx context.Context, uid string) (Summary, error) {
+	var summary Summary
+
+	snap, err := r.summaryDoc(uid).Get(ctx)
+	if err == nil {
+		var raw struct {
+			Books *Summary `firestore:"books"`
+		}
+		if err := snap.DataTo(&raw); err == nil && raw.Books != nil {
+			return *raw.Books, nil
+		}
+	} else if status.Code(err) != codes.NotFound {
+		return summary, fmt.Errorf("read books summary: %w", err)
+	}
+
+	return summary, nil
+}

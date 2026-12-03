@@ -14,7 +14,7 @@ users/{uid}
 ├── collections/{collectionId}
 ├── consumptionLogs/{logId}
 ├── biblePlans/{planId}
-└── bibleActivity/{yyyy-mm}
+└── bibleActivity/{planId}_{yyyy-mm}
 ```
 
 ### `users/{uid}`
@@ -99,11 +99,12 @@ Cada plano/ciclo de leitura bíblica (ex.: _"Leitura Anual 2026"_, _"Novo Testam
   - **Por que armazenar no documento do plano?** A Bíblia possui 66 livros e 1.189 capítulos. Mesmo com todos os capítulos lidos, o mapa inteiro ocupa ~8 KB (menos de 1% do limite de 1 MiB por documento do Firestore) e permite carregar toda a tela de progresso em **1 único read**.
 - `updatedAt`: `timestamp`
 
-### `users/{uid}/bibleActivity/{yyyy-mm}`
+### `users/{uid}/bibleActivity/{planId}_{yyyy-mm}`
 
-Documento mensal de atividade bíblica para alimentar calendário/heatmap e cálculo rápido de _streak_ sem ler centenas de logs.
+Documento mensal de atividade bíblica por plano para alimentar calendário/heatmap e cálculo rápido de _streak_ sem ler centenas de logs.
 
 - `planId`: `string`
+- `month`: `string` (`YYYY-MM`)
 - `days`: `Record<string, number>` (ex.: `{ "2026-12-03": 4 }` indicando 4 capítulos lidos na data)
 - `totalChaptersInMonth`: `number`
 - `updatedAt`: `timestamp`
@@ -114,8 +115,9 @@ Documento mensal de atividade bíblica para alimentar calendário/heatmap e cál
 
 Os índices compostos iniciais ficam declarados em `infra/firebase/firestore.indexes.json`:
 
-1. `mediaItems`: `(type ASC, status ASC, updatedAt DESC)` — listagem filtrada por tipo e status.
-2. `mediaItems`: `(status ASC, updatedAt DESC)` — visão geral por status.
-3. `consumptionLogs`: `(mediaItemId ASC, createdAt DESC)` — histórico de um item específico.
+1. `mediaItems`: `(type ASC, updatedAt DESC)` — listagem por tipo de mídia (`book`, `movie`, `series`, `music`).
+2. `mediaItems`: `(type ASC, status ASC, updatedAt DESC)` — listagem filtrada por tipo e status.
+3. `mediaItems`: `(status ASC, updatedAt DESC)` — visão geral por status.
+4. `consumptionLogs`: `(mediaItemId ASC, createdAt DESC)` — histórico de um item específico.
 
 Todas as listagens usam paginação por cursor (`startAfter`) com `limit` padrão de `20` e máximo de `50`.

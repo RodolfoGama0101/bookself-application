@@ -40,11 +40,11 @@ type Plan struct {
 }
 
 type Summary struct {
-	ActivePlanID      *string `json:"activePlanId"`
-	ChaptersRead      int     `json:"chaptersRead"`
-	TotalChapters     int     `json:"totalChapters"`
-	CurrentStreakDays int     `json:"currentStreakDays"`
-	LongestStreakDays int     `json:"longestStreakDays"`
+	ActivePlanID      *string `json:"activePlanId" firestore:"activePlanId"`
+	ChaptersRead      int     `json:"chaptersRead" firestore:"chaptersRead"`
+	TotalChapters     int     `json:"totalChapters" firestore:"totalChapters"`
+	CurrentStreakDays int     `json:"currentStreakDays" firestore:"currentStreakDays"`
+	LongestStreakDays int     `json:"longestStreakDays" firestore:"longestStreakDays"`
 }
 
 type ActivityResponse struct {
