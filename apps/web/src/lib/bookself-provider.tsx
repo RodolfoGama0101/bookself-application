@@ -1,0 +1,555 @@
+'use client';
+
+import type { components } from '@bookself/api-client';
+import {
+  BIBLE_BOOKS,
+  type CreateBiblePlanInput,
+  type CreateBookInput,
+  type MediaStatus,
+  TOTAL_BIBLE_CHAPTERS,
+} from '@bookself/shared';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createWebApiClient } from '@/lib/api';
+
+export type BiblePlan = components['schemas']['BiblePlan'];
+export type BookItem = components['schemas']['BookItem'];
+
+interface PersistedState {
+  plans: BiblePlan[];
+  activePlanId: string;
+  activityDays: Record<string, number>;
+  books: BookItem[];
+}
+
+const STORAGE_KEY = 'bookself.web.v1';
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function createInitialState(): PersistedState {
+  const now = new Date().toISOString();
+  const today = now.slice(0, 10);
+
+  return {
+    plans: [
+      {
+        id: 'local-plan-1',
+        name: 'Leitura Anual',
+        planType: 'sequential',
+        status: 'active',
+        completedCount: 12,
+        completedChapters: {
+          GEN: [1, 2, 3, 4, 5],
+          PSA: [1, 23, 91, 119],
+          JHN: [1, 2, 3],
+        },
+        startedAt: now,
+        finishedAt: null,
+        updatedAt: now,
+      },
+    ],
+    activePlanId: 'local-plan-1',
+    activityDays: {
+      [today]: 3,
+    },
+    books: [
+      {
+        id: 'local-book-1',
+        type: 'book',
+        title: 'Confissões',
+        coverUrl: null,
+        status: 'in_progress',
+        rating: null,
+        tags: ['clássicos', 'teologia'],
+        collectionIds: [],
+        notes: 'Leitura comentada dos primeiros livros.',
+        details: {
+          author: 'Agostinho de Hipona',
+          isbn: null,
+          publisher: 'Penguin-Companhia',
+          totalPages: 416,
+          currentPage: 164,
+          format: 'physical',
+        },
+        startedAt: now,
+        finishedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'local-book-2',
+        type: 'book',
+        title: 'Cristianismo Puro e Simples',
+        coverUrl: null,
+        status: 'completed',
+        rating: 5,
+        tags: ['apologética'],
+        collectionIds: [],
+        notes: 'Excelente clareza argumentativa.',
+        details: {
+          author: 'C. S. Lewis',
+          isbn: null,
+          publisher: 'Thomas Nelson Brasil',
+          totalPages: 288,
+          currentPage: 288,
+          format: 'ebook',
+        },
+        startedAt: now,
+        finishedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+  };
+}
+
+interface BookselfContextValue {
+  apiOnline: boolean | null;
+  devUserId: string;
+  setDevUserId: (uid: string) => void;
+  plans: BiblePlan[];
+  activePlan: BiblePlan | null;
+  activityDays: Record<string, number>;
+  books: BookItem[];
+  selectPlan: (planId: string) => void;
+  createPlan: (input: CreateBiblePlanInput) => Promise<void>;
+  deletePlan: (planId: string) => Promise<void>;
+  toggleChapters: (bookCode: string, chapters: number[], completed: boolean) => Promise<void>;
+  toggleWholeBook: (bookCode: string, completed: boolean) => Promise<void>;
+  addBook: (input: CreateBookInput) => Promise<void>;
+  updateBook: (
+    bookId: string,
+    patch: {
+      currentPage?: number;
+      status?: MediaStatus;
+      rating?: number | null;
+      notes?: string;
+    },
+  ) => Promise<void>;
+  deleteBook: (bookId: string) => Promise<void>;
+}
+
+const BookselfContext = createContext<BookselfContextValue | null>(null);
+
+const bookChapterCountMap = new Map(BIBLE_BOOKS.map((book) => [book.code, book.chapters]));
+
+function recountPlan(completedChapters: Record<string, number[]>): number {
+  let total = 0;
+  for (const list of Object.values(completedChapters)) {
+    total += list.length;
+  }
+  return total;
+}
+
+export function BookselfProvider({ children }: Readonly<{ children: React.ReactNode }>) {
+  const [state, setState] = useState<PersistedState>(() => createInitialState());
+  const [hydrated, setHydrated] = useState(false);
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [devUserId, setDevUserId] = useState('demo-user');
+
+  const client = useMemo(() => createWebApiClient(() => `dev:${devUserId}`), [devUserId]);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PersistedState>;
+        if (Array.isArray(parsed.plans) && Array.isArray(parsed.books)) {
+          setState({
+            plans: parsed.plans,
+            activePlanId: parsed.activePlanId ?? parsed.plans[0]?.id ?? '',
+            activityDays: parsed.activityDays ?? {},
+            books: parsed.books,
+          });
+        }
+      }
+    } catch {
+      // Ignora estado local corrompido
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignora erro de quota do localStorage
+    }
+  }, [hydrated, state]);
+
+  useEffect(() => {
+    let active = true;
+
+    async function syncFromApi() {
+      try {
+        const { data: health } = await client.GET('/health');
+        if (!active) return;
+
+        const isOnline = health?.status === 'ok';
+        setApiOnline(isOnline);
+        if (!isOnline) return;
+
+        const [plansRes, booksRes] = await Promise.all([
+          client.GET('/v1/bible/plans'),
+          client.GET('/v1/books', { params: { query: { limit: 50 } } }),
+        ]);
+
+        if (!active) return;
+
+        let loadedPlans = plansRes.data?.items ?? [];
+        if (loadedPlans.length === 0) {
+          const created = await client.POST('/v1/bible/plans', {
+            body: { name: 'Leitura Anual', planType: 'sequential' },
+          });
+          if (created.data) {
+            loadedPlans = [created.data];
+          }
+        }
+
+        const firstPlanId = loadedPlans[0]?.id ?? '';
+        let loadedActivity: Record<string, number> = {};
+        if (firstPlanId) {
+          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+            params: { path: { planId: firstPlanId } },
+          });
+          loadedActivity = actRes.data?.days ?? {};
+        }
+
+        if (!active) return;
+
+        setState((prev) => ({
+          plans: loadedPlans.length > 0 ? loadedPlans : prev.plans,
+          activePlanId: firstPlanId || prev.activePlanId,
+          activityDays: loadedActivity,
+          books: booksRes.data?.items ?? prev.books,
+        }));
+      } catch {
+        if (!active) return;
+        setApiOnline(false);
+      }
+    }
+
+    void syncFromApi();
+    return () => {
+      active = false;
+    };
+  }, [client]);
+
+  const activePlan = useMemo(
+    () => state.plans.find((plan) => plan.id === state.activePlanId) ?? state.plans[0] ?? null,
+    [state.activePlanId, state.plans],
+  );
+
+  const selectPlan = useCallback((planId: string) => {
+    setState((prev) => ({ ...prev, activePlanId: planId }));
+  }, []);
+
+  const createPlan = useCallback(
+    async (input: CreateBiblePlanInput) => {
+      if (apiOnline) {
+        const { data } = await client.POST('/v1/bible/plans', { body: input });
+        if (data) {
+          setState((prev) => ({
+            ...prev,
+            plans: [data, ...prev.plans],
+            activePlanId: data.id,
+          }));
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      const newPlan: BiblePlan = {
+        id: `local-plan-${Date.now()}`,
+        name: input.name,
+        planType: input.planType,
+        status: 'active',
+        completedCount: 0,
+        completedChapters: {},
+        startedAt: now,
+        finishedAt: null,
+        updatedAt: now,
+      };
+      setState((prev) => ({
+        ...prev,
+        plans: [newPlan, ...prev.plans],
+        activePlanId: newPlan.id,
+      }));
+    },
+    [apiOnline, client],
+  );
+
+  const deletePlan = useCallback(
+    async (planId: string) => {
+      if (apiOnline) {
+        await client.DELETE('/v1/bible/plans/{planId}', {
+          params: { path: { planId } },
+        });
+      }
+      setState((prev) => {
+        const remaining = prev.plans.filter((p) => p.id !== planId);
+        const nextActive =
+          prev.activePlanId === planId ? (remaining[0]?.id ?? '') : prev.activePlanId;
+        return {
+          ...prev,
+          plans: remaining,
+          activePlanId: nextActive,
+        };
+      });
+    },
+    [apiOnline, client],
+  );
+
+  const toggleChapters = useCallback(
+    async (bookCode: string, chapters: number[], completed: boolean) => {
+      const targetPlan = activePlan;
+      if (!targetPlan || chapters.length === 0) return;
+
+      if (apiOnline) {
+        const { data } = await client.PUT('/v1/bible/plans/{planId}/chapters', {
+          params: { path: { planId: targetPlan.id } },
+          body: { bookCode, chapters, completed },
+        });
+        if (data) {
+          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+            params: { path: { planId: targetPlan.id } },
+          });
+          setState((prev) => ({
+            ...prev,
+            plans: prev.plans.map((p) => (p.id === data.id ? data : p)),
+            activityDays: actRes.data?.days ?? prev.activityDays,
+          }));
+          return;
+        }
+      }
+
+      const today = todayIso();
+      setState((prev) => {
+        let addedCount = 0;
+        const nextPlans = prev.plans.map((plan) => {
+          if (plan.id !== targetPlan.id) return plan;
+
+          const nextMap: Record<string, number[]> = { ...plan.completedChapters };
+          const set = new Set(nextMap[bookCode] ?? []);
+
+          for (const chapter of chapters) {
+            if (completed) {
+              if (!set.has(chapter)) {
+                set.add(chapter);
+                addedCount += 1;
+              }
+            } else {
+              set.delete(chapter);
+            }
+          }
+
+          if (set.size === 0) {
+            delete nextMap[bookCode];
+          } else {
+            nextMap[bookCode] = Array.from(set).sort((a, b) => a - b);
+          }
+
+          const completedCount = recountPlan(nextMap);
+          const now = new Date().toISOString();
+          const nextStatus: BiblePlan['status'] =
+            completedCount >= TOTAL_BIBLE_CHAPTERS ? 'completed' : 'active';
+
+          return {
+            ...plan,
+            completedChapters: nextMap,
+            completedCount,
+            status: nextStatus,
+            finishedAt: completedCount >= TOTAL_BIBLE_CHAPTERS ? now : null,
+            updatedAt: now,
+          };
+        });
+
+        const nextActivity =
+          addedCount > 0
+            ? {
+                ...prev.activityDays,
+                [today]: (prev.activityDays[today] ?? 0) + addedCount,
+              }
+            : prev.activityDays;
+
+        return {
+          ...prev,
+          plans: nextPlans,
+          activityDays: nextActivity,
+        };
+      });
+    },
+    [activePlan, apiOnline, client],
+  );
+
+  const toggleWholeBook = useCallback(
+    async (bookCode: string, completed: boolean) => {
+      const total = bookChapterCountMap.get(bookCode);
+      if (!total) return;
+      const chapters = Array.from({ length: total }, (_, idx) => idx + 1);
+      await toggleChapters(bookCode, chapters, completed);
+    },
+    [toggleChapters],
+  );
+
+  const addBook = useCallback(
+    async (input: CreateBookInput) => {
+      if (apiOnline) {
+        const { data } = await client.POST('/v1/books', { body: input });
+        if (data) {
+          setState((prev) => ({ ...prev, books: [data, ...prev.books] }));
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      const newBook: BookItem = {
+        id: `local-book-${Date.now()}`,
+        type: 'book',
+        title: input.title,
+        coverUrl: input.coverUrl ?? null,
+        status: input.status,
+        rating: null,
+        tags: input.tags,
+        collectionIds: [],
+        notes: input.notes,
+        details: {
+          author: input.author,
+          isbn: input.isbn ?? null,
+          publisher: input.publisher ?? null,
+          totalPages: input.totalPages,
+          currentPage: input.currentPage,
+          format: input.format,
+        },
+        startedAt: input.status === 'in_progress' || input.status === 'completed' ? now : null,
+        finishedAt: input.status === 'completed' ? now : null,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      setState((prev) => ({ ...prev, books: [newBook, ...prev.books] }));
+    },
+    [apiOnline, client],
+  );
+
+  const updateBook = useCallback(
+    async (
+      bookId: string,
+      patch: {
+        currentPage?: number;
+        status?: MediaStatus;
+        rating?: number | null;
+        notes?: string;
+      },
+    ) => {
+      if (apiOnline) {
+        const { data } = await client.PATCH('/v1/books/{bookId}', {
+          params: { path: { bookId } },
+          body: patch,
+        });
+        if (data) {
+          setState((prev) => ({
+            ...prev,
+            books: prev.books.map((book) => (book.id === bookId ? data : book)),
+          }));
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      setState((prev) => ({
+        ...prev,
+        books: prev.books.map((book) => {
+          if (book.id !== bookId) return book;
+          const nextPage =
+            patch.currentPage !== undefined
+              ? Math.max(0, Math.min(book.details.totalPages, patch.currentPage))
+              : book.details.currentPage;
+          const nextStatus = patch.status ?? book.status;
+
+          return {
+            ...book,
+            status: nextStatus,
+            rating: patch.rating !== undefined ? patch.rating : book.rating,
+            notes: patch.notes !== undefined ? patch.notes : book.notes,
+            details: {
+              ...book.details,
+              currentPage: nextPage,
+            },
+            startedAt:
+              (nextStatus === 'in_progress' || nextStatus === 'completed') && !book.startedAt
+                ? now
+                : book.startedAt,
+            finishedAt: nextStatus === 'completed' ? (book.finishedAt ?? now) : null,
+            updatedAt: now,
+          };
+        }),
+      }));
+    },
+    [apiOnline, client],
+  );
+
+  const deleteBook = useCallback(
+    async (bookId: string) => {
+      if (apiOnline) {
+        await client.DELETE('/v1/books/{bookId}', {
+          params: { path: { bookId } },
+        });
+      }
+      setState((prev) => ({
+        ...prev,
+        books: prev.books.filter((book) => book.id !== bookId),
+      }));
+    },
+    [apiOnline, client],
+  );
+
+  const value = useMemo<BookselfContextValue>(
+    () => ({
+      apiOnline,
+      devUserId,
+      setDevUserId,
+      plans: state.plans,
+      activePlan,
+      activityDays: state.activityDays,
+      books: state.books,
+      selectPlan,
+      createPlan,
+      deletePlan,
+      toggleChapters,
+      toggleWholeBook,
+      addBook,
+      updateBook,
+      deleteBook,
+    }),
+    [
+      activePlan,
+      addBook,
+      apiOnline,
+      createPlan,
+      deleteBook,
+      deletePlan,
+      devUserId,
+      selectPlan,
+      state.activityDays,
+      state.books,
+      state.plans,
+      toggleChapters,
+      toggleWholeBook,
+      updateBook,
+    ],
+  );
+
+  return <BookselfContext.Provider value={value}>{children}</BookselfContext.Provider>;
+}
+
+export function useBookself(): BookselfContextValue {
+  const ctx = useContext(BookselfContext);
+  if (!ctx) {
+    throw new Error('useBookself must be used inside BookselfProvider');
+  }
+  return ctx;
+}

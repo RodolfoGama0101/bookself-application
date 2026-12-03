@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { AppShell } from '@/components/app-shell';
+import { BookselfProvider } from '@/lib/bookself-provider';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -10,7 +12,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="pt-BR">
-      <body className="min-h-screen font-sans">{children}</body>
+      <body className="min-h-screen font-sans">
+        <BookselfProvider>
+          <AppShell>{children}</AppShell>
+        </BookselfProvider>
+      </body>
     </html>
   );
 }
