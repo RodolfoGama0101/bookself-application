@@ -1,7 +1,8 @@
 import {
-  BIBLE_BOOKS,
+  BIBLE_TRANSLATION,
   type BibleBook,
   calculateBibleProgress,
+  searchBibleBooks,
   type Testament,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
@@ -31,16 +32,7 @@ export default function BibleTabScreen() {
   const completedMap = useMemo(() => activePlan?.completedChapters ?? {}, [activePlan]);
   const summary = useMemo(() => calculateBibleProgress(completedMap), [completedMap]);
 
-  const books = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return BIBLE_BOOKS.filter((book) => {
-      if (filter !== 'ALL' && book.testament !== filter) return false;
-      if (q && !book.namePt.toLowerCase().includes(q) && !book.code.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
-    });
-  }, [filter, search]);
+  const books = useMemo(() => searchBibleBooks(search, filter), [filter, search]);
 
   function renderBook({ item }: { item: BibleBook }) {
     const readCount = (completedMap[item.code] ?? []).length;
@@ -71,11 +63,31 @@ export default function BibleTabScreen() {
           }}
         >
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-              {item.namePt}
-            </Text>
-            <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}>
-              {item.testament === 'OT' ? 'Antigo Testamento' : 'Novo Testamento'} · {item.code}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View
+                style={{
+                  borderRadius: 6,
+                  backgroundColor: colors.muted,
+                  paddingHorizontal: 6,
+                  paddingVertical: 2,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color: colors.mutedForeground,
+                  }}
+                >
+                  {item.abbrPt}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
+                {item.namePt}
+              </Text>
+            </View>
+            <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 3 }}>
+              {item.testament === 'OT' ? 'Antigo Testamento' : 'Novo Testamento'} ({item.division})
             </Text>
           </View>
           <Badge label={`${readCount}/${item.chapters} cap.`} tone={tone} />
@@ -98,9 +110,12 @@ export default function BibleTabScreen() {
           <View
             style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
           >
-            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}>
-              {activePlan?.name ?? 'Plano de Leitura'}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}>
+                {activePlan?.name ?? 'Plano de Leitura'}
+              </Text>
+              <Badge label={BIBLE_TRANSLATION.code} tone="muted" />
+            </View>
             <Text
               style={{
                 fontSize: 12,
@@ -109,9 +124,12 @@ export default function BibleTabScreen() {
                 fontVariant: ['tabular-nums'],
               }}
             >
-              {summary.percentage}% · {summary.completedChapters}/{summary.totalChapters} cap.
+              {summary.percentage}% ({summary.completedChapters}/{summary.totalChapters} cap.)
             </Text>
           </View>
+          <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
+            {BIBLE_TRANSLATION.name}
+          </Text>
           <ProgressBar value={summary.percentage} tone="primary" />
         </Card>
 
@@ -210,13 +228,15 @@ export default function BibleTabScreen() {
                     <Text style={{ fontSize: 20, fontWeight: '700', color: colors.foreground }}>
                       {selectedBook.namePt}
                     </Text>
+                    <Badge label={selectedBook.abbrPt} tone="muted" />
                     <Badge
                       label={selectedBook.testament === 'OT' ? 'AT' : 'NT'}
                       tone={selectedBook.testament === 'OT' ? 'secondary' : 'info'}
                     />
                   </View>
                   <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                    {selectedReadCount} de {selectedBook.chapters} capítulos lidos ({selectedPct}%)
+                    {selectedBook.division} — {selectedReadCount} de {selectedBook.chapters}{' '}
+                    capítulos ({selectedPct}%)
                   </Text>
                 </View>
 

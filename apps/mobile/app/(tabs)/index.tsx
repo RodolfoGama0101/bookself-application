@@ -1,4 +1,5 @@
 import {
+  BIBLE_TRANSLATION,
   calculateBibleProgress,
   calculateBookProgress,
   calculateReadingStreak,
@@ -7,7 +8,7 @@ import {
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Image, ScrollView, Text, View } from 'react-native';
 import { Badge, Card, EmptyState, ProgressBar } from '../../src/components/ui';
 import { useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
@@ -246,11 +247,16 @@ export default function HomeTabScreen() {
 
       <Card style={{ gap: 14 }}>
         <View>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}>
-            Leitura Bíblica
-          </Text>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          >
+            <Text style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}>
+              Leitura Bíblica ({BIBLE_TRANSLATION.code})
+            </Text>
+            <Badge label={BIBLE_TRANSLATION.code} tone="muted" />
+          </View>
           <Text style={{ marginTop: 2, fontSize: 12, color: colors.mutedForeground }}>
-            {activePlan?.name ?? 'Plano padrão'} · {bibleProgress.completedBooks} de{' '}
+            {activePlan?.name ?? 'Plano padrão'} — {bibleProgress.completedBooks} de{' '}
             {TOTAL_BIBLE_BOOKS} livros concluídos
           </Text>
         </View>
@@ -348,9 +354,22 @@ export default function HomeTabScreen() {
                     flexDirection: 'row',
                     alignItems: 'flex-start',
                     justifyContent: 'space-between',
-                    gap: 8,
+                    gap: 10,
                   }}
                 >
+                  {book.coverUrl ? (
+                    <Image
+                      source={{ uri: book.coverUrl }}
+                      style={{
+                        width: 40,
+                        height: 58,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      }}
+                      resizeMode="cover"
+                    />
+                  ) : null}
                   <View style={{ flex: 1 }}>
                     <Text
                       numberOfLines={1}

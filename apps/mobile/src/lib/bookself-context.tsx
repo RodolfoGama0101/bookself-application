@@ -3,12 +3,14 @@ import {
   BIBLE_BOOKS,
   type CreateBookInput,
   type CreateMediaItemInput,
+  type GoogleBookSuggestion,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { createMobileApiClient } from './api';
 import { getMobileAuthToken, getMobileFirebaseAuth } from './firebase';
+import { searchMobileGoogleBooks } from './google-books';
 
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
@@ -34,7 +36,8 @@ function createInitialMobileState(): MobileState {
     plans: [
       {
         id: 'mobile-plan-1',
-        name: 'Leitura Anual',
+        name: 'Leitura Anual ARC',
+        translation: 'ARC',
         planType: 'sequential',
         status: 'active',
         completedCount: 5,
@@ -127,6 +130,7 @@ interface BookselfContextValue {
   advancePages: (bookId: string, delta: number) => Promise<void>;
   markCompleted: (bookId: string) => Promise<void>;
   deleteBook: (bookId: string) => Promise<void>;
+  searchExternalBooks: (query: string) => Promise<GoogleBookSuggestion[]>;
   addMediaItem: (input: CreateMediaItemInput) => Promise<void>;
   advanceEpisode: (itemId: string) => Promise<void>;
   markMediaCompleted: (itemId: string) => Promise<void>;
@@ -414,6 +418,11 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
     [apiOnline, client],
   );
 
+  const searchExternalBooks = useCallback(
+    (query: string) => searchMobileGoogleBooks(query, { client, apiOnline }),
+    [apiOnline, client],
+  );
+
   const addMediaItem = useCallback(
     async (input: CreateMediaItemInput) => {
       if (apiOnline) {
@@ -569,6 +578,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       advancePages,
       markCompleted,
       deleteBook,
+      searchExternalBooks,
       addMediaItem,
       advanceEpisode,
       markMediaCompleted,
@@ -587,6 +597,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       deleteMediaItem,
       markCompleted,
       markMediaCompleted,
+      searchExternalBooks,
       state.activityDays,
       state.books,
       state.mediaItems,

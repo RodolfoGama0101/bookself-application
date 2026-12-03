@@ -2,10 +2,12 @@ import {
   calculateBookProgress,
   createBookSchema,
   getStatusTone,
+  type GoogleBookSuggestion,
   type MediaStatus,
 } from '@bookself/shared';
+import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { FlatList, ScrollView, Text, View } from 'react-native';
+import { FlatList, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import {
   Badge,
   Button,
@@ -26,8 +28,69 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
   dropped: 'Abandonado',
 };
 
+function MobileBookCover({
+  title,
+  coverUrl,
+  width = 54,
+  height = 80,
+}: {
+  title: string;
+  coverUrl?: string | null;
+  width?: number;
+  height?: number;
+}) {
+  const { colors } = useMobileTheme();
+  const [failed, setFailed] = useState(false);
+
+  if (coverUrl && !failed) {
+    return (
+      <Image
+        source={{ uri: coverUrl }}
+        onError={() => setFailed(true)}
+        style={{
+          width,
+          height,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.surfaceSubtle,
+        }}
+        resizeMode="cover"
+      />
+    );
+  }
+
+  return (
+    <View
+      style={{
+        width,
+        height,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.secondary,
+        padding: 6,
+        justifyContent: 'space-between',
+      }}
+    >
+      <Text
+        numberOfLines={3}
+        style={{
+          fontSize: 10,
+          fontWeight: '700',
+          color: colors.secondaryForeground,
+        }}
+      >
+        {title}
+      </Text>
+      <Ionicons name="book-outline" size={13} color={colors.primary} />
+    </View>
+  );
+}
+
 export default function BooksTabScreen() {
-  const { books, addBook, advancePages, markCompleted, deleteBook } = useBookselfMobile();
+  const { books, addBook, advancePages, markCompleted, deleteBook, searchExternalBooks } =
+    useBookselfMobile();
   const { colors } = useMobileTheme();
 
   const [statusFilter, setStatusFilter] = useState<'all' | MediaStatus>('all');
@@ -36,7 +99,15 @@ export default function BooksTabScreen() {
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [totalPages, setTotalPages] = useState('250');
+  const [publisher, setPublisher] = useState('');
+  const [isbn, setIsbn] = useState('');
+  const [coverUrl, setCoverUrl] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+
+  const [gbQuery, setGbQuery] = useState('');
+  const [gbLoading, setGbLoading] = useState(false);
+  const [gbError, setGbError] = useState<string | null>(null);
+  const [gbResults, setGbResults] = useState<GoogleBookSuggestion[]>([]);
 
   const filteredBooks = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -53,6 +124,38 @@ export default function BooksTabScreen() {
     });
   }, [books, search, statusFilter]);
 
+  async function handleSearchGoogleBooks() {
+    setGbError(null);
+    if (gbQuery.trim().length < 2) {
+      setGbError('Digite ao menos 2 caracteres para buscar no Google Books.');
+      return;
+    }
+
+    setGbLoading(true);
+    try {
+      const results = await searchExternalBooks(gbQuery);
+      setGbResults(results);
+      if (results.length === 0) {
+        setGbError('Nenhum resultado encontrado no Google Books.');
+      }
+    } catch (err) {
+      setGbError(err instanceof Error ? err.message : 'Erro ao buscar no Google Books');
+    } finally {
+      setGbLoading(false);
+    }
+  }
+
+  function applySuggestion(item: GoogleBookSuggestion) {
+    setTitle(item.title);
+    setAuthor(item.author);
+    if (item.totalPages) setTotalPages(String(item.totalPages));
+    setPublisher(item.publisher ?? '');
+    setIsbn(item.isbn ?? '');
+    setCoverUrl(item.coverUrl ?? '');
+    setGbResults([]);
+    setGbError(null);
+  }
+
   async function handleAddBook() {
     setFormError(null);
     const parsed = createBookSchema.safeParse({
@@ -62,6 +165,9 @@ export default function BooksTabScreen() {
       currentPage: 0,
       status: 'in_progress',
       format: 'physical',
+      publisher: publisher.trim() || null,
+      isbn: isbn.trim() || null,
+      coverUrl: coverUrl.trim() || null,
     });
 
     if (!parsed.success) {
@@ -73,6 +179,11 @@ export default function BooksTabScreen() {
     setTitle('');
     setAuthor('');
     setTotalPages('250');
+    setPublisher('');
+    setIsbn('');
+    setCoverUrl('');
+    setGbQuery('');
+    setGbResults([]);
     setShowForm(false);
   }
 
@@ -87,16 +198,34 @@ export default function BooksTabScreen() {
             flexDirection: 'row',
             alignItems: 'flex-start',
             justifyContent: 'space-between',
-            gap: 10,
+            gap: 12,
           }}
         >
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}>
-              {item.title}
-            </Text>
-            <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}>
-              {item.details.author}
-            </Text>
+          <View style={{ flexDirection: 'row', flex: 1, gap: 12 }}>
+            <MobileBookCover title={item.title} coverUrl={item.coverUrl} />
+
+            <View style={{ flex: 1 }}>
+              <Text
+                numberOfLines={2}
+                style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}
+              >
+                {item.title}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}
+              >
+                {item.details.author}
+              </Text>
+              {item.details.publisher ? (
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 11, color: colors.mutedForeground, marginTop: 2 }}
+                >
+                  {item.details.publisher}
+                </Text>
+              ) : null}
+            </View>
           </View>
           <Badge label={STATUS_LABELS[item.status]} tone={tone} />
         </View>
@@ -177,7 +306,7 @@ export default function BooksTabScreen() {
               Estante ({books.length})
             </Text>
             <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-              Progresso por páginas e status
+              Busca via Google Books e capas
             </Text>
           </View>
           <Button
@@ -190,6 +319,85 @@ export default function BooksTabScreen() {
 
         {showForm ? (
           <Card style={{ gap: 12 }}>
+            <View style={{ gap: 8 }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
+                Buscar no Google Books
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+                <View style={{ flex: 1 }}>
+                  <InputField
+                    icon="search-outline"
+                    placeholder="Título, autor ou ISBN..."
+                    value={gbQuery}
+                    onChangeText={setGbQuery}
+                  />
+                </View>
+                <Button
+                  label={gbLoading ? '...' : 'Buscar'}
+                  variant="secondary"
+                  disabled={gbLoading}
+                  onPress={() => void handleSearchGoogleBooks()}
+                />
+              </View>
+
+              {gbError ? (
+                <Text style={{ fontSize: 12, color: colors.destructive }}>{gbError}</Text>
+              ) : null}
+
+              {gbResults.length > 0 ? (
+                <ScrollView
+                  style={{ maxHeight: 200 }}
+                  nestedScrollEnabled
+                  showsVerticalScrollIndicator={false}
+                >
+                  <View style={{ gap: 8 }}>
+                    {gbResults.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => applySuggestion(item)}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                          backgroundColor: colors.surfaceSubtle,
+                          padding: 8,
+                        }}
+                      >
+                        <MobileBookCover
+                          title={item.title}
+                          coverUrl={item.coverUrl}
+                          width={38}
+                          height={56}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            numberOfLines={1}
+                            style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}
+                          >
+                            {item.title}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={{ fontSize: 11, color: colors.mutedForeground }}
+                          >
+                            {item.author}
+                          </Text>
+                          {item.totalPages ? (
+                            <Text style={{ fontSize: 10, color: colors.primary, marginTop: 2 }}>
+                              {item.totalPages} páginas
+                            </Text>
+                          ) : null}
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+              ) : null}
+            </View>
+
             <InputField
               label="Título"
               placeholder="Ex: O Peregrino"
@@ -208,6 +416,12 @@ export default function BooksTabScreen() {
               keyboardType="numeric"
               value={totalPages}
               onChangeText={setTotalPages}
+            />
+            <InputField
+              label="URL da capa (opcional)"
+              placeholder="https://books.google.com/..."
+              value={coverUrl}
+              onChangeText={setCoverUrl}
             />
             {formError ? (
               <View
@@ -260,7 +474,7 @@ export default function BooksTabScreen() {
           <EmptyState
             icon="library-outline"
             title="Nenhum livro encontrado"
-            description="Ajuste os filtros ou adicione um novo livro à sua estante."
+            description="Ajuste os filtros ou adicione um novo livro usando o Google Books."
             actionLabel={books.length === 0 ? 'Adicionar livro' : 'Limpar filtros'}
             onAction={() => {
               if (books.length === 0) {
