@@ -143,6 +143,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/books/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Busca livros e capas na API do Google Books */
+        get: operations["searchBooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/books/{bookId}": {
         parameters: {
             query?: never;
@@ -280,6 +297,11 @@ export interface components {
         BiblePlan: {
             id: string;
             name: string;
+            /**
+             * @default ARC
+             * @enum {string}
+             */
+            translation: "ARC";
             planType: components["schemas"]["BiblePlanType"];
             status: components["schemas"]["BiblePlanStatus"];
             completedCount: number;
@@ -356,6 +378,25 @@ export interface components {
         BookListResponse: {
             items: components["schemas"]["BookItem"][];
             nextCursor: string | null;
+        };
+        GoogleBookSuggestion: {
+            id: string;
+            title: string;
+            subtitle: string | null;
+            author: string;
+            authors: string[];
+            publisher: string | null;
+            publishedDate: string | null;
+            publishYear: number | null;
+            totalPages: number | null;
+            isbn: string | null;
+            categories: string[];
+            description: string | null;
+            coverUrl: string | null;
+            language: string | null;
+        };
+        BookSearchResponse: {
+            items: components["schemas"]["GoogleBookSuggestion"][];
         };
         CreateBookRequest: {
             title: string;
@@ -483,6 +524,15 @@ export interface components {
         };
         /** @description Recurso não encontrado */
         NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description Falha ao consultar catálogo externo (Google Books) */
+        BadGateway: {
             headers: {
                 [name: string]: unknown;
             };
@@ -769,6 +819,33 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    searchBooks: {
+        parameters: {
+            query: {
+                /** @description Termo de busca (título, autor ou ISBN) */
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sugestões normalizadas do Google Books */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookSearchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            502: components["responses"]["BadGateway"];
         };
     };
     getBook: {
