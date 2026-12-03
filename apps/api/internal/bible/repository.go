@@ -145,6 +145,7 @@ func (r *MemoryRepository) CreatePlan(_ context.Context, uid, name string, planT
 	plan := Plan{
 		ID:                id,
 		Name:              name,
+		Translation:       TranslationCode,
 		PlanType:          planType,
 		Status:            PlanStatusActive,
 		CompletedCount:    0,
@@ -368,6 +369,9 @@ func (r *MemoryRepository) ActiveSummary(_ context.Context, uid string) (Summary
 }
 
 func clonePlan(plan Plan) Plan {
+	if plan.Translation == "" {
+		plan.Translation = TranslationCode
+	}
 	clonedChapters := make(map[string][]int, len(plan.CompletedChapters))
 	for k, v := range plan.CompletedChapters {
 		clonedChapters[k] = slices.Clone(v)

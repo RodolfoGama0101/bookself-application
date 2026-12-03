@@ -88,6 +88,9 @@ func TestBibleHandlers(t *testing.T) {
 	if err := json.NewDecoder(createRec.Body).Decode(&created); err != nil {
 		t.Fatalf("decode created plan: %v", err)
 	}
+	if created.Translation != TranslationCode {
+		t.Fatalf("created.Translation = %q, want %q", created.Translation, TranslationCode)
+	}
 
 	tests := []struct {
 		name       string
@@ -131,6 +134,40 @@ func TestBibleHandlers(t *testing.T) {
 			method:     http.MethodPut,
 			target:     "/v1/bible/plans/" + created.ID + "/chapters",
 			body:       `{"bookCode":"XYZ","chapters":[1],"completed":true}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "accepts ARC Joel chapter 3 and rejects chapter 4",
+			token:      "dev:user-1",
+			method:     http.MethodPut,
+			target:     "/v1/bible/plans/" + created.ID + "/chapters",
+			body:       `{"bookCode":"JOL","chapters":[3],"completed":true}`,
+			wantStatus: http.StatusOK,
+			wantCount:  3,
+		},
+		{
+			name:       "rejects ARC Joel chapter 4",
+			token:      "dev:user-1",
+			method:     http.MethodPut,
+			target:     "/v1/bible/plans/" + created.ID + "/chapters",
+			body:       `{"bookCode":"JOL","chapters":[4],"completed":true}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "accepts ARC Malachi chapter 4",
+			token:      "dev:user-1",
+			method:     http.MethodPut,
+			target:     "/v1/bible/plans/" + created.ID + "/chapters",
+			body:       `{"bookCode":"MAL","chapters":[4],"completed":true}`,
+			wantStatus: http.StatusOK,
+			wantCount:  4,
+		},
+		{
+			name:       "rejects ARC Malachi chapter 5",
+			token:      "dev:user-1",
+			method:     http.MethodPut,
+			target:     "/v1/bible/plans/" + created.ID + "/chapters",
+			body:       `{"bookCode":"MAL","chapters":[5],"completed":true}`,
 			wantStatus: http.StatusBadRequest,
 		},
 		{
@@ -179,7 +216,7 @@ func TestBibleHandlers(t *testing.T) {
 		})
 	}
 
-	// Verify activity endpoint records today's 3 marked chapters
+	// Verify activity endpoint records marked chapters (3 in GEN + 1 in JOL + 1 in MAL = 5)
 	actReq := httptest.NewRequest(http.MethodGet, "/v1/bible/plans/"+created.ID+"/activity", nil)
 	actReq.Header.Set("Authorization", "Bearer dev:user-1")
 	actRec := httptest.NewRecorder()
@@ -191,7 +228,7 @@ func TestBibleHandlers(t *testing.T) {
 	if err := json.NewDecoder(actRec.Body).Decode(&activity); err != nil {
 		t.Fatalf("decode activity: %v", err)
 	}
-	if activity.TotalChaptersInMonth != 3 || activity.CurrentStreakDays != 1 {
+	if activity.TotalChaptersInMonth != 5 || activity.CurrentStreakDays != 1 {
 		t.Fatalf("unexpected activity summary: %+v", activity)
 	}
 

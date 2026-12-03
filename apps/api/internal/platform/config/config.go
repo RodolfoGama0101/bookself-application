@@ -12,6 +12,7 @@ type Config struct {
 	AuthMode           string
 	StorageBackend     string
 	DataFile           string
+	GoogleBooksAPIKey  string
 	CORSAllowedOrigins []string
 }
 
@@ -46,6 +47,8 @@ func Load() Config {
 		dataFile = "tmp/bookself-data.json"
 	}
 
+	googleBooksAPIKey := strings.TrimSpace(os.Getenv("GOOGLE_BOOKS_API_KEY"))
+
 	rawOrigins := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
 	if rawOrigins == "" {
 		rawOrigins = "http://localhost:3000"
@@ -67,6 +70,7 @@ func Load() Config {
 		AuthMode:           authMode,
 		StorageBackend:     storageBackend,
 		DataFile:           dataFile,
+		GoogleBooksAPIKey:  googleBooksAPIKey,
 		CORSAllowedOrigins: origins,
 	}
 }

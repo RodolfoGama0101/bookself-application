@@ -1,8 +1,15 @@
 package bible
 
-const TotalBibleChapters = 1189
+const (
+	// TranslationCode identifies the canonical Portuguese Bible structure used by the tracker.
+	TranslationCode = "ARC"
+	// TranslationName is the official title of the Almeida Revista e Corrigida edition (SBB 2009).
+	TranslationName = "Almeida Revista e Corrigida"
+	// TotalBibleChapters is the total chapter count across the 66 ARC books (929 OT + 260 NT).
+	TotalBibleChapters = 1189
+)
 
-// BookChapters maps each canonical 3-character book code to its total chapter count.
+// BookChapters maps each canonical 3-character book code to its total chapter count in ARC (SBB 2009).
 var BookChapters = map[string]int{
 	// Antigo Testamento (39 livros, 929 capítulos)
 	"GEN": 50,

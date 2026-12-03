@@ -79,6 +79,13 @@ func TestHealthAndAuthRouting(t *testing.T) {
 			authHeader: "Bearer dev:user-123",
 			wantStatus: http.StatusOK,
 		},
+		{
+			name:       "routes GET /v1/books/search before {bookId} and validates q",
+			method:     http.MethodGet,
+			target:     "/v1/books/search",
+			authHeader: "Bearer dev:user-123",
+			wantStatus: http.StatusBadRequest,
+		},
 	}
 
 	for _, tc := range tests {

@@ -23,6 +23,7 @@ func NewFirestoreRepository(client *firestore.Client) *FirestoreRepository {
 
 type fsPlanDoc struct {
 	Name              string           `firestore:"name"`
+	Translation       string           `firestore:"translation,omitempty"`
 	PlanType          string           `firestore:"planType"`
 	Status            string           `firestore:"status"`
 	CompletedCount    int              `firestore:"completedCount"`
@@ -53,6 +54,10 @@ func (r *FirestoreRepository) summaryDoc(uid string) *firestore.DocumentRef {
 }
 
 func docToPlan(id string, d fsPlanDoc) Plan {
+	translation := d.Translation
+	if translation == "" {
+		translation = TranslationCode
+	}
 	chapters := make(map[string][]int, len(d.CompletedChapters))
 	for k, v := range d.CompletedChapters {
 		chapters[k] = slices.Clone(v)
@@ -60,6 +65,7 @@ func docToPlan(id string, d fsPlanDoc) Plan {
 	return Plan{
 		ID:                id,
 		Name:              d.Name,
+		Translation:       translation,
 		PlanType:          PlanType(d.PlanType),
 		Status:            PlanStatus(d.Status),
 		CompletedCount:    d.CompletedCount,
@@ -99,6 +105,7 @@ func (r *FirestoreRepository) CreatePlan(ctx context.Context, uid, name string, 
 
 	d := fsPlanDoc{
 		Name:              name,
+		Translation:       TranslationCode,
 		PlanType:          string(planType),
 		Status:            string(PlanStatusActive),
 		CompletedCount:    0,

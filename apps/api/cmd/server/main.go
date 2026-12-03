@@ -131,7 +131,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	}
 
 	bibleHandler := bible.NewHandler(bibleRepo)
-	booksHandler := books.NewHandler(booksRepo)
+	booksHandler := books.NewHandlerWithSearcher(booksRepo, books.NewGoogleBooksClient(cfg.GoogleBooksAPIKey))
 	collectionsHandler := collections.NewHandler(collectionsRepo)
 	catalogHandler := catalog.NewHandler(catalogRepo)
 	usersHandler := users.NewHandler(booksRepo, bibleRepo)
@@ -150,6 +150,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.HandleFunc("GET /v1/bible/plans/{planId}/activity", bibleHandler.GetActivity)
 	protectedMux.HandleFunc("GET /v1/books", booksHandler.List)
 	protectedMux.HandleFunc("POST /v1/books", booksHandler.Create)
+	protectedMux.HandleFunc("GET /v1/books/search", booksHandler.Search)
 	protectedMux.HandleFunc("GET /v1/books/{bookId}", booksHandler.GetByID)
 	protectedMux.HandleFunc("PATCH /v1/books/{bookId}", booksHandler.Update)
 	protectedMux.HandleFunc("DELETE /v1/books/{bookId}", booksHandler.Delete)

@@ -300,6 +300,45 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /v1/books/search:
+    get:
+      operationId: searchBooks
+      summary: Busca livros e capas na API do Google Books
+      tags:
+        - books
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Termo de busca (título, autor ou ISBN)
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 200
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 8
+      responses:
+        '200':
+          description: Sugestões normalizadas do Google Books
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookSearchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+
   /v1/books/{bookId}:
     get:
       operationId: getBook
@@ -596,6 +635,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+    BadGateway:
+      description: Falha ao consultar catálogo externo (Google Books)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
 
   schemas:
     ErrorResponse:
@@ -722,6 +767,7 @@ components:
       required:
         - id
         - name
+        - translation
         - planType
         - status
         - completedCount
@@ -733,6 +779,11 @@ components:
           type: string
         name:
           type: string
+        translation:
+          type: string
+          enum:
+            - ARC
+          default: ARC
         planType:
           $ref: '#/components/schemas/BiblePlanType'
         status:
@@ -964,6 +1015,87 @@ components:
           type:
             - string
             - 'null'
+
+    GoogleBookSuggestion:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - subtitle
+        - author
+        - authors
+        - publisher
+        - publishedDate
+        - publishYear
+        - totalPages
+        - isbn
+        - categories
+        - description
+        - coverUrl
+        - language
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        subtitle:
+          type:
+            - string
+            - 'null'
+        author:
+          type: string
+        authors:
+          type: array
+          items:
+            type: string
+        publisher:
+          type:
+            - string
+            - 'null'
+        publishedDate:
+          type:
+            - string
+            - 'null'
+        publishYear:
+          type:
+            - integer
+            - 'null'
+        totalPages:
+          type:
+            - integer
+            - 'null'
+        isbn:
+          type:
+            - string
+            - 'null'
+        categories:
+          type: array
+          items:
+            type: string
+        description:
+          type:
+            - string
+            - 'null'
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        language:
+          type:
+            - string
+            - 'null'
+
+    BookSearchResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GoogleBookSuggestion'
 
     CreateBookRequest:
       type: object

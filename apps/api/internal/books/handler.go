@@ -12,16 +12,28 @@ import (
 )
 
 type Handler struct {
-	repo Repository
+	repo     Repository
+	searcher BookSearcher
 }
 
 func NewHandler(repo Repository) *Handler {
-	return &Handler{repo: repo}
+	return NewHandlerWithSearcher(repo, NewGoogleBooksClient(""))
+}
+
+func NewHandlerWithSearcher(repo Repository, searcher BookSearcher) *Handler {
+	if searcher == nil {
+		searcher = NewGoogleBooksClient("")
+	}
+	return &Handler{repo: repo, searcher: searcher}
 }
 
 type listBooksResponse struct {
 	Items      []catalog.BookItem `json:"items"`
 	NextCursor *string            `json:"nextCursor"`
+}
+
+type searchBooksResponse struct {
+	Items []GoogleBookSuggestion `json:"items"`
 }
 
 type createBookRequest struct {
@@ -324,4 +336,38 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
+	if _, ok := httpapi.UserIDFromContext(r.Context()); !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len([]rune(query)) < 2 || len([]rune(query)) > 200 {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "q must be between 2 and 200 characters")
+		return
+	}
+
+	limit := 8
+	if limitParam := strings.TrimSpace(r.URL.Query().Get("limit")); limitParam != "" {
+		parsed, err := strconv.Atoi(limitParam)
+		if err != nil || parsed < 1 || parsed > 20 {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "limit must be between 1 and 20")
+			return
+		}
+		limit = parsed
+	}
+
+	items, err := h.searcher.Search(r.Context(), query, limit)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusBadGateway, "upstream_error", "failed to search google books")
+		return
+	}
+	if items == nil {
+		items = []GoogleBookSuggestion{}
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, searchBooksResponse{Items: items})
 }

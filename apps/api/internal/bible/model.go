@@ -30,6 +30,7 @@ const (
 type Plan struct {
 	ID                string           `json:"id"`
 	Name              string           `json:"name"`
+	Translation       string           `json:"translation"`
 	PlanType          PlanType         `json:"planType"`
 	Status            PlanStatus       `json:"status"`
 	CompletedCount    int              `json:"completedCount"`
