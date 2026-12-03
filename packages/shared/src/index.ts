@@ -1,8 +1,14 @@
 export {
   BIBLE_BOOKS,
+  BIBLE_DIVISIONS_BY_TESTAMENT,
+  BIBLE_TRANSLATION,
   type BibleBook,
+  type BibleDivision,
+  type BibleDivisionGroup,
   type BibleProgressSummary,
   calculateBibleProgress,
+  groupBibleBooksByDivision,
+  searchBibleBooks,
   TOTAL_BIBLE_BOOKS,
   TOTAL_BIBLE_CHAPTERS,
   type Testament,
@@ -16,6 +22,12 @@ export {
   type StatusTone,
   type ThemeMode,
 } from './design-tokens.ts';
+export {
+  type GoogleBookSuggestion,
+  googleBookSuggestionSchema,
+  normalizeGoogleBooksCoverUrl,
+  parseGoogleBooksResponse,
+} from './google-books.ts';
 export type { BookFormat, MediaStatus, MediaType } from './media.ts';
 export {
   type BookProgress,
