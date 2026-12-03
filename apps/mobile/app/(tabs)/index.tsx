@@ -1,15 +1,20 @@
 import {
   calculateBibleProgress,
+  calculateBookProgress,
   calculateReadingStreak,
   TOTAL_BIBLE_BOOKS,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
+import { Ionicons } from '@expo/vector-icons';
 import { useMemo } from 'react';
 import { ScrollView, Text, View } from 'react-native';
+import { Badge, Card, EmptyState, ProgressBar } from '../../src/components/ui';
 import { useBookselfMobile } from '../../src/lib/bookself-context';
+import { useMobileTheme } from '../../src/lib/theme-provider';
 
 export default function HomeTabScreen() {
   const { apiOnline, authMode, authEmail, activePlan, activityDays, books } = useBookselfMobile();
+  const { colors } = useMobileTheme();
 
   const bibleProgress = useMemo(
     () => calculateBibleProgress(activePlan?.completedChapters ?? {}),
@@ -37,62 +42,348 @@ export default function HomeTabScreen() {
     return { total: books.length, reading, completed, pagesRead };
   }, [books]);
 
+  const readingNow = useMemo(
+    () => books.filter((book) => book.status === 'in_progress').slice(0, 3),
+    [books],
+  );
+
+  const apiLabel =
+    apiOnline === true ? 'API Online' : apiOnline === false ? 'Offline Local' : 'Sincronizando';
+  const apiTone = apiOnline === true ? 'success' : apiOnline === false ? 'muted' : 'info';
+
   return (
-    <ScrollView className="flex-1 bg-stone-50 px-5 py-6">
-      <View className="mb-4 rounded-2xl border border-stone-200 bg-white p-5">
-        <Text className="text-xs font-semibold uppercase tracking-wider text-amber-800">
-          Bookself Mobile
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={{ padding: 20, paddingBottom: 36, gap: 16 }}
+      showsVerticalScrollIndicator={false}
+    >
+      <Card>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: colors.secondary,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: 9999,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '700',
+                letterSpacing: 0.6,
+                color: colors.secondaryForeground,
+              }}
+            >
+              BOOKSELF
+            </Text>
+          </View>
+          <Badge label={apiLabel} tone={apiTone} />
+        </View>
+
+        <Text
+          style={{
+            marginTop: 12,
+            fontSize: 22,
+            fontWeight: '700',
+            color: colors.foreground,
+            letterSpacing: -0.4,
+          }}
+        >
+          Sua biblioteca pessoal
         </Text>
-        <Text className="mt-1 text-2xl font-bold text-stone-900">Sua biblioteca pessoal</Text>
-        <Text className="mt-2 text-xs text-stone-600">
-          Status da API Go:{' '}
-          {apiOnline === true
-            ? 'Online'
-            : apiOnline === false
-              ? 'Modo Local (Offline)'
-              : 'Verificando...'}
-        </Text>
-        <Text className="mt-1 text-xs text-stone-500">
+        <Text style={{ marginTop: 4, fontSize: 12, color: colors.mutedForeground }}>
           Sessão: {authMode === 'firebase' ? (authEmail ?? 'Firebase Auth') : 'dev:demo-user'}
         </Text>
+      </Card>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        <Card style={{ flexBasis: '47%', flexGrow: 1, gap: 6 }}>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '500', color: colors.mutedForeground }}>
+              Livros
+            </Text>
+            <View
+              style={{
+                height: 28,
+                width: 28,
+                borderRadius: 8,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.secondary,
+              }}
+            >
+              <Ionicons name="library-outline" size={15} color={colors.primary} />
+            </View>
+          </View>
+          <Text
+            style={{
+              fontSize: 24,
+              fontWeight: '700',
+              color: colors.foreground,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {booksStats.total}
+          </Text>
+          <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
+            {booksStats.reading} lendo · {booksStats.completed} concluídos
+          </Text>
+        </Card>
+
+        <Card style={{ flexBasis: '47%', flexGrow: 1, gap: 6 }}>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '500', color: colors.mutedForeground }}>
+              Páginas Lidas
+            </Text>
+            <View
+              style={{
+                height: 28,
+                width: 28,
+                borderRadius: 8,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.infoSubtle,
+              }}
+            >
+              <Ionicons name="layers-outline" size={15} color={colors.info} />
+            </View>
+          </View>
+          <Text
+            style={{
+              fontSize: 24,
+              fontWeight: '700',
+              color: colors.foreground,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {booksStats.pagesRead}
+          </Text>
+          <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Progresso acumulado</Text>
+        </Card>
+
+        <Card style={{ flexBasis: '47%', flexGrow: 1, gap: 6 }}>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '500', color: colors.mutedForeground }}>
+              Bíblia
+            </Text>
+            <View
+              style={{
+                height: 28,
+                width: 28,
+                borderRadius: 8,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.secondary,
+              }}
+            >
+              <Ionicons name="book-outline" size={15} color={colors.primary} />
+            </View>
+          </View>
+          <Text
+            style={{
+              fontSize: 24,
+              fontWeight: '700',
+              color: colors.primary,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {bibleProgress.percentage}%
+          </Text>
+          <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
+            {bibleProgress.completedChapters}/{TOTAL_BIBLE_CHAPTERS} cap.
+          </Text>
+        </Card>
+
+        <Card style={{ flexBasis: '47%', flexGrow: 1, gap: 6 }}>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '500', color: colors.mutedForeground }}>
+              Streak
+            </Text>
+            <View
+              style={{
+                height: 28,
+                width: 28,
+                borderRadius: 8,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.warningSubtle,
+              }}
+            >
+              <Ionicons name="flame-outline" size={15} color={colors.warning} />
+            </View>
+          </View>
+          <Text
+            style={{
+              fontSize: 24,
+              fontWeight: '700',
+              color: colors.foreground,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {streak.currentStreakDays}d
+          </Text>
+          <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
+            Recorde: {streak.longestStreakDays} dias
+          </Text>
+        </Card>
       </View>
 
-      <View className="mb-4 rounded-2xl border border-stone-200 bg-white p-5">
-        <Text className="text-base font-semibold text-stone-900">Leitura Bíblica</Text>
-        <Text className="mt-1 text-xs text-stone-500">
-          {activePlan?.name ?? 'Plano padrão'} · {TOTAL_BIBLE_BOOKS} livros · {TOTAL_BIBLE_CHAPTERS}{' '}
-          capítulos
-        </Text>
-        <Text className="mt-3 text-2xl font-bold text-amber-800">
-          {bibleProgress.completedChapters}/{bibleProgress.totalChapters} (
-          {bibleProgress.percentage}
-          %)
-        </Text>
-        <Text className="mt-1 text-xs text-stone-600">
-          AT: {bibleProgress.oldTestament.percentage}% · NT: {bibleProgress.newTestament.percentage}
-          %
-        </Text>
-      </View>
+      <Card style={{ gap: 14 }}>
+        <View>
+          <Text style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}>
+            Leitura Bíblica
+          </Text>
+          <Text style={{ marginTop: 2, fontSize: 12, color: colors.mutedForeground }}>
+            {activePlan?.name ?? 'Plano padrão'} · {bibleProgress.completedBooks} de{' '}
+            {TOTAL_BIBLE_BOOKS} livros concluídos
+          </Text>
+        </View>
 
-      <View className="mb-4 rounded-2xl border border-stone-200 bg-white p-5">
-        <Text className="text-base font-semibold text-stone-900">Streak de Leitura</Text>
-        <Text className="mt-2 text-2xl font-bold text-stone-900">
-          {streak.currentStreakDays} dias seguidos
-        </Text>
-        <Text className="mt-1 text-xs text-stone-500">
-          Recorde histórico: {streak.longestStreakDays} dias
-        </Text>
-      </View>
+        <View style={{ gap: 6 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+              Progresso Geral
+            </Text>
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: '700',
+                color: colors.primary,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {bibleProgress.percentage}%
+            </Text>
+          </View>
+          <ProgressBar value={bibleProgress.percentage} tone="primary" />
+        </View>
 
-      <View className="rounded-2xl border border-stone-200 bg-white p-5">
-        <Text className="text-base font-semibold text-stone-900">Estante de Livros</Text>
-        <Text className="mt-2 text-xl font-bold text-stone-900">
-          {booksStats.total} livros · {booksStats.pagesRead} páginas lidas
-        </Text>
-        <Text className="mt-1 text-xs text-stone-500">
-          {booksStats.reading} em andamento · {booksStats.completed} concluídos
-        </Text>
-      </View>
+        <View style={{ gap: 6 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Antigo Testamento</Text>
+            <Text
+              style={{
+                fontSize: 12,
+                color: colors.mutedForeground,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {bibleProgress.oldTestament.completed}/{bibleProgress.oldTestament.total} (
+              {bibleProgress.oldTestament.percentage}%)
+            </Text>
+          </View>
+          <ProgressBar value={bibleProgress.oldTestament.percentage} tone="primary" height={5} />
+        </View>
+
+        <View style={{ gap: 6 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Novo Testamento</Text>
+            <Text
+              style={{
+                fontSize: 12,
+                color: colors.mutedForeground,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {bibleProgress.newTestament.completed}/{bibleProgress.newTestament.total} (
+              {bibleProgress.newTestament.percentage}%)
+            </Text>
+          </View>
+          <ProgressBar value={bibleProgress.newTestament.percentage} tone="info" height={5} />
+        </View>
+      </Card>
+
+      <Card style={{ gap: 12 }}>
+        <View>
+          <Text style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}>
+            Lendo Agora
+          </Text>
+          <Text style={{ marginTop: 2, fontSize: 12, color: colors.mutedForeground }}>
+            Livros em andamento na sua estante
+          </Text>
+        </View>
+
+        {readingNow.length === 0 ? (
+          <EmptyState
+            icon="library-outline"
+            title="Nenhum livro em andamento"
+            description="Adicione um livro na aba Livros para acompanhar seu progresso por páginas."
+          />
+        ) : (
+          readingNow.map((book) => {
+            const progress = calculateBookProgress(
+              book.details.currentPage,
+              book.details.totalPages,
+            );
+            return (
+              <View
+                key={book.id}
+                style={{
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.surfaceSubtle,
+                  padding: 12,
+                  gap: 8,
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{ fontSize: 14, fontWeight: '700', color: colors.foreground }}
+                    >
+                      {book.title}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}
+                    >
+                      {book.details.author}
+                    </Text>
+                  </View>
+                  <Badge label={`${progress.percentage}%`} tone="secondary" />
+                </View>
+
+                <ProgressBar value={progress.percentage} tone="primary" height={5} />
+
+                <Text
+                  style={{
+                    fontSize: 11,
+                    color: colors.mutedForeground,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  Página {progress.currentPage} de {progress.totalPages}
+                </Text>
+              </View>
+            );
+          })
+        )}
+      </Card>
     </ScrollView>
   );
 }

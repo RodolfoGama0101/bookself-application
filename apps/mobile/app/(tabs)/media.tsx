@@ -1,7 +1,23 @@
-import { type CatalogMediaType, createMediaItemSchema, type MediaStatus } from '@bookself/shared';
-import { useMemo, useState } from 'react';
-import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import {
+  type CatalogMediaType,
+  createMediaItemSchema,
+  getStatusTone,
+  type MediaStatus,
+} from '@bookself/shared';
+import { Ionicons } from '@expo/vector-icons';
+import { type ComponentProps, useMemo, useState } from 'react';
+import { FlatList, ScrollView, Text, View } from 'react-native';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  FilterChip,
+  InputField,
+  ProgressBar,
+} from '../../src/components/ui';
 import { type MediaItem, useBookselfMobile } from '../../src/lib/bookself-context';
+import { useMobileTheme } from '../../src/lib/theme-provider';
 
 const TYPE_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filme',
@@ -17,11 +33,19 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
   dropped: 'Abandonado',
 };
 
+const TYPE_ICON: Record<CatalogMediaType, ComponentProps<typeof Ionicons>['name']> = {
+  movie: 'film-outline',
+  series: 'tv-outline',
+  music: 'musical-notes-outline',
+};
+
 export default function MediaTabScreen() {
   const { mediaItems, addMediaItem, advanceEpisode, markMediaCompleted, deleteMediaItem } =
     useBookselfMobile();
+  const { colors } = useMobileTheme();
 
   const [typeFilter, setTypeFilter] = useState<'all' | CatalogMediaType>('all');
+  const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
   const [type, setType] = useState<CatalogMediaType>('movie');
@@ -30,9 +54,19 @@ export default function MediaTabScreen() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const filteredItems = useMemo(() => {
-    if (typeFilter === 'all') return mediaItems;
-    return mediaItems.filter((item) => item.type === typeFilter);
-  }, [mediaItems, typeFilter]);
+    const q = search.trim().toLowerCase();
+    return mediaItems.filter((item) => {
+      if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+      if (
+        q &&
+        !item.title.toLowerCase().includes(q) &&
+        !(item.details.creator ?? '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [mediaItems, search, typeFilter]);
 
   async function handleAddMedia() {
     setFormError(null);
@@ -60,142 +94,219 @@ export default function MediaTabScreen() {
   function renderMedia({ item }: { item: MediaItem }) {
     const totalEp = item.details.totalEpisodes ?? 0;
     const currEp = item.details.currentEpisode ?? 0;
+    const seriesPct = totalEp > 0 ? Math.min(100, Math.round((currEp / totalEp) * 100)) : 0;
+    const tone = getStatusTone(item.status);
+
+    const iconPalette = {
+      movie: { bg: colors.secondary, fg: colors.primary },
+      series: { bg: colors.infoSubtle, fg: colors.info },
+      music: { bg: colors.successSubtle, fg: colors.success },
+    }[item.type];
 
     return (
-      <View className="mb-3 rounded-2xl border border-stone-200 bg-white p-4">
-        <View className="flex-row items-start justify-between">
-          <View className="flex-1 pr-2">
-            <Text className="text-base font-bold text-stone-900">{item.title}</Text>
-            <Text className="text-xs text-stone-500">
-              {TYPE_LABELS[item.type]}
-              {item.details.creator ? ` · ${item.details.creator}` : ''}
-            </Text>
+      <Card style={{ marginBottom: 12, gap: 12 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, flex: 1 }}>
+            <View
+              style={{
+                height: 36,
+                width: 36,
+                borderRadius: 10,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: iconPalette.bg,
+              }}
+            >
+              <Ionicons name={TYPE_ICON[item.type]} size={18} color={iconPalette.fg} />
+            </View>
+
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}>
+                {item.title}
+              </Text>
+              <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}>
+                {TYPE_LABELS[item.type]}
+                {item.details.creator ? ` · ${item.details.creator}` : ''}
+              </Text>
+            </View>
           </View>
-          <View className="rounded-full bg-stone-100 px-2.5 py-1">
-            <Text className="text-xs font-medium text-stone-700">{STATUS_LABELS[item.status]}</Text>
-          </View>
+
+          <Badge label={STATUS_LABELS[item.status]} tone={tone} />
         </View>
 
         {item.type === 'series' && totalEp > 0 ? (
-          <Text className="mt-2 text-xs text-stone-600">
-            Episódio {currEp} de {totalEp}
-          </Text>
+          <View style={{ gap: 6 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Text
+                style={{
+                  fontSize: 12,
+                  color: colors.mutedForeground,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                Episódio {currEp} de {totalEp}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '700',
+                  color: item.status === 'completed' ? colors.success : colors.info,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {seriesPct}%
+              </Text>
+            </View>
+            <ProgressBar
+              value={seriesPct}
+              tone={item.status === 'completed' ? 'success' : 'info'}
+            />
+          </View>
         ) : null}
 
-        <View className="mt-3 flex-row gap-2">
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8,
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
+            paddingTop: 12,
+          }}
+        >
           {item.type === 'series' && item.status !== 'completed' ? (
-            <Pressable
-              onPress={() => void advanceEpisode(item.id)}
-              className="rounded-lg border border-stone-300 px-3 py-1.5"
-            >
-              <Text className="text-xs font-semibold text-stone-700">+1 ep.</Text>
-            </Pressable>
+            <Button label="+1 ep." variant="outline" onPress={() => void advanceEpisode(item.id)} />
           ) : null}
 
           {item.status !== 'completed' ? (
-            <Pressable
+            <Button
+              label="Concluir"
+              variant="secondary"
+              icon="checkmark-circle-outline"
               onPress={() => void markMediaCompleted(item.id)}
-              className="rounded-lg bg-amber-800 px-3 py-1.5"
-            >
-              <Text className="text-xs font-semibold text-white">Concluir</Text>
-            </Pressable>
+            />
           ) : null}
 
-          <Pressable
+          <Button
+            label="Excluir"
+            variant="destructive"
+            icon="trash-outline"
             onPress={() => void deleteMediaItem(item.id)}
-            className="rounded-lg bg-stone-100 px-3 py-1.5"
-          >
-            <Text className="text-xs font-medium text-stone-600">Excluir</Text>
-          </Pressable>
+          />
         </View>
-      </View>
+      </Card>
     );
   }
 
   return (
-    <View className="flex-1 bg-stone-50 px-5 pt-4">
-      <View className="mb-3 flex-row items-center justify-between">
-        <Text className="text-lg font-bold text-stone-900">Mídias ({mediaItems.length})</Text>
-        <Pressable
-          onPress={() => setShowForm((prev) => !prev)}
-          className="rounded-lg bg-amber-800 px-3.5 py-2"
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingHorizontal: 20 }}>
+      <View style={{ paddingTop: 16, gap: 12, marginBottom: 12 }}>
+        <View
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
         >
-          <Text className="text-xs font-semibold text-white">
-            {showForm ? 'Fechar' : '+ Nova Mídia'}
-          </Text>
-        </Pressable>
-      </View>
-
-      {showForm ? (
-        <View className="mb-4 rounded-2xl border border-stone-200 bg-white p-4">
-          <View className="mb-2 flex-row gap-1.5">
-            {(['movie', 'series', 'music'] as const).map((t) => {
-              const active = type === t;
-              return (
-                <Pressable
-                  key={t}
-                  onPress={() => setType(t)}
-                  className={`rounded-full px-3 py-1 ${
-                    active ? 'bg-amber-800' : 'border border-stone-300'
-                  }`}
-                >
-                  <Text
-                    className={`text-xs font-semibold ${active ? 'text-white' : 'text-stone-700'}`}
-                  >
-                    {TYPE_LABELS[t]}
-                  </Text>
-                </Pressable>
-              );
-            })}
+          <View>
+            <Text style={{ fontSize: 18, fontWeight: '700', color: colors.foreground }}>
+              Mídias ({mediaItems.length})
+            </Text>
+            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+              Filmes, séries e músicas
+            </Text>
           </View>
-          <TextInput
-            placeholder="Título"
-            value={title}
-            onChangeText={setTitle}
-            className="mb-2 rounded-lg border border-stone-300 px-3 py-2 text-sm"
+          <Button
+            label={showForm ? 'Fechar' : 'Nova Mídia'}
+            icon={showForm ? 'close' : 'add'}
+            variant={showForm ? 'outline' : 'primary'}
+            onPress={() => setShowForm((prev) => !prev)}
           />
-          <TextInput
-            placeholder={type === 'music' ? 'Artista / Compositor' : 'Diretor / Criador'}
-            value={creator}
-            onChangeText={setCreator}
-            className="mb-2 rounded-lg border border-stone-300 px-3 py-2 text-sm"
-          />
-          {type === 'series' ? (
-            <TextInput
-              placeholder="Total de episódios"
-              keyboardType="numeric"
-              value={totalEpisodes}
-              onChangeText={setTotalEpisodes}
-              className="mb-2 rounded-lg border border-stone-300 px-3 py-2 text-sm"
-            />
-          ) : null}
-          {formError ? <Text className="mb-2 text-xs text-red-600">{formError}</Text> : null}
-          <Pressable
-            onPress={() => void handleAddMedia()}
-            className="items-center rounded-lg bg-amber-800 py-2.5"
-          >
-            <Text className="text-xs font-semibold text-white">Salvar Mídia</Text>
-          </Pressable>
         </View>
-      ) : null}
 
-      <View className="mb-3 flex-row gap-1.5">
-        {(['all', 'movie', 'series', 'music'] as const).map((t) => {
-          const active = typeFilter === t;
-          return (
-            <Pressable
+        {showForm ? (
+          <Card style={{ gap: 12 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {(['movie', 'series', 'music'] as const).map((t) => (
+                <FilterChip
+                  key={t}
+                  label={TYPE_LABELS[t]}
+                  icon={TYPE_ICON[t]}
+                  active={type === t}
+                  onPress={() => setType(t)}
+                />
+              ))}
+            </View>
+
+            <InputField
+              label="Título"
+              placeholder="Ex: The Chosen"
+              value={title}
+              onChangeText={setTitle}
+            />
+            <InputField
+              label={type === 'music' ? 'Artista / Compositor' : 'Diretor / Criador'}
+              placeholder="Opcional"
+              value={creator}
+              onChangeText={setCreator}
+            />
+            {type === 'series' ? (
+              <InputField
+                label="Total de episódios"
+                placeholder="Ex: 32"
+                keyboardType="numeric"
+                value={totalEpisodes}
+                onChangeText={setTotalEpisodes}
+              />
+            ) : null}
+            {formError ? (
+              <View
+                style={{
+                  borderRadius: 10,
+                  backgroundColor: colors.destructiveSubtle,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                }}
+              >
+                <Text style={{ fontSize: 12, color: colors.destructiveForeground }}>
+                  {formError}
+                </Text>
+              </View>
+            ) : null}
+            <Button
+              label="Salvar Mídia"
+              size="md"
+              fullWidth
+              onPress={() => void handleAddMedia()}
+            />
+          </Card>
+        ) : null}
+
+        <InputField
+          icon="search-outline"
+          placeholder="Buscar por título ou criador..."
+          value={search}
+          onChangeText={setSearch}
+        />
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8 }}
+        >
+          {(['all', 'movie', 'series', 'music'] as const).map((t) => (
+            <FilterChip
               key={t}
+              label={t === 'all' ? 'Todos' : TYPE_LABELS[t]}
+              icon={t === 'all' ? undefined : TYPE_ICON[t]}
+              active={typeFilter === t}
               onPress={() => setTypeFilter(t)}
-              className={`rounded-full px-3 py-1 ${
-                active ? 'bg-amber-800' : 'border border-stone-300 bg-white'
-              }`}
-            >
-              <Text className={`text-xs font-medium ${active ? 'text-white' : 'text-stone-700'}`}>
-                {t === 'all' ? 'Todos' : TYPE_LABELS[t]}
-              </Text>
-            </Pressable>
-          );
-        })}
+            />
+          ))}
+        </ScrollView>
       </View>
 
       <FlatList
@@ -203,6 +314,23 @@ export default function MediaTabScreen() {
         keyExtractor={(item) => item.id}
         renderItem={renderMedia}
         showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 24 }}
+        ListEmptyComponent={
+          <EmptyState
+            icon="film-outline"
+            title="Nenhuma mídia encontrada"
+            description="Ajuste os filtros ou adicione um novo filme, série ou álbum."
+            actionLabel={mediaItems.length === 0 ? 'Adicionar mídia' : 'Limpar filtros'}
+            onAction={() => {
+              if (mediaItems.length === 0) {
+                setShowForm(true);
+              } else {
+                setSearch('');
+                setTypeFilter('all');
+              }
+            }}
+          />
+        }
       />
     </View>
   );
