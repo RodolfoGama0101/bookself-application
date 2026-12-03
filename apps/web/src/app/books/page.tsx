@@ -23,6 +23,7 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useBookself } from '@/lib/bookself-provider';
 import { type OpenLibrarySuggestion, searchOpenLibraryBooks } from '@/lib/open-library';
+import { cn } from '@/lib/utils';
 
 const STATUS_LABELS: Record<MediaStatus, string> = {
   planned: 'Planejado',
@@ -69,6 +70,21 @@ export default function BooksPage() {
   const [olLoading, setOlLoading] = useState(false);
   const [olError, setOlError] = useState<string | null>(null);
   const [olSuggestions, setOlSuggestions] = useState<OpenLibrarySuggestion[]>([]);
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<'all' | MediaStatus, number> = {
+      all: books.length,
+      in_progress: 0,
+      planned: 0,
+      completed: 0,
+      paused: 0,
+      dropped: 0,
+    };
+    for (const book of books) {
+      counts[book.status] += 1;
+    }
+    return counts;
+  }, [books]);
 
   const filteredBooks = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -154,7 +170,7 @@ export default function BooksPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Estante de Livros"
+        title="Estante de livros"
         description="Gerencie progresso por página, formato, notas e avaliações da sua biblioteca pessoal."
         badge={
           <Badge variant="secondary" className="tabular-nums">
@@ -163,11 +179,12 @@ export default function BooksPage() {
         }
         actions={
           <Button
+            size="sm"
             variant={showForm ? 'outline' : 'default'}
             onClick={() => setShowForm((prev) => !prev)}
           >
             <Plus className="h-4 w-4" />
-            {showForm ? 'Fechar formulário' : 'Novo Livro'}
+            {showForm ? 'Fechar formulário' : 'Novo livro'}
           </Button>
         }
       />
@@ -175,7 +192,7 @@ export default function BooksPage() {
       {showForm ? (
         <Card>
           <CardHeader>
-            <CardTitle>Adicionar Livro</CardTitle>
+            <CardTitle>Adicionar livro</CardTitle>
             <CardDescription>
               Busque metadados no Open Library ou preencha os campos manualmente.
             </CardDescription>
@@ -211,10 +228,11 @@ export default function BooksPage() {
                       key={item.key}
                       type="button"
                       onClick={() => applySuggestion(item)}
-                      className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-left text-xs transition-colors hover:border-primary/40 hover:bg-secondary/50"
+                      className="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left text-xs transition-colors hover:border-primary/40 hover:bg-secondary/50"
                     >
-                      <span className="truncate pr-2 font-medium text-foreground">
-                        {item.title} — <span className="text-muted-foreground">{item.author}</span>
+                      <span className="truncate font-medium text-foreground">
+                        {item.title}{' '}
+                        <span className="font-normal text-muted-foreground">({item.author})</span>
                       </span>
                       <span className="shrink-0 tabular-nums text-primary">
                         {item.totalPages ? `${item.totalPages} pág.` : 'Selecionar'}
@@ -316,18 +334,18 @@ export default function BooksPage() {
                 <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
                   Cancelar
                 </Button>
-                <Button type="submit">Salvar Livro</Button>
+                <Button type="submit">Adicionar livro</Button>
               </div>
             </form>
           </CardContent>
         </Card>
       ) : null}
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="relative w-full sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Buscar por título ou autor..."
+            placeholder="Buscar por título ou autor"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9"
@@ -336,34 +354,56 @@ export default function BooksPage() {
 
         <div className="flex flex-wrap gap-1.5">
           {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
-            (st) => (
-              <Button
-                key={st}
-                size="sm"
-                variant={statusFilter === st ? 'default' : 'outline'}
-                onClick={() => setStatusFilter(st)}
-              >
-                {st === 'all' ? 'Todos' : STATUS_LABELS[st]}
-              </Button>
-            ),
+            (st) => {
+              const active = statusFilter === st;
+              return (
+                <Button
+                  key={st}
+                  size="sm"
+                  variant={active ? 'default' : 'outline'}
+                  onClick={() => setStatusFilter(st)}
+                  className="tabular-nums"
+                >
+                  <span>{st === 'all' ? 'Todos' : STATUS_LABELS[st]}</span>
+                  <span
+                    className={cn(
+                      'text-[11px]',
+                      active ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                    )}
+                  >
+                    {statusCounts[st]}
+                  </span>
+                </Button>
+              );
+            },
           )}
         </div>
       </div>
 
       <section className="grid gap-4 md:grid-cols-2">
         {filteredBooks.length === 0 ? (
-          <EmptyState
-            icon={Library}
-            title="Nenhum livro encontrado"
-            description="Ajuste a busca ou adicione um novo livro à sua estante pessoal."
-            className="md:col-span-2"
-            action={
-              books.length === 0 ? (
-                <Button size="sm" onClick={() => setShowForm(true)}>
-                  <Plus className="h-4 w-4" />
-                  Adicionar primeiro livro
-                </Button>
-              ) : (
+          books.length === 0 ? (
+            <EmptyState
+              icon={Library}
+              title="Sua estante está vazia"
+              description="Adicione o livro que você está lendo ou busque metadados pelo Open Library."
+              className="md:col-span-2"
+              action={
+                !showForm ? (
+                  <Button size="sm" onClick={() => setShowForm(true)}>
+                    <Plus className="h-4 w-4" />
+                    Adicionar primeiro livro
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={Library}
+              title="Nenhum livro combina com os filtros"
+              description="Tente outro termo de busca ou visualize todos os status da estante."
+              className="md:col-span-2"
+              action={
                 <Button
                   size="sm"
                   variant="outline"
@@ -374,9 +414,9 @@ export default function BooksPage() {
                 >
                   Limpar filtros
                 </Button>
-              )
-            }
-          />
+              }
+            />
+          )
         ) : (
           filteredBooks.map((book) => {
             const progress = calculateBookProgress(
@@ -389,8 +429,13 @@ export default function BooksPage() {
               <Card key={book.id} interactive className="flex flex-col justify-between">
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-start gap-3">
-                      <div className="flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/80 bg-secondary text-primary">
+                    <div className="flex min-w-0 items-start gap-3.5">
+                      <div
+                        className={cn(
+                          'flex h-[88px] w-[60px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-secondary text-primary',
+                          !book.coverUrl && 'border-l-[3px] border-l-primary/50',
+                        )}
+                      >
                         {book.coverUrl ? (
                           <img
                             src={book.coverUrl}
@@ -398,14 +443,18 @@ export default function BooksPage() {
                             className="h-full w-full object-cover"
                           />
                         ) : (
-                          <BookOpen className="h-4 w-4" />
+                          <BookOpen className="h-5 w-5" />
                         )}
                       </div>
-                      <div className="min-w-0 space-y-1">
-                        <CardTitle className="truncate">{book.title}</CardTitle>
+
+                      <div className="min-w-0 space-y-1.5">
+                        <CardTitle className="line-clamp-2">{book.title}</CardTitle>
                         <CardDescription className="truncate">
-                          {book.details.author} · {FORMAT_LABELS[book.details.format]}
+                          {book.details.author}
                         </CardDescription>
+                        <Badge variant="outline" className="text-[11px]">
+                          {FORMAT_LABELS[book.details.format]}
+                        </Badge>
                       </div>
                     </div>
 
@@ -449,11 +498,12 @@ export default function BooksPage() {
                             className="rounded p-1 transition-transform hover:scale-110"
                           >
                             <Star
-                              className={`h-4 w-4 ${
+                              className={cn(
+                                'h-4 w-4',
                                 active
                                   ? 'fill-warning text-warning'
-                                  : 'text-muted-foreground/50 hover:text-muted-foreground'
-                              }`}
+                                  : 'text-muted-foreground/50 hover:text-muted-foreground',
+                              )}
                             />
                           </button>
                         );
@@ -478,7 +528,7 @@ export default function BooksPage() {
                               });
                             }}
                           >
-                            +10 pág.
+                            +10 páginas
                           </Button>
                           <Button
                             size="sm"
@@ -499,7 +549,7 @@ export default function BooksPage() {
                       <Button
                         size="icon"
                         variant="ghost"
-                        className="h-8 w-8 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
+                        className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
                         aria-label={`Excluir ${book.title}`}
                         onClick={() => void deleteBook(book.id)}
                       >

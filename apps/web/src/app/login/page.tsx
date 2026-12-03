@@ -12,6 +12,14 @@ import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/lib/auth-provider';
 
+const SYSTEM_SWATCHES = [
+  { label: 'Fundo', className: 'bg-background border-border' },
+  { label: 'Superfície', className: 'bg-surface-subtle border-border' },
+  { label: 'Cobalto', className: 'bg-primary border-primary' },
+  { label: 'Sucesso', className: 'bg-success border-success' },
+  { label: 'Destaque', className: 'bg-warning border-warning' },
+] as const;
+
 export default function LoginPage() {
   const {
     user,
@@ -78,36 +86,99 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
-        title="Conta & Preferências"
+        title="Conta e preferências"
         description="Gerencie o tema da interface, autenticação Firebase ou o UID local enviado à API Go."
         badge={
           <Badge variant={authMode === 'firebase' ? 'success' : 'secondary'}>
-            {authMode === 'firebase' ? 'Firebase JWT' : 'Dev Local'}
+            {authMode === 'firebase' ? 'Firebase JWT' : 'Dev local'}
           </Badge>
         }
       />
 
-      <Card>
-        <CardHeader className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Palette className="h-4 w-4 text-primary" />
-              <CardTitle>Aparência</CardTitle>
-            </div>
-            <CardDescription>
-              Escolha entre tema claro, escuro ou acompanhar automaticamente o sistema.
-            </CardDescription>
-          </div>
-          <ThemeSegmentedControl />
-        </CardHeader>
-      </Card>
+      <div className="grid items-start gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-5">
+          <Card>
+            <CardHeader className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <CardTitle>Aparência</CardTitle>
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-secondary text-primary">
+                  <Palette className="h-4 w-4" />
+                </span>
+              </div>
+              <CardDescription>
+                Escolha entre tema claro, escuro ou acompanhar automaticamente o sistema.
+              </CardDescription>
+            </CardHeader>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <Card>
+            <CardContent className="space-y-5">
+              <ThemeSegmentedControl />
+
+              <div className="space-y-2 border-t border-border/80 pt-4">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Paleta Cerulean Minimal ativa
+                </p>
+                <div className="grid grid-cols-5 gap-2">
+                  {SYSTEM_SWATCHES.map((swatch) => (
+                    <div key={swatch.label} className="space-y-1 text-center">
+                      <span
+                        className={`block h-6 w-full rounded-md border ${swatch.className}`}
+                        aria-hidden="true"
+                      />
+                      <span className="block text-[10px] text-muted-foreground">
+                        {swatch.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between gap-3">
+                <CardTitle>Modo dev local</CardTitle>
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-info-subtle text-info-foreground">
+                  <Terminal className="h-4 w-4" />
+                </span>
+              </div>
+              <CardDescription>
+                Sem sessão Firebase ativa, a aplicação envia{' '}
+                <code className="whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">
+                  Bearer dev:&lt;uid&gt;
+                </code>{' '}
+                para a API Go local.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+              <form onSubmit={handleSaveDevUid} className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="dev-uid">UID de desenvolvimento</Label>
+                  <Input
+                    id="dev-uid"
+                    value={devInput}
+                    onChange={(e) => setDevInput(e.target.value)}
+                    placeholder="demo-user"
+                  />
+                </div>
+                <Button type="submit" variant="secondary" className="w-full">
+                  Aplicar UID local
+                </Button>
+              </form>
+
+              <div className="rounded-xl border border-border/70 bg-surface-subtle/60 p-3.5 text-xs text-muted-foreground">
+                Identidade ativa: <span className="font-semibold text-foreground">{devUid}</span>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <Card className="lg:col-span-7">
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <CardTitle>Firebase Authentication</CardTitle>
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-secondary text-primary">
                 <ShieldCheck className="h-4 w-4" />
@@ -181,7 +252,7 @@ export default function LoginPage() {
                   </div>
                   <Button type="submit" className="w-full" disabled={submitting}>
                     <LogIn className="h-4 w-4" />
-                    {mode === 'login' ? 'Entrar com E-mail' : 'Criar Conta'}
+                    {mode === 'login' ? 'Entrar com e-mail' : 'Criar conta'}
                   </Button>
                 </form>
 
@@ -196,43 +267,6 @@ export default function LoginPage() {
                 </Button>
               </>
             )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <CardTitle>Modo Dev Local</CardTitle>
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-info-subtle text-info-foreground">
-                <Terminal className="h-4 w-4" />
-              </span>
-            </div>
-            <CardDescription>
-              Sem sessão Firebase ativa, a aplicação envia{' '}
-              <code className="rounded bg-muted px-1.5 py-0.5 text-xs">Bearer dev:&lt;uid&gt;</code>{' '}
-              para a API Go local.
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent className="space-y-4">
-            <form onSubmit={handleSaveDevUid} className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="dev-uid">UID de desenvolvimento</Label>
-                <Input
-                  id="dev-uid"
-                  value={devInput}
-                  onChange={(e) => setDevInput(e.target.value)}
-                  placeholder="demo-user"
-                />
-              </div>
-              <Button type="submit" variant="secondary" className="w-full">
-                Aplicar UID Local
-              </Button>
-            </form>
-
-            <div className="rounded-xl border border-border/70 bg-surface-subtle/60 p-3.5 text-xs text-muted-foreground">
-              Identidade ativa: <span className="font-semibold text-foreground">{devUid}</span>
-            </div>
           </CardContent>
         </Card>
       </div>

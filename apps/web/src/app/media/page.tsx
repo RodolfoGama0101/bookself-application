@@ -39,6 +39,12 @@ const TYPE_LABELS: Record<CatalogMediaType, string> = {
   music: 'Música',
 };
 
+const TYPE_PLURAL_LABELS: Record<CatalogMediaType, string> = {
+  movie: 'Filmes',
+  series: 'Séries',
+  music: 'Músicas',
+};
+
 const STATUS_LABELS: Record<MediaStatus, string> = {
   planned: 'Planejado',
   in_progress: 'Em andamento',
@@ -66,7 +72,7 @@ function MediaTypeBadgeIcon({ type }: { type: CatalogMediaType }) {
   return (
     <span
       className={cn(
-        'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+        'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border/60',
         TYPE_ICON_BOX[type],
       )}
     >
@@ -95,6 +101,19 @@ export default function MediaPage() {
   const [totalTracks, setTotalTracks] = useState('');
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+
+  const typeCounts = useMemo(() => {
+    const counts: Record<'all' | CatalogMediaType, number> = {
+      all: mediaItems.length,
+      movie: 0,
+      series: 0,
+      music: 0,
+    };
+    for (const item of mediaItems) {
+      counts[item.type] += 1;
+    }
+    return counts;
+  }, [mediaItems]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -151,7 +170,7 @@ export default function MediaPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Catálogo Multi-mídia"
+        title="Catálogo de mídias"
         description="Organize filmes, séries e álbuns musicais com progresso de episódios, notas e avaliações."
         badge={
           <Badge variant="secondary" className="tabular-nums">
@@ -160,11 +179,12 @@ export default function MediaPage() {
         }
         actions={
           <Button
+            size="sm"
             variant={showForm ? 'outline' : 'default'}
             onClick={() => setShowForm((prev) => !prev)}
           >
             <Plus className="h-4 w-4" />
-            {showForm ? 'Fechar formulário' : 'Nova Mídia'}
+            {showForm ? 'Fechar formulário' : 'Nova mídia'}
           </Button>
         }
       />
@@ -172,7 +192,7 @@ export default function MediaPage() {
       {showForm ? (
         <Card>
           <CardHeader>
-            <CardTitle>Adicionar Filme, Série ou Música</CardTitle>
+            <CardTitle>Adicionar filme, série ou música</CardTitle>
             <CardDescription>Campos adaptados automaticamente ao tipo selecionado.</CardDescription>
           </CardHeader>
           <CardContent>
@@ -209,7 +229,7 @@ export default function MediaPage() {
                 <Label htmlFor="media-title">Título</Label>
                 <Input
                   id="media-title"
-                  placeholder="Ex: The Chosen, Messiah..."
+                  placeholder="Ex: The Chosen, Messiah"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                 />
@@ -217,7 +237,7 @@ export default function MediaPage() {
 
               <div className="space-y-1.5">
                 <Label htmlFor="media-creator">
-                  {type === 'music' ? 'Artista / Compositor' : 'Diretor / Criador'}
+                  {type === 'music' ? 'Artista ou compositor' : 'Diretor ou criador'}
                 </Label>
                 <Input
                   id="media-creator"
@@ -320,7 +340,7 @@ export default function MediaPage() {
                 <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
                   Cancelar
                 </Button>
-                <Button type="submit">Salvar Mídia</Button>
+                <Button type="submit">Salvar mídia</Button>
               </div>
             </form>
           </CardContent>
@@ -328,28 +348,37 @@ export default function MediaPage() {
       ) : null}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative w-full sm:w-64">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="Buscar por título ou criador..."
+              placeholder="Buscar por título ou criador"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9"
             />
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {(['all', 'movie', 'series', 'music'] as const).map((t) => (
-              <Button
-                key={t}
-                size="sm"
-                variant={typeFilter === t ? 'default' : 'outline'}
-                onClick={() => setTypeFilter(t)}
-              >
-                {t === 'all' ? 'Todos' : TYPE_LABELS[t]}
-              </Button>
-            ))}
+          <div className="inline-flex flex-wrap rounded-xl border border-border bg-muted/50 p-1">
+            {(['all', 'movie', 'series', 'music'] as const).map((t) => {
+              const active = typeFilter === t;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTypeFilter(t)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums transition-colors',
+                    active
+                      ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <span>{t === 'all' ? 'Todos' : TYPE_PLURAL_LABELS[t]}</span>
+                  <span className="text-[11px] text-muted-foreground">{typeCounts[t]}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -358,10 +387,10 @@ export default function MediaPage() {
             <Button
               key={st}
               size="sm"
-              variant={statusFilter === st ? 'secondary' : 'ghost'}
+              variant={statusFilter === st ? 'secondary' : 'outline'}
               onClick={() => setStatusFilter(st)}
             >
-              {st === 'all' ? 'Qualquer status' : STATUS_LABELS[st]}
+              {st === 'all' ? 'Todos os status' : STATUS_LABELS[st]}
             </Button>
           ))}
         </div>
@@ -369,18 +398,28 @@ export default function MediaPage() {
 
       <section className="grid gap-4 md:grid-cols-2">
         {filteredItems.length === 0 ? (
-          <EmptyState
-            icon={Clapperboard}
-            title="Nenhuma mídia encontrada"
-            description="Ajuste os filtros aplicados ou cadastre um novo filme, série ou álbum."
-            className="md:col-span-2"
-            action={
-              mediaItems.length === 0 ? (
-                <Button size="sm" onClick={() => setShowForm(true)}>
-                  <Plus className="h-4 w-4" />
-                  Adicionar mídia
-                </Button>
-              ) : (
+          mediaItems.length === 0 ? (
+            <EmptyState
+              icon={Clapperboard}
+              title="Seu catálogo de mídias está vazio"
+              description="Cadastre um filme, série ou álbum para registrar seu progresso e notas."
+              className="md:col-span-2"
+              action={
+                !showForm ? (
+                  <Button size="sm" onClick={() => setShowForm(true)}>
+                    <Plus className="h-4 w-4" />
+                    Adicionar primeira mídia
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={Clapperboard}
+              title="Nenhuma mídia combina com os filtros"
+              description="Ajuste a busca, o tipo ou o filtro de status aplicado."
+              className="md:col-span-2"
+              action={
                 <Button
                   size="sm"
                   variant="outline"
@@ -392,9 +431,9 @@ export default function MediaPage() {
                 >
                   Limpar filtros
                 </Button>
-              )
-            }
-          />
+              }
+            />
+          )
         ) : (
           filteredItems.map((item) => {
             const totalEp = item.details.totalEpisodes ?? 0;
@@ -409,12 +448,20 @@ export default function MediaPage() {
                     <div className="flex min-w-0 items-start gap-3">
                       <MediaTypeBadgeIcon type={item.type} />
                       <div className="min-w-0 space-y-1">
-                        <CardTitle className="truncate">{item.title}</CardTitle>
+                        <CardTitle className="line-clamp-2">{item.title}</CardTitle>
                         <CardDescription className="truncate">
-                          {TYPE_LABELS[item.type]}
-                          {item.details.creator ? ` · ${item.details.creator}` : ''}
-                          {item.details.releaseYear ? ` (${item.details.releaseYear})` : ''}
+                          {item.details.creator ?? TYPE_LABELS[item.type]}
                         </CardDescription>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <Badge variant="outline" className="text-[11px]">
+                            {TYPE_LABELS[item.type]}
+                          </Badge>
+                          {item.details.releaseYear ? (
+                            <span className="text-[11px] tabular-nums text-muted-foreground">
+                              {item.details.releaseYear}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
                     </div>
 
@@ -443,16 +490,17 @@ export default function MediaPage() {
 
                   {item.type === 'movie' && item.details.runtimeMinutes ? (
                     <p className="text-xs tabular-nums text-muted-foreground">
-                      Duração: {item.details.runtimeMinutes} min
+                      Duração: {item.details.runtimeMinutes} minutos
                     </p>
                   ) : null}
 
                   {item.type === 'music' && (item.details.album || item.details.totalTracks) ? (
-                    <p className="text-xs text-muted-foreground">
-                      {item.details.album ? `Álbum: ${item.details.album}` : ''}
-                      {item.details.album && item.details.totalTracks ? ' · ' : ''}
-                      {item.details.totalTracks ? `${item.details.totalTracks} faixas` : ''}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      {item.details.album ? <span>Álbum: {item.details.album}</span> : null}
+                      {item.details.totalTracks ? (
+                        <span className="tabular-nums">{item.details.totalTracks} faixas</span>
+                      ) : null}
+                    </div>
                   ) : null}
 
                   {item.notes ? (
@@ -474,11 +522,12 @@ export default function MediaPage() {
                             className="rounded p-1 transition-transform hover:scale-110"
                           >
                             <Star
-                              className={`h-4 w-4 ${
+                              className={cn(
+                                'h-4 w-4',
                                 active
                                   ? 'fill-warning text-warning'
-                                  : 'text-muted-foreground/50 hover:text-muted-foreground'
-                              }`}
+                                  : 'text-muted-foreground/50 hover:text-muted-foreground',
+                              )}
                             />
                           </button>
                         );
@@ -499,7 +548,7 @@ export default function MediaPage() {
                             });
                           }}
                         >
-                          +1 ep.
+                          +1 episódio
                         </Button>
                       ) : null}
 
@@ -522,7 +571,7 @@ export default function MediaPage() {
                       <Button
                         size="icon"
                         variant="ghost"
-                        className="h-8 w-8 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
+                        className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
                         aria-label={`Excluir ${item.title}`}
                         onClick={() => void deleteMediaItem(item.id)}
                       >

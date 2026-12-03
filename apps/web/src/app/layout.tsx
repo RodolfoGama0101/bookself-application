@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
+import '@fontsource-variable/open-sans';
 import { AppShell } from '@/components/app-shell';
 import { AuthProvider } from '@/lib/auth-provider';
 import { BookselfProvider } from '@/lib/bookself-provider';
-import { ThemeProvider, WEB_THEME_STORAGE_KEY } from '@/lib/theme-provider';
+import { ThemeProvider } from '@/lib/theme-provider';
+import { WEB_THEME_STORAGE_KEY } from '@/lib/theme-storage';
 import './globals.css';
 
 export const metadata: Metadata = {

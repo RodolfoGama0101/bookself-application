@@ -7,7 +7,8 @@ const config: Config = {
     extend: {
       fontFamily: {
         sans: [
-          'Inter',
+          '"Open Sans Variable"',
+          '"Open Sans"',
           'ui-sans-serif',
           'system-ui',
           '-apple-system',

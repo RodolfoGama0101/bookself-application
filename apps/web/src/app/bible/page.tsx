@@ -8,7 +8,7 @@ import {
   TOTAL_BIBLE_BOOKS,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
-import { BookOpen, CheckCheck, CheckCircle2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { BookOpen, CheckCheck, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -90,7 +90,7 @@ export default function BiblePage() {
     <div className="space-y-6">
       <PageHeader
         title="Leitura da Bíblia"
-        description={`${summary.completedChapters} de ${TOTAL_BIBLE_CHAPTERS} capítulos lidos (${summary.percentage}%) · ${summary.completedBooks} de ${TOTAL_BIBLE_BOOKS} livros concluídos`}
+        description={`${summary.completedChapters} de ${TOTAL_BIBLE_CHAPTERS} capítulos lidos, ${summary.completedBooks} de ${TOTAL_BIBLE_BOOKS} livros concluídos`}
         badge={
           <Badge variant="secondary" className="tabular-nums">
             {summary.percentage}% completo
@@ -103,7 +103,7 @@ export default function BiblePage() {
             onClick={() => setShowPlanForm((prev) => !prev)}
           >
             <Plus className="h-4 w-4" />
-            {showPlanForm ? 'Fechar' : 'Novo Plano'}
+            {showPlanForm ? 'Fechar' : 'Novo plano'}
           </Button>
         }
       />
@@ -111,7 +111,7 @@ export default function BiblePage() {
       {showPlanForm ? (
         <Card>
           <CardHeader>
-            <CardTitle>Criar Plano de Leitura</CardTitle>
+            <CardTitle>Criar plano de leitura</CardTitle>
             <CardDescription>
               Inicie um novo ciclo sequencial, cronológico ou livre mantendo seu histórico separado.
             </CardDescription>
@@ -142,7 +142,7 @@ export default function BiblePage() {
                 </Select>
               </div>
               <div className="flex items-end gap-2">
-                <Button type="submit">Criar Plano</Button>
+                <Button type="submit">Criar plano</Button>
               </div>
             </form>
             {planError ? (
@@ -154,73 +154,84 @@ export default function BiblePage() {
         </Card>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
-        {plans.map((plan) => {
-          const isActive = activePlan?.id === plan.id;
-          return (
-            <div
-              key={plan.id}
-              className={cn(
-                'inline-flex items-center gap-1 rounded-xl border p-1 transition-colors',
-                isActive ? 'border-primary/40 bg-secondary/70' : 'border-border bg-card',
-              )}
-            >
-              <button
-                type="button"
-                onClick={() => selectPlan(plan.id)}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {plans.map((plan) => {
+            const isActive = activePlan?.id === plan.id;
+            return (
+              <div
+                key={plan.id}
                 className={cn(
-                  'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-                  isActive
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-foreground hover:bg-muted',
+                  'inline-flex items-center gap-1 rounded-xl border p-1 transition-colors',
+                  isActive ? 'border-border bg-card shadow-sm' : 'border-border/70 bg-muted/40',
                 )}
               >
-                <span>{plan.name}</span>
-                <span
+                <button
+                  type="button"
+                  onClick={() => selectPlan(plan.id)}
                   className={cn(
-                    'ml-1.5 tabular-nums opacity-80',
-                    isActive ? 'text-primary-foreground' : 'text-muted-foreground',
+                    'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+                    isActive
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-foreground hover:bg-muted',
                   )}
                 >
-                  {plan.completedCount}/{TOTAL_BIBLE_CHAPTERS}
-                </span>
-              </button>
-              {plans.length > 1 ? (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                  aria-label={`Remover plano ${plan.name}`}
-                  onClick={() => void deletePlan(plan.id)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              ) : null}
-            </div>
-          );
-        })}
+                  <span>{plan.name}</span>
+                  <span
+                    className={cn(
+                      'ml-1.5 tabular-nums opacity-85',
+                      isActive ? 'text-primary-foreground' : 'text-muted-foreground',
+                    )}
+                  >
+                    {plan.completedCount}/{TOTAL_BIBLE_CHAPTERS}
+                  </span>
+                </button>
+                {plans.length > 1 ? (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                    aria-label={`Remover plano ${plan.name}`}
+                    onClick={() => void deletePlan(plan.id)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-3 text-xs tabular-nums text-muted-foreground">
+          <span>
+            AT {summary.oldTestament.completed}/{summary.oldTestament.total}
+          </span>
+          <span>
+            NT {summary.newTestament.completed}/{summary.newTestament.total}
+          </span>
+        </div>
       </div>
 
-      <Card>
-        <CardHeader className="space-y-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-1 flex-wrap items-center gap-2">
-              <div className="relative w-full sm:max-w-xs">
+      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+        <div className="grid lg:grid-cols-[340px_1fr] lg:divide-x lg:divide-border">
+          <div className="flex flex-col border-b border-border lg:border-b-0">
+            <div className="space-y-3 border-b border-border/80 bg-surface-subtle/40 p-4">
+              <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  placeholder="Buscar livro (ex: Salmos, João...)"
+                  placeholder="Buscar livro (ex: Salmos, João)"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="pl-9"
+                  className="bg-card pl-9"
                 />
               </div>
 
-              <div className="inline-flex rounded-xl border border-border bg-muted/50 p-1">
+              <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-muted/60 p-1">
                 {(
                   [
                     { key: 'ALL', label: 'Todos (66)' },
-                    { key: 'OT', label: `AT (${summary.oldTestament.percentage}%)` },
-                    { key: 'NT', label: `NT (${summary.newTestament.percentage}%)` },
+                    { key: 'OT', label: `Antigo (${summary.oldTestament.percentage}%)` },
+                    { key: 'NT', label: `Novo (${summary.newTestament.percentage}%)` },
                   ] as const
                 ).map((tab) => {
                   const active = filter === tab.key;
@@ -230,7 +241,7 @@ export default function BiblePage() {
                       type="button"
                       onClick={() => setFilter(tab.key)}
                       className={cn(
-                        'rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums transition-all',
+                        'rounded-lg px-2 py-1.5 text-xs font-medium tabular-nums transition-colors',
                         active
                           ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
                           : 'text-muted-foreground hover:text-foreground',
@@ -241,39 +252,32 @@ export default function BiblePage() {
                   );
                 })}
               </div>
+
+              <Progress value={summary.percentage} size="sm" />
             </div>
 
-            <Badge variant="outline" className="w-fit tabular-nums">
-              AT {summary.oldTestament.completed}/{summary.oldTestament.total} · NT{' '}
-              {summary.newTestament.completed}/{summary.newTestament.total}
-            </Badge>
-          </div>
-
-          <Progress value={summary.percentage} size="sm" />
-        </CardHeader>
-
-        <CardContent>
-          <div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
             {filteredBooks.length === 0 ? (
-              <EmptyState
-                icon={BookOpen}
-                title="Nenhum livro encontrado"
-                description="Tente buscar por outro nome ou limpar o filtro de testamento."
-                action={
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setSearch('');
-                      setFilter('ALL');
-                    }}
-                  >
-                    Limpar filtros
-                  </Button>
-                }
-              />
+              <div className="p-4">
+                <EmptyState
+                  icon={BookOpen}
+                  title="Nenhum livro encontrado"
+                  description="Tente buscar por outro nome ou visualizar todos os testamentos."
+                  action={
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setSearch('');
+                        setFilter('ALL');
+                      }}
+                    >
+                      Limpar filtros
+                    </Button>
+                  }
+                />
+              </div>
             ) : (
-              <div className="grid max-h-[480px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3">
+              <div className="scrollbar-thin max-h-[340px] divide-y divide-border/60 overflow-y-auto lg:max-h-[540px]">
                 {filteredBooks.map((book) => {
                   const readCount = (completedMap[book.code] ?? []).length;
                   const pct = Math.round((readCount / book.chapters) * 100);
@@ -286,79 +290,108 @@ export default function BiblePage() {
                       type="button"
                       onClick={() => setSelectedBookCode(book.code)}
                       className={cn(
-                        'flex flex-col justify-between gap-2 rounded-xl border p-3 text-left transition-all',
+                        'relative flex w-full flex-col gap-1.5 px-4 py-3 text-left transition-colors',
                         isSelected
-                          ? 'border-primary bg-secondary/80 shadow-sm'
-                          : 'border-border/80 bg-card hover:border-primary/30 hover:bg-surface-subtle/60',
+                          ? 'bg-secondary text-secondary-foreground'
+                          : 'hover:bg-surface-subtle/70',
                       )}
                     >
-                      <div className="flex items-start justify-between gap-1.5">
-                        <span className="truncate text-sm font-semibold text-foreground">
-                          {book.namePt}
+                      {isSelected ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-y-0 left-0 w-[3px] bg-primary"
+                        />
+                      ) : null}
+
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className={cn(
+                              'h-2 w-2 shrink-0 rounded-full',
+                              isDone ? 'bg-success' : readCount > 0 ? 'bg-primary' : 'bg-border',
+                            )}
+                          />
+                          <span
+                            className={cn(
+                              'truncate text-sm',
+                              isSelected
+                                ? 'font-semibold text-foreground'
+                                : 'font-medium text-foreground',
+                            )}
+                          >
+                            {book.namePt}
+                          </span>
+                        </div>
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                          {readCount}/{book.chapters}
                         </span>
-                        {isDone ? <CheckCircle2 className="h-4 w-4 shrink-0 text-success" /> : null}
                       </div>
 
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px] tabular-nums text-muted-foreground">
-                          <span>
-                            {readCount}/{book.chapters} cap.
-                          </span>
-                          <span>{pct}%</span>
+                      {readCount > 0 ? (
+                        <div className="h-0.5 w-full overflow-hidden rounded-full bg-muted">
+                          <div
+                            className={cn(
+                              'h-full rounded-full transition-all',
+                              isDone ? 'bg-success' : 'bg-primary',
+                            )}
+                            style={{ width: `${pct}%` }}
+                          />
                         </div>
-                        <Progress value={pct} size="sm" tone={isDone ? 'success' : 'primary'} />
-                      </div>
+                      ) : null}
                     </button>
                   );
                 })}
               </div>
             )}
+          </div>
 
-            {selectedBook ? (
-              <div className="rounded-2xl border border-border/80 bg-surface-subtle/60 p-4 sm:p-5">
-                <div className="mb-4 space-y-3">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <CardTitle>{selectedBook.namePt}</CardTitle>
-                        <Badge variant={selectedBook.testament === 'OT' ? 'secondary' : 'info'}>
-                          {selectedBook.testament === 'OT' ? 'AT' : 'NT'}
-                        </Badge>
-                      </div>
-                      <CardDescription className="mt-1 tabular-nums">
-                        {selectedBookRead} de {selectedBook.chapters} capítulos marcados (
-                        {selectedBookPct}%)
-                      </CardDescription>
+          {selectedBook ? (
+            <div className="flex flex-col justify-between p-5 sm:p-7">
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border/80 pb-5">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="text-2xl font-bold tracking-[-0.02em] text-foreground sm:text-3xl">
+                        {selectedBook.namePt}
+                      </h2>
+                      <Badge variant={selectedBook.testament === 'OT' ? 'secondary' : 'info'}>
+                        {selectedBook.testament === 'OT' ? 'Antigo Testamento' : 'Novo Testamento'}
+                      </Badge>
                     </div>
-
-                    <div className="flex gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="soft"
-                        onClick={() => void toggleWholeBook(selectedBook.code, true)}
-                      >
-                        <CheckCheck className="h-3.5 w-3.5" />
-                        Marcar livro
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void toggleWholeBook(selectedBook.code, false)}
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        Limpar
-                      </Button>
-                    </div>
+                    <p className="text-xs tabular-nums text-muted-foreground">
+                      {selectedBookRead} de {selectedBook.chapters} capítulos marcados (
+                      {selectedBookPct}
+                      %)
+                    </p>
                   </div>
 
-                  <Progress
-                    value={selectedBookPct}
-                    size="sm"
-                    tone={selectedBookRead === selectedBook.chapters ? 'success' : 'primary'}
-                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="soft"
+                      onClick={() => void toggleWholeBook(selectedBook.code, true)}
+                    >
+                      <CheckCheck className="h-3.5 w-3.5" />
+                      Marcar livro
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void toggleWholeBook(selectedBook.code, false)}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Limpar
+                    </Button>
+                  </div>
                 </div>
 
-                <div className="grid max-h-[360px] grid-cols-5 gap-2 overflow-y-auto pr-1 sm:grid-cols-7 lg:grid-cols-8">
+                <Progress
+                  value={selectedBookPct}
+                  size="sm"
+                  tone={selectedBookRead === selectedBook.chapters ? 'success' : 'primary'}
+                />
+
+                <div className="scrollbar-thin grid grid-cols-5 gap-2 pr-1 sm:grid-cols-8 md:grid-cols-10 lg:max-h-[460px] lg:overflow-y-auto">
                   {Array.from({ length: selectedBook.chapters }, (_, idx) => idx + 1).map(
                     (chapter) => {
                       const isRead = (completedMap[selectedBook.code] ?? []).includes(chapter);
@@ -366,12 +399,13 @@ export default function BiblePage() {
                         <button
                           key={chapter}
                           type="button"
+                          aria-pressed={isRead}
                           onClick={() => void toggleChapters(selectedBook.code, [chapter], !isRead)}
                           className={cn(
-                            'h-9 rounded-lg text-xs font-semibold tabular-nums transition-all active:scale-95',
+                            'h-10 rounded-md text-sm font-medium tabular-nums transition-colors active:scale-95',
                             isRead
                               ? 'bg-primary text-primary-foreground shadow-sm hover:bg-primary/90'
-                              : 'border border-border bg-card text-foreground hover:border-primary/40 hover:bg-secondary/60',
+                              : 'border border-border bg-surface-subtle/50 text-foreground hover:border-primary/40 hover:bg-secondary/70',
                           )}
                         >
                           {chapter}
@@ -381,10 +415,10 @@ export default function BiblePage() {
                   )}
                 </div>
               </div>
-            ) : null}
-          </div>
-        </CardContent>
-      </Card>
+            </div>
+          ) : null}
+        </div>
+      </section>
     </div>
   );
 }

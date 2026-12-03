@@ -71,13 +71,13 @@ A identidade parte do **Azul Cobalto (`#2563EB`)** combinado com **neutros Slate
 
 ## 3. Tipografia, Espaçamento e Geometria
 
-- **Família Sans**: `Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` (sem dependência de rede em builds Docker).
+- **Família Sans (Tipografia Unificada)**: `Open Sans` (`@fontsource-variable/open-sans` empacotada localmente) com fallback para `ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` (sem dependência de rede em builds Docker).
 - **Escala Tipográfica**:
-  - **Título de Página**: `24px–30px` (`text-2xl sm:text-3xl`), `font-bold`, `tracking-tight`.
-  - **Título de Cartão**: `16px–18px` (`text-base sm:text-lg`), `font-semibold`.
-  - **KPI / Métrica**: `24px–30px`, `font-bold`, `tabular-nums`.
+  - **Título de Página**: `24px–30px` (`text-2xl sm:text-3xl`), `font-bold`, `tracking-[-0.02em]`.
+  - **Título de Cartão**: `16px–18px` (`text-base sm:text-lg`), `font-semibold`, `tracking-[-0.01em]`.
+  - **KPI / Métrica**: `30px–48px`, `font-bold`, `tabular-nums`.
   - **Corpo**: `14px` (`text-sm`), altura de linha confortável (`leading-relaxed`).
-  - **Metadados / Eyebrow**: `12px` (`text-xs`), `font-medium` ou `uppercase tracking-wider`.
+  - **Metadados / Rótulos**: `12px` (`text-xs`), `font-medium`.
 - **Border Radius**:
   - Controles (`Button`, `Input`, `Select`, tiles de capítulos): `8px–10px` (`rounded-lg`).
   - Cartões (`Card`) e painéis internos: `16px` (`rounded-2xl`).

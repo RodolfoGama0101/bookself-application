@@ -18,7 +18,7 @@ export function ThemeToggle() {
       onClick={toggleTheme}
       aria-label={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'}
       title={isDark ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
-      className="rounded-lg border border-border/70 bg-card/80 text-muted-foreground hover:text-foreground"
+      className="h-9 w-9 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground"
     >
       {isDark ? (
         <Sun className="h-4 w-4 text-warning" />

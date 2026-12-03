@@ -9,8 +9,8 @@ export function Card({ className, interactive = false, ...props }: CardProps) {
   return (
     <div
       className={cn(
-        'rounded-2xl border border-border/80 bg-card text-card-foreground shadow-card transition-all duration-150',
-        interactive && 'hover:border-primary/30 hover:shadow-card-hover',
+        'rounded-2xl border border-border bg-card text-card-foreground shadow-card',
+        interactive && 'transition-colors duration-150 hover:border-primary/40',
         className,
       )}
       {...props}
@@ -25,7 +25,10 @@ export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDiv
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn('text-base font-semibold leading-snug tracking-tight sm:text-lg', className)}
+      className={cn(
+        'text-base font-semibold leading-snug tracking-[-0.01em] text-card-foreground sm:text-lg',
+        className,
+      )}
       {...props}
     />
   );

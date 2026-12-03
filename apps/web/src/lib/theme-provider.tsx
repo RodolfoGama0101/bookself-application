@@ -2,8 +2,9 @@
 
 import type { ResolvedTheme, ThemeMode } from '@bookself/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { WEB_THEME_STORAGE_KEY } from '@/lib/theme-storage';
 
-export const WEB_THEME_STORAGE_KEY = 'bookself.theme.v1';
+export { WEB_THEME_STORAGE_KEY };
 
 interface ThemeContextValue {
   theme: ThemeMode;
