@@ -1,43 +1,93 @@
+import {
+  calculateBibleProgress,
+  calculateReadingStreak,
+  TOTAL_BIBLE_BOOKS,
+  TOTAL_BIBLE_CHAPTERS,
+} from '@bookself/shared';
 import { useMemo } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { calculateBibleProgress, TOTAL_BIBLE_BOOKS, TOTAL_BIBLE_CHAPTERS } from '@bookself/shared';
+import { useBookselfMobile } from '../../src/lib/bookself-context';
 
-const SAMPLE_PROGRESS: Record<string, number[]> = {
-  GEN: [1, 2, 3],
-  PSA: [1, 23],
-};
+export default function HomeTabScreen() {
+  const { apiOnline, activePlan, activityDays, books } = useBookselfMobile();
 
-export default function HomeScreen() {
-  const summary = useMemo(() => calculateBibleProgress(SAMPLE_PROGRESS), []);
+  const bibleProgress = useMemo(
+    () => calculateBibleProgress(activePlan?.completedChapters ?? {}),
+    [activePlan],
+  );
+
+  const streak = useMemo(() => {
+    const dates = Object.entries(activityDays)
+      .filter(([, count]) => count > 0)
+      .map(([date]) => date);
+    return calculateReadingStreak(dates, new Date().toISOString().slice(0, 10));
+  }, [activityDays]);
+
+  const booksStats = useMemo(() => {
+    let reading = 0;
+    let completed = 0;
+    let pagesRead = 0;
+
+    for (const book of books) {
+      pagesRead += book.details.currentPage;
+      if (book.status === 'in_progress') reading += 1;
+      if (book.status === 'completed') completed += 1;
+    }
+
+    return { total: books.length, reading, completed, pagesRead };
+  }, [books]);
 
   return (
-    <ScrollView className="flex-1 bg-paper px-5 pt-6">
-      <Text className="text-2xl font-bold text-ink">Bookself</Text>
-      <Text className="mt-1 text-sm text-ink/70">
-        Livros, leitura bíblica e futuras coleções de mídia.
-      </Text>
-
-      <View className="mt-6 rounded-2xl border border-sand bg-white p-4">
-        <Text className="text-xs font-semibold uppercase tracking-wide text-terracotta">
-          Leitura Bíblica
+    <ScrollView className="flex-1 bg-stone-50 px-5 py-6">
+      <View className="mb-4 rounded-2xl border border-stone-200 bg-white p-5">
+        <Text className="text-xs font-semibold uppercase tracking-wider text-amber-800">
+          Bookself Mobile
         </Text>
-        <Text className="mt-2 text-lg font-semibold text-ink">
-          {summary.completedChapters} de {TOTAL_BIBLE_CHAPTERS} capítulos
-        </Text>
-        <Text className="mt-1 text-sm text-ink/70">
-          {TOTAL_BIBLE_BOOKS} livros disponíveis · {summary.percentage}% concluído (demo)
+        <Text className="mt-1 text-2xl font-bold text-stone-900">Sua biblioteca pessoal</Text>
+        <Text className="mt-2 text-xs text-stone-600">
+          Status da API Go:{' '}
+          {apiOnline === true
+            ? 'Online'
+            : apiOnline === false
+              ? 'Modo Local (Offline)'
+              : 'Verificando...'}
         </Text>
       </View>
 
-      <View className="mt-4 rounded-2xl border border-sand bg-white p-4">
-        <Text className="text-xs font-semibold uppercase tracking-wide text-terracotta">
-          Estante de Livros
+      <View className="mb-4 rounded-2xl border border-stone-200 bg-white p-5">
+        <Text className="text-base font-semibold text-stone-900">Leitura Bíblica</Text>
+        <Text className="mt-1 text-xs text-stone-500">
+          {activePlan?.name ?? 'Plano padrão'} · {TOTAL_BIBLE_BOOKS} livros · {TOTAL_BIBLE_CHAPTERS}{' '}
+          capítulos
         </Text>
-        <Text className="mt-2 text-base font-medium text-ink">
-          Sincronizada com a API Go via @bookself/api-client
+        <Text className="mt-3 text-2xl font-bold text-amber-800">
+          {bibleProgress.completedChapters}/{bibleProgress.totalChapters} (
+          {bibleProgress.percentage}
+          %)
         </Text>
-        <Text className="mt-1 text-sm text-ink/70">
-          Pronta para autenticação com Firebase Auth nas próximas etapas.
+        <Text className="mt-1 text-xs text-stone-600">
+          AT: {bibleProgress.oldTestament.percentage}% · NT: {bibleProgress.newTestament.percentage}
+          %
+        </Text>
+      </View>
+
+      <View className="mb-4 rounded-2xl border border-stone-200 bg-white p-5">
+        <Text className="text-base font-semibold text-stone-900">Streak de Leitura</Text>
+        <Text className="mt-2 text-2xl font-bold text-stone-900">
+          {streak.currentStreakDays} dias seguidos
+        </Text>
+        <Text className="mt-1 text-xs text-stone-500">
+          Recorde histórico: {streak.longestStreakDays} dias
+        </Text>
+      </View>
+
+      <View className="rounded-2xl border border-stone-200 bg-white p-5">
+        <Text className="text-base font-semibold text-stone-900">Estante de Livros</Text>
+        <Text className="mt-2 text-xl font-bold text-stone-900">
+          {booksStats.total} livros · {booksStats.pagesRead} páginas lidas
+        </Text>
+        <Text className="mt-1 text-xs text-stone-500">
+          {booksStats.reading} em andamento · {booksStats.completed} concluídos
         </Text>
       </View>
     </ScrollView>
