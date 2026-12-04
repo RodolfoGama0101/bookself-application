@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -134,4 +135,17 @@ func TestGoogleBooksSearchHandlerAndClient(t *testing.T) {
 			t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadGateway)
 		}
 	})
+}
+
+func TestGoogleBooksClientRedactsAPIKeyOnTransportError(t *testing.T) {
+	const secretKey = "AIzaSySecretTestKey12345"
+	client := NewGoogleBooksClientWithConfig("http://127.0.0.1:1", secretKey, &http.Client{})
+
+	_, err := client.Search(t.Context(), "Peregrino", 5)
+	if err == nil {
+		t.Fatalf("expected transport error")
+	}
+	if strings.Contains(err.Error(), secretKey) {
+		t.Fatalf("google books error leaked API key: %v", err)
+	}
 }

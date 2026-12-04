@@ -115,4 +115,42 @@ describe('shared zod schemas', () => {
     });
     assert.equal(invalidUpdateCover.success, false);
   });
+
+  it('rejects upper-bound violations on books, media and bible chapters', () => {
+    const tooManyPages = createBookSchema.safeParse({
+      title: 'Livro',
+      author: 'Autor',
+      totalPages: 50001,
+    });
+    assert.equal(tooManyPages.success, false);
+
+    const tooManyTags = createBookSchema.safeParse({
+      title: 'Livro',
+      author: 'Autor',
+      totalPages: 100,
+      tags: Array.from({ length: 21 }, (_, idx) => `tag-${idx}`),
+    });
+    assert.equal(tooManyTags.success, false);
+
+    const longTag = createMediaItemSchema.safeParse({
+      title: 'Filme',
+      type: 'movie',
+      tags: ['x'.repeat(41)],
+    });
+    assert.equal(longTag.success, false);
+
+    const longCover = createMediaItemSchema.safeParse({
+      title: 'Filme',
+      type: 'movie',
+      coverUrl: `https://example.com/${'a'.repeat(1025)}`,
+    });
+    assert.equal(longCover.success, false);
+
+    const tooManyChapters = toggleBibleChaptersSchema.safeParse({
+      bookCode: 'PSA',
+      chapters: Array.from({ length: 151 }, () => 1),
+      completed: true,
+    });
+    assert.equal(tooManyChapters.success, false);
+  });
 });

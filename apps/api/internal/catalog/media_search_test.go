@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -536,5 +537,21 @@ func TestCinemetaDiscoverSearchEnrichAndIMDbFallback(t *testing.T) {
 	}
 	if len(imdbFallback) != 1 || imdbFallback[0].Source != "imdb" || imdbCalls.Load() != 1 {
 		t.Fatalf("expected 1 imdb fallback movie, got %+v", imdbFallback)
+	}
+}
+
+func TestTMDBClientRedactsAPIKeyOnTransportError(t *testing.T) {
+	const secretKey = "tmdb_v3_super_secret_key"
+	client := NewExternalMediaClientWithProviders(ExternalMediaProvidersConfig{
+		TMDBBaseURL: "http://127.0.0.1:1",
+		TMDBAPIKey:  secretKey,
+	}, &http.Client{})
+
+	_, err := client.doTMDBRequest(t.Context(), "/search/movie", nil)
+	if err == nil {
+		t.Fatalf("expected transport error")
+	}
+	if strings.Contains(err.Error(), secretKey) {
+		t.Fatalf("tmdb error leaked API key: %v", err)
 	}
 }

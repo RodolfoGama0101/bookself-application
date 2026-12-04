@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 )
 
 const (
@@ -130,7 +132,7 @@ func (c *GoogleBooksClient) Search(ctx context.Context, query string, limit int)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request google books: %w", err)
+		return nil, fmt.Errorf("request google books: %s", httpapi.SanitizeURLError(err))
 	}
 	defer resp.Body.Close()
 

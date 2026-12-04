@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/config"
@@ -178,5 +181,151 @@ func TestFileStoragePersistence(t *testing.T) {
 	}
 	if len(payload.Items) != 1 || payload.Items[0].Name != "Plano Persistido" {
 		t.Fatalf("expected persisted plan after restart, got %+v", payload.Items)
+	}
+}
+
+func TestBuildAppRejectsInvalidProductionConfig(t *testing.T) {
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+
+	invalidConfigs := []struct {
+		name string
+		cfg  config.Config
+	}{
+		{
+			name: "dev auth in production",
+			cfg: config.Config{
+				Port:               "8080",
+				AppEnv:             "production",
+				GCPProjectID:       "bookself-prod",
+				AuthMode:           "dev",
+				StorageBackend:     "firestore",
+				CORSAllowedOrigins: []string{"https://bookself.app"},
+			},
+		},
+		{
+			name: "memory storage in production",
+			cfg: config.Config{
+				Port:               "8080",
+				AppEnv:             "production",
+				GCPProjectID:       "bookself-prod",
+				AuthMode:           "firebase",
+				StorageBackend:     "memory",
+				CORSAllowedOrigins: []string{"https://bookself.app"},
+			},
+		},
+		{
+			name: "emulator host in production",
+			cfg: config.Config{
+				Port:                     "8080",
+				AppEnv:                   "production",
+				GCPProjectID:             "bookself-prod",
+				AuthMode:                 "firebase",
+				StorageBackend:           "firestore",
+				FirebaseAuthEmulatorHost: "localhost:9099",
+				CORSAllowedOrigins:       []string{"https://bookself.app"},
+			},
+		},
+		{
+			name: "wildcard cors in production",
+			cfg: config.Config{
+				Port:               "8080",
+				AppEnv:             "production",
+				GCPProjectID:       "bookself-prod",
+				AuthMode:           "firebase",
+				StorageBackend:     "firestore",
+				CORSAllowedOrigins: []string{"*"},
+			},
+		},
+	}
+
+	for _, tc := range invalidConfigs {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, cleanup, err := buildApp(context.Background(), logger, tc.cfg); err == nil {
+				cleanup()
+				t.Fatalf("expected buildApp to reject invalid production config")
+			}
+		})
+	}
+}
+
+func TestRouterEnforcesBodyAndRateLimits(t *testing.T) {
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	router, cleanup, err := buildApp(context.Background(), logger, config.Config{
+		Port:                     "8080",
+		AppEnv:                   "test",
+		GCPProjectID:             "bookself-local",
+		AuthMode:                 "dev",
+		StorageBackend:           "memory",
+		CORSAllowedOrigins:       []string{"http://localhost:3000"},
+		MaxBodyBytes:             65536,
+		SmallBodyBytes:           16384,
+		RateLimitReadPerMinute:   180,
+		RateLimitWritePerMinute:  2,
+		RateLimitSearchPerMinute: 1,
+	})
+	if err != nil {
+		t.Fatalf("buildApp failed: %v", err)
+	}
+	defer cleanup()
+
+	// Oversized book body (> 64 KiB) -> 413 payload_too_large
+	largeBook := `{"title":"Livro","author":"Autor","totalPages":100,"notes":"` + strings.Repeat("x", 70000) + `"}`
+	reqLargeBook := httptest.NewRequest(http.MethodPost, "/v1/books", bytes.NewBufferString(largeBook))
+	reqLargeBook.Header.Set("Authorization", "Bearer dev:body-tester")
+	recLargeBook := httptest.NewRecorder()
+	router.ServeHTTP(recLargeBook, reqLargeBook)
+	if recLargeBook.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized book status = %d, want 413 (%s)", recLargeBook.Code, recLargeBook.Body.String())
+	}
+
+	// Oversized collection body (> 16 KiB) -> 413 payload_too_large
+	largeCollection := `{"name":"Estante","description":"` + strings.Repeat("y", 17000) + `"}`
+	reqLargeCol := httptest.NewRequest(http.MethodPost, "/v1/collections", bytes.NewBufferString(largeCollection))
+	reqLargeCol.Header.Set("Authorization", "Bearer dev:body-tester")
+	recLargeCol := httptest.NewRecorder()
+	router.ServeHTTP(recLargeCol, reqLargeCol)
+	if recLargeCol.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized collection status = %d, want 413 (%s)", recLargeCol.Code, recLargeCol.Body.String())
+	}
+
+	// Write rate limit per identity (RateLimitWritePerMinute=2 -> Burst=2)
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/v1/collections", bytes.NewBufferString(`{"name":"S"}`))
+		req.Header.Set("Authorization", "Bearer dev:rate-u1")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("write req %d status = %d, want 201", i+1, rec.Code)
+		}
+	}
+
+	throttledReq := httptest.NewRequest(http.MethodPost, "/v1/collections", bytes.NewBufferString(`{"name":"S"}`))
+	throttledReq.Header.Set("Authorization", "Bearer dev:rate-u1")
+	throttledRec := httptest.NewRecorder()
+	router.ServeHTTP(throttledRec, throttledReq)
+	if throttledRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 on 3rd write, got %d (%s)", throttledRec.Code, throttledRec.Body.String())
+	}
+	if retryAfter, err := strconv.Atoi(throttledRec.Header().Get("Retry-After")); err != nil || retryAfter < 1 {
+		t.Fatalf("expected positive Retry-After header, got %q", throttledRec.Header().Get("Retry-After"))
+	}
+
+	// Second user is not throttled by rate-u1's exhaustion
+	otherUserReq := httptest.NewRequest(http.MethodPost, "/v1/collections", bytes.NewBufferString(`{"name":"S"}`))
+	otherUserReq.Header.Set("Authorization", "Bearer dev:rate-u2")
+	otherUserRec := httptest.NewRecorder()
+	router.ServeHTTP(otherUserRec, otherUserReq)
+	if otherUserRec.Code != http.StatusCreated {
+		t.Fatalf("rate-u2 status = %d, want 201", otherUserRec.Code)
+	}
+
+	// Health endpoint remains exempt from rate limiting
+	for i := 0; i < 5; i++ {
+		hReq := httptest.NewRequest(http.MethodGet, "/health", nil)
+		hRec := httptest.NewRecorder()
+		router.ServeHTTP(hRec, hReq)
+		if hRec.Code != http.StatusOK {
+			t.Fatalf("/health status = %d, want 200", hRec.Code)
+		}
 	}
 }

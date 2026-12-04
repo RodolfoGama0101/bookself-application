@@ -360,3 +360,48 @@ func TestBibleHandlersIdempotency(t *testing.T) {
 		t.Fatalf("toggle conflict status = %d, want %d", toggleConflictRec.Code, http.StatusConflict)
 	}
 }
+
+func TestBibleHandlersInputAndBodyLimits(t *testing.T) {
+	repo := NewMemoryRepository()
+	handler := NewHandler(repo)
+
+	plan, err := repo.CreatePlan(t.Context(), "user-1", "Plano", PlanTypeSequential)
+	if err != nil {
+		t.Fatalf("create plan: %v", err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/bible/plans", handler.CreatePlan)
+	mux.HandleFunc("PUT /v1/bible/plans/{planId}/chapters", handler.ToggleChapters)
+
+	router := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(
+		httpapi.MaxBodyBytes(1024)(mux),
+	)
+
+	tooManyChapters := make([]int, 151)
+	for i := range tooManyChapters {
+		tooManyChapters[i] = 1
+	}
+	tooManyJSON, _ := json.Marshal(tooManyChapters)
+
+	reqChapters := httptest.NewRequest(
+		http.MethodPut,
+		"/v1/bible/plans/"+plan.ID+"/chapters",
+		bytes.NewBufferString(`{"bookCode":"PSA","chapters":`+string(tooManyJSON)+`,"completed":true}`),
+	)
+	reqChapters.Header.Set("Authorization", "Bearer dev:user-1")
+	recChapters := httptest.NewRecorder()
+	router.ServeHTTP(recChapters, reqChapters)
+	if recChapters.Code != http.StatusBadRequest {
+		t.Fatalf("chapters > 150 status = %d, want 400 (%s)", recChapters.Code, recChapters.Body.String())
+	}
+
+	oversized := bytes.NewBufferString(`{"name":"` + string(bytes.Repeat([]byte("a"), 1200)) + `","planType":"free"}`)
+	reqLarge := httptest.NewRequest(http.MethodPost, "/v1/bible/plans", oversized)
+	reqLarge.Header.Set("Authorization", "Bearer dev:user-1")
+	recLarge := httptest.NewRecorder()
+	router.ServeHTTP(recLarge, reqLarge)
+	if recLarge.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized body status = %d, want 413 (%s)", recLarge.Code, recLarge.Body.String())
+	}
+}

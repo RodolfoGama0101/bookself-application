@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
@@ -223,5 +224,85 @@ func TestBooksHandlersIdempotency(t *testing.T) {
 	router.ServeHTTP(delRec2, delReq2)
 	if delRec2.Code != http.StatusNoContent {
 		t.Fatalf("del2 replay status = %d, want %d", delRec2.Code, http.StatusNoContent)
+	}
+}
+
+func TestBooksHandlersInputAndBodyLimits(t *testing.T) {
+	repo := NewMemoryRepository()
+	handler := NewHandler(repo)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/books", handler.List)
+	mux.HandleFunc("POST /v1/books", handler.Create)
+
+	router := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(
+		httpapi.MaxBodyBytes(1024)(mux),
+	)
+
+	tooManyTags := make([]string, 21)
+	for i := range tooManyTags {
+		tooManyTags[i] = "tag"
+	}
+	tooManyTagsJSON, _ := json.Marshal(tooManyTags)
+
+	tests := []struct {
+		name       string
+		method     string
+		target     string
+		body       string
+		wantStatus int
+	}{
+		{
+			name:       "rejects totalPages above 50000",
+			method:     http.MethodPost,
+			target:     "/v1/books",
+			body:       `{"title":"Livro","author":"Autor","totalPages":50001}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "rejects unsafe coverUrl scheme",
+			method:     http.MethodPost,
+			target:     "/v1/books",
+			body:       `{"title":"Livro","author":"Autor","totalPages":100,"coverUrl":"javascript:alert(1)"}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "rejects more than 20 tags",
+			method:     http.MethodPost,
+			target:     "/v1/books",
+			body:       `{"title":"Livro","author":"Autor","totalPages":100,"tags":` + string(tooManyTagsJSON) + `}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "rejects notes exceeding 5000 chars with oversized body check",
+			method:     http.MethodPost,
+			target:     "/v1/books",
+			body:       `{"title":"Livro","author":"Autor","totalPages":100,"notes":"` + strings.Repeat("a", 1200) + `"}`,
+			wantStatus: http.StatusRequestEntityTooLarge,
+		},
+		{
+			name:       "rejects oversized query param",
+			method:     http.MethodGet,
+			target:     "/v1/books?q=" + strings.Repeat("a", 201),
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var bodyBuf *bytes.Buffer
+			if tc.body != "" {
+				bodyBuf = bytes.NewBufferString(tc.body)
+			} else {
+				bodyBuf = &bytes.Buffer{}
+			}
+			req := httptest.NewRequest(tc.method, tc.target, bodyBuf)
+			req.Header.Set("Authorization", "Bearer dev:user-1")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d (%s)", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+		})
 	}
 }

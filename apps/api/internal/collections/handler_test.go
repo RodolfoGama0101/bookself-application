@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
@@ -55,5 +56,41 @@ func TestCollectionsHandlers(t *testing.T) {
 	authRouter.ServeHTTP(delRec, delReq)
 	if delRec.Code != http.StatusNoContent {
 		t.Fatalf("delete status = %d, want %d", delRec.Code, http.StatusNoContent)
+	}
+}
+
+func TestCollectionsHandlersInputAndBodyLimits(t *testing.T) {
+	repo := NewMemoryRepository()
+	handler := NewHandler(repo)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/collections", handler.Create)
+
+	router := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(
+		httpapi.MaxBodyBytes(1024)(mux),
+	)
+
+	tooLongDesc := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/collections",
+		bytes.NewBufferString(`{"name":"Teologia","description":"`+strings.Repeat("a", 301)+`"}`),
+	)
+	tooLongDesc.Header.Set("Authorization", "Bearer dev:user-1")
+	recDesc := httptest.NewRecorder()
+	router.ServeHTTP(recDesc, tooLongDesc)
+	if recDesc.Code != http.StatusBadRequest {
+		t.Fatalf("description > 300 status = %d, want 400", recDesc.Code)
+	}
+
+	oversized := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/collections",
+		bytes.NewBufferString(`{"name":"Teologia","description":"`+strings.Repeat("b", 1200)+`"}`),
+	)
+	oversized.Header.Set("Authorization", "Bearer dev:user-1")
+	recLarge := httptest.NewRecorder()
+	router.ServeHTTP(recLarge, oversized)
+	if recLarge.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized status = %d, want 413", recLarge.Code)
 	}
 }

@@ -1,10 +1,10 @@
 package collections
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 )
@@ -50,18 +50,17 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req createCollectionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")
+	if !httpapi.DecodeJSON(w, r, &req) {
 		return
 	}
 
 	req.Name = strings.TrimSpace(req.Name)
 	req.Description = strings.TrimSpace(req.Description)
-	if req.Name == "" || len(req.Name) > 80 {
+	if req.Name == "" || utf8.RuneCountInString(req.Name) > 80 {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "name must be between 1 and 80 characters")
 		return
 	}
-	if len(req.Description) > 300 {
+	if utf8.RuneCountInString(req.Description) > 300 {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "description must be at most 300 characters")
 		return
 	}
@@ -83,8 +82,8 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	collectionID := strings.TrimSpace(r.PathValue("collectionId"))
-	if collectionID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing collectionId")
+	if !httpapi.ValidateResourceID(collectionID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid collectionId")
 		return
 	}
 

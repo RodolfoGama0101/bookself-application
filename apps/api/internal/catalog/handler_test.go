@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
@@ -134,5 +135,79 @@ func TestMediaHandlers(t *testing.T) {
 	authRouter.ServeHTTP(delRec, delReq)
 	if delRec.Code != http.StatusNoContent {
 		t.Fatalf("delete status = %d, want %d", delRec.Code, http.StatusNoContent)
+	}
+}
+
+func TestMediaHandlersInputAndBodyLimits(t *testing.T) {
+	repo := NewMemoryRepository()
+	handler := NewHandler(repo)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/media", handler.List)
+	mux.HandleFunc("POST /v1/media", handler.Create)
+
+	router := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(
+		httpapi.MaxBodyBytes(1024)(mux),
+	)
+
+	tests := []struct {
+		name       string
+		method     string
+		target     string
+		body       string
+		wantStatus int
+	}{
+		{
+			name:       "rejects releaseYear out of range",
+			method:     http.MethodPost,
+			target:     "/v1/media",
+			body:       `{"title":"Filme","type":"movie","releaseYear":999}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "rejects invalid coverUrl scheme",
+			method:     http.MethodPost,
+			target:     "/v1/media",
+			body:       `{"title":"Filme","type":"movie","coverUrl":"ftp://example.com/a.jpg"}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "rejects tag exceeding 40 chars",
+			method:     http.MethodPost,
+			target:     "/v1/media",
+			body:       `{"title":"Filme","type":"movie","tags":["` + strings.Repeat("t", 41) + `"]}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "rejects oversized body with 413",
+			method:     http.MethodPost,
+			target:     "/v1/media",
+			body:       `{"title":"Filme","type":"movie","notes":"` + strings.Repeat("n", 1200) + `"}`,
+			wantStatus: http.StatusRequestEntityTooLarge,
+		},
+		{
+			name:       "rejects oversized cursor param",
+			method:     http.MethodGet,
+			target:     "/v1/media?cursor=" + strings.Repeat("c", 257),
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var bodyBuf *bytes.Buffer
+			if tc.body != "" {
+				bodyBuf = bytes.NewBufferString(tc.body)
+			} else {
+				bodyBuf = &bytes.Buffer{}
+			}
+			req := httptest.NewRequest(tc.method, tc.target, bodyBuf)
+			req.Header.Set("Authorization", "Bearer dev:user-1")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d (%s)", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+		})
 	}
 }

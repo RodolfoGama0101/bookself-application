@@ -1,15 +1,25 @@
 package books
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
+)
+
+const (
+	maxBookPages   = 50000
+	maxBookNotes   = 5000
+	maxBookTags    = 20
+	maxBookTagLen  = 40
+	maxBookURLLen  = 1024
+	maxBookISBNLen = 32
+	maxBookPubLen  = 120
 )
 
 type Handler struct {
@@ -95,8 +105,20 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params.Cursor = strings.TrimSpace(query.Get("cursor"))
+	if utf8.RuneCountInString(params.Cursor) > 256 {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "cursor cannot exceed 256 characters")
+		return
+	}
 	params.Query = strings.TrimSpace(query.Get("q"))
+	if utf8.RuneCountInString(params.Query) > 200 {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "q cannot exceed 200 characters")
+		return
+	}
 	params.Tag = strings.TrimSpace(query.Get("tag"))
+	if utf8.RuneCountInString(params.Tag) > maxBookTagLen {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "tag cannot exceed 40 characters")
+		return
+	}
 
 	result, err := h.repo.List(r.Context(), uid, params)
 	if err != nil {
@@ -118,8 +140,8 @@ func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	bookID := strings.TrimSpace(r.PathValue("bookId"))
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing bookId")
+	if !httpapi.ValidateResourceID(bookID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid bookId")
 		return
 	}
 
@@ -144,27 +166,60 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req createBookRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")
+	if !httpapi.DecodeJSON(w, r, &req) {
 		return
 	}
 
 	req.Title = strings.TrimSpace(req.Title)
 	req.Author = strings.TrimSpace(req.Author)
-	if req.Title == "" || len(req.Title) > 200 {
+	if req.Title == "" || utf8.RuneCountInString(req.Title) > 200 {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "title must be between 1 and 200 characters")
 		return
 	}
-	if req.Author == "" || len(req.Author) > 200 {
+	if req.Author == "" || utf8.RuneCountInString(req.Author) > 200 {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "author must be between 1 and 200 characters")
 		return
 	}
-	if req.TotalPages < 1 {
-		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalPages must be at least 1")
+	if req.TotalPages < 1 || req.TotalPages > maxBookPages {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalPages must be between 1 and 50000")
 		return
 	}
-	if req.CurrentPage < 0 {
-		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "currentPage cannot be negative")
+	if req.CurrentPage < 0 || req.CurrentPage > maxBookPages {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "currentPage must be between 0 and 50000")
+		return
+	}
+	if req.CoverURL != nil {
+		trimmed := strings.TrimSpace(*req.CoverURL)
+		if trimmed != "" && !httpapi.ValidateHTTPURL(trimmed, maxBookURLLen) {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "coverUrl must be a valid http(s) URL up to 1024 characters")
+			return
+		}
+		req.CoverURL = &trimmed
+	}
+	if req.ISBN != nil {
+		trimmed := strings.TrimSpace(*req.ISBN)
+		if utf8.RuneCountInString(trimmed) > maxBookISBNLen {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "isbn cannot exceed 32 characters")
+			return
+		}
+		req.ISBN = &trimmed
+	}
+	if req.Publisher != nil {
+		trimmed := strings.TrimSpace(*req.Publisher)
+		if utf8.RuneCountInString(trimmed) > maxBookPubLen {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "publisher cannot exceed 120 characters")
+			return
+		}
+		req.Publisher = &trimmed
+	}
+	tags, tagErr := httpapi.ValidateTags(req.Tags, maxBookTags, maxBookTagLen)
+	if tagErr != "" {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", tagErr)
+		return
+	}
+	req.Tags = tags
+	if utf8.RuneCountInString(req.Notes) > maxBookNotes {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "notes cannot exceed 5000 characters")
 		return
 	}
 
@@ -222,21 +277,20 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	bookID := strings.TrimSpace(r.PathValue("bookId"))
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing bookId")
+	if !httpapi.ValidateResourceID(bookID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid bookId")
 		return
 	}
 
 	var req updateBookRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")
+	if !httpapi.DecodeJSON(w, r, &req) {
 		return
 	}
 
 	var input UpdateInput
 	if req.Title != nil {
 		trimmed := strings.TrimSpace(*req.Title)
-		if trimmed == "" || len(trimmed) > 200 {
+		if trimmed == "" || utf8.RuneCountInString(trimmed) > 200 {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "title must be between 1 and 200 characters")
 			return
 		}
@@ -244,7 +298,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Author != nil {
 		trimmed := strings.TrimSpace(*req.Author)
-		if trimmed == "" || len(trimmed) > 200 {
+		if trimmed == "" || utf8.RuneCountInString(trimmed) > 200 {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "author must be between 1 and 200 characters")
 			return
 		}
@@ -265,15 +319,15 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		input.Rating = &req.Rating
 	}
 	if req.TotalPages != nil {
-		if *req.TotalPages < 1 {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalPages must be at least 1")
+		if *req.TotalPages < 1 || *req.TotalPages > maxBookPages {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalPages must be between 1 and 50000")
 			return
 		}
 		input.TotalPages = req.TotalPages
 	}
 	if req.CurrentPage != nil {
-		if *req.CurrentPage < 0 {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "currentPage cannot be negative")
+		if *req.CurrentPage < 0 || *req.CurrentPage > maxBookPages {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "currentPage must be between 0 and 50000")
 			return
 		}
 		input.CurrentPage = req.CurrentPage
@@ -286,18 +340,45 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		input.Format = req.Format
 	}
 	if req.CoverURL != nil {
-		input.CoverURL = &req.CoverURL
+		trimmed := strings.TrimSpace(*req.CoverURL)
+		if trimmed != "" && !httpapi.ValidateHTTPURL(trimmed, maxBookURLLen) {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "coverUrl must be a valid http(s) URL up to 1024 characters")
+			return
+		}
+		trimmedPtr := &trimmed
+		input.CoverURL = &trimmedPtr
 	}
 	if req.ISBN != nil {
-		input.ISBN = &req.ISBN
+		trimmed := strings.TrimSpace(*req.ISBN)
+		if utf8.RuneCountInString(trimmed) > maxBookISBNLen {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "isbn cannot exceed 32 characters")
+			return
+		}
+		trimmedPtr := &trimmed
+		input.ISBN = &trimmedPtr
 	}
 	if req.Publisher != nil {
-		input.Publisher = &req.Publisher
+		trimmed := strings.TrimSpace(*req.Publisher)
+		if utf8.RuneCountInString(trimmed) > maxBookPubLen {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "publisher cannot exceed 120 characters")
+			return
+		}
+		trimmedPtr := &trimmed
+		input.Publisher = &trimmedPtr
 	}
 	if req.Tags != nil {
-		input.Tags = req.Tags
+		tags, tagErr := httpapi.ValidateTags(*req.Tags, maxBookTags, maxBookTagLen)
+		if tagErr != "" {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", tagErr)
+			return
+		}
+		input.Tags = &tags
 	}
 	if req.Notes != nil {
+		if utf8.RuneCountInString(*req.Notes) > maxBookNotes {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "notes cannot exceed 5000 characters")
+			return
+		}
 		input.Notes = req.Notes
 	}
 
@@ -327,8 +408,8 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	bookID := strings.TrimSpace(r.PathValue("bookId"))
-	if bookID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing bookId")
+	if !httpapi.ValidateResourceID(bookID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid bookId")
 		return
 	}
 

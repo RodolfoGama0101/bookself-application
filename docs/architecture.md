@@ -48,6 +48,11 @@ flowchart LR
 ### Produção (Google Cloud)
 
 - **API Go**: deploy contínuo no **Cloud Run** (`min-instances=0`, `max-instances` limitado para proteção de cota, região `us-central1` ou `southamerica-east1` conforme cota Always Free — _priorizar `us-central1`/`us-east1`/`us-west1` que integram o Tier 1 do Cloud Run Always Free_).
+- **Validação de startup**: em `APP_ENV=production` ou `staging`, a API exige `AUTH_MODE=firebase`, `STORAGE_BACKEND=firestore`, `GCP_PROJECT_ID` não-local, `CORS_ALLOWED_ORIGINS` explícito em `https://` (sem wildcard nem hosts locais) e ausência de `FIRESTORE_EMULATOR_HOST` / `FIREBASE_AUTH_EMULATOR_HOST`. Perfis `dev`/`hybrid` e backends `memory`/`file` são restritos a ambientes locais (`development`/`test`).
+- **Limites nas rotas e proteção contra abuso**:
+  - **Payload JSON**: até `16 KiB` (`SMALL_BODY_BYTES`) em planos bíblicos e coleções, e `64 KiB` (`MAX_BODY_BYTES`) em livros e mídias; excessos retornam `413 payload_too_large`.
+  - **Campos e coleções**: limites explícitos por campo (títulos/autores até 200 caracteres, notas até 5.000, URLs `http(s)` até 1.024, até 20 tags de 40 caracteres, até 150 capítulos por lote, `totalPages` até 50.000) retornando `400 validation_error`.
+  - **Rate limit por identidade**: token bucket por `uid` autenticado (fallback por IP) e orçamento por grupo de rotas (`read`: 180 req/min, `write`: 60 req/min, `search`: 30 req/min por padrão), retornando `429 rate_limit_exceeded` com cabeçalho `Retry-After`.
 - **Firestore Rules**: bloqueio total ao SDK cliente (`allow read, write: if false;`), garantindo que toda validação passe pela API Go.
 
 ---

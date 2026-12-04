@@ -1,15 +1,17 @@
 package bible
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
 )
+
+const maxToggleChaptersBatch = 150
 
 type Handler struct {
 	repo Repository
@@ -63,13 +65,12 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req createPlanRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")
+	if !httpapi.DecodeJSON(w, r, &req) {
 		return
 	}
 
 	req.Name = strings.TrimSpace(req.Name)
-	if req.Name == "" || len(req.Name) > 100 {
+	if req.Name == "" || utf8.RuneCountInString(req.Name) > 100 {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "name must be between 1 and 100 characters")
 		return
 	}
@@ -99,14 +100,13 @@ func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	planID := strings.TrimSpace(r.PathValue("planId"))
-	if planID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing planId")
+	if !httpapi.ValidateResourceID(planID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid planId")
 		return
 	}
 
 	var req updatePlanRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")
+	if !httpapi.DecodeJSON(w, r, &req) {
 		return
 	}
 
@@ -118,7 +118,7 @@ func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 	var trimmedName *string
 	if req.Name != nil {
 		val := strings.TrimSpace(*req.Name)
-		if val == "" || len(val) > 100 {
+		if val == "" || utf8.RuneCountInString(val) > 100 {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "name must be between 1 and 100 characters")
 			return
 		}
@@ -154,8 +154,8 @@ func (h *Handler) DeletePlan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	planID := strings.TrimSpace(r.PathValue("planId"))
-	if planID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing planId")
+	if !httpapi.ValidateResourceID(planID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid planId")
 		return
 	}
 
@@ -182,20 +182,24 @@ func (h *Handler) ToggleChapters(w http.ResponseWriter, r *http.Request) {
 	}
 
 	planID := strings.TrimSpace(r.PathValue("planId"))
-	if planID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing planId")
+	if !httpapi.ValidateResourceID(planID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid planId")
 		return
 	}
 
 	var req toggleChaptersRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")
+	if !httpapi.DecodeJSON(w, r, &req) {
 		return
 	}
 
 	req.BookCode = strings.TrimSpace(req.BookCode)
-	if len(req.Chapters) == 0 {
-		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "chapters must not be empty")
+	bookCodeLen := utf8.RuneCountInString(req.BookCode)
+	if bookCodeLen < 2 || bookCodeLen > 5 {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "bookCode must be between 2 and 5 characters")
+		return
+	}
+	if len(req.Chapters) == 0 || len(req.Chapters) > maxToggleChaptersBatch {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "chapters must contain between 1 and 150 items")
 		return
 	}
 
@@ -225,8 +229,8 @@ func (h *Handler) GetActivity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	planID := strings.TrimSpace(r.PathValue("planId"))
-	if planID == "" {
-		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "missing planId")
+	if !httpapi.ValidateResourceID(planID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid planId")
 		return
 	}
 

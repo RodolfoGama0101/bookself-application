@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -45,12 +46,17 @@ func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
 }
 
 func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http.Handler, func(), error) {
-	needsFirebase := cfg.StorageBackend == "firestore" || cfg.AuthMode == "firebase" || cfg.AuthMode == "hybrid"
+	if err := cfg.Validate(); err != nil {
+		return nil, func() {}, fmt.Errorf("invalid configuration: %w", err)
+	}
+
+	needAuth := cfg.AuthMode == "firebase" || cfg.AuthMode == "hybrid"
+	needFirestore := cfg.StorageBackend == "firestore"
 
 	var fbClients *fbplatform.Clients
 	cleanup := func() {}
-	if needsFirebase {
-		clients, err := fbplatform.NewClients(ctx, cfg.GCPProjectID)
+	if needAuth || needFirestore {
+		clients, err := fbplatform.NewClientsWithOptions(ctx, cfg.GCPProjectID, needAuth, needFirestore)
 		if err != nil {
 			return nil, cleanup, err
 		}
@@ -62,7 +68,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		}
 	}
 
-	allowDev := cfg.AppEnv != "production"
+	allowDev := cfg.IsLocal()
 	devVerifier := httpapi.DevTokenVerifier{AllowDevTokens: allowDev}
 
 	var verifier httpapi.TokenVerifier
@@ -74,8 +80,10 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 			Primary: fbplatform.TokenVerifier{Auth: fbClients.Auth},
 			Dev:     devVerifier,
 		}
-	default:
+	case "dev":
 		verifier = devVerifier
+	default:
+		return nil, cleanup, fmt.Errorf("unsupported auth mode %q", cfg.AuthMode)
 	}
 
 	var (
@@ -138,33 +146,58 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	catalogHandler := catalog.NewHandlerWithSearcher(catalogRepo, catalog.NewExternalMediaClientWithTMDB(cfg.TMDBAPIKey))
 	usersHandler := users.NewHandler(booksRepo, bibleRepo)
 
+	limits := cfg.EffectiveLimits()
+	limiter := httpapi.NewIdentityRateLimiter(nil)
+	readPolicy := httpapi.RateLimitPolicy{
+		Name:              "read",
+		RequestsPerMinute: limits.ReadPerMinute,
+		Burst:             max(1, min(40, limits.ReadPerMinute)),
+	}
+	writePolicy := httpapi.RateLimitPolicy{
+		Name:              "write",
+		RequestsPerMinute: limits.WritePerMinute,
+		Burst:             max(1, min(15, limits.WritePerMinute)),
+	}
+	searchPolicy := httpapi.RateLimitPolicy{
+		Name:              "search",
+		RequestsPerMinute: limits.SearchPerMinute,
+		Burst:             max(1, min(10, limits.SearchPerMinute)),
+	}
+	withPolicy := func(policy httpapi.RateLimitPolicy, bodyLimit int64, fn http.HandlerFunc) http.Handler {
+		var h http.Handler = fn
+		if bodyLimit > 0 {
+			h = httpapi.MaxBodyBytes(bodyLimit)(h)
+		}
+		return limiter.Middleware(policy)(h)
+	}
+
 	publicMux := http.NewServeMux()
 	publicMux.HandleFunc("GET /health", handleHealth(logger))
 
 	protectedMux := http.NewServeMux()
-	protectedMux.HandleFunc("GET /v1/me", usersHandler.Me)
-	protectedMux.HandleFunc("GET /v1/dashboard/summary", usersHandler.DashboardSummary)
-	protectedMux.HandleFunc("GET /v1/bible/plans", bibleHandler.ListPlans)
-	protectedMux.HandleFunc("POST /v1/bible/plans", bibleHandler.CreatePlan)
-	protectedMux.HandleFunc("PATCH /v1/bible/plans/{planId}", bibleHandler.UpdatePlan)
-	protectedMux.HandleFunc("DELETE /v1/bible/plans/{planId}", bibleHandler.DeletePlan)
-	protectedMux.HandleFunc("PUT /v1/bible/plans/{planId}/chapters", bibleHandler.ToggleChapters)
-	protectedMux.HandleFunc("GET /v1/bible/plans/{planId}/activity", bibleHandler.GetActivity)
-	protectedMux.HandleFunc("GET /v1/books", booksHandler.List)
-	protectedMux.HandleFunc("POST /v1/books", booksHandler.Create)
-	protectedMux.HandleFunc("GET /v1/books/search", booksHandler.Search)
-	protectedMux.HandleFunc("GET /v1/books/{bookId}", booksHandler.GetByID)
-	protectedMux.HandleFunc("PATCH /v1/books/{bookId}", booksHandler.Update)
-	protectedMux.HandleFunc("DELETE /v1/books/{bookId}", booksHandler.Delete)
-	protectedMux.HandleFunc("GET /v1/collections", collectionsHandler.List)
-	protectedMux.HandleFunc("POST /v1/collections", collectionsHandler.Create)
-	protectedMux.HandleFunc("DELETE /v1/collections/{collectionId}", collectionsHandler.Delete)
-	protectedMux.HandleFunc("GET /v1/media", catalogHandler.List)
-	protectedMux.HandleFunc("POST /v1/media", catalogHandler.Create)
-	protectedMux.HandleFunc("GET /v1/media/discover", catalogHandler.Discover)
-	protectedMux.HandleFunc("GET /v1/media/search", catalogHandler.Search)
-	protectedMux.HandleFunc("PATCH /v1/media/{itemId}", catalogHandler.Update)
-	protectedMux.HandleFunc("DELETE /v1/media/{itemId}", catalogHandler.Delete)
+	protectedMux.Handle("GET /v1/me", withPolicy(readPolicy, 0, usersHandler.Me))
+	protectedMux.Handle("GET /v1/dashboard/summary", withPolicy(readPolicy, 0, usersHandler.DashboardSummary))
+	protectedMux.Handle("GET /v1/bible/plans", withPolicy(readPolicy, 0, bibleHandler.ListPlans))
+	protectedMux.Handle("POST /v1/bible/plans", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.CreatePlan))
+	protectedMux.Handle("PATCH /v1/bible/plans/{planId}", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.UpdatePlan))
+	protectedMux.Handle("DELETE /v1/bible/plans/{planId}", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.DeletePlan))
+	protectedMux.Handle("PUT /v1/bible/plans/{planId}/chapters", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.ToggleChapters))
+	protectedMux.Handle("GET /v1/bible/plans/{planId}/activity", withPolicy(readPolicy, 0, bibleHandler.GetActivity))
+	protectedMux.Handle("GET /v1/books", withPolicy(readPolicy, 0, booksHandler.List))
+	protectedMux.Handle("POST /v1/books", withPolicy(writePolicy, limits.MaxBodyBytes, booksHandler.Create))
+	protectedMux.Handle("GET /v1/books/search", withPolicy(searchPolicy, 0, booksHandler.Search))
+	protectedMux.Handle("GET /v1/books/{bookId}", withPolicy(readPolicy, 0, booksHandler.GetByID))
+	protectedMux.Handle("PATCH /v1/books/{bookId}", withPolicy(writePolicy, limits.MaxBodyBytes, booksHandler.Update))
+	protectedMux.Handle("DELETE /v1/books/{bookId}", withPolicy(writePolicy, limits.MaxBodyBytes, booksHandler.Delete))
+	protectedMux.Handle("GET /v1/collections", withPolicy(readPolicy, 0, collectionsHandler.List))
+	protectedMux.Handle("POST /v1/collections", withPolicy(writePolicy, limits.SmallBodyBytes, collectionsHandler.Create))
+	protectedMux.Handle("DELETE /v1/collections/{collectionId}", withPolicy(writePolicy, limits.SmallBodyBytes, collectionsHandler.Delete))
+	protectedMux.Handle("GET /v1/media", withPolicy(readPolicy, 0, catalogHandler.List))
+	protectedMux.Handle("POST /v1/media", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Create))
+	protectedMux.Handle("GET /v1/media/discover", withPolicy(searchPolicy, 0, catalogHandler.Discover))
+	protectedMux.Handle("GET /v1/media/search", withPolicy(searchPolicy, 0, catalogHandler.Search))
+	protectedMux.Handle("PATCH /v1/media/{itemId}", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Update))
+	protectedMux.Handle("DELETE /v1/media/{itemId}", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Delete))
 
 	publicMux.Handle("/v1/", httpapi.Auth(verifier)(httpapi.IdempotencyKey()(protectedMux)))
 
@@ -214,6 +247,10 @@ func runReconcileSummaries(ctx context.Context, logger *slog.Logger, cfg config.
 	uid = strings.TrimSpace(uid)
 	if (uid == "" && !all) || (uid != "" && all) {
 		logger.Error("specify exactly one of --uid or --all")
+		return 1
+	}
+	if strings.TrimSpace(cfg.GCPProjectID) == "" {
+		logger.Error("GCP_PROJECT_ID must be configured for reconcile-summaries")
 		return 1
 	}
 
@@ -285,6 +322,8 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
+	limits := cfg.EffectiveLimits()
+
 	go func() {
 		logger.Info(
 			"starting bookself-api",
@@ -292,6 +331,8 @@ func main() {
 			"env", cfg.AppEnv,
 			"auth_mode", cfg.AuthMode,
 			"storage_backend", cfg.StorageBackend,
+			"max_body_bytes", limits.MaxBodyBytes,
+			"small_body_bytes", limits.SmallBodyBytes,
 		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server exited with error", "error", err)

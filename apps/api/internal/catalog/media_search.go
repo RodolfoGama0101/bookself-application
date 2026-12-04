@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 )
 
 const (
@@ -728,7 +730,7 @@ func (c *ExternalMediaClient) doTMDBRequest(ctx context.Context, path string, pa
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request tmdb: %w", err)
+		return nil, fmt.Errorf("request tmdb: %s", httpapi.SanitizeURLError(err))
 	}
 	defer resp.Body.Close()
 

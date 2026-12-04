@@ -34,7 +34,10 @@ export const updateBiblePlanSchema = z
 export const toggleBibleChaptersSchema = z
   .object({
     bookCode: z.string().trim().min(2).max(5),
-    chapters: z.array(z.number().int().positive()).min(1, 'Informe ao menos 1 capítulo'),
+    chapters: z
+      .array(z.number().int().positive())
+      .min(1, 'Informe ao menos 1 capítulo')
+      .max(150, 'Máximo de 150 capítulos por operação'),
     completed: z.boolean(),
   })
   .superRefine((data, ctx) => {
@@ -64,14 +67,14 @@ export const createBookSchema = z
   .object({
     title: z.string().trim().min(1, 'Título é obrigatório').max(200),
     author: z.string().trim().min(1, 'Autor é obrigatório').max(200),
-    coverUrl: z.string().url().nullable().optional(),
+    coverUrl: z.string().url().max(1024).nullable().optional(),
     status: mediaStatusSchema.optional().default('planned'),
-    totalPages: z.number().int().min(1, 'Total de páginas deve ser maior que zero'),
-    currentPage: z.number().int().min(0).optional().default(0),
+    totalPages: z.number().int().min(1, 'Total de páginas deve ser maior que zero').max(50000),
+    currentPage: z.number().int().min(0).max(50000).optional().default(0),
     format: bookFormatSchema.optional().default('physical'),
     isbn: z.string().trim().max(32).nullable().optional(),
     publisher: z.string().trim().max(120).nullable().optional(),
-    tags: z.array(z.string().trim().min(1)).optional().default([]),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20).optional().default([]),
     notes: z.string().max(5000).optional().default(''),
   })
   .refine((data) => data.currentPage <= data.totalPages, {
@@ -83,15 +86,15 @@ export const updateBookSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
     author: z.string().trim().min(1).max(200).optional(),
-    coverUrl: z.string().url().nullable().optional(),
+    coverUrl: z.string().url().max(1024).nullable().optional(),
     status: mediaStatusSchema.optional(),
     rating: z.number().int().min(1).max(5).nullable().optional(),
-    totalPages: z.number().int().min(1).optional(),
-    currentPage: z.number().int().min(0).optional(),
+    totalPages: z.number().int().min(1).max(50000).optional(),
+    currentPage: z.number().int().min(0).max(50000).optional(),
     format: bookFormatSchema.optional(),
     isbn: z.string().trim().max(32).nullable().optional(),
     publisher: z.string().trim().max(120).nullable().optional(),
-    tags: z.array(z.string().trim().min(1)).optional(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
     notes: z.string().max(5000).optional(),
   })
   .refine(
@@ -111,7 +114,7 @@ export const createMediaItemSchema = z
   .object({
     title: z.string().trim().min(1, 'Título é obrigatório').max(200),
     type: catalogMediaTypeSchema,
-    coverUrl: z.string().url().nullable().optional(),
+    coverUrl: z.string().url().max(1024).nullable().optional(),
     status: mediaStatusSchema.optional().default('planned'),
     creator: z.string().trim().max(200).nullable().optional(),
     releaseYear: z.number().int().min(1000).max(2100).nullable().optional(),
@@ -120,7 +123,7 @@ export const createMediaItemSchema = z
     currentEpisode: z.number().int().min(0).max(5000).nullable().optional(),
     album: z.string().trim().max(200).nullable().optional(),
     totalTracks: z.number().int().min(1).max(500).nullable().optional(),
-    tags: z.array(z.string().trim().min(1)).optional().default([]),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20).optional().default([]),
     notes: z.string().max(5000).optional().default(''),
   })
   .refine(
@@ -144,7 +147,7 @@ export const createMediaItemSchema = z
 export const updateMediaItemSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
-    coverUrl: z.string().url().nullable().optional(),
+    coverUrl: z.string().url().max(1024).nullable().optional(),
     status: mediaStatusSchema.optional(),
     rating: z.number().int().min(1).max(5).nullable().optional(),
     creator: z.string().trim().max(200).nullable().optional(),
@@ -154,7 +157,7 @@ export const updateMediaItemSchema = z
     currentEpisode: z.number().int().min(0).max(5000).nullable().optional(),
     album: z.string().trim().max(200).nullable().optional(),
     totalTracks: z.number().int().min(1).max(500).nullable().optional(),
-    tags: z.array(z.string().trim().min(1)).optional(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
     notes: z.string().max(5000).optional(),
   })
   .refine(
