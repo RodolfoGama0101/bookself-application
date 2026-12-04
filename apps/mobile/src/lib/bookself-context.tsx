@@ -1,9 +1,11 @@
 import type { components } from '@bookself/api-client';
 import {
   BIBLE_BOOKS,
+  type CatalogMediaType,
   type CreateBookInput,
   type CreateMediaItemInput,
   type GoogleBookSuggestion,
+  type MediaSearchSuggestion,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
@@ -11,6 +13,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { createMobileApiClient } from './api';
 import { getMobileAuthToken, getMobileFirebaseAuth } from './firebase';
 import { searchMobileGoogleBooks } from './google-books';
+import { discoverMobileExternalMedia, searchMobileExternalMedia } from './media-search';
 
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
@@ -79,30 +82,7 @@ function createInitialMobileState(): MobileState {
         updatedAt: now,
       },
     ],
-    mediaItems: [
-      {
-        id: 'mobile-media-1',
-        type: 'series',
-        title: 'The Chosen',
-        coverUrl: null,
-        status: 'in_progress',
-        rating: null,
-        tags: ['drama'],
-        collectionIds: [],
-        notes: 'Acompanhando episódios.',
-        details: {
-          creator: 'Dallas Jenkins',
-          releaseYear: 2019,
-          runtimeMinutes: null,
-          totalEpisodes: 32,
-          currentEpisode: 12,
-          album: null,
-          totalTracks: null,
-        },
-        createdAt: now,
-        updatedAt: now,
-      },
-    ],
+    mediaItems: [],
   };
 }
 
@@ -131,6 +111,8 @@ interface BookselfContextValue {
   markCompleted: (bookId: string) => Promise<void>;
   deleteBook: (bookId: string) => Promise<void>;
   searchExternalBooks: (query: string) => Promise<GoogleBookSuggestion[]>;
+  discoverExternalMedia: (type: CatalogMediaType) => Promise<MediaSearchSuggestion[]>;
+  searchExternalMedia: (type: CatalogMediaType, query: string) => Promise<MediaSearchSuggestion[]>;
   addMediaItem: (input: CreateMediaItemInput) => Promise<void>;
   advanceEpisode: (itemId: string) => Promise<void>;
   markMediaCompleted: (itemId: string) => Promise<void>;
@@ -423,6 +405,17 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
     [apiOnline, client],
   );
 
+  const discoverExternalMedia = useCallback(
+    (type: CatalogMediaType) => discoverMobileExternalMedia(type, { client, apiOnline }),
+    [apiOnline, client],
+  );
+
+  const searchExternalMedia = useCallback(
+    (type: CatalogMediaType, query: string) =>
+      searchMobileExternalMedia(type, query, { client, apiOnline }),
+    [apiOnline, client],
+  );
+
   const addMediaItem = useCallback(
     async (input: CreateMediaItemInput) => {
       if (apiOnline) {
@@ -438,7 +431,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         id: `mobile-media-${Date.now()}`,
         type: input.type,
         title: input.title,
-        coverUrl: null,
+        coverUrl: input.coverUrl ?? null,
         status: input.status,
         rating: null,
         tags: input.tags,
@@ -579,6 +572,8 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       markCompleted,
       deleteBook,
       searchExternalBooks,
+      discoverExternalMedia,
+      searchExternalMedia,
       addMediaItem,
       advanceEpisode,
       markMediaCompleted,
@@ -598,6 +593,8 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       markCompleted,
       markMediaCompleted,
       searchExternalBooks,
+      discoverExternalMedia,
+      searchExternalMedia,
       state.activityDays,
       state.books,
       state.mediaItems,
