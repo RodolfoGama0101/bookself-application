@@ -232,6 +232,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/media/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Carrega filmes, músicas e séries em alta sob demanda via APIs externas (TMDB, Deezer, iTunes, TVMaze) */
+        get: operations["discoverMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/media/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Busca filmes, músicas e séries em catálogos externos (iTunes e TVMaze) */
+        get: operations["searchMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/media/{itemId}": {
         parameters: {
             query?: never;
@@ -360,6 +394,8 @@ export interface components {
             type: "book";
             title: string;
             coverUrl?: string | null;
+            previewUrl?: string | null;
+            externalRating?: number | null;
             status: components["schemas"]["MediaStatus"];
             rating?: number | null;
             tags: string[];
@@ -393,6 +429,8 @@ export interface components {
             categories: string[];
             description: string | null;
             coverUrl: string | null;
+            previewUrl?: string | null;
+            externalRating?: number | null;
             language: string | null;
         };
         BookSearchResponse: {
@@ -402,6 +440,8 @@ export interface components {
             title: string;
             author: string;
             coverUrl?: string | null;
+            previewUrl?: string | null;
+            externalRating?: number | null;
             status?: components["schemas"]["MediaStatus"];
             totalPages: number;
             currentPage?: number;
@@ -415,6 +455,8 @@ export interface components {
             title?: string;
             author?: string;
             coverUrl?: string | null;
+            previewUrl?: string | null;
+            externalRating?: number | null;
             status?: components["schemas"]["MediaStatus"];
             rating?: number | null;
             totalPages?: number;
@@ -459,6 +501,8 @@ export interface components {
             type: components["schemas"]["CatalogMediaType"];
             title: string;
             coverUrl?: string | null;
+            previewUrl?: string | null;
+            externalRating?: number | null;
             status: components["schemas"]["MediaStatus"];
             rating?: number | null;
             tags: string[];
@@ -474,9 +518,37 @@ export interface components {
             items: components["schemas"]["MediaItem"][];
             nextCursor: string | null;
         };
+        /** @enum {string} */
+        MediaSearchSource: "tmdb" | "cinemeta" | "imdb" | "deezer" | "itunes" | "tvmaze";
+        /** @enum {string} */
+        MediaSuggestionKind: "movie" | "album" | "song" | "series";
+        MediaSearchSuggestion: {
+            id: string;
+            type: components["schemas"]["CatalogMediaType"];
+            kind: components["schemas"]["MediaSuggestionKind"];
+            source: components["schemas"]["MediaSearchSource"];
+            title: string;
+            creator: string | null;
+            releaseYear: number | null;
+            runtimeMinutes: number | null;
+            album: string | null;
+            totalTracks: number | null;
+            totalEpisodes: number | null;
+            genres: string[];
+            description: string | null;
+            coverUrl: string | null;
+            previewUrl: string | null;
+            externalRating: number | null;
+        };
+        MediaSearchResponse: {
+            items: components["schemas"]["MediaSearchSuggestion"][];
+        };
         CreateMediaItemRequest: {
             title: string;
             type: components["schemas"]["CatalogMediaType"];
+            coverUrl?: string | null;
+            previewUrl?: string | null;
+            externalRating?: number | null;
             status?: components["schemas"]["MediaStatus"];
             creator?: string | null;
             releaseYear?: number | null;
@@ -490,6 +562,9 @@ export interface components {
         };
         UpdateMediaItemRequest: {
             title?: string;
+            coverUrl?: string | null;
+            previewUrl?: string | null;
+            externalRating?: number | null;
             status?: components["schemas"]["MediaStatus"];
             rating?: number | null;
             creator?: string | null;
@@ -531,7 +606,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description Falha ao consultar catálogo externo (Google Books) */
+        /** @description Falha ao consultar catálogo externo */
         BadGateway: {
             headers: {
                 [name: string]: unknown;
@@ -1044,6 +1119,62 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    discoverMedia: {
+        parameters: {
+            query: {
+                /** @description Tipo de mídia para descoberta ao vivo (movie, music ou series) */
+                type: components["schemas"]["CatalogMediaType"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista ao vivo de mídias em alta */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaSearchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            502: components["responses"]["BadGateway"];
+        };
+    };
+    searchMedia: {
+        parameters: {
+            query: {
+                /** @description Tipo de mídia para busca (movie, music ou series) */
+                type: components["schemas"]["CatalogMediaType"];
+                /** @description Termo de busca (título, diretor, artista ou álbum) */
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sugestões normalizadas de mídia externa */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaSearchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            502: components["responses"]["BadGateway"];
         };
     };
     deleteMediaItem: {
