@@ -10,6 +10,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
 )
 
 var (
@@ -38,6 +41,7 @@ type MemoryRepository struct {
 	seq      atomic.Uint64
 	plans    map[string]map[string]Plan
 	activity map[string]map[string]map[string]int
+	idemp    *idempotency.MemoryStore
 	onChange func()
 }
 
@@ -45,6 +49,7 @@ func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
 		plans:    make(map[string]map[string]Plan),
 		activity: make(map[string]map[string]map[string]int),
+		idemp:    idempotency.NewMemoryStore(),
 	}
 }
 
@@ -134,8 +139,41 @@ func (r *MemoryRepository) ListPlans(_ context.Context, uid string) ([]Plan, err
 	return result, nil
 }
 
-func (r *MemoryRepository) CreatePlan(_ context.Context, uid, name string, planType PlanType) (Plan, error) {
+func (r *MemoryRepository) CreatePlan(ctx context.Context, uid, name string, planType PlanType) (Plan, error) {
+	payload := struct {
+		Name     string   `json:"name"`
+		PlanType PlanType `json:"planType"`
+	}{Name: name, PlanType: planType}
+
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(payload)
+		if err != nil {
+			return Plan{}, err
+		}
+		rec, hit, err := r.idemp.Get(uid, "bible.createPlan", key, reqHash)
+		if err != nil {
+			return Plan{}, err
+		}
+		if hit {
+			return idempotency.DecodeResponse[Plan](rec)
+		}
+	}
+
 	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		rec, hit, err := r.idemp.Get(uid, "bible.createPlan", key, reqHash)
+		if err != nil {
+			r.mu.Unlock()
+			return Plan{}, err
+		}
+		if hit {
+			r.mu.Unlock()
+			return idempotency.DecodeResponse[Plan](rec)
+		}
+	}
 	if r.plans[uid] == nil {
 		r.plans[uid] = make(map[string]Plan)
 	}
@@ -157,6 +195,12 @@ func (r *MemoryRepository) CreatePlan(_ context.Context, uid, name string, planT
 
 	r.plans[uid][id] = plan
 	cloned := clonePlan(plan)
+	if hasKey && r.idemp != nil {
+		if err := r.idemp.Save(uid, "bible.createPlan", key, reqHash, id, cloned, now); err != nil {
+			r.mu.Unlock()
+			return Plan{}, err
+		}
+	}
 	r.mu.Unlock()
 
 	r.notifyChange()
@@ -164,12 +208,46 @@ func (r *MemoryRepository) CreatePlan(_ context.Context, uid, name string, planT
 }
 
 func (r *MemoryRepository) UpdatePlan(
-	_ context.Context,
+	ctx context.Context,
 	uid, planID string,
 	name *string,
 	status *PlanStatus,
 ) (Plan, error) {
+	op := "bible.updatePlan:" + planID
+	payload := struct {
+		Name   *string     `json:"name"`
+		Status *PlanStatus `json:"status"`
+	}{Name: name, Status: status}
+
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(payload)
+		if err != nil {
+			return Plan{}, err
+		}
+		rec, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			return Plan{}, err
+		}
+		if hit {
+			return idempotency.DecodeResponse[Plan](rec)
+		}
+	}
+
 	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		rec, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			r.mu.Unlock()
+			return Plan{}, err
+		}
+		if hit {
+			r.mu.Unlock()
+			return idempotency.DecodeResponse[Plan](rec)
+		}
+	}
 	userPlans := r.plans[uid]
 	plan, ok := userPlans[planID]
 	if !ok {
@@ -183,17 +261,53 @@ func (r *MemoryRepository) UpdatePlan(
 	if status != nil {
 		plan.Status = *status
 	}
-	plan.UpdatedAt = time.Now().UTC()
+	now := time.Now().UTC()
+	plan.UpdatedAt = now
 	userPlans[planID] = plan
 	cloned := clonePlan(plan)
+	if hasKey && r.idemp != nil {
+		if err := r.idemp.Save(uid, op, key, reqHash, planID, cloned, now); err != nil {
+			r.mu.Unlock()
+			return Plan{}, err
+		}
+	}
 	r.mu.Unlock()
 
 	r.notifyChange()
 	return cloned, nil
 }
 
-func (r *MemoryRepository) DeletePlan(_ context.Context, uid, planID string) error {
+func (r *MemoryRepository) DeletePlan(ctx context.Context, uid, planID string) error {
+	op := "bible.deletePlan:" + planID
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(planID)
+		if err != nil {
+			return err
+		}
+		_, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			return err
+		}
+		if hit {
+			return nil
+		}
+	}
+
 	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		_, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			r.mu.Unlock()
+			return err
+		}
+		if hit {
+			r.mu.Unlock()
+			return nil
+		}
+	}
 	userPlans := r.plans[uid]
 	if _, ok := userPlans[planID]; !ok {
 		r.mu.Unlock()
@@ -203,6 +317,12 @@ func (r *MemoryRepository) DeletePlan(_ context.Context, uid, planID string) err
 	if r.activity[uid] != nil {
 		delete(r.activity[uid], planID)
 	}
+	if hasKey && r.idemp != nil {
+		if err := r.idemp.Save(uid, op, key, reqHash, planID, nil, time.Now().UTC()); err != nil {
+			r.mu.Unlock()
+			return err
+		}
+	}
 	r.mu.Unlock()
 
 	r.notifyChange()
@@ -210,7 +330,7 @@ func (r *MemoryRepository) DeletePlan(_ context.Context, uid, planID string) err
 }
 
 func (r *MemoryRepository) ToggleChapters(
-	_ context.Context,
+	ctx context.Context,
 	uid, planID, bookCode string,
 	chapters []int,
 	completed bool,
@@ -221,7 +341,42 @@ func (r *MemoryRepository) ToggleChapters(
 		}
 	}
 
+	op := "bible.toggle:" + planID
+	payload := struct {
+		BookCode  string `json:"bookCode"`
+		Chapters  []int  `json:"chapters"`
+		Completed bool   `json:"completed"`
+	}{BookCode: bookCode, Chapters: chapters, Completed: completed}
+
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(payload)
+		if err != nil {
+			return Plan{}, err
+		}
+		rec, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			return Plan{}, err
+		}
+		if hit {
+			return idempotency.DecodeResponse[Plan](rec)
+		}
+	}
+
 	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		rec, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			r.mu.Unlock()
+			return Plan{}, err
+		}
+		if hit {
+			r.mu.Unlock()
+			return idempotency.DecodeResponse[Plan](rec)
+		}
+	}
 	userPlans := r.plans[uid]
 	plan, ok := userPlans[planID]
 	if !ok {
@@ -287,6 +442,12 @@ func (r *MemoryRepository) ToggleChapters(
 
 	userPlans[planID] = plan
 	cloned := clonePlan(plan)
+	if hasKey && r.idemp != nil {
+		if err := r.idemp.Save(uid, op, key, reqHash, planID, cloned, now); err != nil {
+			r.mu.Unlock()
+			return Plan{}, err
+		}
+	}
 	r.mu.Unlock()
 
 	r.notifyChange()

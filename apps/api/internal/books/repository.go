@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
 )
 
 var (
@@ -87,12 +89,14 @@ type MemoryRepository struct {
 	mu       sync.RWMutex
 	seq      atomic.Uint64
 	books    map[string]map[string]catalog.BookItem
+	idemp    *idempotency.MemoryStore
 	onChange func()
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
 		books: make(map[string]map[string]catalog.BookItem),
+		idemp: idempotency.NewMemoryStore(),
 	}
 }
 
@@ -224,12 +228,40 @@ func (r *MemoryRepository) GetByID(_ context.Context, uid, bookID string) (catal
 	return cloneBook(item), nil
 }
 
-func (r *MemoryRepository) Create(_ context.Context, uid string, input CreateInput) (catalog.BookItem, error) {
+func (r *MemoryRepository) Create(ctx context.Context, uid string, input CreateInput) (catalog.BookItem, error) {
 	if input.CurrentPage > input.TotalPages {
 		return catalog.BookItem{}, ErrInvalidProgress
 	}
 
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(input)
+		if err != nil {
+			return catalog.BookItem{}, err
+		}
+		rec, hit, err := r.idemp.Get(uid, "books.create", key, reqHash)
+		if err != nil {
+			return catalog.BookItem{}, err
+		}
+		if hit {
+			return idempotency.DecodeResponse[catalog.BookItem](rec)
+		}
+	}
+
 	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		rec, hit, err := r.idemp.Get(uid, "books.create", key, reqHash)
+		if err != nil {
+			r.mu.Unlock()
+			return catalog.BookItem{}, err
+		}
+		if hit {
+			r.mu.Unlock()
+			return idempotency.DecodeResponse[catalog.BookItem](rec)
+		}
+	}
 	if r.books[uid] == nil {
 		r.books[uid] = make(map[string]catalog.BookItem)
 	}
@@ -277,14 +309,49 @@ func (r *MemoryRepository) Create(_ context.Context, uid string, input CreateInp
 
 	r.books[uid][id] = item
 	cloned := cloneBook(item)
+	if hasKey && r.idemp != nil {
+		if err := r.idemp.Save(uid, "books.create", key, reqHash, id, cloned, now); err != nil {
+			r.mu.Unlock()
+			return catalog.BookItem{}, err
+		}
+	}
 	r.mu.Unlock()
 
 	r.notifyChange()
 	return cloned, nil
 }
 
-func (r *MemoryRepository) Update(_ context.Context, uid, bookID string, input UpdateInput) (catalog.BookItem, error) {
+func (r *MemoryRepository) Update(ctx context.Context, uid, bookID string, input UpdateInput) (catalog.BookItem, error) {
+	op := "books.update:" + bookID
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(input)
+		if err != nil {
+			return catalog.BookItem{}, err
+		}
+		rec, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			return catalog.BookItem{}, err
+		}
+		if hit {
+			return idempotency.DecodeResponse[catalog.BookItem](rec)
+		}
+	}
+
 	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		rec, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			r.mu.Unlock()
+			return catalog.BookItem{}, err
+		}
+		if hit {
+			r.mu.Unlock()
+			return idempotency.DecodeResponse[catalog.BookItem](rec)
+		}
+	}
 	userBooks := r.books[uid]
 	item, ok := userBooks[bookID]
 	if !ok {
@@ -346,20 +413,61 @@ func (r *MemoryRepository) Update(_ context.Context, uid, bookID string, input U
 	item.UpdatedAt = now
 	userBooks[bookID] = item
 	cloned := cloneBook(item)
+	if hasKey && r.idemp != nil {
+		if err := r.idemp.Save(uid, op, key, reqHash, bookID, cloned, now); err != nil {
+			r.mu.Unlock()
+			return catalog.BookItem{}, err
+		}
+	}
 	r.mu.Unlock()
 
 	r.notifyChange()
 	return cloned, nil
 }
 
-func (r *MemoryRepository) Delete(_ context.Context, uid, bookID string) error {
+func (r *MemoryRepository) Delete(ctx context.Context, uid, bookID string) error {
+	op := "books.delete:" + bookID
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(bookID)
+		if err != nil {
+			return err
+		}
+		_, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			return err
+		}
+		if hit {
+			return nil
+		}
+	}
+
 	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		_, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			r.mu.Unlock()
+			return err
+		}
+		if hit {
+			r.mu.Unlock()
+			return nil
+		}
+	}
 	userBooks := r.books[uid]
 	if _, ok := userBooks[bookID]; !ok {
 		r.mu.Unlock()
 		return ErrBookNotFound
 	}
 	delete(userBooks, bookID)
+	if hasKey && r.idemp != nil {
+		if err := r.idemp.Save(uid, op, key, reqHash, bookID, nil, time.Now().UTC()); err != nil {
+			r.mu.Unlock()
+			return err
+		}
+	}
 	r.mu.Unlock()
 
 	r.notifyChange()

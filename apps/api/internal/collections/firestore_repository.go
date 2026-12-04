@@ -96,15 +96,17 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid, name, description
 
 func (r *FirestoreRepository) Delete(ctx context.Context, uid, collectionID string) error {
 	docRef := r.collectionsRef(uid).Doc(collectionID)
-	if _, err := docRef.Get(ctx); err != nil {
-		if status.Code(err) == codes.NotFound {
-			return ErrCollectionNotFound
+	return r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		if _, err := tx.Get(docRef); err != nil {
+			if status.Code(err) == codes.NotFound {
+				return ErrCollectionNotFound
+			}
+			return fmt.Errorf("check collection %s: %w", collectionID, err)
 		}
-		return fmt.Errorf("check collection %s: %w", collectionID, err)
-	}
 
-	if _, err := docRef.Delete(ctx); err != nil {
-		return fmt.Errorf("delete collection %s: %w", collectionID, err)
-	}
-	return nil
+		if err := tx.Delete(docRef); err != nil {
+			return fmt.Errorf("delete collection %s: %w", collectionID, err)
+		}
+		return nil
+	})
 }

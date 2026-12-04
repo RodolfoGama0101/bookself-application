@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -196,105 +198,221 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
+	item := docToMediaItem(docRef.ID, d)
 
-	if _, err := docRef.Set(ctx, d); err != nil {
-		return MediaItem{}, fmt.Errorf("create media item in firestore: %w", err)
+	var created MediaItem
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		created = MediaItem{}
+
+		var idempRef *firestore.DocumentRef
+		var idempKey string
+		var reqHash string
+		if key, hasKey := httpapi.IdempotencyKeyFromContext(ctx); hasKey {
+			var hashErr error
+			reqHash, hashErr = idempotency.HashPayload(input)
+			if hashErr != nil {
+				return hashErr
+			}
+			idempKey = key
+			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID("media.create", key))
+			rec, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
+			if checkErr != nil {
+				return checkErr
+			}
+			if hit {
+				decoded, decErr := idempotency.DecodeResponse[MediaItem](rec)
+				if decErr != nil {
+					return decErr
+				}
+				created = decoded
+				return nil
+			}
+		}
+
+		if err := tx.Set(docRef, d); err != nil {
+			return fmt.Errorf("create media item in firestore: %w", err)
+		}
+		if idempRef != nil {
+			if err := idempotency.SaveInTx(tx, idempRef, idempKey, "media.create", reqHash, docRef.ID, item, now); err != nil {
+				return err
+			}
+		}
+		created = item
+		return nil
+	})
+	if err != nil {
+		return MediaItem{}, err
 	}
 
-	return docToMediaItem(docRef.ID, d), nil
+	return created, nil
 }
 
 func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, input UpdateMediaInput) (MediaItem, error) {
 	docRef := r.mediaCollection(uid).Doc(itemID)
-	snap, err := docRef.Get(ctx)
-	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return MediaItem{}, ErrMediaNotFound
+	op := "media.update:" + itemID
+
+	var updated MediaItem
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		updated = MediaItem{}
+
+		var idempRef *firestore.DocumentRef
+		var idempKey string
+		var reqHash string
+		if key, hasKey := httpapi.IdempotencyKeyFromContext(ctx); hasKey {
+			var hashErr error
+			reqHash, hashErr = idempotency.HashPayload(input)
+			if hashErr != nil {
+				return hashErr
+			}
+			idempKey = key
+			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID(op, key))
+			rec, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
+			if checkErr != nil {
+				return checkErr
+			}
+			if hit {
+				decoded, decErr := idempotency.DecodeResponse[MediaItem](rec)
+				if decErr != nil {
+					return decErr
+				}
+				updated = decoded
+				return nil
+			}
 		}
-		return MediaItem{}, fmt.Errorf("get media item %s: %w", itemID, err)
+
+		snap, err := tx.Get(docRef)
+		if err != nil {
+			if status.Code(err) == codes.NotFound {
+				return ErrMediaNotFound
+			}
+			return fmt.Errorf("get media item %s: %w", itemID, err)
+		}
+
+		var d fsMediaDoc
+		if err := snap.DataTo(&d); err != nil {
+			return fmt.Errorf("decode media item %s: %w", itemID, err)
+		}
+		if !IsValidCatalogMediaType(MediaType(d.Type)) {
+			return ErrMediaNotFound
+		}
+
+		if input.Title != nil {
+			d.Title = *input.Title
+			d.TitleLower = strings.ToLower(*input.Title)
+		}
+		if input.CoverURL != nil {
+			d.CoverURL = *input.CoverURL
+		}
+		if input.Status != nil {
+			d.Status = string(*input.Status)
+		}
+		if input.Rating != nil {
+			d.Rating = *input.Rating
+		}
+		if input.Creator != nil {
+			d.Details.Creator = *input.Creator
+		}
+		if input.ReleaseYear != nil {
+			d.Details.ReleaseYear = *input.ReleaseYear
+		}
+		if input.RuntimeMinutes != nil {
+			d.Details.RuntimeMinutes = *input.RuntimeMinutes
+		}
+		if input.TotalEpisodes != nil {
+			d.Details.TotalEpisodes = *input.TotalEpisodes
+		}
+		if input.CurrentEpisode != nil {
+			d.Details.CurrentEpisode = *input.CurrentEpisode
+		}
+		if d.Details.CurrentEpisode != nil && d.Details.TotalEpisodes != nil &&
+			*d.Details.CurrentEpisode > *d.Details.TotalEpisodes {
+			return ErrInvalidEpisodeProgress
+		}
+		if input.Album != nil {
+			d.Details.Album = *input.Album
+		}
+		if input.TotalTracks != nil {
+			d.Details.TotalTracks = *input.TotalTracks
+		}
+		if input.Tags != nil {
+			d.Tags = slices.Clone(*input.Tags)
+		}
+		if input.Notes != nil {
+			d.Notes = *input.Notes
+		}
+
+		now := time.Now().UTC()
+		d.UpdatedAt = now
+		if err := tx.Set(docRef, d); err != nil {
+			return fmt.Errorf("update media item %s: %w", itemID, err)
+		}
+
+		item := docToMediaItem(itemID, d)
+		if idempRef != nil {
+			if err := idempotency.SaveInTx(tx, idempRef, idempKey, op, reqHash, itemID, item, now); err != nil {
+				return err
+			}
+		}
+
+		updated = item
+		return nil
+	})
+	if err != nil {
+		return MediaItem{}, err
 	}
 
-	var d fsMediaDoc
-	if err := snap.DataTo(&d); err != nil {
-		return MediaItem{}, fmt.Errorf("decode media item %s: %w", itemID, err)
-	}
-	if !IsValidCatalogMediaType(MediaType(d.Type)) {
-		return MediaItem{}, ErrMediaNotFound
-	}
-
-	if input.Title != nil {
-		d.Title = *input.Title
-		d.TitleLower = strings.ToLower(*input.Title)
-	}
-	if input.CoverURL != nil {
-		d.CoverURL = *input.CoverURL
-	}
-	if input.Status != nil {
-		d.Status = string(*input.Status)
-	}
-	if input.Rating != nil {
-		d.Rating = *input.Rating
-	}
-	if input.Creator != nil {
-		d.Details.Creator = *input.Creator
-	}
-	if input.ReleaseYear != nil {
-		d.Details.ReleaseYear = *input.ReleaseYear
-	}
-	if input.RuntimeMinutes != nil {
-		d.Details.RuntimeMinutes = *input.RuntimeMinutes
-	}
-	if input.TotalEpisodes != nil {
-		d.Details.TotalEpisodes = *input.TotalEpisodes
-	}
-	if input.CurrentEpisode != nil {
-		d.Details.CurrentEpisode = *input.CurrentEpisode
-	}
-	if d.Details.CurrentEpisode != nil && d.Details.TotalEpisodes != nil &&
-		*d.Details.CurrentEpisode > *d.Details.TotalEpisodes {
-		return MediaItem{}, ErrInvalidEpisodeProgress
-	}
-	if input.Album != nil {
-		d.Details.Album = *input.Album
-	}
-	if input.TotalTracks != nil {
-		d.Details.TotalTracks = *input.TotalTracks
-	}
-	if input.Tags != nil {
-		d.Tags = slices.Clone(*input.Tags)
-	}
-	if input.Notes != nil {
-		d.Notes = *input.Notes
-	}
-
-	d.UpdatedAt = time.Now().UTC()
-	if _, err := docRef.Set(ctx, d); err != nil {
-		return MediaItem{}, fmt.Errorf("update media item %s: %w", itemID, err)
-	}
-
-	return docToMediaItem(itemID, d), nil
+	return updated, nil
 }
 
 func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) error {
 	docRef := r.mediaCollection(uid).Doc(itemID)
-	snap, err := docRef.Get(ctx)
-	if err != nil {
-		if status.Code(err) == codes.NotFound {
+	op := "media.delete:" + itemID
+
+	return r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		var idempRef *firestore.DocumentRef
+		var idempKey string
+		var reqHash string
+		if key, hasKey := httpapi.IdempotencyKeyFromContext(ctx); hasKey {
+			var hashErr error
+			reqHash, hashErr = idempotency.HashPayload(itemID)
+			if hashErr != nil {
+				return hashErr
+			}
+			idempKey = key
+			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID(op, key))
+			_, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
+			if checkErr != nil {
+				return checkErr
+			}
+			if hit {
+				return nil
+			}
+		}
+
+		snap, err := tx.Get(docRef)
+		if err != nil {
+			if status.Code(err) == codes.NotFound {
+				return ErrMediaNotFound
+			}
+			return fmt.Errorf("check media item %s: %w", itemID, err)
+		}
+
+		var d fsMediaDoc
+		if err := snap.DataTo(&d); err != nil {
+			return fmt.Errorf("decode media item %s: %w", itemID, err)
+		}
+		if !IsValidCatalogMediaType(MediaType(d.Type)) {
 			return ErrMediaNotFound
 		}
-		return fmt.Errorf("check media item %s: %w", itemID, err)
-	}
 
-	var d fsMediaDoc
-	if err := snap.DataTo(&d); err != nil {
-		return fmt.Errorf("decode media item %s: %w", itemID, err)
-	}
-	if !IsValidCatalogMediaType(MediaType(d.Type)) {
-		return ErrMediaNotFound
-	}
-
-	if _, err := docRef.Delete(ctx); err != nil {
-		return fmt.Errorf("delete media item %s: %w", itemID, err)
-	}
-	return nil
+		if err := tx.Delete(docRef); err != nil {
+			return fmt.Errorf("delete media item %s: %w", itemID, err)
+		}
+		if idempRef != nil {
+			if err := idempotency.SaveInTx(tx, idempRef, idempKey, op, reqHash, itemID, nil, time.Now().UTC()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

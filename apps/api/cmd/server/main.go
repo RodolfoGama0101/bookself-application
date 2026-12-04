@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -164,7 +166,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.HandleFunc("PATCH /v1/media/{itemId}", catalogHandler.Update)
 	protectedMux.HandleFunc("DELETE /v1/media/{itemId}", catalogHandler.Delete)
 
-	publicMux.Handle("/v1/", httpapi.Auth(verifier)(protectedMux))
+	publicMux.Handle("/v1/", httpapi.Auth(verifier)(httpapi.IdempotencyKey()(protectedMux)))
 
 	var handler http.Handler = publicMux
 	handler = httpapi.CORS(cfg.CORSAllowedOrigins)(handler)
@@ -198,6 +200,59 @@ func runHealthcheck(port string) int {
 	return 0
 }
 
+func runReconcileSummaries(ctx context.Context, logger *slog.Logger, cfg config.Config, args []string) int {
+	fs := flag.NewFlagSet("reconcile-summaries", flag.ContinueOnError)
+	var uid string
+	var all bool
+	fs.StringVar(&uid, "uid", "", "UID do usuário para reconciliar")
+	fs.BoolVar(&all, "all", false, "Reconcilia todos os usuários no Firestore")
+	if err := fs.Parse(args); err != nil {
+		logger.Error("invalid reconcile-summaries flags", "error", err)
+		return 1
+	}
+
+	uid = strings.TrimSpace(uid)
+	if (uid == "" && !all) || (uid != "" && all) {
+		logger.Error("specify exactly one of --uid or --all")
+		return 1
+	}
+
+	clients, err := fbplatform.NewClients(ctx, cfg.GCPProjectID)
+	if err != nil {
+		logger.Error("failed to connect to firebase", "error", err)
+		return 1
+	}
+	defer func() {
+		if closeErr := clients.Close(); closeErr != nil {
+			logger.Error("failed to close firestore client", "error", closeErr)
+		}
+	}()
+
+	booksRepo := books.NewFirestoreRepository(clients.Firestore)
+	bibleRepo := bible.NewFirestoreRepository(clients.Firestore)
+
+	if uid != "" {
+		res, err := users.ReconcileUserSummary(ctx, uid, booksRepo, bibleRepo)
+		if err != nil {
+			logger.Error("reconcile user summary failed", "uid", uid, "error", err)
+			return 1
+		}
+		logger.Info("reconciled user summary", "uid", res.UID, "books_total", res.Books.Total, "bible_chapters_read", res.Bible.ChaptersRead)
+		return 0
+	}
+
+	results, err := users.ReconcileAllUserSummaries(ctx, clients.Firestore, booksRepo, bibleRepo)
+	if err != nil {
+		logger.Error("reconcile all summaries failed", "error", err)
+		return 1
+	}
+	for _, res := range results {
+		logger.Info("reconciled user summary", "uid", res.UID, "books_total", res.Books.Total, "bible_chapters_read", res.Bible.ChaptersRead)
+	}
+	logger.Info("reconciled all user summaries", "users_count", len(results))
+	return 0
+}
+
 func main() {
 	cfg := config.Load()
 
@@ -209,6 +264,10 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	if len(os.Args) > 1 && os.Args[1] == "reconcile-summaries" {
+		os.Exit(runReconcileSummaries(ctx, logger, cfg, os.Args[2:]))
+	}
 
 	handler, cleanup, err := buildApp(ctx, logger, cfg)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
 )
 
 type Handler struct {
@@ -79,6 +80,10 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 
 	plan, err := h.repo.CreatePlan(r.Context(), uid, req.Name, req.PlanType)
 	if err != nil {
+		if errors.Is(err, idempotency.ErrConflict) {
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+			return
+		}
 		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to create bible plan")
 		return
 	}
@@ -127,11 +132,14 @@ func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 
 	plan, err := h.repo.UpdatePlan(r.Context(), uid, planID, trimmedName, req.Status)
 	if err != nil {
-		if errors.Is(err, ErrPlanNotFound) {
+		switch {
+		case errors.Is(err, ErrPlanNotFound):
 			httpapi.WriteError(w, http.StatusNotFound, "not_found", "bible plan not found")
-			return
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+		default:
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to update bible plan")
 		}
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to update bible plan")
 		return
 	}
 
@@ -152,11 +160,14 @@ func (h *Handler) DeletePlan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.repo.DeletePlan(r.Context(), uid, planID); err != nil {
-		if errors.Is(err, ErrPlanNotFound) {
+		switch {
+		case errors.Is(err, ErrPlanNotFound):
 			httpapi.WriteError(w, http.StatusNotFound, "not_found", "bible plan not found")
-			return
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+		default:
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to delete bible plan")
 		}
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to delete bible plan")
 		return
 	}
 
@@ -195,6 +206,8 @@ func (h *Handler) ToggleChapters(w http.ResponseWriter, r *http.Request) {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
 		case errors.Is(err, ErrPlanNotFound):
 			httpapi.WriteError(w, http.StatusNotFound, "not_found", "bible plan not found")
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
 		default:
 			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to update chapters")
 		}

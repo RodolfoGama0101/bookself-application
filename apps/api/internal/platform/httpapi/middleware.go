@@ -12,7 +12,11 @@ import (
 
 type contextKey string
 
-const userIDContextKey contextKey = "firebase_uid"
+const (
+	userIDContextKey         contextKey = "firebase_uid"
+	idempotencyKeyContextKey contextKey = "idempotency_key"
+	IdempotencyKeyHeader                = "Idempotency-Key"
+)
 
 var ErrInvalidToken = errors.New("invalid or expired token")
 
@@ -69,6 +73,47 @@ func UserIDFromContext(ctx context.Context) (string, bool) {
 	return uid, true
 }
 
+func WithIdempotencyKey(ctx context.Context, key string) context.Context {
+	return context.WithValue(ctx, idempotencyKeyContextKey, key)
+}
+
+func IdempotencyKeyFromContext(ctx context.Context) (string, bool) {
+	key, ok := ctx.Value(idempotencyKeyContextKey).(string)
+	if !ok || key == "" {
+		return "", false
+	}
+	return key, true
+}
+
+func isValidIdempotencyKey(key string) bool {
+	if key == "" || len(key) > 128 {
+		return false
+	}
+	for _, r := range key {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func IdempotencyKey() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			key := strings.TrimSpace(r.Header.Get(IdempotencyKeyHeader))
+			if key == "" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if !isValidIdempotencyKey(key) {
+				WriteError(w, http.StatusBadRequest, "validation_error", "Idempotency-Key must be between 1 and 128 printable characters")
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(WithIdempotencyKey(r.Context(), key)))
+		})
+	}
+}
+
 func Auth(verifier TokenVerifier) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +155,7 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key")
 			}
 
 			if r.Method == http.MethodOptions {

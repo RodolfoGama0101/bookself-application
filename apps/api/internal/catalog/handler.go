@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
 )
 
 type Handler struct {
@@ -176,11 +177,14 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		Notes:          req.Notes,
 	})
 	if err != nil {
-		if errors.Is(err, ErrInvalidEpisodeProgress) {
+		switch {
+		case errors.Is(err, ErrInvalidEpisodeProgress):
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
-			return
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+		default:
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to create media item")
 		}
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to create media item")
 		return
 	}
 
@@ -275,6 +279,8 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
 		case errors.Is(err, ErrMediaNotFound):
 			httpapi.WriteError(w, http.StatusNotFound, "not_found", "media item not found")
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
 		default:
 			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to update media item")
 		}
@@ -298,11 +304,14 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.repo.Delete(r.Context(), uid, itemID); err != nil {
-		if errors.Is(err, ErrMediaNotFound) {
+		switch {
+		case errors.Is(err, ErrMediaNotFound):
 			httpapi.WriteError(w, http.StatusNotFound, "not_found", "media item not found")
-			return
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+		default:
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to delete media item")
 		}
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to delete media item")
 		return
 	}
 

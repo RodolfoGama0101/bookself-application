@@ -241,3 +241,122 @@ func TestBibleHandlers(t *testing.T) {
 		t.Fatalf("delete status = %d, want %d", delRec.Code, http.StatusNoContent)
 	}
 }
+
+func TestAdvanceStreakAndLatestActiveDay(t *testing.T) {
+	now := time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC)
+	dayToday := "2026-12-04"
+	dayYesterday := "2026-12-03"
+	dayTwoDaysAgo := "2026-12-02"
+
+	if got := LatestActiveDay(map[string]int{"2026-12-01": 1, "2026-12-04": 0, "2026-12-03": 2}); got == nil || *got != "2026-12-03" {
+		t.Fatalf("LatestActiveDay = %v, want 2026-12-03", got)
+	}
+
+	// First read ever
+	cur, longest, last := AdvanceStreak(0, 0, nil, dayToday, now, 2)
+	if cur != 1 || longest != 1 || last == nil || *last != dayToday {
+		t.Fatalf("first read got (%d, %d, %v)", cur, longest, last)
+	}
+
+	// Same day read does not increment current streak
+	cur, longest, last = AdvanceStreak(3, 5, &dayToday, dayToday, now, 4)
+	if cur != 3 || longest != 5 || last == nil || *last != dayToday {
+		t.Fatalf("same day got (%d, %d, %v)", cur, longest, last)
+	}
+
+	// Consecutive day from yesterday increments streak and updates longest
+	cur, longest, last = AdvanceStreak(4, 4, &dayYesterday, dayToday, now, 1)
+	if cur != 5 || longest != 5 || last == nil || *last != dayToday {
+		t.Fatalf("consecutive day got (%d, %d, %v)", cur, longest, last)
+	}
+
+	// Gap day resets current streak to 1 and keeps longest
+	cur, longest, last = AdvanceStreak(4, 7, &dayTwoDaysAgo, dayToday, now, 1)
+	if cur != 1 || longest != 7 || last == nil || *last != dayToday {
+		t.Fatalf("gap day got (%d, %d, %v)", cur, longest, last)
+	}
+
+	// Unmark (addedDelta == 0) preserves active streak when last read was yesterday
+	cur, longest, last = AdvanceStreak(4, 7, &dayYesterday, dayToday, now, 0)
+	if cur != 4 || longest != 7 || last == nil || *last != dayYesterday {
+		t.Fatalf("unmark yesterday got (%d, %d, %v)", cur, longest, last)
+	}
+
+	// Unmark when last read was 2 days ago resets current streak to 0
+	cur, longest, _ = AdvanceStreak(4, 7, &dayTwoDaysAgo, dayToday, now, 0)
+	if cur != 0 || longest != 7 {
+		t.Fatalf("unmark stale got (%d, %d)", cur, longest)
+	}
+}
+
+func TestBibleHandlersIdempotency(t *testing.T) {
+	repo := NewMemoryRepository()
+	handler := NewHandler(repo)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/bible/plans", handler.CreatePlan)
+	mux.HandleFunc("PATCH /v1/bible/plans/{planId}", handler.UpdatePlan)
+	mux.HandleFunc("DELETE /v1/bible/plans/{planId}", handler.DeletePlan)
+	mux.HandleFunc("PUT /v1/bible/plans/{planId}/chapters", handler.ToggleChapters)
+
+	router := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(httpapi.IdempotencyKey()(mux))
+
+	// Create plan with idempotency key
+	createReq1 := httptest.NewRequest(http.MethodPost, "/v1/bible/plans", bytes.NewBufferString(`{"name":"Plano 2026","planType":"sequential"}`))
+	createReq1.Header.Set("Authorization", "Bearer dev:user-1")
+	createReq1.Header.Set("Idempotency-Key", "plan-create-1")
+	createRec1 := httptest.NewRecorder()
+	router.ServeHTTP(createRec1, createReq1)
+	if createRec1.Code != http.StatusCreated {
+		t.Fatalf("create1 status = %d, want %d", createRec1.Code, http.StatusCreated)
+	}
+	var plan1 Plan
+	if err := json.NewDecoder(createRec1.Body).Decode(&plan1); err != nil {
+		t.Fatalf("decode plan1: %v", err)
+	}
+
+	createReq2 := httptest.NewRequest(http.MethodPost, "/v1/bible/plans", bytes.NewBufferString(`{"name":"Plano 2026","planType":"sequential"}`))
+	createReq2.Header.Set("Authorization", "Bearer dev:user-1")
+	createReq2.Header.Set("Idempotency-Key", "plan-create-1")
+	createRec2 := httptest.NewRecorder()
+	router.ServeHTTP(createRec2, createReq2)
+	if createRec2.Code != http.StatusCreated {
+		t.Fatalf("create2 status = %d, want %d", createRec2.Code, http.StatusCreated)
+	}
+	var plan2 Plan
+	if err := json.NewDecoder(createRec2.Body).Decode(&plan2); err != nil {
+		t.Fatalf("decode plan2: %v", err)
+	}
+	if plan1.ID != plan2.ID {
+		t.Fatalf("expected identical plan ID on replay, got %q and %q", plan1.ID, plan2.ID)
+	}
+
+	// Conflict on different payload with same key
+	conflictReq := httptest.NewRequest(http.MethodPost, "/v1/bible/plans", bytes.NewBufferString(`{"name":"Outro Plano","planType":"free"}`))
+	conflictReq.Header.Set("Authorization", "Bearer dev:user-1")
+	conflictReq.Header.Set("Idempotency-Key", "plan-create-1")
+	conflictRec := httptest.NewRecorder()
+	router.ServeHTTP(conflictRec, conflictReq)
+	if conflictRec.Code != http.StatusConflict {
+		t.Fatalf("create conflict status = %d, want %d", conflictRec.Code, http.StatusConflict)
+	}
+
+	// Toggle chapters replay & conflict
+	toggleReq1 := httptest.NewRequest(http.MethodPut, "/v1/bible/plans/"+plan1.ID+"/chapters", bytes.NewBufferString(`{"bookCode":"GEN","chapters":[1,2],"completed":true}`))
+	toggleReq1.Header.Set("Authorization", "Bearer dev:user-1")
+	toggleReq1.Header.Set("Idempotency-Key", "toggle-1")
+	toggleRec1 := httptest.NewRecorder()
+	router.ServeHTTP(toggleRec1, toggleReq1)
+	if toggleRec1.Code != http.StatusOK {
+		t.Fatalf("toggle1 status = %d, want %d", toggleRec1.Code, http.StatusOK)
+	}
+
+	toggleConflict := httptest.NewRequest(http.MethodPut, "/v1/bible/plans/"+plan1.ID+"/chapters", bytes.NewBufferString(`{"bookCode":"GEN","chapters":[3],"completed":true}`))
+	toggleConflict.Header.Set("Authorization", "Bearer dev:user-1")
+	toggleConflict.Header.Set("Idempotency-Key", "toggle-1")
+	toggleConflictRec := httptest.NewRecorder()
+	router.ServeHTTP(toggleConflictRec, toggleConflict)
+	if toggleConflictRec.Code != http.StatusConflict {
+		t.Fatalf("toggle conflict status = %d, want %d", toggleConflictRec.Code, http.StatusConflict)
+	}
+}

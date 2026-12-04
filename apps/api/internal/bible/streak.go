@@ -66,3 +66,92 @@ func CalculateStreak(days map[string]int, today time.Time) (current int, longest
 
 	return current, longest
 }
+
+func LatestActiveDay(days map[string]int) *string {
+	var latest string
+	for dateStr, count := range days {
+		if count <= 0 {
+			continue
+		}
+		if _, err := time.Parse("2006-01-02", dateStr); err != nil {
+			continue
+		}
+		if latest == "" || dateStr > latest {
+			latest = dateStr
+		}
+	}
+	if latest == "" {
+		return nil
+	}
+	return &latest
+}
+
+func AdvanceStreak(
+	prevCurrent, prevLongest int,
+	prevLastRead *string,
+	dayKey string,
+	now time.Time,
+	addedDelta int,
+) (current int, longest int, lastRead *string) {
+	todayUTC := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	todayStr := todayUTC.Format("2006-01-02")
+	yesterdayStr := todayUTC.AddDate(0, 0, -1).Format("2006-01-02")
+
+	longest = prevLongest
+	if prevLastRead != nil && *prevLastRead != "" {
+		copied := *prevLastRead
+		lastRead = &copied
+	}
+
+	if addedDelta <= 0 {
+		if lastRead != nil && (*lastRead == todayStr || *lastRead == yesterdayStr) {
+			current = prevCurrent
+		}
+		return current, longest, lastRead
+	}
+
+	dayTime, err := time.Parse("2006-01-02", dayKey)
+	if err != nil {
+		return prevCurrent, prevLongest, lastRead
+	}
+
+	if lastRead == nil {
+		current = 1
+		nextDay := dayKey
+		lastRead = &nextDay
+	} else if *lastRead == dayKey {
+		current = prevCurrent
+		if current < 1 {
+			current = 1
+		}
+	} else {
+		prevTime, prevErr := time.Parse("2006-01-02", *lastRead)
+		switch {
+		case prevErr != nil:
+			current = 1
+			nextDay := dayKey
+			lastRead = &nextDay
+		case dayTime.Equal(prevTime.AddDate(0, 0, 1)):
+			base := prevCurrent
+			if base < 1 {
+				base = 1
+			}
+			current = base + 1
+			nextDay := dayKey
+			lastRead = &nextDay
+		case dayTime.After(prevTime):
+			current = 1
+			nextDay := dayKey
+			lastRead = &nextDay
+		default:
+			if *lastRead == todayStr || *lastRead == yesterdayStr {
+				current = prevCurrent
+			}
+		}
+	}
+
+	if current > longest {
+		longest = current
+	}
+	return current, longest, lastRead
+}

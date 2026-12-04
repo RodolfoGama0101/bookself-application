@@ -14,7 +14,8 @@ users/{uid}
 ├── collections/{collectionId}
 ├── consumptionLogs/{logId}
 ├── biblePlans/{planId}
-└── bibleActivity/{planId}_{yyyy-mm}
+├── bibleActivity/{planId}_{yyyy-mm}
+└── idempotencyKeys/{opHash}
 ```
 
 ### `users/{uid}`
@@ -34,6 +35,8 @@ Documento único de contadores agregados para carregar o Dashboard em **1 read**
 - `books`: `{ total: number, planned: number, inProgress: number, completed: number, pagesReadTotal: number }`
 - `bible`: `{ activePlanId: string | null, chaptersRead: number, totalChapters: 1189, currentStreakDays: number, longestStreakDays: number, lastReadDate: string | null }`
 - `updatedAt`: `timestamp`
+
+> **Consistência atômica e custo constante (O(1))**: mutações em `mediaItems` (livros) e `biblePlans` executam dentro de transações do Firestore (`RunTransaction`) aplicando deltas incrementais em `stats/summary` e `bibleActivity` na mesma transação, sem re-varrer a estante. Para reconstrução idempotente de agregados legados ou divergentes, execute o comando `reconcile-summaries --uid <uid>` ou `reconcile-summaries --all` no binário da API.
 
 ### `users/{uid}/mediaItems/{itemId}`
 
@@ -108,6 +111,17 @@ Documento mensal de atividade bíblica por plano para alimentar calendário/heat
 - `days`: `Record<string, number>` (ex.: `{ "2026-12-03": 4 }` indicando 4 capítulos lidos na data)
 - `totalChaptersInMonth`: `number`
 - `updatedAt`: `timestamp`
+
+### `users/{uid}/idempotencyKeys/{opHash}`
+
+Registros transacionais para deduplicação de retentativas quando o cliente envia o cabeçalho `Idempotency-Key` em operações de escrita (`POST`, `PATCH`, `PUT`, `DELETE`).
+
+- `key`: `string` (chave enviada em `Idempotency-Key`, 1..128 caracteres imprimíveis)
+- `operation`: `string` (ex.: `"books.create"`, `"books.update:{id}"`, `"bible.toggle:{planId}"`)
+- `requestHash`: `string` (SHA-256 do payload normalizado; reutilizar a mesma chave com payload diferente retorna HTTP `409`)
+- `resourceId`: `string` (opcional)
+- `responseJson`: `bytes` (opcional; replay da resposta original)
+- `createdAt`, `expiresAt`: `timestamp` (TTL padrão de 24 horas para política de limpeza do Firestore)
 
 ---
 

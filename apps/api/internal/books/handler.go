@@ -9,6 +9,7 @@ import (
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
 )
 
 type Handler struct {
@@ -199,11 +200,14 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		Notes:       req.Notes,
 	})
 	if err != nil {
-		if errors.Is(err, ErrInvalidProgress) {
+		switch {
+		case errors.Is(err, ErrInvalidProgress):
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
-			return
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+		default:
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to create book")
 		}
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to create book")
 		return
 	}
 
@@ -304,6 +308,8 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
 		case errors.Is(err, ErrBookNotFound):
 			httpapi.WriteError(w, http.StatusNotFound, "not_found", "book not found")
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
 		default:
 			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to update book")
 		}
@@ -327,11 +333,14 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.repo.Delete(r.Context(), uid, bookID); err != nil {
-		if errors.Is(err, ErrBookNotFound) {
+		switch {
+		case errors.Is(err, ErrBookNotFound):
 			httpapi.WriteError(w, http.StatusNotFound, "not_found", "book not found")
-			return
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+		default:
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to delete book")
 		}
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to delete book")
 		return
 	}
 

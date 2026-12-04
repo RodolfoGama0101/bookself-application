@@ -5,17 +5,22 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/firestore"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 type FirestoreRepository struct {
-	client *firestore.Client
+	client         *firestore.Client
+	beforeTxCommit func(op string) error
+	readCount      atomic.Int64
 }
 
 func NewFirestoreRepository(client *firestore.Client) *FirestoreRepository {
@@ -246,169 +251,380 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
+	item := docToBook(docRef.ID, d)
+	summaryRef := r.summaryDoc(uid)
 
-	if _, err := docRef.Set(ctx, d); err != nil {
-		return catalog.BookItem{}, fmt.Errorf("create book in firestore: %w", err)
-	}
+	var created catalog.BookItem
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		created = catalog.BookItem{}
 
-	if err := r.syncSummary(ctx, uid); err != nil {
+		var idempRef *firestore.DocumentRef
+		var idempKey string
+		var reqHash string
+		if key, hasKey := httpapi.IdempotencyKeyFromContext(ctx); hasKey {
+			var hashErr error
+			reqHash, hashErr = idempotency.HashPayload(input)
+			if hashErr != nil {
+				return hashErr
+			}
+			idempKey = key
+			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID("books.create", key))
+			r.readCount.Add(1)
+			rec, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
+			if checkErr != nil {
+				return checkErr
+			}
+			if hit {
+				decoded, decErr := idempotency.DecodeResponse[catalog.BookItem](rec)
+				if decErr != nil {
+					return decErr
+				}
+				created = decoded
+				return nil
+			}
+		}
+
+		baseSummary, _, sumErr := r.readSummaryInTx(tx, summaryRef)
+		if sumErr != nil {
+			return sumErr
+		}
+		nextSummary := applySummaryDelta(baseSummary, deltaForCreate(input.Status, input.CurrentPage))
+
+		if err := tx.Set(docRef, d); err != nil {
+			return fmt.Errorf("create book in firestore: %w", err)
+		}
+		if err := tx.Set(summaryRef, map[string]any{
+			"books":     nextSummary,
+			"updatedAt": now,
+		}, firestore.MergeAll); err != nil {
+			return fmt.Errorf("sync books summary: %w", err)
+		}
+		if idempRef != nil {
+			if err := idempotency.SaveInTx(tx, idempRef, idempKey, "books.create", reqHash, docRef.ID, item, now); err != nil {
+				return err
+			}
+		}
+		if r.beforeTxCommit != nil {
+			if err := r.beforeTxCommit("books.create"); err != nil {
+				return err
+			}
+		}
+
+		created = item
+		return nil
+	})
+	if err != nil {
 		return catalog.BookItem{}, err
 	}
 
-	return docToBook(docRef.ID, d), nil
+	return created, nil
 }
 
 func (r *FirestoreRepository) Update(ctx context.Context, uid, bookID string, input UpdateInput) (catalog.BookItem, error) {
 	docRef := r.mediaCollection(uid).Doc(bookID)
-	snap, err := docRef.Get(ctx)
+	summaryRef := r.summaryDoc(uid)
+	op := "books.update:" + bookID
+
+	var updated catalog.BookItem
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		updated = catalog.BookItem{}
+
+		var idempRef *firestore.DocumentRef
+		var idempKey string
+		var reqHash string
+		if key, hasKey := httpapi.IdempotencyKeyFromContext(ctx); hasKey {
+			var hashErr error
+			reqHash, hashErr = idempotency.HashPayload(input)
+			if hashErr != nil {
+				return hashErr
+			}
+			idempKey = key
+			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID(op, key))
+			r.readCount.Add(1)
+			rec, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
+			if checkErr != nil {
+				return checkErr
+			}
+			if hit {
+				decoded, decErr := idempotency.DecodeResponse[catalog.BookItem](rec)
+				if decErr != nil {
+					return decErr
+				}
+				updated = decoded
+				return nil
+			}
+		}
+
+		r.readCount.Add(1)
+		snap, err := tx.Get(docRef)
+		if err != nil {
+			if status.Code(err) == codes.NotFound {
+				return ErrBookNotFound
+			}
+			return fmt.Errorf("get book %s: %w", bookID, err)
+		}
+
+		var d fsBookDoc
+		if err := snap.DataTo(&d); err != nil {
+			return fmt.Errorf("decode book %s: %w", bookID, err)
+		}
+		if d.Type != string(catalog.MediaTypeBook) {
+			return ErrBookNotFound
+		}
+
+		oldStatus := catalog.MediaStatus(d.Status)
+		oldPage := d.Details.CurrentPage
+
+		if input.Title != nil {
+			d.Title = *input.Title
+			d.TitleLower = strings.ToLower(*input.Title)
+		}
+		if input.Author != nil {
+			d.Details.Author = *input.Author
+		}
+		if input.CoverURL != nil {
+			d.CoverURL = *input.CoverURL
+		}
+		if input.TotalPages != nil {
+			d.Details.TotalPages = *input.TotalPages
+		}
+		if input.CurrentPage != nil {
+			d.Details.CurrentPage = *input.CurrentPage
+		}
+		if d.Details.CurrentPage > d.Details.TotalPages {
+			return ErrInvalidProgress
+		}
+		if input.Format != nil {
+			d.Details.Format = string(*input.Format)
+		}
+		if input.ISBN != nil {
+			if *input.ISBN != nil {
+				d.Details.ISBN = **input.ISBN
+			} else {
+				d.Details.ISBN = ""
+			}
+		}
+		if input.Publisher != nil {
+			if *input.Publisher != nil {
+				d.Details.Publisher = **input.Publisher
+			} else {
+				d.Details.Publisher = ""
+			}
+		}
+		if input.Rating != nil {
+			d.Rating = *input.Rating
+		}
+		if input.Tags != nil {
+			d.Tags = slices.Clone(*input.Tags)
+		}
+		if input.Notes != nil {
+			d.Notes = *input.Notes
+		}
+
+		now := time.Now().UTC()
+		if input.Status != nil {
+			d.Status = string(*input.Status)
+			if (*input.Status == catalog.StatusInProgress || *input.Status == catalog.StatusCompleted) && d.StartedAt == nil {
+				d.StartedAt = &now
+			}
+			if *input.Status == catalog.StatusCompleted {
+				d.FinishedAt = &now
+			} else {
+				d.FinishedAt = nil
+			}
+		}
+		d.UpdatedAt = now
+
+		delta := deltaForUpdate(oldStatus, oldPage, catalog.MediaStatus(d.Status), d.Details.CurrentPage)
+		baseSummary, hasSummary, sumErr := r.readSummaryInTx(tx, summaryRef)
+		if sumErr != nil {
+			return sumErr
+		}
+
+		if err := tx.Set(docRef, d); err != nil {
+			return fmt.Errorf("update book %s: %w", bookID, err)
+		}
+		if !delta.isZero() || !hasSummary {
+			nextSummary := applySummaryDelta(baseSummary, delta)
+			if err := tx.Set(summaryRef, map[string]any{
+				"books":     nextSummary,
+				"updatedAt": now,
+			}, firestore.MergeAll); err != nil {
+				return fmt.Errorf("sync books summary: %w", err)
+			}
+		}
+
+		item := docToBook(bookID, d)
+		if idempRef != nil {
+			if err := idempotency.SaveInTx(tx, idempRef, idempKey, op, reqHash, bookID, item, now); err != nil {
+				return err
+			}
+		}
+		if r.beforeTxCommit != nil {
+			if err := r.beforeTxCommit("books.update"); err != nil {
+				return err
+			}
+		}
+
+		updated = item
+		return nil
+	})
 	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return catalog.BookItem{}, ErrBookNotFound
-		}
-		return catalog.BookItem{}, fmt.Errorf("get book %s: %w", bookID, err)
-	}
-
-	var d fsBookDoc
-	if err := snap.DataTo(&d); err != nil {
-		return catalog.BookItem{}, fmt.Errorf("decode book %s: %w", bookID, err)
-	}
-	if d.Type != string(catalog.MediaTypeBook) {
-		return catalog.BookItem{}, ErrBookNotFound
-	}
-
-	if input.Title != nil {
-		d.Title = *input.Title
-		d.TitleLower = strings.ToLower(*input.Title)
-	}
-	if input.Author != nil {
-		d.Details.Author = *input.Author
-	}
-	if input.CoverURL != nil {
-		d.CoverURL = *input.CoverURL
-	}
-	if input.TotalPages != nil {
-		d.Details.TotalPages = *input.TotalPages
-	}
-	if input.CurrentPage != nil {
-		d.Details.CurrentPage = *input.CurrentPage
-	}
-	if d.Details.CurrentPage > d.Details.TotalPages {
-		return catalog.BookItem{}, ErrInvalidProgress
-	}
-	if input.Format != nil {
-		d.Details.Format = string(*input.Format)
-	}
-	if input.ISBN != nil {
-		if *input.ISBN != nil {
-			d.Details.ISBN = **input.ISBN
-		} else {
-			d.Details.ISBN = ""
-		}
-	}
-	if input.Publisher != nil {
-		if *input.Publisher != nil {
-			d.Details.Publisher = **input.Publisher
-		} else {
-			d.Details.Publisher = ""
-		}
-	}
-	if input.Rating != nil {
-		d.Rating = *input.Rating
-	}
-	if input.Tags != nil {
-		d.Tags = slices.Clone(*input.Tags)
-	}
-	if input.Notes != nil {
-		d.Notes = *input.Notes
-	}
-
-	now := time.Now().UTC()
-	if input.Status != nil {
-		d.Status = string(*input.Status)
-		if (*input.Status == catalog.StatusInProgress || *input.Status == catalog.StatusCompleted) && d.StartedAt == nil {
-			d.StartedAt = &now
-		}
-		if *input.Status == catalog.StatusCompleted {
-			d.FinishedAt = &now
-		} else {
-			d.FinishedAt = nil
-		}
-	}
-	d.UpdatedAt = now
-
-	if _, err := docRef.Set(ctx, d); err != nil {
-		return catalog.BookItem{}, fmt.Errorf("update book %s: %w", bookID, err)
-	}
-
-	if err := r.syncSummary(ctx, uid); err != nil {
 		return catalog.BookItem{}, err
 	}
 
-	return docToBook(bookID, d), nil
+	return updated, nil
 }
 
 func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) error {
 	docRef := r.mediaCollection(uid).Doc(bookID)
-	snap, err := docRef.Get(ctx)
-	if err != nil {
-		if status.Code(err) == codes.NotFound {
+	summaryRef := r.summaryDoc(uid)
+	op := "books.delete:" + bookID
+
+	return r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		var idempRef *firestore.DocumentRef
+		var idempKey string
+		var reqHash string
+		if key, hasKey := httpapi.IdempotencyKeyFromContext(ctx); hasKey {
+			var hashErr error
+			reqHash, hashErr = idempotency.HashPayload(bookID)
+			if hashErr != nil {
+				return hashErr
+			}
+			idempKey = key
+			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID(op, key))
+			r.readCount.Add(1)
+			_, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
+			if checkErr != nil {
+				return checkErr
+			}
+			if hit {
+				return nil
+			}
+		}
+
+		r.readCount.Add(1)
+		snap, err := tx.Get(docRef)
+		if err != nil {
+			if status.Code(err) == codes.NotFound {
+				return ErrBookNotFound
+			}
+			return fmt.Errorf("check book %s: %w", bookID, err)
+		}
+
+		var d fsBookDoc
+		if err := snap.DataTo(&d); err != nil {
+			return fmt.Errorf("decode book %s: %w", bookID, err)
+		}
+		if d.Type != string(catalog.MediaTypeBook) {
 			return ErrBookNotFound
 		}
-		return fmt.Errorf("check book %s: %w", bookID, err)
-	}
 
-	var d fsBookDoc
-	if err := snap.DataTo(&d); err != nil {
-		return fmt.Errorf("decode book %s: %w", bookID, err)
-	}
-	if d.Type != string(catalog.MediaTypeBook) {
-		return ErrBookNotFound
-	}
+		baseSummary, _, sumErr := r.readSummaryInTx(tx, summaryRef)
+		if sumErr != nil {
+			return sumErr
+		}
 
-	if _, err := docRef.Delete(ctx); err != nil {
-		return fmt.Errorf("delete book %s: %w", bookID, err)
-	}
+		now := time.Now().UTC()
+		nextSummary := applySummaryDelta(baseSummary, deltaForDelete(catalog.MediaStatus(d.Status), d.Details.CurrentPage))
 
-	return r.syncSummary(ctx, uid)
+		if err := tx.Delete(docRef); err != nil {
+			return fmt.Errorf("delete book %s: %w", bookID, err)
+		}
+		if err := tx.Set(summaryRef, map[string]any{
+			"books":     nextSummary,
+			"updatedAt": now,
+		}, firestore.MergeAll); err != nil {
+			return fmt.Errorf("sync books summary: %w", err)
+		}
+		if idempRef != nil {
+			if err := idempotency.SaveInTx(tx, idempRef, idempKey, op, reqHash, bookID, nil, now); err != nil {
+				return err
+			}
+		}
+		if r.beforeTxCommit != nil {
+			if err := r.beforeTxCommit("books.delete"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
-func (r *FirestoreRepository) syncSummary(ctx context.Context, uid string) error {
-	iter := r.mediaCollection(uid).Where("type", "==", string(catalog.MediaTypeBook)).Documents(ctx)
-	defer iter.Stop()
-
-	var s Summary
-	for {
-		doc, err := iter.Next()
-		if err == iterator.Done {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("recount books summary: %w", err)
-		}
-		var d fsBookDoc
-		if err := doc.DataTo(&d); err != nil {
-			return fmt.Errorf("decode book %s for summary: %w", doc.Ref.ID, err)
-		}
-		s.Total++
-		s.PagesReadTotal += d.Details.CurrentPage
-		switch catalog.MediaStatus(d.Status) {
-		case catalog.StatusPlanned:
-			s.Planned++
-		case catalog.StatusInProgress:
-			s.InProgress++
-		case catalog.StatusCompleted:
-			s.Completed++
-		}
-	}
-
-	_, err := r.summaryDoc(uid).Set(ctx, map[string]any{
-		"books":     s,
-		"updatedAt": time.Now().UTC(),
-	}, firestore.MergeAll)
+func (r *FirestoreRepository) readSummaryInTx(tx *firestore.Transaction, summaryRef *firestore.DocumentRef) (Summary, bool, error) {
+	r.readCount.Add(1)
+	snap, err := tx.Get(summaryRef)
 	if err != nil {
-		return fmt.Errorf("sync books summary: %w", err)
+		if status.Code(err) == codes.NotFound {
+			return Summary{}, false, nil
+		}
+		return Summary{}, false, fmt.Errorf("read books summary: %w", err)
 	}
-	return nil
+
+	var raw struct {
+		Books *Summary `firestore:"books"`
+	}
+	if err := snap.DataTo(&raw); err != nil {
+		return Summary{}, false, fmt.Errorf("decode books summary: %w", err)
+	}
+	if raw.Books == nil {
+		return Summary{}, false, nil
+	}
+	return *raw.Books, true, nil
+}
+
+func (r *FirestoreRepository) ReconcileSummary(ctx context.Context, uid string) (Summary, error) {
+	summaryRef := r.summaryDoc(uid)
+	var reconciled Summary
+
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		reconciled = Summary{}
+		iter := tx.Documents(r.mediaCollection(uid).Where("type", "==", string(catalog.MediaTypeBook)))
+		defer iter.Stop()
+
+		var s Summary
+		for {
+			doc, err := iter.Next()
+			if err == iterator.Done {
+				break
+			}
+			if err != nil {
+				return fmt.Errorf("recount books summary: %w", err)
+			}
+			r.readCount.Add(1)
+
+			var d fsBookDoc
+			if err := doc.DataTo(&d); err != nil {
+				return fmt.Errorf("decode book %s for summary: %w", doc.Ref.ID, err)
+			}
+			s.Total++
+			s.PagesReadTotal += d.Details.CurrentPage
+			switch catalog.MediaStatus(d.Status) {
+			case catalog.StatusPlanned:
+				s.Planned++
+			case catalog.StatusInProgress:
+				s.InProgress++
+			case catalog.StatusCompleted:
+				s.Completed++
+			}
+		}
+
+		now := time.Now().UTC()
+		if err := tx.Set(summaryRef, map[string]any{
+			"books":     s,
+			"updatedAt": now,
+		}, firestore.MergeAll); err != nil {
+			return fmt.Errorf("sync books summary: %w", err)
+		}
+
+		reconciled = s
+		return nil
+	})
+	if err != nil {
+		return Summary{}, err
+	}
+
+	return reconciled, nil
 }
 
 func (r *FirestoreRepository) Summary(ctx context.Context, uid string) (Summary, error) {

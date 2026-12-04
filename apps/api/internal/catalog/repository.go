@@ -10,6 +10,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
 )
 
 var (
@@ -78,12 +81,14 @@ type MemoryRepository struct {
 	mu       sync.RWMutex
 	seq      atomic.Uint64
 	items    map[string]map[string]MediaItem
+	idemp    *idempotency.MemoryStore
 	onChange func()
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
 		items: make(map[string]map[string]MediaItem),
+		idemp: idempotency.NewMemoryStore(),
 	}
 }
 
@@ -203,12 +208,40 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 	}, nil
 }
 
-func (r *MemoryRepository) Create(_ context.Context, uid string, input CreateMediaInput) (MediaItem, error) {
+func (r *MemoryRepository) Create(ctx context.Context, uid string, input CreateMediaInput) (MediaItem, error) {
 	if input.CurrentEpisode != nil && input.TotalEpisodes != nil && *input.CurrentEpisode > *input.TotalEpisodes {
 		return MediaItem{}, ErrInvalidEpisodeProgress
 	}
 
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(input)
+		if err != nil {
+			return MediaItem{}, err
+		}
+		rec, hit, err := r.idemp.Get(uid, "media.create", key, reqHash)
+		if err != nil {
+			return MediaItem{}, err
+		}
+		if hit {
+			return idempotency.DecodeResponse[MediaItem](rec)
+		}
+	}
+
 	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		rec, hit, err := r.idemp.Get(uid, "media.create", key, reqHash)
+		if err != nil {
+			r.mu.Unlock()
+			return MediaItem{}, err
+		}
+		if hit {
+			r.mu.Unlock()
+			return idempotency.DecodeResponse[MediaItem](rec)
+		}
+	}
 	if r.items[uid] == nil {
 		r.items[uid] = make(map[string]MediaItem)
 	}
@@ -246,14 +279,49 @@ func (r *MemoryRepository) Create(_ context.Context, uid string, input CreateMed
 
 	r.items[uid][id] = item
 	cloned := cloneMediaItem(item)
+	if hasKey && r.idemp != nil {
+		if err := r.idemp.Save(uid, "media.create", key, reqHash, id, cloned, now); err != nil {
+			r.mu.Unlock()
+			return MediaItem{}, err
+		}
+	}
 	r.mu.Unlock()
 
 	r.notifyChange()
 	return cloned, nil
 }
 
-func (r *MemoryRepository) Update(_ context.Context, uid, itemID string, input UpdateMediaInput) (MediaItem, error) {
+func (r *MemoryRepository) Update(ctx context.Context, uid, itemID string, input UpdateMediaInput) (MediaItem, error) {
+	op := "media.update:" + itemID
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(input)
+		if err != nil {
+			return MediaItem{}, err
+		}
+		rec, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			return MediaItem{}, err
+		}
+		if hit {
+			return idempotency.DecodeResponse[MediaItem](rec)
+		}
+	}
+
 	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		rec, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			r.mu.Unlock()
+			return MediaItem{}, err
+		}
+		if hit {
+			r.mu.Unlock()
+			return idempotency.DecodeResponse[MediaItem](rec)
+		}
+	}
 	userItems := r.items[uid]
 	item, ok := userItems[itemID]
 	if !ok {
@@ -306,23 +374,65 @@ func (r *MemoryRepository) Update(_ context.Context, uid, itemID string, input U
 		item.Notes = *input.Notes
 	}
 
-	item.UpdatedAt = time.Now().UTC()
+	now := time.Now().UTC()
+	item.UpdatedAt = now
 	userItems[itemID] = item
 	cloned := cloneMediaItem(item)
+	if hasKey && r.idemp != nil {
+		if err := r.idemp.Save(uid, op, key, reqHash, itemID, cloned, now); err != nil {
+			r.mu.Unlock()
+			return MediaItem{}, err
+		}
+	}
 	r.mu.Unlock()
 
 	r.notifyChange()
 	return cloned, nil
 }
 
-func (r *MemoryRepository) Delete(_ context.Context, uid, itemID string) error {
+func (r *MemoryRepository) Delete(ctx context.Context, uid, itemID string) error {
+	op := "media.delete:" + itemID
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(itemID)
+		if err != nil {
+			return err
+		}
+		_, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			return err
+		}
+		if hit {
+			return nil
+		}
+	}
+
 	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		_, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			r.mu.Unlock()
+			return err
+		}
+		if hit {
+			r.mu.Unlock()
+			return nil
+		}
+	}
 	userItems := r.items[uid]
 	if _, ok := userItems[itemID]; !ok {
 		r.mu.Unlock()
 		return ErrMediaNotFound
 	}
 	delete(userItems, itemID)
+	if hasKey && r.idemp != nil {
+		if err := r.idemp.Save(uid, op, key, reqHash, itemID, nil, time.Now().UTC()); err != nil {
+			r.mu.Unlock()
+			return err
+		}
+	}
 	r.mu.Unlock()
 
 	r.notifyChange()
