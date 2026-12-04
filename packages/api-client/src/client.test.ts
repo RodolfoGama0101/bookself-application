@@ -62,4 +62,133 @@ describe('createBookselfClient', () => {
     assert.equal(capturedAuth, 'Bearer dev:user-123');
     assert.equal(data?.uid, 'user-123');
   });
+
+  it('sends explicit null fields and omits undefined keys on PATCH /v1/books/{bookId}', async () => {
+    let capturedBody = '';
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      capturedBody = await req.text();
+      return new Response(
+        JSON.stringify({
+          id: 'book-1',
+          type: 'book',
+          title: 'Institutas',
+          coverUrl: null,
+          status: 'in_progress',
+          rating: null,
+          tags: [],
+          collectionIds: [],
+          notes: '',
+          details: {
+            author: 'João Calvino',
+            isbn: null,
+            publisher: null,
+            totalPages: 600,
+            currentPage: 100,
+            format: 'physical',
+          },
+          startedAt: null,
+          finishedAt: null,
+          createdAt: '2026-12-04T00:00:00Z',
+          updatedAt: '2026-12-04T00:00:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const client = createBookselfClient({
+      baseUrl: 'http://localhost:8080',
+      fetch: mockFetch,
+    });
+
+    const { error } = await client.PATCH('/v1/books/{bookId}', {
+      params: { path: { bookId: 'book-1' } },
+      body: {
+        rating: null,
+        coverUrl: null,
+        isbn: null,
+        publisher: null,
+        notes: undefined,
+      },
+    });
+    assert.equal(error, undefined);
+
+    const parsed = JSON.parse(capturedBody) as Record<string, unknown>;
+    assert.equal('rating' in parsed && parsed.rating === null, true);
+    assert.equal('coverUrl' in parsed && parsed.coverUrl === null, true);
+    assert.equal('isbn' in parsed && parsed.isbn === null, true);
+    assert.equal('publisher' in parsed && parsed.publisher === null, true);
+    assert.equal('notes' in parsed, false);
+  });
+
+  it('sends explicit null fields and omits undefined keys on PATCH /v1/media/{itemId}', async () => {
+    let capturedBody = '';
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      capturedBody = await req.text();
+      return new Response(
+        JSON.stringify({
+          id: 'media-1',
+          type: 'series',
+          title: 'The Chosen',
+          coverUrl: null,
+          status: 'in_progress',
+          rating: null,
+          tags: [],
+          collectionIds: [],
+          notes: '',
+          details: {
+            creator: null,
+            releaseYear: null,
+            runtimeMinutes: null,
+            totalEpisodes: null,
+            currentEpisode: null,
+            album: null,
+            totalTracks: null,
+          },
+          createdAt: '2026-12-04T00:00:00Z',
+          updatedAt: '2026-12-04T00:00:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const client = createBookselfClient({
+      baseUrl: 'http://localhost:8080',
+      fetch: mockFetch,
+    });
+
+    const { error } = await client.PATCH('/v1/media/{itemId}', {
+      params: { path: { itemId: 'media-1' } },
+      body: {
+        rating: null,
+        coverUrl: null,
+        creator: null,
+        releaseYear: null,
+        runtimeMinutes: null,
+        totalEpisodes: null,
+        currentEpisode: null,
+        album: null,
+        totalTracks: null,
+        title: undefined,
+      },
+    });
+    assert.equal(error, undefined);
+
+    const parsed = JSON.parse(capturedBody) as Record<string, unknown>;
+    for (const key of [
+      'rating',
+      'coverUrl',
+      'creator',
+      'releaseYear',
+      'runtimeMinutes',
+      'totalEpisodes',
+      'currentEpisode',
+      'album',
+      'totalTracks',
+    ]) {
+      assert.equal(key in parsed && parsed[key] === null, true, `${key} should be explicit null`);
+    }
+    assert.equal('title' in parsed, false);
+  });
 });

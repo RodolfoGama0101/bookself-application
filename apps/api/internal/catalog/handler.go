@@ -65,19 +65,19 @@ type createMediaRequest struct {
 }
 
 type updateMediaRequest struct {
-	Title          *string      `json:"title"`
-	CoverURL       *string      `json:"coverUrl"`
-	Status         *MediaStatus `json:"status"`
-	Rating         *int         `json:"rating"`
-	Creator        *string      `json:"creator"`
-	ReleaseYear    *int         `json:"releaseYear"`
-	RuntimeMinutes *int         `json:"runtimeMinutes"`
-	TotalEpisodes  *int         `json:"totalEpisodes"`
-	CurrentEpisode *int         `json:"currentEpisode"`
-	Album          *string      `json:"album"`
-	TotalTracks    *int         `json:"totalTracks"`
-	Tags           *[]string    `json:"tags"`
-	Notes          *string      `json:"notes"`
+	Title          httpapi.Optional[string]      `json:"title"`
+	CoverURL       httpapi.Optional[string]      `json:"coverUrl"`
+	Status         httpapi.Optional[MediaStatus] `json:"status"`
+	Rating         httpapi.Optional[int]         `json:"rating"`
+	Creator        httpapi.Optional[string]      `json:"creator"`
+	ReleaseYear    httpapi.Optional[int]         `json:"releaseYear"`
+	RuntimeMinutes httpapi.Optional[int]         `json:"runtimeMinutes"`
+	TotalEpisodes  httpapi.Optional[int]         `json:"totalEpisodes"`
+	CurrentEpisode httpapi.Optional[int]         `json:"currentEpisode"`
+	Album          httpapi.Optional[string]      `json:"album"`
+	TotalTracks    httpapi.Optional[int]         `json:"totalTracks"`
+	Tags           httpapi.Optional[[]string]    `json:"tags"`
+	Notes          httpapi.Optional[string]      `json:"notes"`
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
@@ -173,7 +173,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 
 	if req.CoverURL != nil {
 		trimmed := strings.TrimSpace(*req.CoverURL)
-		if trimmed != "" && !httpapi.ValidateHTTPURL(trimmed, maxMediaURLLen) {
+		if !httpapi.ValidateHTTPURL(trimmed, maxMediaURLLen) {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "coverUrl must be a valid http(s) URL up to 1024 characters")
 			return
 		}
@@ -181,19 +181,27 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Creator != nil {
 		trimmed := strings.TrimSpace(*req.Creator)
-		if utf8.RuneCountInString(trimmed) > 200 {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "creator cannot exceed 200 characters")
-			return
+		if trimmed == "" {
+			req.Creator = nil
+		} else {
+			if utf8.RuneCountInString(trimmed) > 200 {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "creator cannot exceed 200 characters")
+				return
+			}
+			req.Creator = &trimmed
 		}
-		req.Creator = &trimmed
 	}
 	if req.Album != nil {
 		trimmed := strings.TrimSpace(*req.Album)
-		if utf8.RuneCountInString(trimmed) > 200 {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "album cannot exceed 200 characters")
-			return
+		if trimmed == "" {
+			req.Album = nil
+		} else {
+			if utf8.RuneCountInString(trimmed) > 200 {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "album cannot exceed 200 characters")
+				return
+			}
+			req.Album = &trimmed
 		}
-		req.Album = &trimmed
 	}
 	if req.ReleaseYear != nil && (*req.ReleaseYear < minReleaseYear || *req.ReleaseYear > maxReleaseYear) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "releaseYear must be between 1000 and 2100")
@@ -275,104 +283,169 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var input UpdateMediaInput
-	if req.Title != nil {
-		trimmed := strings.TrimSpace(*req.Title)
+	if req.Title.Set {
+		if req.Title.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "title cannot be null")
+			return
+		}
+		trimmed := strings.TrimSpace(*req.Title.Value)
 		if trimmed == "" || utf8.RuneCountInString(trimmed) > 200 {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "title must be between 1 and 200 characters")
 			return
 		}
 		input.Title = &trimmed
 	}
-	if req.CoverURL != nil {
-		trimmed := strings.TrimSpace(*req.CoverURL)
-		if trimmed != "" && !httpapi.ValidateHTTPURL(trimmed, maxMediaURLLen) {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "coverUrl must be a valid http(s) URL up to 1024 characters")
+	if req.CoverURL.Set {
+		if req.CoverURL.Value == nil {
+			input.CoverURL = httpapi.Null[string]()
+		} else {
+			trimmed := strings.TrimSpace(*req.CoverURL.Value)
+			if !httpapi.ValidateHTTPURL(trimmed, maxMediaURLLen) {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "coverUrl must be a valid http(s) URL up to 1024 characters")
+				return
+			}
+			input.CoverURL = httpapi.Some(trimmed)
+		}
+	}
+	if req.Status.Set {
+		if req.Status.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "status cannot be null")
 			return
 		}
-		trimmedPtr := &trimmed
-		input.CoverURL = &trimmedPtr
-	}
-	if req.Status != nil {
-		if !IsValidStatus(*req.Status) {
+		if !IsValidStatus(*req.Status.Value) {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid status")
 			return
 		}
-		input.Status = req.Status
+		status := *req.Status.Value
+		input.Status = &status
 	}
-	if req.Rating != nil {
-		if *req.Rating < 1 || *req.Rating > 5 {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "rating must be between 1 and 5")
+	if req.Rating.Set {
+		if req.Rating.Value == nil {
+			input.Rating = httpapi.Null[int]()
+		} else {
+			rating := *req.Rating.Value
+			if rating < 1 || rating > 5 {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "rating must be between 1 and 5")
+				return
+			}
+			input.Rating = httpapi.Some(rating)
+		}
+	}
+	if req.CurrentEpisode.Set {
+		if req.CurrentEpisode.Value == nil {
+			input.CurrentEpisode = httpapi.Null[int]()
+		} else {
+			currentEpisode := *req.CurrentEpisode.Value
+			if currentEpisode < 0 || currentEpisode > maxTotalEpisodes {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "currentEpisode must be between 0 and 5000")
+				return
+			}
+			input.CurrentEpisode = httpapi.Some(currentEpisode)
+		}
+	}
+	if req.TotalEpisodes.Set {
+		if req.TotalEpisodes.Value == nil {
+			input.TotalEpisodes = httpapi.Null[int]()
+		} else {
+			totalEpisodes := *req.TotalEpisodes.Value
+			if totalEpisodes < 1 || totalEpisodes > maxTotalEpisodes {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalEpisodes must be between 1 and 5000")
+				return
+			}
+			input.TotalEpisodes = httpapi.Some(totalEpisodes)
+		}
+	}
+	if req.Creator.Set {
+		if req.Creator.Value == nil {
+			input.Creator = httpapi.Null[string]()
+		} else {
+			trimmed := strings.TrimSpace(*req.Creator.Value)
+			if trimmed == "" {
+				input.Creator = httpapi.Null[string]()
+			} else {
+				if utf8.RuneCountInString(trimmed) > 200 {
+					httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "creator cannot exceed 200 characters")
+					return
+				}
+				input.Creator = httpapi.Some(trimmed)
+			}
+		}
+	}
+	if req.ReleaseYear.Set {
+		if req.ReleaseYear.Value == nil {
+			input.ReleaseYear = httpapi.Null[int]()
+		} else {
+			releaseYear := *req.ReleaseYear.Value
+			if releaseYear < minReleaseYear || releaseYear > maxReleaseYear {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "releaseYear must be between 1000 and 2100")
+				return
+			}
+			input.ReleaseYear = httpapi.Some(releaseYear)
+		}
+	}
+	if req.RuntimeMinutes.Set {
+		if req.RuntimeMinutes.Value == nil {
+			input.RuntimeMinutes = httpapi.Null[int]()
+		} else {
+			runtimeMinutes := *req.RuntimeMinutes.Value
+			if runtimeMinutes < 1 || runtimeMinutes > maxRuntimeMins {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "runtimeMinutes must be between 1 and 2000")
+				return
+			}
+			input.RuntimeMinutes = httpapi.Some(runtimeMinutes)
+		}
+	}
+	if req.Album.Set {
+		if req.Album.Value == nil {
+			input.Album = httpapi.Null[string]()
+		} else {
+			trimmed := strings.TrimSpace(*req.Album.Value)
+			if trimmed == "" {
+				input.Album = httpapi.Null[string]()
+			} else {
+				if utf8.RuneCountInString(trimmed) > 200 {
+					httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "album cannot exceed 200 characters")
+					return
+				}
+				input.Album = httpapi.Some(trimmed)
+			}
+		}
+	}
+	if req.TotalTracks.Set {
+		if req.TotalTracks.Value == nil {
+			input.TotalTracks = httpapi.Null[int]()
+		} else {
+			totalTracks := *req.TotalTracks.Value
+			if totalTracks < 1 || totalTracks > maxTotalTracks {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalTracks must be between 1 and 500")
+				return
+			}
+			input.TotalTracks = httpapi.Some(totalTracks)
+		}
+	}
+	if req.Tags.Set {
+		if req.Tags.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "tags cannot be null")
 			return
 		}
-		input.Rating = &req.Rating
-	}
-	if req.CurrentEpisode != nil {
-		if *req.CurrentEpisode < 0 || *req.CurrentEpisode > maxTotalEpisodes {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "currentEpisode must be between 0 and 5000")
-			return
-		}
-		input.CurrentEpisode = &req.CurrentEpisode
-	}
-	if req.TotalEpisodes != nil {
-		if *req.TotalEpisodes < 1 || *req.TotalEpisodes > maxTotalEpisodes {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalEpisodes must be between 1 and 5000")
-			return
-		}
-		input.TotalEpisodes = &req.TotalEpisodes
-	}
-	if req.Creator != nil {
-		trimmed := strings.TrimSpace(*req.Creator)
-		if utf8.RuneCountInString(trimmed) > 200 {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "creator cannot exceed 200 characters")
-			return
-		}
-		trimmedPtr := &trimmed
-		input.Creator = &trimmedPtr
-	}
-	if req.ReleaseYear != nil {
-		if *req.ReleaseYear < minReleaseYear || *req.ReleaseYear > maxReleaseYear {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "releaseYear must be between 1000 and 2100")
-			return
-		}
-		input.ReleaseYear = &req.ReleaseYear
-	}
-	if req.RuntimeMinutes != nil {
-		if *req.RuntimeMinutes < 1 || *req.RuntimeMinutes > maxRuntimeMins {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "runtimeMinutes must be between 1 and 2000")
-			return
-		}
-		input.RuntimeMinutes = &req.RuntimeMinutes
-	}
-	if req.Album != nil {
-		trimmed := strings.TrimSpace(*req.Album)
-		if utf8.RuneCountInString(trimmed) > 200 {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "album cannot exceed 200 characters")
-			return
-		}
-		trimmedPtr := &trimmed
-		input.Album = &trimmedPtr
-	}
-	if req.TotalTracks != nil {
-		if *req.TotalTracks < 1 || *req.TotalTracks > maxTotalTracks {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalTracks must be between 1 and 500")
-			return
-		}
-		input.TotalTracks = &req.TotalTracks
-	}
-	if req.Tags != nil {
-		tags, tagErr := httpapi.ValidateTags(*req.Tags, maxMediaTags, maxMediaTagLen)
+		tags, tagErr := httpapi.ValidateTags(*req.Tags.Value, maxMediaTags, maxMediaTagLen)
 		if tagErr != "" {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", tagErr)
 			return
 		}
 		input.Tags = &tags
 	}
-	if req.Notes != nil {
-		if utf8.RuneCountInString(*req.Notes) > maxMediaNotes {
+	if req.Notes.Set {
+		if req.Notes.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "notes cannot be null")
+			return
+		}
+		notes := *req.Notes.Value
+		if utf8.RuneCountInString(notes) > maxMediaNotes {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "notes cannot exceed 5000 characters")
 			return
 		}
-		input.Notes = req.Notes
+		input.Notes = &notes
 	}
 
 	item, err := h.repo.Update(r.Context(), uid, itemID, input)

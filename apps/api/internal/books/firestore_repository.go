@@ -85,7 +85,7 @@ func docToBook(id string, d fsBookDoc) catalog.BookItem {
 		ID:            id,
 		Type:          catalog.MediaTypeBook,
 		Title:         d.Title,
-		CoverURL:      d.CoverURL,
+		CoverURL:      normalizeOptionalString(d.CoverURL),
 		Status:        catalog.MediaStatus(d.Status),
 		Rating:        d.Rating,
 		Tags:          tags,
@@ -220,19 +220,19 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 	}
 
 	isbn := ""
-	if input.ISBN != nil {
-		isbn = *input.ISBN
+	if v := normalizeOptionalString(input.ISBN); v != nil {
+		isbn = *v
 	}
 	pub := ""
-	if input.Publisher != nil {
-		pub = *input.Publisher
+	if v := normalizeOptionalString(input.Publisher); v != nil {
+		pub = *v
 	}
 
 	d := fsBookDoc{
 		Type:          string(catalog.MediaTypeBook),
 		Title:         input.Title,
 		TitleLower:    strings.ToLower(input.Title),
-		CoverURL:      input.CoverURL,
+		CoverURL:      normalizeOptionalString(input.CoverURL),
 		Status:        string(input.Status),
 		Rating:        nil,
 		Tags:          tags,
@@ -382,8 +382,8 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, bookID string, in
 		if input.Author != nil {
 			d.Details.Author = *input.Author
 		}
-		if input.CoverURL != nil {
-			d.CoverURL = *input.CoverURL
+		if input.CoverURL.Set {
+			d.CoverURL = normalizeOptionalString(input.CoverURL.Value)
 		}
 		if input.TotalPages != nil {
 			d.Details.TotalPages = *input.TotalPages
@@ -397,22 +397,22 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, bookID string, in
 		if input.Format != nil {
 			d.Details.Format = string(*input.Format)
 		}
-		if input.ISBN != nil {
-			if *input.ISBN != nil {
-				d.Details.ISBN = **input.ISBN
+		if input.ISBN.Set {
+			if v := normalizeOptionalString(input.ISBN.Value); v != nil {
+				d.Details.ISBN = *v
 			} else {
 				d.Details.ISBN = ""
 			}
 		}
-		if input.Publisher != nil {
-			if *input.Publisher != nil {
-				d.Details.Publisher = **input.Publisher
+		if input.Publisher.Set {
+			if v := normalizeOptionalString(input.Publisher.Value); v != nil {
+				d.Details.Publisher = *v
 			} else {
 				d.Details.Publisher = ""
 			}
 		}
-		if input.Rating != nil {
-			d.Rating = *input.Rating
+		if input.Rating.Set {
+			d.Rating = cloneIntPtr(input.Rating.Value)
 		}
 		if input.Tags != nil {
 			d.Tags = slices.Clone(*input.Tags)

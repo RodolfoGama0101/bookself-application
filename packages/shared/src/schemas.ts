@@ -77,6 +77,7 @@ export const createBookSchema = z
     tags: z.array(z.string().trim().min(1).max(40)).max(20).optional().default([]),
     notes: z.string().max(5000).optional().default(''),
   })
+  .strict()
   .refine((data) => data.currentPage <= data.totalPages, {
     message: 'A página atual não pode ser maior que o total de páginas',
     path: ['currentPage'],
@@ -97,6 +98,7 @@ export const updateBookSchema = z
     tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
     notes: z.string().max(5000).optional(),
   })
+  .strict()
   .refine(
     (data) => {
       if (data.currentPage !== undefined && data.totalPages !== undefined) {
@@ -126,6 +128,7 @@ export const createMediaItemSchema = z
     tags: z.array(z.string().trim().min(1).max(40)).max(20).optional().default([]),
     notes: z.string().max(5000).optional().default(''),
   })
+  .strict()
   .refine(
     (data) => {
       if (
@@ -160,6 +163,7 @@ export const updateMediaItemSchema = z
     tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
     notes: z.string().max(5000).optional(),
   })
+  .strict()
   .refine(
     (data) => {
       if (

@@ -306,3 +306,171 @@ func TestBooksHandlersInputAndBodyLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestBooksPatchTriStateAndValidation(t *testing.T) {
+	repo := NewMemoryRepository()
+	handler := NewHandler(repo)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/books", handler.Create)
+	mux.HandleFunc("GET /v1/books/{bookId}", handler.GetByID)
+	mux.HandleFunc("PATCH /v1/books/{bookId}", handler.Update)
+
+	router := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(
+		httpapi.IdempotencyKey()(mux),
+	)
+
+	doReq := func(method, target, body string, idempKey string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer dev:user-1")
+		if idempKey != "" {
+			req.Header.Set("Idempotency-Key", idempKey)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Create initial book with nullable metadata populated
+	createRec := doReq(http.MethodPost, "/v1/books", `{
+		"title":"Institutas",
+		"author":"João Calvino",
+		"coverUrl":"https://example.com/cover.jpg",
+		"status":"in_progress",
+		"totalPages":600,
+		"currentPage":120,
+		"format":"physical",
+		"isbn":"9788576220000",
+		"publisher":"Cultura Cristã",
+		"tags":["teologia","classicos"],
+		"notes":"Leitura inicial"
+	}`, "")
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201 (%s)", createRec.Code, createRec.Body.String())
+	}
+	var created catalog.BookItem
+	if err := json.NewDecoder(createRec.Body).Decode(&created); err != nil {
+		t.Fatalf("decode created: %v", err)
+	}
+
+	// Set rating via PATCH
+	rateRec := doReq(http.MethodPatch, "/v1/books/"+created.ID, `{"rating":4}`, "")
+	if rateRec.Code != http.StatusOK {
+		t.Fatalf("rate status = %d, want 200 (%s)", rateRec.Code, rateRec.Body.String())
+	}
+
+	// Partial PATCH preserves all omitted fields
+	partialRec := doReq(http.MethodPatch, "/v1/books/"+created.ID, `{"notes":"Atualizado"}`, "")
+	if partialRec.Code != http.StatusOK {
+		t.Fatalf("partial patch status = %d, want 200 (%s)", partialRec.Code, partialRec.Body.String())
+	}
+	var afterPartial catalog.BookItem
+	if err := json.NewDecoder(partialRec.Body).Decode(&afterPartial); err != nil {
+		t.Fatalf("decode afterPartial: %v", err)
+	}
+	if afterPartial.Notes != "Atualizado" ||
+		afterPartial.Title != "Institutas" ||
+		afterPartial.Details.Author != "João Calvino" ||
+		afterPartial.CoverURL == nil || *afterPartial.CoverURL != "https://example.com/cover.jpg" ||
+		afterPartial.Details.ISBN == nil || *afterPartial.Details.ISBN != "9788576220000" ||
+		afterPartial.Details.Publisher == nil || *afterPartial.Details.Publisher != "Cultura Cristã" ||
+		afterPartial.Rating == nil || *afterPartial.Rating != 4 ||
+		afterPartial.Details.TotalPages != 600 ||
+		afterPartial.Details.CurrentPage != 120 ||
+		afterPartial.Details.Format != catalog.FormatPhysical ||
+		len(afterPartial.Tags) != 2 ||
+		afterPartial.Status != catalog.StatusInProgress {
+		t.Fatalf("partial patch did not preserve omitted fields: %+v", afterPartial)
+	}
+
+	// Explicit null clears all 4 nullable fields while preserving non-nullable fields
+	clearRec := doReq(http.MethodPatch, "/v1/books/"+created.ID, `{"coverUrl":null,"isbn":null,"publisher":null,"rating":null}`, "")
+	if clearRec.Code != http.StatusOK {
+		t.Fatalf("clear patch status = %d, want 200 (%s)", clearRec.Code, clearRec.Body.String())
+	}
+	var afterClear catalog.BookItem
+	if err := json.NewDecoder(clearRec.Body).Decode(&afterClear); err != nil {
+		t.Fatalf("decode afterClear: %v", err)
+	}
+	if afterClear.CoverURL != nil || afterClear.Details.ISBN != nil || afterClear.Details.Publisher != nil || afterClear.Rating != nil {
+		t.Fatalf("expected all nullable fields cleared, got coverUrl=%v isbn=%v publisher=%v rating=%v",
+			afterClear.CoverURL, afterClear.Details.ISBN, afterClear.Details.Publisher, afterClear.Rating)
+	}
+	if afterClear.Title != "Institutas" || afterClear.Notes != "Atualizado" || len(afterClear.Tags) != 2 ||
+		afterClear.Details.TotalPages != 600 || afterClear.Details.CurrentPage != 120 || afterClear.Status != catalog.StatusInProgress {
+		t.Fatalf("clear patch altered non-nullable fields: %+v", afterClear)
+	}
+
+	// Re-set nullable fields to non-null values
+	resetRec := doReq(http.MethodPatch, "/v1/books/"+created.ID, `{"coverUrl":"https://example.com/new.jpg","isbn":"9780000000001","publisher":"Nova","rating":5}`, "")
+	if resetRec.Code != http.StatusOK {
+		t.Fatalf("reset patch status = %d, want 200 (%s)", resetRec.Code, resetRec.Body.String())
+	}
+	var afterReset catalog.BookItem
+	if err := json.NewDecoder(resetRec.Body).Decode(&afterReset); err != nil {
+		t.Fatalf("decode afterReset: %v", err)
+	}
+	if afterReset.CoverURL == nil || *afterReset.CoverURL != "https://example.com/new.jpg" ||
+		afterReset.Details.ISBN == nil || *afterReset.Details.ISBN != "9780000000001" ||
+		afterReset.Details.Publisher == nil || *afterReset.Details.Publisher != "Nova" ||
+		afterReset.Rating == nil || *afterReset.Rating != 5 {
+		t.Fatalf("reset patch did not restore nullable fields: %+v", afterReset)
+	}
+
+	// Whitespace-only isbn and publisher clear them to nil
+	wsRec := doReq(http.MethodPatch, "/v1/books/"+created.ID, `{"isbn":"   ","publisher":" \t "}`, "")
+	if wsRec.Code != http.StatusOK {
+		t.Fatalf("whitespace patch status = %d, want 200 (%s)", wsRec.Code, wsRec.Body.String())
+	}
+	var afterWS catalog.BookItem
+	if err := json.NewDecoder(wsRec.Body).Decode(&afterWS); err != nil {
+		t.Fatalf("decode afterWS: %v", err)
+	}
+	if afterWS.Details.ISBN != nil || afterWS.Details.Publisher != nil {
+		t.Fatalf("expected whitespace isbn/publisher to clear to nil, got isbn=%v pub=%v", afterWS.Details.ISBN, afterWS.Details.Publisher)
+	}
+
+	// Empty coverUrl string rejected with 400 validation_error on POST and PATCH
+	for _, tc := range []struct {
+		name   string
+		method string
+		target string
+		body   string
+	}{
+		{"POST empty coverUrl", http.MethodPost, "/v1/books", `{"title":"L","author":"A","totalPages":10,"coverUrl":""}`},
+		{"PATCH empty coverUrl", http.MethodPatch, "/v1/books/" + created.ID, `{"coverUrl":""}`},
+		{"PATCH null title", http.MethodPatch, "/v1/books/" + created.ID, `{"title":null}`},
+		{"PATCH null author", http.MethodPatch, "/v1/books/" + created.ID, `{"author":null}`},
+		{"PATCH null status", http.MethodPatch, "/v1/books/" + created.ID, `{"status":null}`},
+		{"PATCH null totalPages", http.MethodPatch, "/v1/books/" + created.ID, `{"totalPages":null}`},
+		{"PATCH null currentPage", http.MethodPatch, "/v1/books/" + created.ID, `{"currentPage":null}`},
+		{"PATCH null format", http.MethodPatch, "/v1/books/" + created.ID, `{"format":null}`},
+		{"PATCH null tags", http.MethodPatch, "/v1/books/" + created.ID, `{"tags":null}`},
+		{"PATCH null notes", http.MethodPatch, "/v1/books/" + created.ID, `{"notes":null}`},
+		{"POST unknown previewUrl", http.MethodPost, "/v1/books", `{"title":"L","author":"A","totalPages":10,"previewUrl":"https://example.com/p"}`},
+		{"POST unknown externalRating", http.MethodPost, "/v1/books", `{"title":"L","author":"A","totalPages":10,"externalRating":4.5}`},
+		{"PATCH unknown previewUrl", http.MethodPatch, "/v1/books/" + created.ID, `{"previewUrl":"https://example.com/p"}`},
+		{"PATCH unknown externalRating", http.MethodPatch, "/v1/books/" + created.ID, `{"externalRating":4.5}`},
+		{"PATCH unknown extraField", http.MethodPatch, "/v1/books/" + created.ID, `{"unknownField":123}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := doReq(tc.method, tc.target, tc.body, "")
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("%s status = %d, want 400 (%s)", tc.name, rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), `"validation_error"`) {
+				t.Fatalf("%s expected validation_error code, got %s", tc.name, rec.Body.String())
+			}
+		})
+	}
+
+	// Idempotency distinguishes omitted {} from explicit {"rating":null}
+	recEmpty := doReq(http.MethodPatch, "/v1/books/"+created.ID, `{}`, "tristate-idemp-1")
+	if recEmpty.Code != http.StatusOK {
+		t.Fatalf("idemp empty patch status = %d, want 200 (%s)", recEmpty.Code, recEmpty.Body.String())
+	}
+	recNullConflict := doReq(http.MethodPatch, "/v1/books/"+created.ID, `{"rating":null}`, "tristate-idemp-1")
+	if recNullConflict.Code != http.StatusConflict {
+		t.Fatalf("idemp conflict status = %d, want 409 (%s)", recNullConflict.Code, recNullConflict.Body.String())
+	}
+}

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -147,4 +148,94 @@ func TestSanitizationAndMiddlewareSecurity(t *testing.T) {
 	if !strings.Contains(exposed, "Retry-After") {
 		t.Fatalf("expected Retry-After in Access-Control-Expose-Headers, got %q", exposed)
 	}
+}
+
+func TestOptionalAndDisallowUnknownFields(t *testing.T) {
+	type samplePayload struct {
+		Title  Optional[string] `json:"title"`
+		Rating Optional[int]    `json:"rating"`
+	}
+
+	t.Run("decodes omitted, explicit null, and value", func(t *testing.T) {
+		var omitted samplePayload
+		if err := json.Unmarshal([]byte(`{}`), &omitted); err != nil {
+			t.Fatalf("unmarshal omitted: %v", err)
+		}
+		if omitted.Title.Set || omitted.Title.Value != nil {
+			t.Fatalf("expected omitted title, got %+v", omitted.Title)
+		}
+		if omitted.Rating.Set || omitted.Rating.Value != nil {
+			t.Fatalf("expected omitted rating, got %+v", omitted.Rating)
+		}
+
+		var nulled samplePayload
+		if err := json.Unmarshal([]byte(`{"title":null,"rating":null}`), &nulled); err != nil {
+			t.Fatalf("unmarshal nulled: %v", err)
+		}
+		if !nulled.Title.Set || nulled.Title.Value != nil {
+			t.Fatalf("expected explicit null title, got %+v", nulled.Title)
+		}
+		if !nulled.Rating.Set || nulled.Rating.Value != nil {
+			t.Fatalf("expected explicit null rating, got %+v", nulled.Rating)
+		}
+
+		var valued samplePayload
+		if err := json.Unmarshal([]byte(`{"title":"Livro","rating":5}`), &valued); err != nil {
+			t.Fatalf("unmarshal valued: %v", err)
+		}
+		if !valued.Title.Set || valued.Title.Value == nil || *valued.Title.Value != "Livro" {
+			t.Fatalf("expected set title, got %+v", valued.Title)
+		}
+		if !valued.Rating.Set || valued.Rating.Value == nil || *valued.Rating.Value != 5 {
+			t.Fatalf("expected set rating, got %+v", valued.Rating)
+		}
+	})
+
+	t.Run("rejects mismatched type in Optional", func(t *testing.T) {
+		var bad samplePayload
+		if err := json.Unmarshal([]byte(`{"rating":"five"}`), &bad); err == nil {
+			t.Fatalf("expected type mismatch error for string in Optional[int]")
+		}
+	})
+
+	t.Run("marshals omitted vs Null vs Some distinctly", func(t *testing.T) {
+		bOmitted, err := json.Marshal(Optional[int]{})
+		if err != nil {
+			t.Fatalf("marshal omitted: %v", err)
+		}
+		bNull, err := json.Marshal(Null[int]())
+		if err != nil {
+			t.Fatalf("marshal null: %v", err)
+		}
+		bSome, err := json.Marshal(Some(5))
+		if err != nil {
+			t.Fatalf("marshal some: %v", err)
+		}
+		if bytes.Equal(bOmitted, bNull) || bytes.Equal(bNull, bSome) || bytes.Equal(bOmitted, bSome) {
+			t.Fatalf("expected distinct JSON representations: omitted=%s null=%s some=%s", bOmitted, bNull, bSome)
+		}
+	})
+
+	t.Run("DecodeJSON rejects unknown fields with 400 validation_error", func(t *testing.T) {
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var payload samplePayload
+			if !DecodeJSON(w, r, &payload) {
+				return
+			}
+			_ = WriteJSON(w, http.StatusOK, payload)
+		})
+
+		req := httptest.NewRequest(http.MethodPatch, "/test", bytes.NewBufferString(`{"title":"Livro","extraField":true}`))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusBadRequest, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), `"validation_error"`) {
+			t.Fatalf("expected validation_error code, got %s", rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "unknown field") {
+			t.Fatalf("expected unknown field message, got %s", rec.Body.String())
+		}
+	})
 }

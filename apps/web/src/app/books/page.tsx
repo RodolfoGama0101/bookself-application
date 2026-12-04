@@ -108,6 +108,7 @@ export default function BooksPage() {
   const [editPublisher, setEditPublisher] = useState('');
   const [editIsbn, setEditIsbn] = useState('');
   const [editCoverUrl, setEditCoverUrl] = useState('');
+  const [editRating, setEditRating] = useState<number | null>(null);
   const [editTagsInput, setEditTagsInput] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
@@ -256,6 +257,7 @@ export default function BooksPage() {
     setEditPublisher(book.details.publisher ?? '');
     setEditIsbn(book.details.isbn ?? '');
     setEditCoverUrl(book.coverUrl ?? '');
+    setEditRating(book.rating ?? null);
     setEditTagsInput(book.tags.join(', '));
     setEditNotes(book.notes);
     setEditError(null);
@@ -301,6 +303,7 @@ export default function BooksPage() {
       publisher: editPublisher.trim() || null,
       isbn: editIsbn.trim() || null,
       coverUrl: editCoverUrl.trim() || null,
+      rating: editRating,
       tags: parseTagsInput(editTagsInput),
       notes: editNotes,
     });
@@ -671,6 +674,18 @@ export default function BooksPage() {
                   <ImagePlus className="h-3.5 w-3.5" />
                   {coverLookupLoading ? 'Buscando...' : 'Buscar capa'}
                 </Button>
+                {editCoverUrl.trim() ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setEditCoverUrl('')}
+                    className="w-full text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Remover capa
+                  </Button>
+                ) : null}
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -823,6 +838,49 @@ export default function BooksPage() {
                     value={editTagsInput}
                     onChange={(e) => setEditTagsInput(e.target.value)}
                   />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label>Avaliação</Label>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((star) => {
+                      const active = (editRating ?? 0) >= star;
+                      const selected = editRating === star;
+                      return (
+                        <button
+                          key={star}
+                          type="button"
+                          aria-pressed={selected}
+                          aria-label={
+                            selected
+                              ? `Remover avaliação (${star} estrelas)`
+                              : `Avaliar com ${star} estrelas`
+                          }
+                          onClick={() => setEditRating(selected ? null : star)}
+                          className="rounded p-1 transition-transform hover:scale-110"
+                        >
+                          <Star
+                            className={cn(
+                              'h-4 w-4',
+                              active
+                                ? 'fill-warning text-warning'
+                                : 'text-muted-foreground/50 hover:text-muted-foreground',
+                            )}
+                          />
+                        </button>
+                      );
+                    })}
+                    {editRating !== null ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditRating(null)}
+                        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        Limpar
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
                 <div className="space-y-1.5 sm:col-span-2">
                   <Label htmlFor="edit-notes">Notas</Label>
@@ -1010,12 +1068,20 @@ export default function BooksPage() {
                     <div className="flex items-center gap-0.5">
                       {[1, 2, 3, 4, 5].map((star) => {
                         const active = (book.rating ?? 0) >= star;
+                        const selected = book.rating === star;
                         return (
                           <button
                             key={star}
                             type="button"
-                            aria-label={`Avaliar com ${star} estrelas`}
-                            onClick={() => void updateBook(book.id, { rating: star })}
+                            aria-pressed={selected}
+                            aria-label={
+                              selected
+                                ? `Remover avaliação (${star} estrelas)`
+                                : `Avaliar com ${star} estrelas`
+                            }
+                            onClick={() =>
+                              void updateBook(book.id, { rating: selected ? null : star })
+                            }
                             className="rounded p-1 transition-transform hover:scale-110"
                           >
                             <Star
@@ -1029,6 +1095,17 @@ export default function BooksPage() {
                           </button>
                         );
                       })}
+                      {book.rating !== null ? (
+                        <button
+                          type="button"
+                          aria-label="Limpar avaliação"
+                          title="Limpar avaliação"
+                          onClick={() => void updateBook(book.id, { rating: null })}
+                          className="ml-0.5 rounded p-1 text-muted-foreground/70 transition-colors hover:text-foreground"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      ) : null}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">

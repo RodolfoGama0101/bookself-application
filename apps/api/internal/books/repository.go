@@ -51,14 +51,14 @@ type CreateInput struct {
 type UpdateInput struct {
 	Title       *string
 	Author      *string
-	CoverURL    **string
+	CoverURL    httpapi.Optional[string]
 	Status      *catalog.MediaStatus
-	Rating      **int
+	Rating      httpapi.Optional[int]
 	TotalPages  *int
 	CurrentPage *int
 	Format      *catalog.BookFormat
-	ISBN        **string
-	Publisher   **string
+	ISBN        httpapi.Optional[string]
+	Publisher   httpapi.Optional[string]
 	Tags        *[]string
 	Notes       *string
 }
@@ -287,7 +287,7 @@ func (r *MemoryRepository) Create(ctx context.Context, uid string, input CreateI
 		ID:            id,
 		Type:          catalog.MediaTypeBook,
 		Title:         input.Title,
-		CoverURL:      input.CoverURL,
+		CoverURL:      normalizeOptionalString(input.CoverURL),
 		Status:        input.Status,
 		Rating:        nil,
 		Tags:          tags,
@@ -295,8 +295,8 @@ func (r *MemoryRepository) Create(ctx context.Context, uid string, input CreateI
 		Notes:         input.Notes,
 		Details: catalog.BookDetails{
 			Author:      input.Author,
-			ISBN:        input.ISBN,
-			Publisher:   input.Publisher,
+			ISBN:        normalizeOptionalString(input.ISBN),
+			Publisher:   normalizeOptionalString(input.Publisher),
 			TotalPages:  input.TotalPages,
 			CurrentPage: input.CurrentPage,
 			Format:      input.Format,
@@ -365,8 +365,8 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, bookID string, input
 	if input.Author != nil {
 		item.Details.Author = *input.Author
 	}
-	if input.CoverURL != nil {
-		item.CoverURL = *input.CoverURL
+	if input.CoverURL.Set {
+		item.CoverURL = normalizeOptionalString(input.CoverURL.Value)
 	}
 	if input.TotalPages != nil {
 		item.Details.TotalPages = *input.TotalPages
@@ -381,14 +381,14 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, bookID string, input
 	if input.Format != nil {
 		item.Details.Format = *input.Format
 	}
-	if input.ISBN != nil {
-		item.Details.ISBN = *input.ISBN
+	if input.ISBN.Set {
+		item.Details.ISBN = normalizeOptionalString(input.ISBN.Value)
 	}
-	if input.Publisher != nil {
-		item.Details.Publisher = *input.Publisher
+	if input.Publisher.Set {
+		item.Details.Publisher = normalizeOptionalString(input.Publisher.Value)
 	}
-	if input.Rating != nil {
-		item.Rating = *input.Rating
+	if input.Rating.Set {
+		item.Rating = cloneIntPtr(input.Rating.Value)
 	}
 	if input.Tags != nil {
 		item.Tags = slices.Clone(*input.Tags)
@@ -494,8 +494,49 @@ func (r *MemoryRepository) Summary(_ context.Context, uid string) (Summary, erro
 	return summary, nil
 }
 
+func cloneStringPtr(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	copied := *v
+	return &copied
+}
+
+func cloneIntPtr(v *int) *int {
+	if v == nil {
+		return nil
+	}
+	copied := *v
+	return &copied
+}
+
+func cloneTimePtr(v *time.Time) *time.Time {
+	if v == nil {
+		return nil
+	}
+	copied := *v
+	return &copied
+}
+
+func normalizeOptionalString(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*v)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
 func cloneBook(item catalog.BookItem) catalog.BookItem {
+	item.CoverURL = cloneStringPtr(item.CoverURL)
+	item.Rating = cloneIntPtr(item.Rating)
 	item.Tags = slices.Clone(item.Tags)
 	item.CollectionIDs = slices.Clone(item.CollectionIDs)
+	item.Details.ISBN = cloneStringPtr(item.Details.ISBN)
+	item.Details.Publisher = cloneStringPtr(item.Details.Publisher)
+	item.StartedAt = cloneTimePtr(item.StartedAt)
+	item.FinishedAt = cloneTimePtr(item.FinishedAt)
 	return item
 }

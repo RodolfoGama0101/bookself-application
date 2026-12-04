@@ -796,12 +796,22 @@ export default function MediaPage() {
                         <div className="flex items-center gap-0.5">
                           {[1, 2, 3, 4, 5].map((star) => {
                             const active = (item.rating ?? 0) >= star;
+                            const selected = item.rating === star;
                             return (
                               <button
                                 key={star}
                                 type="button"
-                                aria-label={`Avaliar com ${star} estrelas`}
-                                onClick={() => void updateMediaItem(item.id, { rating: star })}
+                                aria-pressed={selected}
+                                aria-label={
+                                  selected
+                                    ? `Remover avaliação (${star} estrelas)`
+                                    : `Avaliar com ${star} estrelas`
+                                }
+                                onClick={() =>
+                                  void updateMediaItem(item.id, {
+                                    rating: selected ? null : star,
+                                  })
+                                }
                                 className="rounded p-1 transition-transform hover:scale-110"
                               >
                                 <Star
@@ -815,6 +825,17 @@ export default function MediaPage() {
                               </button>
                             );
                           })}
+                          {item.rating !== null ? (
+                            <button
+                              type="button"
+                              aria-label="Limpar avaliação"
+                              title="Limpar avaliação"
+                              onClick={() => void updateMediaItem(item.id, { rating: null })}
+                              className="ml-0.5 rounded p-1 text-muted-foreground/70 transition-colors hover:text-foreground"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">

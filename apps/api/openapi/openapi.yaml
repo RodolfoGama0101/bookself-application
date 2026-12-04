@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bookself API
-  version: 0.7.0
+  version: 0.8.0
   description: >
     Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
     Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
@@ -1194,14 +1194,6 @@ components:
           type:
             - string
             - 'null'
-        previewUrl:
-          type:
-            - string
-            - 'null'
-        externalRating:
-          type:
-            - number
-            - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
         rating:
@@ -1320,14 +1312,6 @@ components:
           type:
             - string
             - 'null'
-        previewUrl:
-          type:
-            - string
-            - 'null'
-        externalRating:
-          type:
-            - number
-            - 'null'
         language:
           type:
             - string
@@ -1364,16 +1348,9 @@ components:
           type:
             - string
             - 'null'
+          format: uri
+          minLength: 1
           maxLength: 1024
-        previewUrl:
-          type:
-            - string
-            - 'null'
-          maxLength: 1024
-        externalRating:
-          type:
-            - number
-            - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
         totalPages:
@@ -1409,6 +1386,11 @@ components:
 
     UpdateBookRequest:
       type: object
+      description: >
+        Atualização parcial (tri-state): campos omitidos preservam o valor atual;
+        valores definidos atualizam o campo; `null` limpa explicitamente os campos
+        anuláveis (`coverUrl`, `rating`, `isbn`, `publisher`). Enviar `null` em campos
+        não anuláveis ou enviar propriedades desconhecidas retorna `400 validation_error`.
       additionalProperties: false
       properties:
         title:
@@ -1423,16 +1405,9 @@ components:
           type:
             - string
             - 'null'
+          format: uri
+          minLength: 1
           maxLength: 1024
-        previewUrl:
-          type:
-            - string
-            - 'null'
-          maxLength: 1024
-        externalRating:
-          type:
-            - number
-            - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
         rating:
@@ -1592,14 +1567,6 @@ components:
         coverUrl:
           type:
             - string
-            - 'null'
-        previewUrl:
-          type:
-            - string
-            - 'null'
-        externalRating:
-          type:
-            - number
             - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
@@ -1766,16 +1733,9 @@ components:
           type:
             - string
             - 'null'
+          format: uri
+          minLength: 1
           maxLength: 1024
-        previewUrl:
-          type:
-            - string
-            - 'null'
-          maxLength: 1024
-        externalRating:
-          type:
-            - number
-            - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
         creator:
@@ -1831,6 +1791,12 @@ components:
 
     UpdateMediaItemRequest:
       type: object
+      description: >
+        Atualização parcial (tri-state): campos omitidos preservam o valor atual;
+        valores definidos atualizam o campo; `null` limpa explicitamente os campos
+        anuláveis (`coverUrl`, `rating`, `creator`, `releaseYear`, `runtimeMinutes`,
+        `totalEpisodes`, `currentEpisode`, `album`, `totalTracks`). Enviar `null` em
+        campos não anuláveis ou enviar propriedades desconhecidas retorna `400 validation_error`.
       additionalProperties: false
       properties:
         title:
@@ -1841,16 +1807,9 @@ components:
           type:
             - string
             - 'null'
+          format: uri
+          minLength: 1
           maxLength: 1024
-        previewUrl:
-          type:
-            - string
-            - 'null'
-          maxLength: 1024
-        externalRating:
-          type:
-            - number
-            - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
         rating:

@@ -5,6 +5,7 @@ import {
   createBookSchema,
   createMediaItemSchema,
   toggleBibleChaptersSchema,
+  updateBookSchema,
   updateMediaItemSchema,
 } from './schemas.ts';
 
@@ -152,5 +153,68 @@ describe('shared zod schemas', () => {
       completed: true,
     });
     assert.equal(tooManyChapters.success, false);
+  });
+
+  it('enforces tri-state nullable fields and rejects unknown keys on updateBookSchema', () => {
+    const validClear = updateBookSchema.safeParse({
+      coverUrl: null,
+      rating: null,
+      isbn: null,
+      publisher: null,
+    });
+    assert.equal(validClear.success, true);
+
+    for (const nonNullable of [
+      { title: null },
+      { author: null },
+      { status: null },
+      { totalPages: null },
+      { currentPage: null },
+      { format: null },
+      { tags: null },
+      { notes: null },
+    ]) {
+      assert.equal(updateBookSchema.safeParse(nonNullable).success, false);
+    }
+
+    assert.equal(updateBookSchema.safeParse({ coverUrl: '' }).success, false);
+    assert.equal(
+      updateBookSchema.safeParse({ previewUrl: 'https://example.com/p' }).success,
+      false,
+    );
+    assert.equal(updateBookSchema.safeParse({ externalRating: 4.5 }).success, false);
+    assert.equal(updateBookSchema.safeParse({ extraField: 'nope' }).success, false);
+  });
+
+  it('enforces tri-state nullable fields and rejects unknown keys on updateMediaItemSchema', () => {
+    const validClear = updateMediaItemSchema.safeParse({
+      coverUrl: null,
+      rating: null,
+      creator: null,
+      releaseYear: null,
+      runtimeMinutes: null,
+      totalEpisodes: null,
+      currentEpisode: null,
+      album: null,
+      totalTracks: null,
+    });
+    assert.equal(validClear.success, true);
+
+    for (const nonNullable of [
+      { title: null },
+      { status: null },
+      { tags: null },
+      { notes: null },
+    ]) {
+      assert.equal(updateMediaItemSchema.safeParse(nonNullable).success, false);
+    }
+
+    assert.equal(updateMediaItemSchema.safeParse({ coverUrl: '' }).success, false);
+    assert.equal(
+      updateMediaItemSchema.safeParse({ previewUrl: 'https://example.com/a.mp3' }).success,
+      false,
+    );
+    assert.equal(updateMediaItemSchema.safeParse({ externalRating: 8.7 }).success, false);
+    assert.equal(updateMediaItemSchema.safeParse({ extraField: 'nope' }).success, false);
   });
 });

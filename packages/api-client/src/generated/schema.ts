@@ -394,8 +394,6 @@ export interface components {
             type: "book";
             title: string;
             coverUrl?: string | null;
-            previewUrl?: string | null;
-            externalRating?: number | null;
             status: components["schemas"]["MediaStatus"];
             rating?: number | null;
             tags: string[];
@@ -429,8 +427,6 @@ export interface components {
             categories: string[];
             description: string | null;
             coverUrl: string | null;
-            previewUrl?: string | null;
-            externalRating?: number | null;
             language: string | null;
         };
         BookSearchResponse: {
@@ -439,9 +435,8 @@ export interface components {
         CreateBookRequest: {
             title: string;
             author: string;
+            /** Format: uri */
             coverUrl?: string | null;
-            previewUrl?: string | null;
-            externalRating?: number | null;
             status?: components["schemas"]["MediaStatus"];
             totalPages: number;
             currentPage?: number;
@@ -451,12 +446,12 @@ export interface components {
             tags?: string[];
             notes?: string;
         };
+        /** @description Atualização parcial (tri-state): campos omitidos preservam o valor atual; valores definidos atualizam o campo; `null` limpa explicitamente os campos anuláveis (`coverUrl`, `rating`, `isbn`, `publisher`). Enviar `null` em campos não anuláveis ou enviar propriedades desconhecidas retorna `400 validation_error`. */
         UpdateBookRequest: {
             title?: string;
             author?: string;
+            /** Format: uri */
             coverUrl?: string | null;
-            previewUrl?: string | null;
-            externalRating?: number | null;
             status?: components["schemas"]["MediaStatus"];
             rating?: number | null;
             totalPages?: number;
@@ -501,8 +496,6 @@ export interface components {
             type: components["schemas"]["CatalogMediaType"];
             title: string;
             coverUrl?: string | null;
-            previewUrl?: string | null;
-            externalRating?: number | null;
             status: components["schemas"]["MediaStatus"];
             rating?: number | null;
             tags: string[];
@@ -546,9 +539,8 @@ export interface components {
         CreateMediaItemRequest: {
             title: string;
             type: components["schemas"]["CatalogMediaType"];
+            /** Format: uri */
             coverUrl?: string | null;
-            previewUrl?: string | null;
-            externalRating?: number | null;
             status?: components["schemas"]["MediaStatus"];
             creator?: string | null;
             releaseYear?: number | null;
@@ -560,11 +552,11 @@ export interface components {
             tags?: string[];
             notes?: string;
         };
+        /** @description Atualização parcial (tri-state): campos omitidos preservam o valor atual; valores definidos atualizam o campo; `null` limpa explicitamente os campos anuláveis (`coverUrl`, `rating`, `creator`, `releaseYear`, `runtimeMinutes`, `totalEpisodes`, `currentEpisode`, `album`, `totalTracks`). Enviar `null` em campos não anuláveis ou enviar propriedades desconhecidas retorna `400 validation_error`. */
         UpdateMediaItemRequest: {
             title?: string;
+            /** Format: uri */
             coverUrl?: string | null;
-            previewUrl?: string | null;
-            externalRating?: number | null;
             status?: components["schemas"]["MediaStatus"];
             rating?: number | null;
             creator?: string | null;

@@ -38,10 +38,15 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	}
 
 	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
 			WriteError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body exceeds maximum allowed size")
+			return false
+		}
+		if strings.HasPrefix(err.Error(), "json: unknown field ") {
+			WriteError(w, http.StatusBadRequest, "validation_error", strings.TrimPrefix(err.Error(), "json: "))
 			return false
 		}
 		WriteError(w, http.StatusBadRequest, "bad_request", "invalid JSON payload")

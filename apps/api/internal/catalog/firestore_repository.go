@@ -66,20 +66,20 @@ func docToMediaItem(id string, d fsMediaDoc) MediaItem {
 		ID:            id,
 		Type:          MediaType(d.Type),
 		Title:         d.Title,
-		CoverURL:      d.CoverURL,
+		CoverURL:      normalizeOptionalString(d.CoverURL),
 		Status:        MediaStatus(d.Status),
-		Rating:        d.Rating,
+		Rating:        cloneIntPtr(d.Rating),
 		Tags:          tags,
 		CollectionIDs: colIDs,
 		Notes:         d.Notes,
 		Details: MediaDetails{
-			Creator:        d.Details.Creator,
-			ReleaseYear:    d.Details.ReleaseYear,
-			RuntimeMinutes: d.Details.RuntimeMinutes,
-			TotalEpisodes:  d.Details.TotalEpisodes,
-			CurrentEpisode: d.Details.CurrentEpisode,
-			Album:          d.Details.Album,
-			TotalTracks:    d.Details.TotalTracks,
+			Creator:        normalizeOptionalString(d.Details.Creator),
+			ReleaseYear:    cloneIntPtr(d.Details.ReleaseYear),
+			RuntimeMinutes: cloneIntPtr(d.Details.RuntimeMinutes),
+			TotalEpisodes:  cloneIntPtr(d.Details.TotalEpisodes),
+			CurrentEpisode: cloneIntPtr(d.Details.CurrentEpisode),
+			Album:          normalizeOptionalString(d.Details.Album),
+			TotalTracks:    cloneIntPtr(d.Details.TotalTracks),
 		},
 		CreatedAt: d.CreatedAt,
 		UpdatedAt: d.UpdatedAt,
@@ -180,20 +180,20 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		Type:          string(input.Type),
 		Title:         input.Title,
 		TitleLower:    strings.ToLower(input.Title),
-		CoverURL:      input.CoverURL,
+		CoverURL:      normalizeOptionalString(input.CoverURL),
 		Status:        string(input.Status),
 		Rating:        nil,
 		Tags:          tags,
 		CollectionIDs: []string{},
 		Notes:         input.Notes,
 		Details: fsMediaDetails{
-			Creator:        input.Creator,
-			ReleaseYear:    input.ReleaseYear,
-			RuntimeMinutes: input.RuntimeMinutes,
-			TotalEpisodes:  input.TotalEpisodes,
-			CurrentEpisode: input.CurrentEpisode,
-			Album:          input.Album,
-			TotalTracks:    input.TotalTracks,
+			Creator:        normalizeOptionalString(input.Creator),
+			ReleaseYear:    cloneIntPtr(input.ReleaseYear),
+			RuntimeMinutes: cloneIntPtr(input.RuntimeMinutes),
+			TotalEpisodes:  cloneIntPtr(input.TotalEpisodes),
+			CurrentEpisode: cloneIntPtr(input.CurrentEpisode),
+			Album:          normalizeOptionalString(input.Album),
+			TotalTracks:    cloneIntPtr(input.TotalTracks),
 		},
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -300,39 +300,39 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 			d.Title = *input.Title
 			d.TitleLower = strings.ToLower(*input.Title)
 		}
-		if input.CoverURL != nil {
-			d.CoverURL = *input.CoverURL
+		if input.CoverURL.Set {
+			d.CoverURL = normalizeOptionalString(input.CoverURL.Value)
 		}
 		if input.Status != nil {
 			d.Status = string(*input.Status)
 		}
-		if input.Rating != nil {
-			d.Rating = *input.Rating
+		if input.Rating.Set {
+			d.Rating = cloneIntPtr(input.Rating.Value)
 		}
-		if input.Creator != nil {
-			d.Details.Creator = *input.Creator
+		if input.Creator.Set {
+			d.Details.Creator = normalizeOptionalString(input.Creator.Value)
 		}
-		if input.ReleaseYear != nil {
-			d.Details.ReleaseYear = *input.ReleaseYear
+		if input.ReleaseYear.Set {
+			d.Details.ReleaseYear = cloneIntPtr(input.ReleaseYear.Value)
 		}
-		if input.RuntimeMinutes != nil {
-			d.Details.RuntimeMinutes = *input.RuntimeMinutes
+		if input.RuntimeMinutes.Set {
+			d.Details.RuntimeMinutes = cloneIntPtr(input.RuntimeMinutes.Value)
 		}
-		if input.TotalEpisodes != nil {
-			d.Details.TotalEpisodes = *input.TotalEpisodes
+		if input.TotalEpisodes.Set {
+			d.Details.TotalEpisodes = cloneIntPtr(input.TotalEpisodes.Value)
 		}
-		if input.CurrentEpisode != nil {
-			d.Details.CurrentEpisode = *input.CurrentEpisode
+		if input.CurrentEpisode.Set {
+			d.Details.CurrentEpisode = cloneIntPtr(input.CurrentEpisode.Value)
 		}
 		if d.Details.CurrentEpisode != nil && d.Details.TotalEpisodes != nil &&
 			*d.Details.CurrentEpisode > *d.Details.TotalEpisodes {
 			return ErrInvalidEpisodeProgress
 		}
-		if input.Album != nil {
-			d.Details.Album = *input.Album
+		if input.Album.Set {
+			d.Details.Album = normalizeOptionalString(input.Album.Value)
 		}
-		if input.TotalTracks != nil {
-			d.Details.TotalTracks = *input.TotalTracks
+		if input.TotalTracks.Set {
+			d.Details.TotalTracks = cloneIntPtr(input.TotalTracks.Value)
 		}
 		if input.Tags != nil {
 			d.Tags = slices.Clone(*input.Tags)

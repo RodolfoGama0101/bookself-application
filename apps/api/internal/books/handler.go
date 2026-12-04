@@ -62,18 +62,18 @@ type createBookRequest struct {
 }
 
 type updateBookRequest struct {
-	Title       *string              `json:"title"`
-	Author      *string              `json:"author"`
-	CoverURL    *string              `json:"coverUrl"`
-	Status      *catalog.MediaStatus `json:"status"`
-	Rating      *int                 `json:"rating"`
-	TotalPages  *int                 `json:"totalPages"`
-	CurrentPage *int                 `json:"currentPage"`
-	Format      *catalog.BookFormat  `json:"format"`
-	ISBN        *string              `json:"isbn"`
-	Publisher   *string              `json:"publisher"`
-	Tags        *[]string            `json:"tags"`
-	Notes       *string              `json:"notes"`
+	Title       httpapi.Optional[string]              `json:"title"`
+	Author      httpapi.Optional[string]              `json:"author"`
+	CoverURL    httpapi.Optional[string]              `json:"coverUrl"`
+	Status      httpapi.Optional[catalog.MediaStatus] `json:"status"`
+	Rating      httpapi.Optional[int]                 `json:"rating"`
+	TotalPages  httpapi.Optional[int]                 `json:"totalPages"`
+	CurrentPage httpapi.Optional[int]                 `json:"currentPage"`
+	Format      httpapi.Optional[catalog.BookFormat]  `json:"format"`
+	ISBN        httpapi.Optional[string]              `json:"isbn"`
+	Publisher   httpapi.Optional[string]              `json:"publisher"`
+	Tags        httpapi.Optional[[]string]            `json:"tags"`
+	Notes       httpapi.Optional[string]              `json:"notes"`
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
@@ -190,7 +190,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.CoverURL != nil {
 		trimmed := strings.TrimSpace(*req.CoverURL)
-		if trimmed != "" && !httpapi.ValidateHTTPURL(trimmed, maxBookURLLen) {
+		if !httpapi.ValidateHTTPURL(trimmed, maxBookURLLen) {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "coverUrl must be a valid http(s) URL up to 1024 characters")
 			return
 		}
@@ -198,19 +198,27 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ISBN != nil {
 		trimmed := strings.TrimSpace(*req.ISBN)
-		if utf8.RuneCountInString(trimmed) > maxBookISBNLen {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "isbn cannot exceed 32 characters")
-			return
+		if trimmed == "" {
+			req.ISBN = nil
+		} else {
+			if utf8.RuneCountInString(trimmed) > maxBookISBNLen {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "isbn cannot exceed 32 characters")
+				return
+			}
+			req.ISBN = &trimmed
 		}
-		req.ISBN = &trimmed
 	}
 	if req.Publisher != nil {
 		trimmed := strings.TrimSpace(*req.Publisher)
-		if utf8.RuneCountInString(trimmed) > maxBookPubLen {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "publisher cannot exceed 120 characters")
-			return
+		if trimmed == "" {
+			req.Publisher = nil
+		} else {
+			if utf8.RuneCountInString(trimmed) > maxBookPubLen {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "publisher cannot exceed 120 characters")
+				return
+			}
+			req.Publisher = &trimmed
 		}
-		req.Publisher = &trimmed
 	}
 	tags, tagErr := httpapi.ValidateTags(req.Tags, maxBookTags, maxBookTagLen)
 	if tagErr != "" {
@@ -288,98 +296,157 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var input UpdateInput
-	if req.Title != nil {
-		trimmed := strings.TrimSpace(*req.Title)
+	if req.Title.Set {
+		if req.Title.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "title cannot be null")
+			return
+		}
+		trimmed := strings.TrimSpace(*req.Title.Value)
 		if trimmed == "" || utf8.RuneCountInString(trimmed) > 200 {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "title must be between 1 and 200 characters")
 			return
 		}
 		input.Title = &trimmed
 	}
-	if req.Author != nil {
-		trimmed := strings.TrimSpace(*req.Author)
+	if req.Author.Set {
+		if req.Author.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "author cannot be null")
+			return
+		}
+		trimmed := strings.TrimSpace(*req.Author.Value)
 		if trimmed == "" || utf8.RuneCountInString(trimmed) > 200 {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "author must be between 1 and 200 characters")
 			return
 		}
 		input.Author = &trimmed
 	}
-	if req.Status != nil {
-		if !catalog.IsValidStatus(*req.Status) {
+	if req.Status.Set {
+		if req.Status.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "status cannot be null")
+			return
+		}
+		if !catalog.IsValidStatus(*req.Status.Value) {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid status")
 			return
 		}
-		input.Status = req.Status
+		status := *req.Status.Value
+		input.Status = &status
 	}
-	if req.Rating != nil {
-		if *req.Rating < 1 || *req.Rating > 5 {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "rating must be between 1 and 5")
+	if req.Rating.Set {
+		if req.Rating.Value == nil {
+			input.Rating = httpapi.Null[int]()
+		} else {
+			rating := *req.Rating.Value
+			if rating < 1 || rating > 5 {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "rating must be between 1 and 5")
+				return
+			}
+			input.Rating = httpapi.Some(rating)
+		}
+	}
+	if req.TotalPages.Set {
+		if req.TotalPages.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalPages cannot be null")
 			return
 		}
-		input.Rating = &req.Rating
-	}
-	if req.TotalPages != nil {
-		if *req.TotalPages < 1 || *req.TotalPages > maxBookPages {
+		totalPages := *req.TotalPages.Value
+		if totalPages < 1 || totalPages > maxBookPages {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalPages must be between 1 and 50000")
 			return
 		}
-		input.TotalPages = req.TotalPages
+		input.TotalPages = &totalPages
 	}
-	if req.CurrentPage != nil {
-		if *req.CurrentPage < 0 || *req.CurrentPage > maxBookPages {
+	if req.CurrentPage.Set {
+		if req.CurrentPage.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "currentPage cannot be null")
+			return
+		}
+		currentPage := *req.CurrentPage.Value
+		if currentPage < 0 || currentPage > maxBookPages {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "currentPage must be between 0 and 50000")
 			return
 		}
-		input.CurrentPage = req.CurrentPage
+		input.CurrentPage = &currentPage
 	}
-	if req.Format != nil {
-		if !catalog.IsValidBookFormat(*req.Format) {
+	if req.Format.Set {
+		if req.Format.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "format cannot be null")
+			return
+		}
+		if !catalog.IsValidBookFormat(*req.Format.Value) {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid book format")
 			return
 		}
-		input.Format = req.Format
+		format := *req.Format.Value
+		input.Format = &format
 	}
-	if req.CoverURL != nil {
-		trimmed := strings.TrimSpace(*req.CoverURL)
-		if trimmed != "" && !httpapi.ValidateHTTPURL(trimmed, maxBookURLLen) {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "coverUrl must be a valid http(s) URL up to 1024 characters")
+	if req.CoverURL.Set {
+		if req.CoverURL.Value == nil {
+			input.CoverURL = httpapi.Null[string]()
+		} else {
+			trimmed := strings.TrimSpace(*req.CoverURL.Value)
+			if !httpapi.ValidateHTTPURL(trimmed, maxBookURLLen) {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "coverUrl must be a valid http(s) URL up to 1024 characters")
+				return
+			}
+			input.CoverURL = httpapi.Some(trimmed)
+		}
+	}
+	if req.ISBN.Set {
+		if req.ISBN.Value == nil {
+			input.ISBN = httpapi.Null[string]()
+		} else {
+			trimmed := strings.TrimSpace(*req.ISBN.Value)
+			if trimmed == "" {
+				input.ISBN = httpapi.Null[string]()
+			} else {
+				if utf8.RuneCountInString(trimmed) > maxBookISBNLen {
+					httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "isbn cannot exceed 32 characters")
+					return
+				}
+				input.ISBN = httpapi.Some(trimmed)
+			}
+		}
+	}
+	if req.Publisher.Set {
+		if req.Publisher.Value == nil {
+			input.Publisher = httpapi.Null[string]()
+		} else {
+			trimmed := strings.TrimSpace(*req.Publisher.Value)
+			if trimmed == "" {
+				input.Publisher = httpapi.Null[string]()
+			} else {
+				if utf8.RuneCountInString(trimmed) > maxBookPubLen {
+					httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "publisher cannot exceed 120 characters")
+					return
+				}
+				input.Publisher = httpapi.Some(trimmed)
+			}
+		}
+	}
+	if req.Tags.Set {
+		if req.Tags.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "tags cannot be null")
 			return
 		}
-		trimmedPtr := &trimmed
-		input.CoverURL = &trimmedPtr
-	}
-	if req.ISBN != nil {
-		trimmed := strings.TrimSpace(*req.ISBN)
-		if utf8.RuneCountInString(trimmed) > maxBookISBNLen {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "isbn cannot exceed 32 characters")
-			return
-		}
-		trimmedPtr := &trimmed
-		input.ISBN = &trimmedPtr
-	}
-	if req.Publisher != nil {
-		trimmed := strings.TrimSpace(*req.Publisher)
-		if utf8.RuneCountInString(trimmed) > maxBookPubLen {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "publisher cannot exceed 120 characters")
-			return
-		}
-		trimmedPtr := &trimmed
-		input.Publisher = &trimmedPtr
-	}
-	if req.Tags != nil {
-		tags, tagErr := httpapi.ValidateTags(*req.Tags, maxBookTags, maxBookTagLen)
+		tags, tagErr := httpapi.ValidateTags(*req.Tags.Value, maxBookTags, maxBookTagLen)
 		if tagErr != "" {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", tagErr)
 			return
 		}
 		input.Tags = &tags
 	}
-	if req.Notes != nil {
-		if utf8.RuneCountInString(*req.Notes) > maxBookNotes {
+	if req.Notes.Set {
+		if req.Notes.Value == nil {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "notes cannot be null")
+			return
+		}
+		notes := *req.Notes.Value
+		if utf8.RuneCountInString(notes) > maxBookNotes {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "notes cannot exceed 5000 characters")
 			return
 		}
-		input.Notes = req.Notes
+		input.Notes = &notes
 	}
 
 	item, err := h.repo.Update(r.Context(), uid, bookID, input)

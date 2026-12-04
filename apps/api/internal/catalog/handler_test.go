@@ -211,3 +211,187 @@ func TestMediaHandlersInputAndBodyLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestMediaPatchTriStateAndValidation(t *testing.T) {
+	repo := NewMemoryRepository()
+	handler := NewHandler(repo)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/media", handler.Create)
+	mux.HandleFunc("GET /v1/media", handler.List)
+	mux.HandleFunc("PATCH /v1/media/{itemId}", handler.Update)
+
+	router := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(
+		httpapi.IdempotencyKey()(mux),
+	)
+
+	doReq := func(method, target, body, idempKey string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer dev:user-1")
+		if idempKey != "" {
+			req.Header.Set("Idempotency-Key", idempKey)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	createRec := doReq(http.MethodPost, "/v1/media", `{
+		"title":"The Chosen",
+		"type":"series",
+		"coverUrl":"https://example.com/chosen.jpg",
+		"status":"in_progress",
+		"creator":"Dallas Jenkins",
+		"releaseYear":2019,
+		"runtimeMinutes":55,
+		"totalEpisodes":32,
+		"currentEpisode":10,
+		"album":"Soundtrack Vol 1",
+		"totalTracks":12,
+		"tags":["drama","historico"],
+		"notes":"Primeira temporada"
+	}`, "")
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201 (%s)", createRec.Code, createRec.Body.String())
+	}
+	var created MediaItem
+	if err := json.NewDecoder(createRec.Body).Decode(&created); err != nil {
+		t.Fatalf("decode created: %v", err)
+	}
+
+	// Set rating via PATCH
+	rateRec := doReq(http.MethodPatch, "/v1/media/"+created.ID, `{"rating":5}`, "")
+	if rateRec.Code != http.StatusOK {
+		t.Fatalf("rate status = %d, want 200 (%s)", rateRec.Code, rateRec.Body.String())
+	}
+
+	// Partial PATCH preserves all omitted fields
+	partialRec := doReq(http.MethodPatch, "/v1/media/"+created.ID, `{"notes":"Revisto"}`, "")
+	if partialRec.Code != http.StatusOK {
+		t.Fatalf("partial patch status = %d, want 200 (%s)", partialRec.Code, partialRec.Body.String())
+	}
+	var afterPartial MediaItem
+	if err := json.NewDecoder(partialRec.Body).Decode(&afterPartial); err != nil {
+		t.Fatalf("decode afterPartial: %v", err)
+	}
+	if afterPartial.Notes != "Revisto" ||
+		afterPartial.Title != "The Chosen" ||
+		afterPartial.Status != StatusInProgress ||
+		len(afterPartial.Tags) != 2 ||
+		afterPartial.CoverURL == nil || *afterPartial.CoverURL != "https://example.com/chosen.jpg" ||
+		afterPartial.Rating == nil || *afterPartial.Rating != 5 ||
+		afterPartial.Details.Creator == nil || *afterPartial.Details.Creator != "Dallas Jenkins" ||
+		afterPartial.Details.ReleaseYear == nil || *afterPartial.Details.ReleaseYear != 2019 ||
+		afterPartial.Details.RuntimeMinutes == nil || *afterPartial.Details.RuntimeMinutes != 55 ||
+		afterPartial.Details.TotalEpisodes == nil || *afterPartial.Details.TotalEpisodes != 32 ||
+		afterPartial.Details.CurrentEpisode == nil || *afterPartial.Details.CurrentEpisode != 10 ||
+		afterPartial.Details.Album == nil || *afterPartial.Details.Album != "Soundtrack Vol 1" ||
+		afterPartial.Details.TotalTracks == nil || *afterPartial.Details.TotalTracks != 12 {
+		t.Fatalf("partial patch did not preserve omitted fields: %+v", afterPartial)
+	}
+
+	// Clear all 9 nullable fields with explicit null
+	clearRec := doReq(http.MethodPatch, "/v1/media/"+created.ID, `{
+		"coverUrl":null,
+		"rating":null,
+		"creator":null,
+		"releaseYear":null,
+		"runtimeMinutes":null,
+		"totalEpisodes":null,
+		"currentEpisode":null,
+		"album":null,
+		"totalTracks":null
+	}`, "")
+	if clearRec.Code != http.StatusOK {
+		t.Fatalf("clear patch status = %d, want 200 (%s)", clearRec.Code, clearRec.Body.String())
+	}
+	var afterClear MediaItem
+	if err := json.NewDecoder(clearRec.Body).Decode(&afterClear); err != nil {
+		t.Fatalf("decode afterClear: %v", err)
+	}
+	if afterClear.CoverURL != nil ||
+		afterClear.Rating != nil ||
+		afterClear.Details.Creator != nil ||
+		afterClear.Details.ReleaseYear != nil ||
+		afterClear.Details.RuntimeMinutes != nil ||
+		afterClear.Details.TotalEpisodes != nil ||
+		afterClear.Details.CurrentEpisode != nil ||
+		afterClear.Details.Album != nil ||
+		afterClear.Details.TotalTracks != nil {
+		t.Fatalf("expected all 9 nullable fields cleared, got %+v", afterClear)
+	}
+	if afterClear.Title != "The Chosen" || afterClear.Status != StatusInProgress || len(afterClear.Tags) != 2 || afterClear.Notes != "Revisto" {
+		t.Fatalf("clear patch altered non-nullable fields: %+v", afterClear)
+	}
+
+	// Re-set nullable fields
+	resetRec := doReq(http.MethodPatch, "/v1/media/"+created.ID, `{
+		"coverUrl":"https://example.com/chosen-v2.jpg",
+		"rating":4,
+		"creator":"Angel Studios",
+		"releaseYear":2020,
+		"runtimeMinutes":60,
+		"totalEpisodes":40,
+		"currentEpisode":15,
+		"album":"Soundtrack Vol 2",
+		"totalTracks":14
+	}`, "")
+	if resetRec.Code != http.StatusOK {
+		t.Fatalf("reset patch status = %d, want 200 (%s)", resetRec.Code, resetRec.Body.String())
+	}
+	var afterReset MediaItem
+	if err := json.NewDecoder(resetRec.Body).Decode(&afterReset); err != nil {
+		t.Fatalf("decode afterReset: %v", err)
+	}
+	if afterReset.CoverURL == nil || *afterReset.CoverURL != "https://example.com/chosen-v2.jpg" ||
+		afterReset.Rating == nil || *afterReset.Rating != 4 ||
+		afterReset.Details.Creator == nil || *afterReset.Details.Creator != "Angel Studios" ||
+		afterReset.Details.ReleaseYear == nil || *afterReset.Details.ReleaseYear != 2020 ||
+		afterReset.Details.RuntimeMinutes == nil || *afterReset.Details.RuntimeMinutes != 60 ||
+		afterReset.Details.TotalEpisodes == nil || *afterReset.Details.TotalEpisodes != 40 ||
+		afterReset.Details.CurrentEpisode == nil || *afterReset.Details.CurrentEpisode != 15 ||
+		afterReset.Details.Album == nil || *afterReset.Details.Album != "Soundtrack Vol 2" ||
+		afterReset.Details.TotalTracks == nil || *afterReset.Details.TotalTracks != 14 {
+		t.Fatalf("reset patch did not restore nullable fields: %+v", afterReset)
+	}
+
+	// Validation errors for empty coverUrl, null on non-nullable fields, and unknown fields
+	for _, tc := range []struct {
+		name   string
+		method string
+		target string
+		body   string
+	}{
+		{"POST empty coverUrl", http.MethodPost, "/v1/media", `{"title":"M","type":"movie","coverUrl":""}`},
+		{"PATCH empty coverUrl", http.MethodPatch, "/v1/media/" + created.ID, `{"coverUrl":""}`},
+		{"PATCH null title", http.MethodPatch, "/v1/media/" + created.ID, `{"title":null}`},
+		{"PATCH null status", http.MethodPatch, "/v1/media/" + created.ID, `{"status":null}`},
+		{"PATCH null tags", http.MethodPatch, "/v1/media/" + created.ID, `{"tags":null}`},
+		{"PATCH null notes", http.MethodPatch, "/v1/media/" + created.ID, `{"notes":null}`},
+		{"POST unknown previewUrl", http.MethodPost, "/v1/media", `{"title":"M","type":"music","previewUrl":"https://example.com/a.mp3"}`},
+		{"POST unknown externalRating", http.MethodPost, "/v1/media", `{"title":"M","type":"movie","externalRating":8.5}`},
+		{"PATCH unknown previewUrl", http.MethodPatch, "/v1/media/" + created.ID, `{"previewUrl":"https://example.com/a.mp3"}`},
+		{"PATCH unknown externalRating", http.MethodPatch, "/v1/media/" + created.ID, `{"externalRating":8.5}`},
+		{"PATCH unknown extraField", http.MethodPatch, "/v1/media/" + created.ID, `{"unknownField":"x"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := doReq(tc.method, tc.target, tc.body, "")
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("%s status = %d, want 400 (%s)", tc.name, rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), `"validation_error"`) {
+				t.Fatalf("%s expected validation_error code, got %s", tc.name, rec.Body.String())
+			}
+		})
+	}
+
+	// Idempotency distinguishes omitted {} from explicit {"rating":null}
+	recEmpty := doReq(http.MethodPatch, "/v1/media/"+created.ID, `{}`, "media-tristate-idemp-1")
+	if recEmpty.Code != http.StatusOK {
+		t.Fatalf("idemp empty patch status = %d, want 200 (%s)", recEmpty.Code, recEmpty.Body.String())
+	}
+	recNullConflict := doReq(http.MethodPatch, "/v1/media/"+created.ID, `{"rating":null}`, "media-tristate-idemp-1")
+	if recNullConflict.Code != http.StatusConflict {
+		t.Fatalf("idemp conflict status = %d, want 409 (%s)", recNullConflict.Code, recNullConflict.Body.String())
+	}
+}

@@ -51,16 +51,16 @@ type CreateMediaInput struct {
 
 type UpdateMediaInput struct {
 	Title          *string
-	CoverURL       **string
+	CoverURL       httpapi.Optional[string]
 	Status         *MediaStatus
-	Rating         **int
-	Creator        **string
-	ReleaseYear    **int
-	RuntimeMinutes **int
-	TotalEpisodes  **int
-	CurrentEpisode **int
-	Album          **string
-	TotalTracks    **int
+	Rating         httpapi.Optional[int]
+	Creator        httpapi.Optional[string]
+	ReleaseYear    httpapi.Optional[int]
+	RuntimeMinutes httpapi.Optional[int]
+	TotalEpisodes  httpapi.Optional[int]
+	CurrentEpisode httpapi.Optional[int]
+	Album          httpapi.Optional[string]
+	TotalTracks    httpapi.Optional[int]
 	Tags           *[]string
 	Notes          *string
 }
@@ -258,20 +258,20 @@ func (r *MemoryRepository) Create(ctx context.Context, uid string, input CreateM
 		ID:            id,
 		Type:          input.Type,
 		Title:         input.Title,
-		CoverURL:      input.CoverURL,
+		CoverURL:      normalizeOptionalString(input.CoverURL),
 		Status:        input.Status,
 		Rating:        nil,
 		Tags:          tags,
 		CollectionIDs: []string{},
 		Notes:         input.Notes,
 		Details: MediaDetails{
-			Creator:        input.Creator,
-			ReleaseYear:    input.ReleaseYear,
-			RuntimeMinutes: input.RuntimeMinutes,
-			TotalEpisodes:  input.TotalEpisodes,
-			CurrentEpisode: input.CurrentEpisode,
-			Album:          input.Album,
-			TotalTracks:    input.TotalTracks,
+			Creator:        normalizeOptionalString(input.Creator),
+			ReleaseYear:    cloneIntPtr(input.ReleaseYear),
+			RuntimeMinutes: cloneIntPtr(input.RuntimeMinutes),
+			TotalEpisodes:  cloneIntPtr(input.TotalEpisodes),
+			CurrentEpisode: cloneIntPtr(input.CurrentEpisode),
+			Album:          normalizeOptionalString(input.Album),
+			TotalTracks:    cloneIntPtr(input.TotalTracks),
 		},
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -332,40 +332,40 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, itemID string, input
 	if input.Title != nil {
 		item.Title = *input.Title
 	}
-	if input.CoverURL != nil {
-		item.CoverURL = *input.CoverURL
+	if input.CoverURL.Set {
+		item.CoverURL = normalizeOptionalString(input.CoverURL.Value)
 	}
 	if input.Status != nil {
 		item.Status = *input.Status
 	}
-	if input.Rating != nil {
-		item.Rating = *input.Rating
+	if input.Rating.Set {
+		item.Rating = cloneIntPtr(input.Rating.Value)
 	}
-	if input.Creator != nil {
-		item.Details.Creator = *input.Creator
+	if input.Creator.Set {
+		item.Details.Creator = normalizeOptionalString(input.Creator.Value)
 	}
-	if input.ReleaseYear != nil {
-		item.Details.ReleaseYear = *input.ReleaseYear
+	if input.ReleaseYear.Set {
+		item.Details.ReleaseYear = cloneIntPtr(input.ReleaseYear.Value)
 	}
-	if input.RuntimeMinutes != nil {
-		item.Details.RuntimeMinutes = *input.RuntimeMinutes
+	if input.RuntimeMinutes.Set {
+		item.Details.RuntimeMinutes = cloneIntPtr(input.RuntimeMinutes.Value)
 	}
-	if input.TotalEpisodes != nil {
-		item.Details.TotalEpisodes = *input.TotalEpisodes
+	if input.TotalEpisodes.Set {
+		item.Details.TotalEpisodes = cloneIntPtr(input.TotalEpisodes.Value)
 	}
-	if input.CurrentEpisode != nil {
-		item.Details.CurrentEpisode = *input.CurrentEpisode
+	if input.CurrentEpisode.Set {
+		item.Details.CurrentEpisode = cloneIntPtr(input.CurrentEpisode.Value)
 	}
 	if item.Details.CurrentEpisode != nil && item.Details.TotalEpisodes != nil &&
 		*item.Details.CurrentEpisode > *item.Details.TotalEpisodes {
 		r.mu.Unlock()
 		return MediaItem{}, ErrInvalidEpisodeProgress
 	}
-	if input.Album != nil {
-		item.Details.Album = *input.Album
+	if input.Album.Set {
+		item.Details.Album = normalizeOptionalString(input.Album.Value)
 	}
-	if input.TotalTracks != nil {
-		item.Details.TotalTracks = *input.TotalTracks
+	if input.TotalTracks.Set {
+		item.Details.TotalTracks = cloneIntPtr(input.TotalTracks.Value)
 	}
 	if input.Tags != nil {
 		item.Tags = slices.Clone(*input.Tags)
@@ -439,8 +439,44 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, itemID string) error
 	return nil
 }
 
+func cloneStringPtr(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	copied := *v
+	return &copied
+}
+
+func cloneIntPtr(v *int) *int {
+	if v == nil {
+		return nil
+	}
+	copied := *v
+	return &copied
+}
+
+func normalizeOptionalString(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*v)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
 func cloneMediaItem(item MediaItem) MediaItem {
+	item.CoverURL = cloneStringPtr(item.CoverURL)
+	item.Rating = cloneIntPtr(item.Rating)
 	item.Tags = slices.Clone(item.Tags)
 	item.CollectionIDs = slices.Clone(item.CollectionIDs)
+	item.Details.Creator = cloneStringPtr(item.Details.Creator)
+	item.Details.ReleaseYear = cloneIntPtr(item.Details.ReleaseYear)
+	item.Details.RuntimeMinutes = cloneIntPtr(item.Details.RuntimeMinutes)
+	item.Details.TotalEpisodes = cloneIntPtr(item.Details.TotalEpisodes)
+	item.Details.CurrentEpisode = cloneIntPtr(item.Details.CurrentEpisode)
+	item.Details.Album = cloneStringPtr(item.Details.Album)
+	item.Details.TotalTracks = cloneIntPtr(item.Details.TotalTracks)
 	return item
 }

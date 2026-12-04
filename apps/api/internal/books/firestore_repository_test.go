@@ -365,3 +365,105 @@ func TestFirestoreBooksReconcileSummary(t *testing.T) {
 		t.Fatalf("Summary after reconcile = %+v (err=%v), want %+v", readBack, err, want)
 	}
 }
+
+func TestFirestoreBooksPatchTriState(t *testing.T) {
+	client := newTestFirestoreClient(t)
+	repo := NewFirestoreRepository(client)
+	ctx := context.Background()
+	uid := uniqueBooksUID("tristate")
+
+	cover := "https://example.com/cover.jpg"
+	isbn := "9788576220000"
+	pub := "Cultura Cristã"
+	created, err := repo.Create(ctx, uid, CreateInput{
+		Title:       "Institutas",
+		Author:      "João Calvino",
+		CoverURL:    &cover,
+		Status:      catalog.StatusInProgress,
+		TotalPages:  500,
+		CurrentPage: 50,
+		Format:      catalog.FormatPhysical,
+		ISBN:        &isbn,
+		Publisher:   &pub,
+		Tags:        []string{"teologia"},
+		Notes:       "Nota inicial",
+	})
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+
+	if _, err := repo.Update(ctx, uid, created.ID, UpdateInput{
+		Rating: httpapi.Some(4),
+	}); err != nil {
+		t.Fatalf("set rating failed: %v", err)
+	}
+
+	// Partial update preserves all omitted nullable fields
+	updatedNotes := "Nota atualizada"
+	if _, err := repo.Update(ctx, uid, created.ID, UpdateInput{
+		Notes: &updatedNotes,
+	}); err != nil {
+		t.Fatalf("partial update failed: %v", err)
+	}
+	gotPartial, err := repo.GetByID(ctx, uid, created.ID)
+	if err != nil {
+		t.Fatalf("GetByID after partial failed: %v", err)
+	}
+	if gotPartial.Notes != updatedNotes ||
+		gotPartial.CoverURL == nil || *gotPartial.CoverURL != cover ||
+		gotPartial.Details.ISBN == nil || *gotPartial.Details.ISBN != isbn ||
+		gotPartial.Details.Publisher == nil || *gotPartial.Details.Publisher != pub ||
+		gotPartial.Rating == nil || *gotPartial.Rating != 4 {
+		t.Fatalf("partial update did not preserve nullable fields: %+v", gotPartial)
+	}
+
+	// Explicit Null clears all 4 nullable fields while preserving non-nullable fields
+	if _, err := repo.Update(ctx, uid, created.ID, UpdateInput{
+		CoverURL:  httpapi.Null[string](),
+		ISBN:      httpapi.Null[string](),
+		Publisher: httpapi.Null[string](),
+		Rating:    httpapi.Null[int](),
+	}); err != nil {
+		t.Fatalf("clear update failed: %v", err)
+	}
+	gotCleared, err := repo.GetByID(ctx, uid, created.ID)
+	if err != nil {
+		t.Fatalf("GetByID after clear failed: %v", err)
+	}
+	if gotCleared.CoverURL != nil || gotCleared.Details.ISBN != nil || gotCleared.Details.Publisher != nil || gotCleared.Rating != nil {
+		t.Fatalf("expected nullable fields cleared in Firestore, got coverUrl=%v isbn=%v publisher=%v rating=%v",
+			gotCleared.CoverURL, gotCleared.Details.ISBN, gotCleared.Details.Publisher, gotCleared.Rating)
+	}
+	if gotCleared.Title != "Institutas" || gotCleared.Details.Author != "João Calvino" || gotCleared.Notes != updatedNotes || len(gotCleared.Tags) != 1 {
+		t.Fatalf("clear update modified non-nullable fields: %+v", gotCleared)
+	}
+
+	// Re-set all 4 nullable fields with Some
+	if _, err := repo.Update(ctx, uid, created.ID, UpdateInput{
+		CoverURL:  httpapi.Some("https://example.com/v2.jpg"),
+		ISBN:      httpapi.Some("9780000000002"),
+		Publisher: httpapi.Some("Editora V2"),
+		Rating:    httpapi.Some(5),
+	}); err != nil {
+		t.Fatalf("re-set update failed: %v", err)
+	}
+	gotReset, err := repo.GetByID(ctx, uid, created.ID)
+	if err != nil {
+		t.Fatalf("GetByID after re-set failed: %v", err)
+	}
+	if gotReset.CoverURL == nil || *gotReset.CoverURL != "https://example.com/v2.jpg" ||
+		gotReset.Details.ISBN == nil || *gotReset.Details.ISBN != "9780000000002" ||
+		gotReset.Details.Publisher == nil || *gotReset.Details.Publisher != "Editora V2" ||
+		gotReset.Rating == nil || *gotReset.Rating != 5 {
+		t.Fatalf("re-set update did not persist nullable fields: %+v", gotReset)
+	}
+
+	// Idempotency distinguishes omitted UpdateInput{} from Rating: Null
+	keyCtx := httpapi.WithIdempotencyKey(ctx, "fs-books-tristate-key")
+	if _, err := repo.Update(keyCtx, uid, created.ID, UpdateInput{}); err != nil {
+		t.Fatalf("idemp empty update failed: %v", err)
+	}
+	if _, err := repo.Update(keyCtx, uid, created.ID, UpdateInput{Rating: httpapi.Null[int]()}); !errors.Is(err, idempotency.ErrConflict) {
+		t.Fatalf("expected idempotency.ErrConflict for empty vs null rating, got %v", err)
+	}
+}
