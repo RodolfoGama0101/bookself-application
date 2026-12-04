@@ -4,10 +4,12 @@ import type { components } from '@bookself/api-client';
 import {
   BIBLE_BOOKS,
   type BookFormat,
+  type CatalogMediaType,
   type CreateBiblePlanInput,
   type CreateBookInput,
   type CreateMediaItemInput,
   type GoogleBookSuggestion,
+  type MediaSearchSuggestion,
   type MediaStatus,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
@@ -15,6 +17,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { createWebApiClient } from '@/lib/api';
 import { useAuth } from '@/lib/auth-provider';
 import { searchGoogleBooks } from '@/lib/google-books';
+import { discoverExternalMedia, searchExternalMedia } from '@/lib/media-search';
 
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
@@ -109,52 +112,7 @@ function createInitialState(): PersistedState {
         updatedAt: now,
       },
     ],
-    mediaItems: [
-      {
-        id: 'local-media-1',
-        type: 'movie',
-        title: 'O Príncipe do Egito',
-        coverUrl: null,
-        status: 'completed',
-        rating: 5,
-        tags: ['animação', 'bíblico'],
-        collectionIds: [],
-        notes: 'Trilha sonora marcante.',
-        details: {
-          creator: 'Brenda Chapman & Steve Hickner',
-          releaseYear: 1998,
-          runtimeMinutes: 99,
-          totalEpisodes: null,
-          currentEpisode: null,
-          album: null,
-          totalTracks: null,
-        },
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: 'local-media-2',
-        type: 'series',
-        title: 'The Chosen',
-        coverUrl: null,
-        status: 'in_progress',
-        rating: null,
-        tags: ['drama'],
-        collectionIds: [],
-        notes: 'Assistindo em família.',
-        details: {
-          creator: 'Dallas Jenkins',
-          releaseYear: 2019,
-          runtimeMinutes: null,
-          totalEpisodes: 32,
-          currentEpisode: 12,
-          album: null,
-          totalTracks: null,
-        },
-        createdAt: now,
-        updatedAt: now,
-      },
-    ],
+    mediaItems: [],
   };
 }
 
@@ -193,13 +151,31 @@ interface BookselfContextValue {
     query: string,
     options?: { limit?: number; signal?: AbortSignal },
   ) => Promise<GoogleBookSuggestion[]>;
+  discoverExternalMedia: (
+    type: CatalogMediaType,
+    options?: { limit?: number; signal?: AbortSignal },
+  ) => Promise<MediaSearchSuggestion[]>;
+  searchExternalMedia: (
+    type: CatalogMediaType,
+    query: string,
+    options?: { limit?: number; signal?: AbortSignal },
+  ) => Promise<MediaSearchSuggestion[]>;
   addMediaItem: (input: CreateMediaItemInput) => Promise<void>;
   updateMediaItem: (
     itemId: string,
     patch: {
+      title?: string;
+      coverUrl?: string | null;
       status?: MediaStatus;
       rating?: number | null;
+      creator?: string | null;
+      releaseYear?: number | null;
+      runtimeMinutes?: number | null;
+      totalEpisodes?: number | null;
       currentEpisode?: number | null;
+      album?: string | null;
+      totalTracks?: number | null;
+      tags?: string[];
       notes?: string;
     },
   ) => Promise<void>;
@@ -619,6 +595,28 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
     [apiOnline, client],
   );
 
+  const discoverExternalMediaItems = useCallback(
+    (type: CatalogMediaType, options?: { limit?: number; signal?: AbortSignal }) =>
+      discoverExternalMedia(type, {
+        client,
+        apiOnline,
+        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+        ...(options?.signal ? { signal: options.signal } : {}),
+      }),
+    [apiOnline, client],
+  );
+
+  const searchExternalMediaItems = useCallback(
+    (type: CatalogMediaType, query: string, options?: { limit?: number; signal?: AbortSignal }) =>
+      searchExternalMedia(type, query, {
+        client,
+        apiOnline,
+        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+        ...(options?.signal ? { signal: options.signal } : {}),
+      }),
+    [apiOnline, client],
+  );
+
   const addMediaItem = useCallback(
     async (input: CreateMediaItemInput) => {
       if (apiOnline) {
@@ -634,7 +632,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         id: `local-media-${Date.now()}`,
         type: input.type,
         title: input.title,
-        coverUrl: null,
+        coverUrl: input.coverUrl ?? null,
         status: input.status,
         rating: null,
         tags: input.tags,
@@ -661,9 +659,18 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
     async (
       itemId: string,
       patch: {
+        title?: string;
+        coverUrl?: string | null;
         status?: MediaStatus;
         rating?: number | null;
+        creator?: string | null;
+        releaseYear?: number | null;
+        runtimeMinutes?: number | null;
+        totalEpisodes?: number | null;
         currentEpisode?: number | null;
+        album?: string | null;
+        totalTracks?: number | null;
+        tags?: string[];
         notes?: string;
       },
     ) => {
@@ -686,7 +693,8 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         ...prev,
         mediaItems: prev.mediaItems.map((item) => {
           if (item.id !== itemId) return item;
-          const totalEp = item.details.totalEpisodes;
+          const totalEp =
+            patch.totalEpisodes !== undefined ? patch.totalEpisodes : item.details.totalEpisodes;
           const nextEp =
             patch.currentEpisode !== undefined
               ? patch.currentEpisode !== null && totalEp !== null && totalEp !== undefined
@@ -696,12 +704,26 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
 
           return {
             ...item,
+            title: patch.title ?? item.title,
+            coverUrl: patch.coverUrl !== undefined ? patch.coverUrl : item.coverUrl,
             status: patch.status ?? item.status,
             rating: patch.rating !== undefined ? patch.rating : item.rating,
+            tags: patch.tags !== undefined ? patch.tags : item.tags,
             notes: patch.notes !== undefined ? patch.notes : item.notes,
             details: {
               ...item.details,
+              creator: patch.creator !== undefined ? patch.creator : item.details.creator,
+              releaseYear:
+                patch.releaseYear !== undefined ? patch.releaseYear : item.details.releaseYear,
+              runtimeMinutes:
+                patch.runtimeMinutes !== undefined
+                  ? patch.runtimeMinutes
+                  : item.details.runtimeMinutes,
+              totalEpisodes: totalEp,
               currentEpisode: nextEp,
+              album: patch.album !== undefined ? patch.album : item.details.album,
+              totalTracks:
+                patch.totalTracks !== undefined ? patch.totalTracks : item.details.totalTracks,
             },
             updatedAt: now,
           };
@@ -743,6 +765,8 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       updateBook,
       deleteBook,
       searchExternalBooks,
+      discoverExternalMedia: discoverExternalMediaItems,
+      searchExternalMedia: searchExternalMediaItems,
       addMediaItem,
       updateMediaItem,
       deleteMediaItem,
@@ -757,6 +781,8 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       deleteMediaItem,
       deletePlan,
       searchExternalBooks,
+      discoverExternalMediaItems,
+      searchExternalMediaItems,
       selectPlan,
       state.activityDays,
       state.books,

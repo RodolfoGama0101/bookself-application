@@ -4,45 +4,54 @@ import {
   type CatalogMediaType,
   createMediaItemSchema,
   getStatusTone,
+  type MediaSearchSource,
+  type MediaSearchSuggestion,
   type MediaStatus,
   type StatusTone,
 } from '@bookself/shared';
 import {
+  Bookmark,
   CheckCircle2,
   Clapperboard,
+  Compass,
+  Disc3,
   Film,
   Music,
-  Plus,
+  Pause,
+  Play,
+  RefreshCw,
   Search,
+  Sparkles,
   Star,
   Trash2,
   Tv,
+  X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MediaCover } from '@/components/media-cover';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
-import { Select } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
-import { useBookself } from '@/lib/bookself-provider';
+import { type MediaItem, useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
+
+type ViewMode = 'explore' | 'saved';
 
 const TYPE_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filme',
-  series: 'Série',
   music: 'Música',
+  series: 'Série',
 };
 
 const TYPE_PLURAL_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filmes',
-  series: 'Séries',
   music: 'Músicas',
+  series: 'Séries',
 };
 
 const STATUS_LABELS: Record<MediaStatus, string> = {
@@ -53,6 +62,15 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
   dropped: 'Abandonado',
 };
 
+const SOURCE_LABELS: Record<MediaSearchSource, string> = {
+  tmdb: 'TMDB ao vivo',
+  cinemeta: 'Cinemeta / IMDb ao vivo',
+  imdb: 'IMDb ao vivo',
+  deezer: 'Deezer ao vivo',
+  itunes: 'Apple / iTunes ao vivo',
+  tvmaze: 'TVMaze ao vivo',
+};
+
 const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
   primary: 'secondary',
   muted: 'muted',
@@ -61,53 +79,155 @@ const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
   destructive: 'destructive',
 };
 
-const TYPE_ICON_BOX: Record<CatalogMediaType, string> = {
-  movie: 'bg-secondary text-primary',
-  series: 'bg-info-subtle text-info-foreground',
-  music: 'bg-success-subtle text-success-foreground',
+const SEARCH_PLACEHOLDER_BY_TYPE: Record<CatalogMediaType, string> = {
+  movie: 'Buscar filme por título, diretor ou gênero...',
+  music: 'Buscar música, álbum ou artista...',
+  series: 'Buscar série por nome...',
 };
 
-function MediaTypeBadgeIcon({ type }: { type: CatalogMediaType }) {
-  const Icon = type === 'movie' ? Film : type === 'series' ? Tv : Music;
-  return (
-    <span
-      className={cn(
-        'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border/60',
-        TYPE_ICON_BOX[type],
-      )}
-    >
-      <Icon className="h-4 w-4" />
-    </span>
-  );
-}
-
 export default function MediaPage() {
-  const { mediaItems, addMediaItem, updateMediaItem, deleteMediaItem } = useBookself();
+  const {
+    mediaItems,
+    addMediaItem,
+    updateMediaItem,
+    deleteMediaItem,
+    discoverExternalMedia,
+    searchExternalMedia,
+  } = useBookself();
 
-  const [typeFilter, setTypeFilter] = useState<'all' | CatalogMediaType>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | MediaStatus>('all');
-  const [search, setSearch] = useState('');
-  const [showForm, setShowForm] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>('explore');
+  const [exploreType, setExploreType] = useState<CatalogMediaType>('movie');
+  const [exploreQuery, setExploreQuery] = useState('');
+  const [liveItems, setLiveItems] = useState<MediaSearchSuggestion[]>([]);
+  const [liveLoading, setLiveLoading] = useState(true);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const requestAbortRef = useRef<AbortController | null>(null);
 
-  const [title, setTitle] = useState('');
-  const [type, setType] = useState<CatalogMediaType>('movie');
-  const [status, setStatus] = useState<MediaStatus>('planned');
-  const [creator, setCreator] = useState('');
-  const [releaseYear, setReleaseYear] = useState('');
-  const [runtimeMinutes, setRuntimeMinutes] = useState('');
-  const [totalEpisodes, setTotalEpisodes] = useState('');
-  const [currentEpisode, setCurrentEpisode] = useState('');
-  const [album, setAlbum] = useState('');
-  const [totalTracks, setTotalTracks] = useState('');
-  const [notes, setNotes] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const typeCounts = useMemo(() => {
+  const [savedTypeFilter, setSavedTypeFilter] = useState<'all' | CatalogMediaType>('all');
+  const [savedStatusFilter, setSavedStatusFilter] = useState<'all' | MediaStatus>('all');
+  const [savedSearch, setSavedSearch] = useState('');
+
+  const stopPreview = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.src = '';
+    }
+    setPlayingId(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      requestAbortRef.current?.abort();
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.src = '';
+      }
+    };
+  }, []);
+
+  const togglePreview = useCallback(
+    (item: MediaSearchSuggestion) => {
+      if (!item.previewUrl) return;
+      if (playingId === item.id) {
+        stopPreview();
+        return;
+      }
+
+      stopPreview();
+      const audio = new Audio(item.previewUrl);
+      audioRef.current = audio;
+      audio.onended = () => setPlayingId(null);
+      audio.onerror = () => setPlayingId(null);
+      setPlayingId(item.id);
+      void audio.play().catch(() => {
+        setPlayingId(null);
+      });
+    },
+    [playingId, stopPreview],
+  );
+
+  useEffect(() => {
+    if (viewMode !== 'explore') {
+      stopPreview();
+      return;
+    }
+
+    const trimmed = exploreQuery.trim();
+    if (trimmed.length === 1) {
+      return;
+    }
+
+    const delay = trimmed.length >= 2 ? 380 : 0;
+    const timer = window.setTimeout(() => {
+      requestAbortRef.current?.abort();
+      const controller = new AbortController();
+      requestAbortRef.current = controller;
+
+      setLiveLoading(true);
+      setLiveError(null);
+
+      const promise =
+        trimmed.length >= 2
+          ? searchExternalMedia(exploreType, trimmed, { limit: 12, signal: controller.signal })
+          : discoverExternalMedia(exploreType, { limit: 12, signal: controller.signal });
+
+      promise
+        .then((items) => {
+          if (requestAbortRef.current !== controller) return;
+          setLiveItems(items);
+          if (items.length === 0) {
+            setLiveError(
+              trimmed.length >= 2
+                ? `Nenhum resultado encontrado para "${trimmed}".`
+                : 'Nenhum item disponível no momento.',
+            );
+          }
+        })
+        .catch((err) => {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          if (requestAbortRef.current !== controller) return;
+          setLiveError(
+            err instanceof Error ? err.message : 'Não foi possível consultar a API externa.',
+          );
+        })
+        .finally(() => {
+          if (requestAbortRef.current === controller) {
+            setLiveLoading(false);
+          }
+        });
+    }, delay);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    discoverExternalMedia,
+    exploreQuery,
+    exploreType,
+    reloadNonce,
+    searchExternalMedia,
+    stopPreview,
+    viewMode,
+  ]);
+
+  const savedLookup = useMemo(() => {
+    const map = new Map<string, MediaItem>();
+    for (const item of mediaItems) {
+      map.set(`${item.type}|${item.title.trim().toLowerCase()}`, item);
+    }
+    return map;
+  }, [mediaItems]);
+
+  const savedTypeCounts = useMemo(() => {
     const counts: Record<'all' | CatalogMediaType, number> = {
       all: mediaItems.length,
       movie: 0,
-      series: 0,
       music: 0,
+      series: 0,
     };
     for (const item of mediaItems) {
       counts[item.type] += 1;
@@ -115,476 +235,642 @@ export default function MediaPage() {
     return counts;
   }, [mediaItems]);
 
-  const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
+  const filteredSavedItems = useMemo(() => {
+    const q = savedSearch.trim().toLowerCase();
     return mediaItems.filter((item) => {
-      if (typeFilter !== 'all' && item.type !== typeFilter) return false;
-      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (savedTypeFilter !== 'all' && item.type !== savedTypeFilter) return false;
+      if (savedStatusFilter !== 'all' && item.status !== savedStatusFilter) return false;
       if (
         q &&
         !item.title.toLowerCase().includes(q) &&
-        !(item.details.creator ?? '').toLowerCase().includes(q)
+        !(item.details.creator ?? '').toLowerCase().includes(q) &&
+        !(item.details.album ?? '').toLowerCase().includes(q) &&
+        !item.tags.some((t) => t.toLowerCase().includes(q))
       ) {
         return false;
       }
       return true;
     });
-  }, [mediaItems, search, statusFilter, typeFilter]);
+  }, [mediaItems, savedSearch, savedStatusFilter, savedTypeFilter]);
 
-  async function handleCreateMedia(event: React.FormEvent) {
-    event.preventDefault();
-    setFormError(null);
+  const activeSourceLabel = useMemo(() => {
+    const first = liveItems[0];
+    if (!first) return 'Consulta sob demanda';
+    return SOURCE_LABELS[first.source];
+  }, [liveItems]);
 
-    const parsed = createMediaItemSchema.safeParse({
-      title,
-      type,
-      status,
-      creator: creator.trim() || null,
-      releaseYear: releaseYear.trim() ? Number(releaseYear) : null,
-      runtimeMinutes: type === 'movie' && runtimeMinutes.trim() ? Number(runtimeMinutes) : null,
-      totalEpisodes: type === 'series' && totalEpisodes.trim() ? Number(totalEpisodes) : null,
-      currentEpisode: type === 'series' && currentEpisode.trim() ? Number(currentEpisode) : null,
-      album: type === 'music' && album.trim() ? album.trim() : null,
-      totalTracks: type === 'music' && totalTracks.trim() ? Number(totalTracks) : null,
-      notes,
-    });
-
-    if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
+  async function saveOrUpdateFromLive(
+    suggestion: MediaSearchSuggestion,
+    targetStatus: MediaStatus,
+    rating?: number,
+  ) {
+    const existing = savedLookup.get(`${suggestion.type}|${suggestion.title.trim().toLowerCase()}`);
+    if (existing) {
+      await updateMediaItem(existing.id, {
+        status: targetStatus,
+        ...(rating !== undefined ? { rating } : {}),
+      });
       return;
     }
 
+    const parsed = createMediaItemSchema.safeParse({
+      title: suggestion.title,
+      type: suggestion.type,
+      coverUrl: suggestion.coverUrl,
+      status: targetStatus,
+      creator: suggestion.creator,
+      releaseYear: suggestion.releaseYear,
+      runtimeMinutes: suggestion.type === 'movie' ? suggestion.runtimeMinutes : null,
+      totalEpisodes: suggestion.type === 'series' ? suggestion.totalEpisodes : null,
+      currentEpisode: suggestion.type === 'series' && suggestion.totalEpisodes ? 0 : null,
+      album: suggestion.type === 'music' ? suggestion.album : null,
+      totalTracks: suggestion.type === 'music' ? suggestion.totalTracks : null,
+      tags: suggestion.genres,
+      notes: suggestion.description ?? '',
+    });
+
+    if (!parsed.success) return;
     await addMediaItem(parsed.data);
-    setTitle('');
-    setCreator('');
-    setReleaseYear('');
-    setRuntimeMinutes('');
-    setTotalEpisodes('');
-    setCurrentEpisode('');
-    setAlbum('');
-    setTotalTracks('');
-    setNotes('');
-    setShowForm(false);
   }
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Catálogo de mídias"
-        description="Organize filmes, séries e álbuns musicais com progresso de episódios, notas e avaliações."
+        title="Filmes, músicas e séries"
+        description="Catálogo carregado ao vivo direto da API conforme você navega — salve na sua lista apenas o que quiser marcar."
         badge={
-          <Badge variant="secondary" className="tabular-nums">
-            {mediaItems.length} {mediaItems.length === 1 ? 'item' : 'itens'}
+          <Badge variant="secondary" className="gap-1.5">
+            <Sparkles className="h-3 w-3 text-primary" />
+            {activeSourceLabel}
           </Badge>
         }
         actions={
-          <Button
-            size="sm"
-            variant={showForm ? 'outline' : 'default'}
-            onClick={() => setShowForm((prev) => !prev)}
-          >
-            <Plus className="h-4 w-4" />
-            {showForm ? 'Fechar formulário' : 'Nova mídia'}
-          </Button>
+          <div className="inline-flex rounded-xl border border-border bg-muted/50 p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('explore')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+                viewMode === 'explore'
+                  ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <Compass className="h-3.5 w-3.5" />
+              <span>Explorar (ao vivo)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('saved')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums transition-colors',
+                viewMode === 'saved'
+                  ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <Bookmark className="h-3.5 w-3.5" />
+              <span>Minha lista ({mediaItems.length})</span>
+            </button>
+          </div>
         }
       />
 
-      {showForm ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Adicionar filme, série ou música</CardTitle>
-            <CardDescription>Campos adaptados automaticamente ao tipo selecionado.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleCreateMedia} className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="media-type">Tipo</Label>
-                <Select
-                  id="media-type"
-                  value={type}
-                  onChange={(e) => setType(e.target.value as CatalogMediaType)}
-                >
-                  <option value="movie">Filme</option>
-                  <option value="series">Série</option>
-                  <option value="music">Música / Álbum</option>
-                </Select>
-              </div>
+      {viewMode === 'explore' ? (
+        <div className="space-y-5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="inline-flex w-fit rounded-xl border border-border bg-muted/50 p-1">
+              {(['movie', 'music', 'series'] as const).map((mediaType) => {
+                const active = exploreType === mediaType;
+                const Icon = mediaType === 'movie' ? Film : mediaType === 'music' ? Music : Tv;
+                return (
+                  <button
+                    key={mediaType}
+                    type="button"
+                    onClick={() => {
+                      stopPreview();
+                      setExploreType(mediaType);
+                    }}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors',
+                      active
+                        ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{TYPE_PLURAL_LABELS[mediaType]}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="media-status">Status</Label>
-                <Select
-                  id="media-status"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as MediaStatus)}
-                >
-                  <option value="planned">Planejado</option>
-                  <option value="in_progress">Em andamento</option>
-                  <option value="completed">Concluído</option>
-                  <option value="paused">Pausado</option>
-                  <option value="dropped">Abandonado</option>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="media-title">Título</Label>
+            <div className="flex flex-1 items-center gap-2 lg:max-w-md">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  id="media-title"
-                  placeholder="Ex: The Chosen, Messiah"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={SEARCH_PLACEHOLDER_BY_TYPE[exploreType]}
+                  value={exploreQuery}
+                  onChange={(e) => setExploreQuery(e.target.value)}
+                  className="pl-9 pr-9"
                 />
+                {exploreQuery ? (
+                  <button
+                    type="button"
+                    aria-label="Limpar busca"
+                    onClick={() => setExploreQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="media-creator">
-                  {type === 'music' ? 'Artista ou compositor' : 'Diretor ou criador'}
-                </Label>
-                <Input
-                  id="media-creator"
-                  placeholder="Opcional"
-                  value={creator}
-                  onChange={(e) => setCreator(e.target.value)}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="media-year">Ano de lançamento</Label>
-                <Input
-                  id="media-year"
-                  type="number"
-                  placeholder="Ex: 2024"
-                  value={releaseYear}
-                  onChange={(e) => setReleaseYear(e.target.value)}
-                />
-              </div>
-
-              {type === 'movie' ? (
-                <div className="space-y-1.5">
-                  <Label htmlFor="media-runtime">Duração (minutos)</Label>
-                  <Input
-                    id="media-runtime"
-                    type="number"
-                    min={1}
-                    placeholder="Ex: 120"
-                    value={runtimeMinutes}
-                    onChange={(e) => setRuntimeMinutes(e.target.value)}
-                  />
-                </div>
-              ) : null}
-
-              {type === 'series' ? (
-                <>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="media-total-ep">Total de episódios</Label>
-                    <Input
-                      id="media-total-ep"
-                      type="number"
-                      min={1}
-                      value={totalEpisodes}
-                      onChange={(e) => setTotalEpisodes(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="media-curr-ep">Episódio atual</Label>
-                    <Input
-                      id="media-curr-ep"
-                      type="number"
-                      min={0}
-                      value={currentEpisode}
-                      onChange={(e) => setCurrentEpisode(e.target.value)}
-                    />
-                  </div>
-                </>
-              ) : null}
-
-              {type === 'music' ? (
-                <>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="media-album">Álbum</Label>
-                    <Input
-                      id="media-album"
-                      value={album}
-                      onChange={(e) => setAlbum(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="media-tracks">Total de faixas</Label>
-                    <Input
-                      id="media-tracks"
-                      type="number"
-                      min={1}
-                      value={totalTracks}
-                      onChange={(e) => setTotalTracks(e.target.value)}
-                    />
-                  </div>
-                </>
-              ) : null}
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="media-notes">Notas</Label>
-                <Textarea
-                  id="media-notes"
-                  placeholder="Comentários, temporada ou impressões..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                />
-              </div>
-
-              {formError ? (
-                <Alert tone="error" className="sm:col-span-2">
-                  {formError}
-                </Alert>
-              ) : null}
-
-              <div className="flex justify-end gap-2 sm:col-span-2">
-                <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
-                  Cancelar
-                </Button>
-                <Button type="submit">Salvar mídia</Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar por título ou criador"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
-            />
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                aria-label="Atualizar catálogo ao vivo"
+                disabled={liveLoading}
+                onClick={() => setReloadNonce((n) => n + 1)}
+              >
+                <RefreshCw className={cn('h-4 w-4', liveLoading && 'animate-spin')} />
+              </Button>
+            </div>
           </div>
 
-          <div className="inline-flex flex-wrap rounded-xl border border-border bg-muted/50 p-1">
-            {(['all', 'movie', 'series', 'music'] as const).map((t) => {
-              const active = typeFilter === t;
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTypeFilter(t)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums transition-colors',
-                    active
-                      ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  <span>{t === 'all' ? 'Todos' : TYPE_PLURAL_LABELS[t]}</span>
-                  <span className="text-[11px] text-muted-foreground">{typeCounts[t]}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+          <p className="text-xs text-muted-foreground">
+            {exploreQuery.trim().length >= 2
+              ? `Resultados ao vivo para "${exploreQuery.trim()}" em ${TYPE_PLURAL_LABELS[exploreType].toLowerCase()}.`
+              : `Em alta agora em ${TYPE_PLURAL_LABELS[exploreType].toLowerCase()} — carregado automaticamente sem armazenar no banco.`}
+          </p>
 
-        <div className="flex flex-wrap gap-1.5">
-          {(['all', 'in_progress', 'planned', 'completed'] as const).map((st) => (
-            <Button
-              key={st}
-              size="sm"
-              variant={statusFilter === st ? 'secondary' : 'outline'}
-              onClick={() => setStatusFilter(st)}
-            >
-              {st === 'all' ? 'Todos os status' : STATUS_LABELS[st]}
-            </Button>
-          ))}
-        </div>
-      </div>
+          {liveError ? <Alert tone="error">{liveError}</Alert> : null}
 
-      <section className="grid gap-4 md:grid-cols-2">
-        {filteredItems.length === 0 ? (
-          mediaItems.length === 0 ? (
+          {liveLoading ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              {[1, 2, 3, 4, 5, 6].map((slot) => (
+                <Card key={slot} className="animate-pulse p-5">
+                  <div className="flex items-start gap-4">
+                    <div
+                      className={cn(
+                        'shrink-0 rounded-lg bg-muted',
+                        exploreType === 'music' ? 'h-20 w-20' : 'h-[108px] w-[72px]',
+                      )}
+                    />
+                    <div className="flex-1 space-y-2.5">
+                      <div className="h-4 w-3/4 rounded bg-muted" />
+                      <div className="h-3 w-1/2 rounded bg-muted" />
+                      <div className="h-3 w-1/3 rounded bg-muted" />
+                      <div className="h-8 w-full rounded bg-muted" />
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          ) : liveItems.length === 0 ? (
             <EmptyState
               icon={Clapperboard}
-              title="Seu catálogo de mídias está vazio"
-              description="Cadastre um filme, série ou álbum para registrar seu progresso e notas."
-              className="md:col-span-2"
-              action={
-                !showForm ? (
-                  <Button size="sm" onClick={() => setShowForm(true)}>
-                    <Plus className="h-4 w-4" />
-                    Adicionar primeira mídia
-                  </Button>
-                ) : undefined
-              }
-            />
-          ) : (
-            <EmptyState
-              icon={Clapperboard}
-              title="Nenhuma mídia combina com os filtros"
-              description="Ajuste a busca, o tipo ou o filtro de status aplicado."
-              className="md:col-span-2"
+              title="Nada para mostrar agora"
+              description="Tente outro termo de busca ou atualize o feed ao vivo."
               action={
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    setSearch('');
-                    setTypeFilter('all');
-                    setStatusFilter('all');
+                    setExploreQuery('');
+                    setReloadNonce((n) => n + 1);
                   }}
                 >
-                  Limpar filtros
+                  Recarregar catálogo
                 </Button>
               }
             />
-          )
-        ) : (
-          filteredItems.map((item) => {
-            const totalEp = item.details.totalEpisodes ?? 0;
-            const currEp = item.details.currentEpisode ?? 0;
-            const seriesPct = totalEp > 0 ? Math.min(100, Math.round((currEp / totalEp) * 100)) : 0;
-            const tone = getStatusTone(item.status);
+          ) : (
+            <section className="grid gap-4 md:grid-cols-2">
+              {liveItems.map((item) => {
+                const saved = savedLookup.get(`${item.type}|${item.title.trim().toLowerCase()}`);
+                const isPlaying = playingId === item.id;
+                const tone = saved ? getStatusTone(saved.status) : null;
 
-            return (
-              <Card key={item.id} interactive className="flex flex-col justify-between">
-                <CardHeader className="pb-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-start gap-3">
-                      <MediaTypeBadgeIcon type={item.type} />
-                      <div className="min-w-0 space-y-1">
-                        <CardTitle className="line-clamp-2">{item.title}</CardTitle>
-                        <CardDescription className="truncate">
-                          {item.details.creator ?? TYPE_LABELS[item.type]}
-                        </CardDescription>
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          <Badge variant="outline" className="text-[11px]">
-                            {TYPE_LABELS[item.type]}
+                return (
+                  <Card key={item.id} interactive className="flex flex-col justify-between">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-start gap-3.5">
+                          <MediaCover
+                            type={item.type}
+                            title={item.title}
+                            creator={item.creator}
+                            coverUrl={item.coverUrl}
+                            size="md"
+                          />
+                          <div className="min-w-0 space-y-1">
+                            <CardTitle className="line-clamp-2">{item.title}</CardTitle>
+                            {item.creator ? (
+                              <CardDescription className="truncate">{item.creator}</CardDescription>
+                            ) : null}
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] tabular-nums text-muted-foreground">
+                              {item.kind === 'album' ? (
+                                <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                                  Álbum
+                                </Badge>
+                              ) : item.kind === 'song' ? (
+                                <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                                  Faixa
+                                </Badge>
+                              ) : null}
+                              {item.releaseYear ? <span>{item.releaseYear}</span> : null}
+                              {item.runtimeMinutes ? <span>{item.runtimeMinutes} min</span> : null}
+                              {item.totalTracks ? <span>{item.totalTracks} faixas</span> : null}
+                              {item.externalRating ? (
+                                <span className="inline-flex items-center gap-0.5 font-semibold text-warning">
+                                  <Star className="h-3 w-3 fill-warning text-warning" />
+                                  {item.externalRating.toFixed(1)}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+
+                        {saved && tone ? (
+                          <Badge variant={BADGE_VARIANT_BY_TONE[tone]} className="shrink-0">
+                            {STATUS_LABELS[saved.status]}
                           </Badge>
-                          {item.details.releaseYear ? (
-                            <span className="text-[11px] tabular-nums text-muted-foreground">
-                              {item.details.releaseYear}
-                            </span>
+                        ) : null}
+                      </div>
+                    </CardHeader>
+
+                    <CardContent className="space-y-3">
+                      {item.genres.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {item.genres.map((genre) => (
+                            <Badge
+                              key={genre}
+                              variant="outline"
+                              className="text-[11px] font-normal"
+                            >
+                              {genre}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {item.album && item.kind === 'song' ? (
+                        <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                          <Disc3 className="h-3.5 w-3.5 shrink-0 text-success" />
+                          <span className="truncate">Álbum: {item.album}</span>
+                        </p>
+                      ) : null}
+
+                      {item.description ? (
+                        <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+                          {item.description}
+                        </p>
+                      ) : null}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {item.previewUrl ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isPlaying ? 'default' : 'outline'}
+                              onClick={() => togglePreview(item)}
+                            >
+                              {isPlaying ? (
+                                <>
+                                  <Pause className="h-3.5 w-3.5" />
+                                  Pausar prévia
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="h-3.5 w-3.5" />
+                                  Ouvir 30s
+                                </>
+                              )}
+                            </Button>
                           ) : null}
                         </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {!saved ? (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => void saveOrUpdateFromLive(item, 'planned')}
+                              >
+                                <Bookmark className="h-3.5 w-3.5" />
+                                {item.type === 'music' ? 'Quero ouvir' : 'Quero ver'}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="soft"
+                                onClick={() => void saveOrUpdateFromLive(item, 'completed')}
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Concluído
+                              </Button>
+                            </>
+                          ) : (
+                            <>
+                              {saved.status !== 'completed' ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="soft"
+                                  onClick={() =>
+                                    void updateMediaItem(saved.id, { status: 'completed' })
+                                  }
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  Concluir
+                                </Button>
+                              ) : null}
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
+                                aria-label={`Remover ${item.title} da minha lista`}
+                                onClick={() => void deleteMediaItem(saved.id)}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </section>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Filtrar na minha lista"
+                  value={savedSearch}
+                  onChange={(e) => setSavedSearch(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
 
-                    <Badge variant={BADGE_VARIANT_BY_TONE[tone]} className="shrink-0">
-                      {STATUS_LABELS[item.status]}
-                    </Badge>
-                  </div>
-                </CardHeader>
+              <div className="inline-flex flex-wrap rounded-xl border border-border bg-muted/50 p-1">
+                {(['all', 'movie', 'music', 'series'] as const).map((t) => {
+                  const active = savedTypeFilter === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setSavedTypeFilter(t)}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums transition-colors',
+                        active
+                          ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      <span>{t === 'all' ? 'Todos' : TYPE_PLURAL_LABELS[t]}</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {savedTypeCounts[t]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-                <CardContent className="space-y-4">
-                  {item.type === 'series' && totalEp > 0 ? (
-                    <div className="space-y-1.5">
-                      <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
-                        <span>
-                          Episódio {currEp} de {totalEp}
-                        </span>
-                        <span className="font-semibold text-foreground">{seriesPct}%</span>
+            <div className="flex flex-wrap gap-1.5">
+              {(['all', 'in_progress', 'planned', 'completed'] as const).map((st) => (
+                <Button
+                  key={st}
+                  size="sm"
+                  variant={savedStatusFilter === st ? 'secondary' : 'outline'}
+                  onClick={() => setSavedStatusFilter(st)}
+                >
+                  {st === 'all' ? 'Todos os status' : STATUS_LABELS[st]}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          <section className="grid gap-4 md:grid-cols-2">
+            {filteredSavedItems.length === 0 ? (
+              mediaItems.length === 0 ? (
+                <EmptyState
+                  icon={Compass}
+                  title="Sua lista pessoal está vazia"
+                  description="Explore o catálogo ao vivo e marque com 1 clique apenas os filmes, músicas e séries que desejar guardar."
+                  className="md:col-span-2"
+                  action={
+                    <Button size="sm" onClick={() => setViewMode('explore')}>
+                      <Compass className="h-4 w-4" />
+                      Explorar catálogo ao vivo
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={Clapperboard}
+                  title="Nenhum item combina com os filtros"
+                  description="Ajuste a busca, o tipo ou o status aplicado."
+                  className="md:col-span-2"
+                  action={
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setSavedSearch('');
+                        setSavedTypeFilter('all');
+                        setSavedStatusFilter('all');
+                      }}
+                    >
+                      Limpar filtros
+                    </Button>
+                  }
+                />
+              )
+            ) : (
+              filteredSavedItems.map((item) => {
+                const totalEp = item.details.totalEpisodes ?? 0;
+                const currEp = item.details.currentEpisode ?? 0;
+                const seriesPct =
+                  totalEp > 0 ? Math.min(100, Math.round((currEp / totalEp) * 100)) : 0;
+                const tone = getStatusTone(item.status);
+
+                return (
+                  <Card key={item.id} interactive className="flex flex-col justify-between">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-start gap-3.5">
+                          <MediaCover
+                            type={item.type}
+                            title={item.title}
+                            creator={item.details.creator}
+                            coverUrl={item.coverUrl}
+                            size="md"
+                          />
+                          <div className="min-w-0 space-y-1">
+                            <CardTitle className="line-clamp-2">{item.title}</CardTitle>
+                            <CardDescription className="truncate">
+                              {item.details.creator ?? TYPE_LABELS[item.type]}
+                            </CardDescription>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <Badge variant="outline" className="text-[11px]">
+                                {TYPE_LABELS[item.type]}
+                              </Badge>
+                              {item.details.releaseYear ? (
+                                <span className="text-[11px] tabular-nums text-muted-foreground">
+                                  {item.details.releaseYear}
+                                </span>
+                              ) : null}
+                              {item.type === 'movie' && item.details.runtimeMinutes ? (
+                                <span className="text-[11px] tabular-nums text-muted-foreground">
+                                  {item.details.runtimeMinutes} min
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+
+                        <Badge variant={BADGE_VARIANT_BY_TONE[tone]} className="shrink-0">
+                          {STATUS_LABELS[item.status]}
+                        </Badge>
                       </div>
-                      <Progress
-                        value={seriesPct}
-                        size="sm"
-                        tone={item.status === 'completed' ? 'success' : 'info'}
-                      />
-                    </div>
-                  ) : null}
+                    </CardHeader>
 
-                  {item.type === 'movie' && item.details.runtimeMinutes ? (
-                    <p className="text-xs tabular-nums text-muted-foreground">
-                      Duração: {item.details.runtimeMinutes} minutos
-                    </p>
-                  ) : null}
-
-                  {item.type === 'music' && (item.details.album || item.details.totalTracks) ? (
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      {item.details.album ? <span>Álbum: {item.details.album}</span> : null}
-                      {item.details.totalTracks ? (
-                        <span className="tabular-nums">{item.details.totalTracks} faixas</span>
+                    <CardContent className="space-y-4">
+                      {item.type === 'series' && totalEp > 0 ? (
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
+                            <span>
+                              Episódio {currEp} de {totalEp}
+                            </span>
+                            <span className="font-semibold text-foreground">{seriesPct}%</span>
+                          </div>
+                          <Progress
+                            value={seriesPct}
+                            size="sm"
+                            tone={item.status === 'completed' ? 'success' : 'info'}
+                          />
+                        </div>
                       ) : null}
-                    </div>
-                  ) : null}
 
-                  {item.notes ? (
-                    <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                      {item.notes}
-                    </p>
-                  ) : null}
+                      {item.type === 'music' && (item.details.album || item.details.totalTracks) ? (
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          <Disc3 className="h-3.5 w-3.5 shrink-0 text-success" />
+                          {item.details.album ? <span>Álbum: {item.details.album}</span> : null}
+                          {item.details.totalTracks ? (
+                            <span className="tabular-nums">{item.details.totalTracks} faixas</span>
+                          ) : null}
+                        </div>
+                      ) : null}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-                    <div className="flex items-center gap-0.5">
-                      {[1, 2, 3, 4, 5].map((star) => {
-                        const active = (item.rating ?? 0) >= star;
-                        return (
-                          <button
-                            key={star}
-                            type="button"
-                            aria-label={`Avaliar com ${star} estrelas`}
-                            onClick={() => void updateMediaItem(item.id, { rating: star })}
-                            className="rounded p-1 transition-transform hover:scale-110"
+                      {item.tags.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {item.tags.map((tag) => (
+                            <Badge key={tag} variant="outline" className="text-[11px] font-normal">
+                              {tag}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {item.notes ? (
+                        <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                          {item.notes}
+                        </p>
+                      ) : null}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+                        <div className="flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((star) => {
+                            const active = (item.rating ?? 0) >= star;
+                            return (
+                              <button
+                                key={star}
+                                type="button"
+                                aria-label={`Avaliar com ${star} estrelas`}
+                                onClick={() => void updateMediaItem(item.id, { rating: star })}
+                                className="rounded p-1 transition-transform hover:scale-110"
+                              >
+                                <Star
+                                  className={cn(
+                                    'h-4 w-4',
+                                    active
+                                      ? 'fill-warning text-warning'
+                                      : 'text-muted-foreground/50 hover:text-muted-foreground',
+                                  )}
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {item.type === 'series' && item.status !== 'completed' ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                const nextEp =
+                                  totalEp > 0 ? Math.min(totalEp, currEp + 1) : currEp + 1;
+                                void updateMediaItem(item.id, {
+                                  currentEpisode: nextEp,
+                                  status:
+                                    totalEp > 0 && nextEp >= totalEp ? 'completed' : 'in_progress',
+                                });
+                              }}
+                            >
+                              +1 episódio
+                            </Button>
+                          ) : null}
+
+                          {item.status !== 'completed' ? (
+                            <Button
+                              size="sm"
+                              variant="soft"
+                              onClick={() =>
+                                void updateMediaItem(item.id, {
+                                  status: 'completed',
+                                  ...(totalEp > 0 ? { currentEpisode: totalEp } : {}),
+                                })
+                              }
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Concluir
+                            </Button>
+                          ) : null}
+
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
+                            aria-label={`Excluir ${item.title}`}
+                            onClick={() => void deleteMediaItem(item.id)}
                           >
-                            <Star
-                              className={cn(
-                                'h-4 w-4',
-                                active
-                                  ? 'fill-warning text-warning'
-                                  : 'text-muted-foreground/50 hover:text-muted-foreground',
-                              )}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {item.type === 'series' && item.status !== 'completed' ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            const nextEp = totalEp > 0 ? Math.min(totalEp, currEp + 1) : currEp + 1;
-                            void updateMediaItem(item.id, {
-                              currentEpisode: nextEp,
-                              status:
-                                totalEp > 0 && nextEp >= totalEp ? 'completed' : 'in_progress',
-                            });
-                          }}
-                        >
-                          +1 episódio
-                        </Button>
-                      ) : null}
-
-                      {item.status !== 'completed' ? (
-                        <Button
-                          size="sm"
-                          variant="soft"
-                          onClick={() =>
-                            void updateMediaItem(item.id, {
-                              status: 'completed',
-                              ...(totalEp > 0 ? { currentEpisode: totalEp } : {}),
-                            })
-                          }
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Concluir
-                        </Button>
-                      ) : null}
-
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
-                        aria-label={`Excluir ${item.title}`}
-                        onClick={() => void deleteMediaItem(item.id)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })
-        )}
-      </section>
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }
