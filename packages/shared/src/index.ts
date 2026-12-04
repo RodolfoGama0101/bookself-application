@@ -28,6 +28,32 @@ export {
   normalizeGoogleBooksCoverUrl,
   parseGoogleBooksResponse,
 } from './google-books.ts';
+export {
+  type MediaSearchSource,
+  type MediaSearchSuggestion,
+  type MediaSuggestionKind,
+  mediaSearchSourceSchema,
+  mediaSearchSuggestionSchema,
+  mediaSuggestionKindSchema,
+  mergeMediaSuggestions,
+  normalizeCinemetaPosterUrl,
+  normalizeExternalCoverUrl,
+  normalizeITunesArtworkUrl,
+  parseCinemetaCatalogResponse,
+  parseCinemetaMetaResponse,
+  parseDeezerAlbumsResponse,
+  parseDeezerChartResponse,
+  parseDeezerTracksResponse,
+  parseIMDbSuggestionResponse,
+  parseITunesMovieResponse,
+  parseITunesMusicResponse,
+  parseRuntimeMinutes,
+  parseTMDBMoviesResponse,
+  parseTMDBSeriesResponse,
+  parseTVMazeSeriesResponse,
+  parseTVMazeShowsListResponse,
+  TMDB_GENRE_NAMES_PT,
+} from './media-search.ts';
 export type { BookFormat, MediaStatus, MediaType } from './media.ts';
 export {
   type BookProgress,

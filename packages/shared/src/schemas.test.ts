@@ -5,6 +5,7 @@ import {
   createBookSchema,
   createMediaItemSchema,
   toggleBibleChaptersSchema,
+  updateMediaItemSchema,
 } from './schemas.ts';
 
 describe('shared zod schemas', () => {
@@ -89,11 +90,29 @@ describe('shared zod schemas', () => {
     const music = createMediaItemSchema.safeParse({
       title: 'Messiah',
       type: 'music',
+      coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg',
       creator: 'Georg Friedrich Händel',
       album: 'Oratorio HWV 56',
       totalTracks: 53,
       releaseYear: 1741,
     });
     assert.equal(music.success, true);
+
+    const invalidCover = createMediaItemSchema.safeParse({
+      title: 'Invalid Cover',
+      type: 'movie',
+      coverUrl: 'not-a-url',
+    });
+    assert.equal(invalidCover.success, false);
+
+    const validUpdateCover = updateMediaItemSchema.safeParse({
+      coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/poster/600x600bb.jpg',
+    });
+    assert.equal(validUpdateCover.success, true);
+
+    const invalidUpdateCover = updateMediaItemSchema.safeParse({
+      coverUrl: 'not-a-url',
+    });
+    assert.equal(invalidUpdateCover.success, false);
   });
 });

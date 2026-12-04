@@ -111,6 +111,7 @@ export const createMediaItemSchema = z
   .object({
     title: z.string().trim().min(1, 'Título é obrigatório').max(200),
     type: catalogMediaTypeSchema,
+    coverUrl: z.string().url().nullable().optional(),
     status: mediaStatusSchema.optional().default('planned'),
     creator: z.string().trim().max(200).nullable().optional(),
     releaseYear: z.number().int().min(1000).max(2100).nullable().optional(),
@@ -143,6 +144,7 @@ export const createMediaItemSchema = z
 export const updateMediaItemSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
+    coverUrl: z.string().url().nullable().optional(),
     status: mediaStatusSchema.optional(),
     rating: z.number().int().min(1).max(5).nullable().optional(),
     creator: z.string().trim().max(200).nullable().optional(),
