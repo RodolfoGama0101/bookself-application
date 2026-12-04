@@ -81,7 +81,9 @@ export default function LoginPage() {
     event.preventDefault();
     setDevUid(devInput);
     setFeedback(
-      `Identidade de desenvolvimento atualizada para dev:${devInput.trim() || 'demo-user'}`,
+      devInput.trim()
+        ? `Identidade de desenvolvimento atualizada para dev:${devInput.trim()}`
+        : 'Modo demonstração ativado.',
     );
   }
 
@@ -92,7 +94,11 @@ export default function LoginPage() {
         description="Gerencie o tema da interface, autenticação Firebase ou o UID local enviado à API Go."
         badge={
           <Badge variant={authMode === 'firebase' ? 'success' : 'secondary'}>
-            {authMode === 'firebase' ? 'Firebase JWT' : 'Dev local'}
+            {authMode === 'firebase'
+              ? 'Firebase JWT'
+              : authMode === 'dev'
+                ? 'Dev local'
+                : 'Demonstração'}
           </Badge>
         }
       />
@@ -136,44 +142,47 @@ export default function LoginPage() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between gap-3">
-                <CardTitle>Modo dev local</CardTitle>
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-info-subtle text-info-foreground">
-                  <Terminal className="h-4 w-4" />
-                </span>
-              </div>
-              <CardDescription>
-                Sem sessão Firebase ativa, a aplicação envia{' '}
-                <code className="whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">
-                  Bearer dev:&lt;uid&gt;
-                </code>{' '}
-                para a API Go local.
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent className="space-y-4">
-              <form onSubmit={handleSaveDevUid} className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="dev-uid">UID de desenvolvimento</Label>
-                  <Input
-                    id="dev-uid"
-                    value={devInput}
-                    onChange={(e) => setDevInput(e.target.value)}
-                    placeholder="demo-user"
-                  />
+          {!firebaseConfigured ? (
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between gap-3">
+                  <CardTitle>Modo dev local</CardTitle>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-info-subtle text-info-foreground">
+                    <Terminal className="h-4 w-4" />
+                  </span>
                 </div>
-                <Button type="submit" variant="secondary" className="w-full">
-                  Aplicar UID local
-                </Button>
-              </form>
+                <CardDescription>
+                  Com um UID preenchido, a aplicação envia{' '}
+                  <code className="whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">
+                    Bearer dev:&lt;uid&gt;
+                  </code>{' '}
+                  para a API Go local. Deixe o campo em branco para usar a demonstração.
+                </CardDescription>
+              </CardHeader>
 
-              <div className="rounded-xl border border-border/70 bg-surface-subtle/60 p-3.5 text-xs text-muted-foreground">
-                Identidade ativa: <span className="font-semibold text-foreground">{devUid}</span>
-              </div>
-            </CardContent>
-          </Card>
+              <CardContent className="space-y-4">
+                <form onSubmit={handleSaveDevUid} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="dev-uid">UID de desenvolvimento</Label>
+                    <Input
+                      id="dev-uid"
+                      value={devInput}
+                      onChange={(e) => setDevInput(e.target.value)}
+                      placeholder="demo-user"
+                    />
+                  </div>
+                  <Button type="submit" variant="secondary" className="w-full">
+                    Aplicar UID local
+                  </Button>
+                </form>
+
+                <div className="rounded-xl border border-border/70 bg-surface-subtle/60 p-3.5 text-xs text-muted-foreground">
+                  Identidade ativa:{' '}
+                  <span className="font-semibold text-foreground">{devUid || 'Demonstração'}</span>
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
         </div>
 
         <Card className="lg:col-span-7">

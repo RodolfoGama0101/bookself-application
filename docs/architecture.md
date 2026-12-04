@@ -38,6 +38,13 @@ flowchart LR
   - Emulator UI: `localhost:4000`
 - **Web & Mobile**: consomem a API Go local usando o cliente tipado de `packages/api-client`.
 
+### Sessão e cache da biblioteca Web
+
+- A Web aguarda o Firebase resolver a sessão para carregar a biblioteca. O cache de planos, atividade, livros e mídias usa chaves por UID. O modo demonstração guarda seus dados em uma chave própria e funciona no navegador.
+- Ao trocar de conta ou sair, a Web reinicia a biblioteca e cancela as requisições de sincronização e de edição da sessão anterior. Ao voltar à mesma conta, o cache daquele UID permite consultar os dados quando a API estiver indisponível.
+- O cache anterior, `bookself.web.v1`, não registra o dono dos dados. A Web deixa essa cópia intacta e começa o cache da conta com os dados recuperados da API. Edições que ficaram somente na cópia anterior não são importadas automaticamente.
+- Sem Firebase configurado, a Web abre em modo demonstração. Para testar a API Go local com `AUTH_MODE=dev`, informe um UID em **Conta e preferências**. O cache da identidade de desenvolvimento tem sua própria chave.
+
 ### Produção (Google Cloud)
 
 - **API Go**: deploy contínuo no **Cloud Run** (`min-instances=0`, `max-instances` limitado para proteção de cota, região `us-central1` ou `southamerica-east1` conforme cota Always Free — _priorizar `us-central1`/`us-east1`/`us-west1` que integram o Tier 1 do Cloud Run Always Free_).

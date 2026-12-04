@@ -14,7 +14,7 @@ import { getFirebaseAuth, isEmulatorMode, isFirebaseAuthConfigured } from '@/lib
 
 const DEV_UID_STORAGE_KEY = 'bookself.dev.uid';
 
-export type AuthMode = 'firebase' | 'dev';
+export type AuthMode = 'firebase' | 'dev' | 'demo';
 
 interface AuthContextValue {
   user: User | null;
@@ -24,7 +24,7 @@ interface AuthContextValue {
   emulatorMode: boolean;
   devUid: string;
   setDevUid: (uid: string) => void;
-  getToken: () => Promise<string>;
+  getToken: () => Promise<string | null>;
   signInEmail: (email: string, password: string) => Promise<void>;
   signUpEmail: (email: string, password: string) => Promise<void>;
   signInGoogle: () => Promise<void>;
@@ -36,7 +36,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [devUid, setDevUidState] = useState('demo-user');
+  const [devUid, setDevUidState] = useState('');
   const [firebaseConfigured, setFirebaseConfigured] = useState(false);
   const [emulatorMode, setEmulatorMode] = useState(false);
 
@@ -68,7 +68,7 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
   }, []);
 
   const setDevUid = useCallback((uid: string) => {
-    const cleaned = uid.trim() || 'demo-user';
+    const cleaned = uid.trim();
     setDevUidState(cleaned);
     try {
       window.localStorage.setItem(DEV_UID_STORAGE_KEY, cleaned);
@@ -77,12 +77,23 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
     }
   }, []);
 
-  const getToken = useCallback(async (): Promise<string> => {
+  const authMode: AuthMode = user ? 'firebase' : !firebaseConfigured && devUid ? 'dev' : 'demo';
+
+  const getToken = useCallback(async (): Promise<string | null> => {
     if (user) {
-      return user.getIdToken();
+      const auth = getFirebaseAuth();
+      const assertCurrentUser = () => {
+        if (auth?.currentUser !== user) {
+          throw new DOMException('A sessão mudou.', 'AbortError');
+        }
+      };
+      assertCurrentUser();
+      const token = await user.getIdToken();
+      assertCurrentUser();
+      return token;
     }
-    return `dev:${devUid}`;
-  }, [devUid, user]);
+    return authMode === 'dev' ? `dev:${devUid}` : null;
+  }, [authMode, devUid, user]);
 
   const signInEmail = useCallback(async (email: string, password: string) => {
     const auth = getFirebaseAuth();
@@ -120,7 +131,7 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
     () => ({
       user,
       loading,
-      authMode: user ? 'firebase' : 'dev',
+      authMode,
       firebaseConfigured,
       emulatorMode,
       devUid,
@@ -132,6 +143,7 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
       logout,
     }),
     [
+      authMode,
       devUid,
       emulatorMode,
       firebaseConfigured,

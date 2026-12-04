@@ -13,9 +13,18 @@ import {
   type MediaStatus,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createWebApiClient } from '@/lib/api';
-import { useAuth } from '@/lib/auth-provider';
+import { type AuthMode, useAuth } from '@/lib/auth-provider';
 import { searchGoogleBooks } from '@/lib/google-books';
 import { discoverExternalMedia, searchExternalMedia } from '@/lib/media-search';
 
@@ -31,13 +40,19 @@ interface PersistedState {
   mediaItems: MediaItem[];
 }
 
-const STORAGE_KEY = 'bookself.web.v1';
+const EMPTY_LIBRARY: PersistedState = {
+  plans: [],
+  activePlanId: '',
+  activityDays: {},
+  books: [],
+  mediaItems: [],
+};
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function createInitialState(): PersistedState {
+function createDemoLibrary(): PersistedState {
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
 
@@ -195,107 +210,175 @@ function recountPlan(completedChapters: Record<string, number[]>): number {
 }
 
 export function BookselfProvider({ children }: Readonly<{ children: React.ReactNode }>) {
-  const { getToken, user, devUid } = useAuth();
-  const [state, setState] = useState<PersistedState>(() => createInitialState());
-  const [hydrated, setHydrated] = useState(false);
-  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const { loading, authMode, user, devUid, getToken } = useAuth();
+  if (loading) {
+    return <LibraryLoading>Identificando a sessão…</LibraryLoading>;
+  }
 
-  const authIdentity = user?.uid ?? `dev:${devUid}`;
+  const identity = authMode === 'firebase' ? user?.uid : authMode === 'dev' ? devUid : '';
+  const storageKey = `bookself.web.v2:${authMode}:${identity ?? ''}`;
+
+  return (
+    <SessionLibrary
+      key={storageKey}
+      storageKey={storageKey}
+      authMode={authMode}
+      getToken={getToken}
+    >
+      {children}
+    </SessionLibrary>
+  );
+}
+
+function LibraryLoading({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <p role="status" className="text-sm text-muted-foreground">
+        {children}
+      </p>
+    </main>
+  );
+}
+
+function SessionLibrary({
+  children,
+  storageKey,
+  authMode,
+  getToken,
+}: Readonly<{
+  children: React.ReactNode;
+  storageKey: string;
+  authMode: AuthMode;
+  getToken: () => Promise<string | null>;
+}>) {
+  const [state, setState] = useState<PersistedState>(EMPTY_LIBRARY);
+  const [hydrated, setHydrated] = useState(false);
+  const [apiOnline, setApiOnline] = useState<boolean | null>(authMode === 'demo' ? false : null);
+  const session = useRef<AbortController | null>(null);
+
   const client = useMemo(() => createWebApiClient(getToken), [getToken]);
 
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    session.current = controller;
+    return () => controller.abort();
+  }, []);
+
+  const requestForSession = useCallback(
+    async <T,>(request: (signal: AbortSignal) => Promise<T>) => {
+      const signal = session.current?.signal;
+      if (!signal || signal.aborted) return;
+      try {
+        const result = await request(signal);
+        return signal.aborted ? undefined : result;
+      } catch (error) {
+        if (!signal.aborted && !(error instanceof DOMException && error.name === 'AbortError')) {
+          throw error;
+        }
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
+    const initial = authMode === 'demo' ? createDemoLibrary() : EMPTY_LIBRARY;
+    let nextState = initial;
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw = window.localStorage.getItem(storageKey);
       if (raw) {
-        const parsed = JSON.parse(raw) as Partial<PersistedState>;
-        if (Array.isArray(parsed.plans) && Array.isArray(parsed.books)) {
-          setState((prev) => ({
-            plans: (parsed.plans ?? prev.plans).map((plan) => ({
+        const parsed = JSON.parse(raw) as Partial<PersistedState> | null;
+        if (parsed && Array.isArray(parsed.plans) && Array.isArray(parsed.books)) {
+          nextState = {
+            plans: parsed.plans.map((plan) => ({
               ...plan,
               translation: plan.translation ?? 'ARC',
             })),
-            activePlanId: parsed.activePlanId ?? parsed.plans?.[0]?.id ?? '',
+            activePlanId: parsed.activePlanId ?? parsed.plans[0]?.id ?? '',
             activityDays: parsed.activityDays ?? {},
-            books: parsed.books ?? prev.books,
-            mediaItems: Array.isArray(parsed.mediaItems) ? parsed.mediaItems : prev.mediaItems,
-          }));
+            books: parsed.books,
+            mediaItems: Array.isArray(parsed.mediaItems) ? parsed.mediaItems : initial.mediaItems,
+          };
         }
       }
     } catch {
       // Ignora estado local corrompido
-    } finally {
-      setHydrated(true);
     }
-  }, []);
+    setState(nextState);
+    setHydrated(true);
+  }, [authMode, storageKey]);
 
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(storageKey, JSON.stringify(state));
     } catch {
       // Ignora erro de quota do localStorage
     }
-  }, [hydrated, state]);
+  }, [hydrated, state, storageKey]);
 
   useEffect(() => {
-    let active = true;
+    const signal = session.current?.signal;
+    if (authMode === 'demo' || !hydrated || !signal) return;
+    const requestSignal = signal;
 
     async function syncFromApi() {
       try {
-        const { data: health } = await client.GET('/health');
-        if (!active) return;
+        const { data: health } = await client.GET('/health', { signal: requestSignal });
+        if (requestSignal.aborted) return;
 
         const isOnline = health?.status === 'ok';
         setApiOnline(isOnline);
         if (!isOnline) return;
 
         const [plansRes, booksRes, mediaRes] = await Promise.all([
-          client.GET('/v1/bible/plans'),
-          client.GET('/v1/books', { params: { query: { limit: 50 } } }),
-          client.GET('/v1/media', { params: { query: { limit: 50 } } }),
+          client.GET('/v1/bible/plans', { signal: requestSignal }),
+          client.GET('/v1/books', { params: { query: { limit: 50 } }, signal: requestSignal }),
+          client.GET('/v1/media', { params: { query: { limit: 50 } }, signal: requestSignal }),
         ]);
 
-        if (!active) return;
+        if (requestSignal.aborted) return;
 
-        let loadedPlans = plansRes.data?.items ?? [];
-        if (loadedPlans.length === 0) {
+        let loadedPlans = plansRes.data?.items;
+        if (loadedPlans?.length === 0) {
           const created = await client.POST('/v1/bible/plans', {
             body: { name: 'Leitura Anual', planType: 'sequential' },
+            signal: requestSignal,
           });
+          if (requestSignal.aborted) return;
           if (created.data) {
             loadedPlans = [created.data];
           }
         }
 
-        const firstPlanId = loadedPlans[0]?.id ?? '';
-        let loadedActivity: Record<string, number> = {};
+        const firstPlanId = loadedPlans?.[0]?.id ?? '';
+        let loadedActivity: Record<string, number> | undefined;
         if (firstPlanId) {
           const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
             params: { path: { planId: firstPlanId } },
+            signal: requestSignal,
           });
-          loadedActivity = actRes.data?.days ?? {};
+          loadedActivity = actRes.data?.days;
         }
 
-        if (!active) return;
+        if (requestSignal.aborted) return;
 
         setState((prev) => ({
-          plans: loadedPlans.length > 0 ? loadedPlans : prev.plans,
-          activePlanId: firstPlanId || prev.activePlanId,
-          activityDays: loadedActivity,
+          plans: loadedPlans ?? prev.plans,
+          activePlanId: loadedPlans ? firstPlanId : prev.activePlanId,
+          activityDays:
+            loadedActivity ??
+            (!loadedPlans || firstPlanId === prev.activePlanId ? prev.activityDays : {}),
           books: booksRes.data?.items ?? prev.books,
           mediaItems: mediaRes.data?.items ?? prev.mediaItems,
         }));
       } catch {
-        if (!active) return;
+        if (requestSignal.aborted) return;
         setApiOnline(false);
       }
     }
 
     void syncFromApi();
-    return () => {
-      active = false;
-    };
-  }, [authIdentity, client]);
+  }, [authMode, client, hydrated]);
 
   const activePlan = useMemo(
     () => state.plans.find((plan) => plan.id === state.activePlanId) ?? state.plans[0] ?? null,
@@ -309,7 +392,11 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   const createPlan = useCallback(
     async (input: CreateBiblePlanInput) => {
       if (apiOnline) {
-        const { data } = await client.POST('/v1/bible/plans', { body: input });
+        const result = await requestForSession((signal) =>
+          client.POST('/v1/bible/plans', { body: input, signal }),
+        );
+        if (!result) return;
+        const { data } = result;
         if (data) {
           setState((prev) => ({
             ...prev,
@@ -339,15 +426,16 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         activePlanId: newPlan.id,
       }));
     },
-    [apiOnline, client],
+    [apiOnline, client, requestForSession],
   );
 
   const deletePlan = useCallback(
     async (planId: string) => {
       if (apiOnline) {
-        await client.DELETE('/v1/bible/plans/{planId}', {
-          params: { path: { planId } },
-        });
+        const result = await requestForSession((signal) =>
+          client.DELETE('/v1/bible/plans/{planId}', { params: { path: { planId } }, signal }),
+        );
+        if (!result) return;
       }
       setState((prev) => {
         const remaining = prev.plans.filter((p) => p.id !== planId);
@@ -360,7 +448,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         };
       });
     },
-    [apiOnline, client],
+    [apiOnline, client, requestForSession],
   );
 
   const toggleChapters = useCallback(
@@ -369,14 +457,23 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       if (!targetPlan || chapters.length === 0) return;
 
       if (apiOnline) {
-        const { data } = await client.PUT('/v1/bible/plans/{planId}/chapters', {
-          params: { path: { planId: targetPlan.id } },
-          body: { bookCode, chapters, completed },
-        });
-        if (data) {
-          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+        const result = await requestForSession((signal) =>
+          client.PUT('/v1/bible/plans/{planId}/chapters', {
             params: { path: { planId: targetPlan.id } },
-          });
+            body: { bookCode, chapters, completed },
+            signal,
+          }),
+        );
+        if (!result) return;
+        const { data } = result;
+        if (data) {
+          const actRes = await requestForSession((signal) =>
+            client.GET('/v1/bible/plans/{planId}/activity', {
+              params: { path: { planId: targetPlan.id } },
+              signal,
+            }),
+          );
+          if (!actRes) return;
           setState((prev) => ({
             ...prev,
             plans: prev.plans.map((p) => (p.id === data.id ? data : p)),
@@ -442,7 +539,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         };
       });
     },
-    [activePlan, apiOnline, client],
+    [activePlan, apiOnline, client, requestForSession],
   );
 
   const toggleWholeBook = useCallback(
@@ -458,7 +555,11 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   const addBook = useCallback(
     async (input: CreateBookInput) => {
       if (apiOnline) {
-        const { data } = await client.POST('/v1/books', { body: input });
+        const result = await requestForSession((signal) =>
+          client.POST('/v1/books', { body: input, signal }),
+        );
+        if (!result) return;
+        const { data } = result;
         if (data) {
           setState((prev) => ({ ...prev, books: [data, ...prev.books] }));
           return;
@@ -492,7 +593,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
 
       setState((prev) => ({ ...prev, books: [newBook, ...prev.books] }));
     },
-    [apiOnline, client],
+    [apiOnline, client, requestForSession],
   );
 
   const updateBook = useCallback(
@@ -514,10 +615,11 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       },
     ) => {
       if (apiOnline) {
-        const { data } = await client.PATCH('/v1/books/{bookId}', {
-          params: { path: { bookId } },
-          body: patch,
-        });
+        const result = await requestForSession((signal) =>
+          client.PATCH('/v1/books/{bookId}', { params: { path: { bookId } }, body: patch, signal }),
+        );
+        if (!result) return;
+        const { data } = result;
         if (data) {
           setState((prev) => ({
             ...prev,
@@ -566,7 +668,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         }),
       }));
     },
-    [apiOnline, client],
+    [apiOnline, client, requestForSession],
   );
 
   const searchExternalBooks = useCallback(
@@ -583,16 +685,17 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   const deleteBook = useCallback(
     async (bookId: string) => {
       if (apiOnline) {
-        await client.DELETE('/v1/books/{bookId}', {
-          params: { path: { bookId } },
-        });
+        const result = await requestForSession((signal) =>
+          client.DELETE('/v1/books/{bookId}', { params: { path: { bookId } }, signal }),
+        );
+        if (!result) return;
       }
       setState((prev) => ({
         ...prev,
         books: prev.books.filter((book) => book.id !== bookId),
       }));
     },
-    [apiOnline, client],
+    [apiOnline, client, requestForSession],
   );
 
   const discoverExternalMediaItems = useCallback(
@@ -620,7 +723,11 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   const addMediaItem = useCallback(
     async (input: CreateMediaItemInput) => {
       if (apiOnline) {
-        const { data } = await client.POST('/v1/media', { body: input });
+        const result = await requestForSession((signal) =>
+          client.POST('/v1/media', { body: input, signal }),
+        );
+        if (!result) return;
+        const { data } = result;
         if (data) {
           setState((prev) => ({ ...prev, mediaItems: [data, ...prev.mediaItems] }));
           return;
@@ -652,7 +759,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       };
       setState((prev) => ({ ...prev, mediaItems: [created, ...prev.mediaItems] }));
     },
-    [apiOnline, client],
+    [apiOnline, client, requestForSession],
   );
 
   const updateMediaItem = useCallback(
@@ -675,10 +782,11 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       },
     ) => {
       if (apiOnline) {
-        const { data } = await client.PATCH('/v1/media/{itemId}', {
-          params: { path: { itemId } },
-          body: patch,
-        });
+        const result = await requestForSession((signal) =>
+          client.PATCH('/v1/media/{itemId}', { params: { path: { itemId } }, body: patch, signal }),
+        );
+        if (!result) return;
+        const { data } = result;
         if (data) {
           setState((prev) => ({
             ...prev,
@@ -730,22 +838,23 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         }),
       }));
     },
-    [apiOnline, client],
+    [apiOnline, client, requestForSession],
   );
 
   const deleteMediaItem = useCallback(
     async (itemId: string) => {
       if (apiOnline) {
-        await client.DELETE('/v1/media/{itemId}', {
-          params: { path: { itemId } },
-        });
+        const result = await requestForSession((signal) =>
+          client.DELETE('/v1/media/{itemId}', { params: { path: { itemId } }, signal }),
+        );
+        if (!result) return;
       }
       setState((prev) => ({
         ...prev,
         mediaItems: prev.mediaItems.filter((item) => item.id !== itemId),
       }));
     },
-    [apiOnline, client],
+    [apiOnline, client, requestForSession],
   );
 
   const value = useMemo<BookselfContextValue>(
@@ -794,6 +903,10 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       updateMediaItem,
     ],
   );
+
+  if (!hydrated) {
+    return <LibraryLoading>Carregando a biblioteca…</LibraryLoading>;
+  }
 
   return <BookselfContext.Provider value={value}>{children}</BookselfContext.Provider>;
 }

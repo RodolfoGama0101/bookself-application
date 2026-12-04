@@ -87,7 +87,11 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             >
               <UserCheck className="h-3.5 w-3.5 text-primary" />
               <span className="hidden max-w-[130px] truncate sm:inline">
-                {authMode === 'firebase' ? (user?.email ?? user?.uid) : `dev:${devUid}`}
+                {authMode === 'firebase'
+                  ? (user?.email ?? user?.uid)
+                  : authMode === 'dev'
+                    ? `dev:${devUid}`
+                    : 'Demonstração'}
               </span>
             </Link>
           </div>
