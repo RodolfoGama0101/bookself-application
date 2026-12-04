@@ -133,7 +133,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	bibleHandler := bible.NewHandler(bibleRepo)
 	booksHandler := books.NewHandlerWithSearcher(booksRepo, books.NewGoogleBooksClient(cfg.GoogleBooksAPIKey))
 	collectionsHandler := collections.NewHandler(collectionsRepo)
-	catalogHandler := catalog.NewHandler(catalogRepo)
+	catalogHandler := catalog.NewHandlerWithSearcher(catalogRepo, catalog.NewExternalMediaClientWithTMDB(cfg.TMDBAPIKey))
 	usersHandler := users.NewHandler(booksRepo, bibleRepo)
 
 	publicMux := http.NewServeMux()
@@ -159,6 +159,8 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.HandleFunc("DELETE /v1/collections/{collectionId}", collectionsHandler.Delete)
 	protectedMux.HandleFunc("GET /v1/media", catalogHandler.List)
 	protectedMux.HandleFunc("POST /v1/media", catalogHandler.Create)
+	protectedMux.HandleFunc("GET /v1/media/discover", catalogHandler.Discover)
+	protectedMux.HandleFunc("GET /v1/media/search", catalogHandler.Search)
 	protectedMux.HandleFunc("PATCH /v1/media/{itemId}", catalogHandler.Update)
 	protectedMux.HandleFunc("DELETE /v1/media/{itemId}", catalogHandler.Delete)
 

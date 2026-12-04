@@ -43,7 +43,7 @@ func TestMediaHandlers(t *testing.T) {
 		{
 			name:       "creates movie item",
 			token:      "dev:user-1",
-			body:       `{"title":"O Príncipe do Egito","type":"movie","creator":"Brenda Chapman","releaseYear":1998,"runtimeMinutes":99,"status":"completed"}`,
+			body:       `{"title":"O Príncipe do Egito","type":"movie","coverUrl":"https://is1-ssl.mzstatic.com/image/thumb/poster/600x600bb.jpg","creator":"Brenda Chapman","releaseYear":1998,"runtimeMinutes":99,"status":"completed"}`,
 			wantStatus: http.StatusCreated,
 		},
 		{
@@ -99,6 +99,9 @@ func TestMediaHandlers(t *testing.T) {
 	if len(listed.Items) != 1 || listed.Items[0].Type != MediaTypeMovie {
 		t.Fatalf("expected 1 movie, got %+v", listed.Items)
 	}
+	if listed.Items[0].CoverURL == nil || *listed.Items[0].CoverURL != "https://is1-ssl.mzstatic.com/image/thumb/poster/600x600bb.jpg" {
+		t.Fatalf("expected movie coverUrl to be persisted, got %v", listed.Items[0].CoverURL)
+	}
 
 	// Cross-user update blocked with 404
 	otherPatch := httptest.NewRequest(http.MethodPatch, "/v1/media/"+lastSeries.ID, bytes.NewBufferString(`{"currentEpisode":12}`))
@@ -109,13 +112,20 @@ func TestMediaHandlers(t *testing.T) {
 		t.Fatalf("cross-user update status = %d, want %d", otherRec.Code, http.StatusNotFound)
 	}
 
-	// Owner updates episode and deletes
-	patchReq := httptest.NewRequest(http.MethodPatch, "/v1/media/"+lastSeries.ID, bytes.NewBufferString(`{"currentEpisode":12,"rating":5}`))
+	// Owner updates episode, coverUrl and deletes
+	patchReq := httptest.NewRequest(http.MethodPatch, "/v1/media/"+lastSeries.ID, bytes.NewBufferString(`{"currentEpisode":12,"rating":5,"coverUrl":"https://static.tvmaze.com/uploads/images/original/1.jpg"}`))
 	patchReq.Header.Set("Authorization", "Bearer dev:user-1")
 	patchRec := httptest.NewRecorder()
 	authRouter.ServeHTTP(patchRec, patchReq)
 	if patchRec.Code != http.StatusOK {
 		t.Fatalf("update status = %d, want %d", patchRec.Code, http.StatusOK)
+	}
+	var updatedSeries MediaItem
+	if err := json.NewDecoder(patchRec.Body).Decode(&updatedSeries); err != nil {
+		t.Fatalf("decode updated series: %v", err)
+	}
+	if updatedSeries.CoverURL == nil || *updatedSeries.CoverURL != "https://static.tvmaze.com/uploads/images/original/1.jpg" {
+		t.Fatalf("expected updated coverUrl, got %v", updatedSeries.CoverURL)
 	}
 
 	delReq := httptest.NewRequest(http.MethodDelete, "/v1/media/"+lastSeries.ID, nil)

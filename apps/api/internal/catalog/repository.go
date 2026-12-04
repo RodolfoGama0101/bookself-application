@@ -33,6 +33,7 @@ type ListResult struct {
 type CreateMediaInput struct {
 	Title          string
 	Type           MediaType
+	CoverURL       *string
 	Status         MediaStatus
 	Creator        *string
 	ReleaseYear    *int
@@ -47,6 +48,7 @@ type CreateMediaInput struct {
 
 type UpdateMediaInput struct {
 	Title          *string
+	CoverURL       **string
 	Status         *MediaStatus
 	Rating         **int
 	Creator        **string
@@ -223,7 +225,7 @@ func (r *MemoryRepository) Create(_ context.Context, uid string, input CreateMed
 		ID:            id,
 		Type:          input.Type,
 		Title:         input.Title,
-		CoverURL:      nil,
+		CoverURL:      input.CoverURL,
 		Status:        input.Status,
 		Rating:        nil,
 		Tags:          tags,
@@ -261,6 +263,9 @@ func (r *MemoryRepository) Update(_ context.Context, uid, itemID string, input U
 
 	if input.Title != nil {
 		item.Title = *input.Title
+	}
+	if input.CoverURL != nil {
+		item.CoverURL = *input.CoverURL
 	}
 	if input.Status != nil {
 		item.Status = *input.Status

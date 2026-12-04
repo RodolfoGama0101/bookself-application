@@ -11,11 +11,19 @@ import (
 )
 
 type Handler struct {
-	repo Repository
+	repo     Repository
+	searcher MediaSearcher
 }
 
 func NewHandler(repo Repository) *Handler {
-	return &Handler{repo: repo}
+	return NewHandlerWithSearcher(repo, NewExternalMediaClient())
+}
+
+func NewHandlerWithSearcher(repo Repository, searcher MediaSearcher) *Handler {
+	if searcher == nil {
+		searcher = NewExternalMediaClient()
+	}
+	return &Handler{repo: repo, searcher: searcher}
 }
 
 type listMediaResponse struct {
@@ -23,9 +31,14 @@ type listMediaResponse struct {
 	NextCursor *string     `json:"nextCursor"`
 }
 
+type searchMediaResponse struct {
+	Items []MediaSearchSuggestion `json:"items"`
+}
+
 type createMediaRequest struct {
 	Title          string      `json:"title"`
 	Type           MediaType   `json:"type"`
+	CoverURL       *string     `json:"coverUrl"`
 	Status         MediaStatus `json:"status"`
 	Creator        *string     `json:"creator"`
 	ReleaseYear    *int        `json:"releaseYear"`
@@ -40,6 +53,7 @@ type createMediaRequest struct {
 
 type updateMediaRequest struct {
 	Title          *string      `json:"title"`
+	CoverURL       *string      `json:"coverUrl"`
 	Status         *MediaStatus `json:"status"`
 	Rating         *int         `json:"rating"`
 	Creator        *string      `json:"creator"`
@@ -149,6 +163,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	item, err := h.repo.Create(r.Context(), uid, CreateMediaInput{
 		Title:          req.Title,
 		Type:           req.Type,
+		CoverURL:       req.CoverURL,
 		Status:         status,
 		Creator:        req.Creator,
 		ReleaseYear:    req.ReleaseYear,
@@ -199,6 +214,9 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		input.Title = &trimmed
+	}
+	if req.CoverURL != nil {
+		input.CoverURL = &req.CoverURL
 	}
 	if req.Status != nil {
 		if !IsValidStatus(*req.Status) {
@@ -289,4 +307,78 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
+	if _, ok := httpapi.UserIDFromContext(r.Context()); !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	mediaType := MediaType(strings.TrimSpace(r.URL.Query().Get("type")))
+	if !IsValidCatalogMediaType(mediaType) {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "type must be movie, series or music")
+		return
+	}
+
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len([]rune(query)) < 2 || len([]rune(query)) > 200 {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "q must be between 2 and 200 characters")
+		return
+	}
+
+	limit := 8
+	if limitParam := strings.TrimSpace(r.URL.Query().Get("limit")); limitParam != "" {
+		parsed, err := strconv.Atoi(limitParam)
+		if err != nil || parsed < 1 || parsed > 20 {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "limit must be between 1 and 20")
+			return
+		}
+		limit = parsed
+	}
+
+	items, err := h.searcher.Search(r.Context(), mediaType, query, limit)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusBadGateway, "upstream_error", "failed to search external media catalog")
+		return
+	}
+	if items == nil {
+		items = []MediaSearchSuggestion{}
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, searchMediaResponse{Items: items})
+}
+
+func (h *Handler) Discover(w http.ResponseWriter, r *http.Request) {
+	if _, ok := httpapi.UserIDFromContext(r.Context()); !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	mediaType := MediaType(strings.TrimSpace(r.URL.Query().Get("type")))
+	if !IsValidCatalogMediaType(mediaType) {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "type must be movie, series or music")
+		return
+	}
+
+	limit := 12
+	if limitParam := strings.TrimSpace(r.URL.Query().Get("limit")); limitParam != "" {
+		parsed, err := strconv.Atoi(limitParam)
+		if err != nil || parsed < 1 || parsed > 20 {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "limit must be between 1 and 20")
+			return
+		}
+		limit = parsed
+	}
+
+	items, err := h.searcher.Discover(r.Context(), mediaType, limit)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusBadGateway, "upstream_error", "failed to discover external media catalog")
+		return
+	}
+	if items == nil {
+		items = []MediaSearchSuggestion{}
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, searchMediaResponse{Items: items})
 }

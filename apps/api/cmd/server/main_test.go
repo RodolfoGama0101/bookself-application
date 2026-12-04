@@ -86,6 +86,20 @@ func TestHealthAndAuthRouting(t *testing.T) {
 			authHeader: "Bearer dev:user-123",
 			wantStatus: http.StatusBadRequest,
 		},
+		{
+			name:       "routes GET /v1/media/discover before {itemId} and validates params",
+			method:     http.MethodGet,
+			target:     "/v1/media/discover",
+			authHeader: "Bearer dev:user-123",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "routes GET /v1/media/search before {itemId} and validates params",
+			method:     http.MethodGet,
+			target:     "/v1/media/search",
+			authHeader: "Bearer dev:user-123",
+			wantStatus: http.StatusBadRequest,
+		},
 	}
 
 	for _, tc := range tests {

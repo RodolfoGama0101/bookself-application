@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bookself API
-  version: 0.4.0
+  version: 0.6.0
   description: >
     Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
     Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
@@ -554,6 +554,88 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /v1/media/discover:
+    get:
+      operationId: discoverMedia
+      summary: Carrega filmes, músicas e séries em alta sob demanda via APIs externas (TMDB, Deezer, iTunes, TVMaze)
+      tags:
+        - catalog
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: type
+          in: query
+          required: true
+          description: Tipo de mídia para descoberta ao vivo (movie, music ou series)
+          schema:
+            $ref: '#/components/schemas/CatalogMediaType'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 12
+      responses:
+        '200':
+          description: Lista ao vivo de mídias em alta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaSearchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+
+  /v1/media/search:
+    get:
+      operationId: searchMedia
+      summary: Busca filmes, músicas e séries em catálogos externos (iTunes e TVMaze)
+      tags:
+        - catalog
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: type
+          in: query
+          required: true
+          description: Tipo de mídia para busca (movie, music ou series)
+          schema:
+            $ref: '#/components/schemas/CatalogMediaType'
+        - name: q
+          in: query
+          required: true
+          description: Termo de busca (título, diretor, artista ou álbum)
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 200
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 8
+      responses:
+        '200':
+          description: Sugestões normalizadas de mídia externa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaSearchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+
   /v1/media/{itemId}:
     patch:
       operationId: updateMediaItem
@@ -636,7 +718,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     BadGateway:
-      description: Falha ao consultar catálogo externo (Google Books)
+      description: Falha ao consultar catálogo externo
       content:
         application/json:
           schema:
@@ -963,6 +1045,14 @@ components:
           type:
             - string
             - 'null'
+        previewUrl:
+          type:
+            - string
+            - 'null'
+        externalRating:
+          type:
+            - number
+            - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
         rating:
@@ -1081,6 +1171,14 @@ components:
           type:
             - string
             - 'null'
+        previewUrl:
+          type:
+            - string
+            - 'null'
+        externalRating:
+          type:
+            - number
+            - 'null'
         language:
           type:
             - string
@@ -1116,6 +1214,14 @@ components:
         coverUrl:
           type:
             - string
+            - 'null'
+        previewUrl:
+          type:
+            - string
+            - 'null'
+        externalRating:
+          type:
+            - number
             - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
@@ -1157,6 +1263,14 @@ components:
         coverUrl:
           type:
             - string
+            - 'null'
+        previewUrl:
+          type:
+            - string
+            - 'null'
+        externalRating:
+          type:
+            - number
             - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
@@ -1310,6 +1424,14 @@ components:
           type:
             - string
             - 'null'
+        previewUrl:
+          type:
+            - string
+            - 'null'
+        externalRating:
+          type:
+            - number
+            - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
         rating:
@@ -1353,6 +1475,111 @@ components:
             - string
             - 'null'
 
+    MediaSearchSource:
+      type: string
+      enum:
+        - tmdb
+        - cinemeta
+        - imdb
+        - deezer
+        - itunes
+        - tvmaze
+
+    MediaSuggestionKind:
+      type: string
+      enum:
+        - movie
+        - album
+        - song
+        - series
+
+    MediaSearchSuggestion:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - kind
+        - source
+        - title
+        - creator
+        - releaseYear
+        - runtimeMinutes
+        - album
+        - totalTracks
+        - totalEpisodes
+        - genres
+        - description
+        - coverUrl
+        - previewUrl
+        - externalRating
+      properties:
+        id:
+          type: string
+        type:
+          $ref: '#/components/schemas/CatalogMediaType'
+        kind:
+          $ref: '#/components/schemas/MediaSuggestionKind'
+        source:
+          $ref: '#/components/schemas/MediaSearchSource'
+        title:
+          type: string
+        creator:
+          type:
+            - string
+            - 'null'
+        releaseYear:
+          type:
+            - integer
+            - 'null'
+        runtimeMinutes:
+          type:
+            - integer
+            - 'null'
+        album:
+          type:
+            - string
+            - 'null'
+        totalTracks:
+          type:
+            - integer
+            - 'null'
+        totalEpisodes:
+          type:
+            - integer
+            - 'null'
+        genres:
+          type: array
+          items:
+            type: string
+        description:
+          type:
+            - string
+            - 'null'
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        previewUrl:
+          type:
+            - string
+            - 'null'
+        externalRating:
+          type:
+            - number
+            - 'null'
+
+    MediaSearchResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaSearchSuggestion'
+
     CreateMediaItemRequest:
       type: object
       additionalProperties: false
@@ -1366,6 +1593,18 @@ components:
           maxLength: 200
         type:
           $ref: '#/components/schemas/CatalogMediaType'
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        previewUrl:
+          type:
+            - string
+            - 'null'
+        externalRating:
+          type:
+            - number
+            - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
         creator:
@@ -1411,6 +1650,18 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        previewUrl:
+          type:
+            - string
+            - 'null'
+        externalRating:
+          type:
+            - number
+            - 'null'
         status:
           $ref: '#/components/schemas/MediaStatus'
         rating:

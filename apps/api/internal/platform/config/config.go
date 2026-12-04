@@ -13,6 +13,7 @@ type Config struct {
 	StorageBackend     string
 	DataFile           string
 	GoogleBooksAPIKey  string
+	TMDBAPIKey         string
 	CORSAllowedOrigins []string
 }
 
@@ -48,6 +49,7 @@ func Load() Config {
 	}
 
 	googleBooksAPIKey := strings.TrimSpace(os.Getenv("GOOGLE_BOOKS_API_KEY"))
+	tmdbAPIKey := strings.TrimSpace(os.Getenv("TMDB_API_KEY"))
 
 	rawOrigins := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
 	if rawOrigins == "" {
@@ -71,6 +73,7 @@ func Load() Config {
 		StorageBackend:     storageBackend,
 		DataFile:           dataFile,
 		GoogleBooksAPIKey:  googleBooksAPIKey,
+		TMDBAPIKey:         tmdbAPIKey,
 		CORSAllowedOrigins: origins,
 	}
 }

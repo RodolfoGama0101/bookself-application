@@ -178,7 +178,7 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		Type:          string(input.Type),
 		Title:         input.Title,
 		TitleLower:    strings.ToLower(input.Title),
-		CoverURL:      nil,
+		CoverURL:      input.CoverURL,
 		Status:        string(input.Status),
 		Rating:        nil,
 		Tags:          tags,
@@ -225,6 +225,9 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 	if input.Title != nil {
 		d.Title = *input.Title
 		d.TitleLower = strings.ToLower(*input.Title)
+	}
+	if input.CoverURL != nil {
+		d.CoverURL = *input.CoverURL
 	}
 	if input.Status != nil {
 		d.Status = string(*input.Status)
