@@ -1,13 +1,17 @@
 import {
   BIBLE_TRANSLATION,
   type BibleBook,
+  buildClearBibleBookCopy,
   calculateBibleProgress,
+  computeUnreadChapters,
+  extractApiErrorMessage,
   searchBibleBooks,
+  shouldConfirmClearBibleBook,
   type Testament,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
-import { FlatList, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { Alert, FlatList, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import {
   Badge,
   Button,
@@ -28,11 +32,117 @@ export default function BibleTabScreen() {
   const [filter, setFilter] = useState<Filter>('ALL');
   const [search, setSearch] = useState('');
   const [selectedBook, setSelectedBook] = useState<BibleBook | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [undoBar, setUndoBar] = useState<{
+    bookCode: string;
+    chapters: number[];
+    completed: boolean;
+    message: string;
+  } | null>(null);
+  const batchLockRef = useRef(false);
 
   const completedMap = useMemo(() => activePlan?.completedChapters ?? {}, [activePlan]);
   const summary = useMemo(() => calculateBibleProgress(completedMap), [completedMap]);
 
   const books = useMemo(() => searchBibleBooks(search, filter), [filter, search]);
+
+  async function runMarkWholeBook(book: BibleBook) {
+    if (batchLockRef.current) return;
+    const currentRead = completedMap[book.code] ?? [];
+    const unread = computeUnreadChapters(book.chapters, currentRead);
+    if (unread.length === 0) return;
+
+    batchLockRef.current = true;
+    setBatchBusy(true);
+    try {
+      await toggleWholeBook(book.code, true);
+      setUndoBar({
+        bookCode: book.code,
+        chapters: unread,
+        completed: false,
+        message: `${unread.length} ${unread.length === 1 ? 'capítulo marcado' : 'capítulos marcados'} em ${book.namePt}.`,
+      });
+    } catch (err) {
+      Alert.alert('Erro', extractApiErrorMessage(err, `Não foi possível marcar ${book.namePt}.`));
+    } finally {
+      batchLockRef.current = false;
+      setBatchBusy(false);
+    }
+  }
+
+  async function executeClearBook(book: BibleBook, chaptersToClear: number[]) {
+    if (batchLockRef.current || chaptersToClear.length === 0) return;
+
+    batchLockRef.current = true;
+    setBatchBusy(true);
+    try {
+      await toggleChapters(book.code, chaptersToClear, false);
+      setUndoBar({
+        bookCode: book.code,
+        chapters: chaptersToClear,
+        completed: true,
+        message: `${chaptersToClear.length} ${chaptersToClear.length === 1 ? 'capítulo desmarcado' : 'capítulos desmarcados'} em ${book.namePt}.`,
+      });
+    } catch (err) {
+      Alert.alert(
+        'Erro',
+        extractApiErrorMessage(err, `Não foi possível limpar os capítulos de ${book.namePt}.`),
+      );
+    } finally {
+      batchLockRef.current = false;
+      setBatchBusy(false);
+    }
+  }
+
+  function handleClearBook(book: BibleBook) {
+    if (batchLockRef.current) return;
+    const chaptersToClear = [...(completedMap[book.code] ?? [])];
+    if (chaptersToClear.length === 0) return;
+
+    if (shouldConfirmClearBibleBook(chaptersToClear.length)) {
+      const copy = buildClearBibleBookCopy({
+        bookName: book.namePt,
+        readCount: chaptersToClear.length,
+        totalChapters: book.chapters,
+        planName: activePlan?.name ?? null,
+      });
+      Alert.alert(copy.title, `${copy.description}\n\n${copy.details.join('\n')}`, [
+        { text: copy.cancelLabel, style: 'cancel' },
+        {
+          text: copy.confirmLabel,
+          style: 'destructive',
+          onPress: () => void executeClearBook(book, chaptersToClear),
+        },
+      ]);
+      return;
+    }
+
+    void executeClearBook(book, chaptersToClear);
+  }
+
+  async function handleUndoBatch() {
+    if (!undoBar || batchLockRef.current) return;
+    batchLockRef.current = true;
+    setBatchBusy(true);
+    try {
+      await toggleChapters(undoBar.bookCode, undoBar.chapters, undoBar.completed);
+      setUndoBar(null);
+    } catch (err) {
+      Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível desfazer a alteração.'));
+    } finally {
+      batchLockRef.current = false;
+      setBatchBusy(false);
+    }
+  }
+
+  async function handleSingleChapterToggle(bookCode: string, chapter: number, completed: boolean) {
+    if (batchLockRef.current) return;
+    try {
+      await toggleChapters(bookCode, [chapter], completed);
+    } catch (err) {
+      Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível atualizar o capítulo.'));
+    }
+  }
 
   function renderBook({ item }: { item: BibleBook }) {
     const readCount = (completedMap[item.code] ?? []).length;
@@ -266,15 +376,46 @@ export default function BibleTabScreen() {
                 <Button
                   label="Marcar livro inteiro"
                   icon="checkmark-done-outline"
-                  onPress={() => void toggleWholeBook(selectedBook.code, true)}
+                  disabled={batchBusy || selectedReadCount === selectedBook.chapters}
+                  onPress={() => void runMarkWholeBook(selectedBook)}
                 />
                 <Button
                   label="Limpar"
                   variant="outline"
                   icon="refresh-outline"
-                  onPress={() => void toggleWholeBook(selectedBook.code, false)}
+                  disabled={batchBusy || selectedReadCount === 0}
+                  onPress={() => handleClearBook(selectedBook)}
                 />
               </View>
+
+              {undoBar && undoBar.bookCode === selectedBook.code ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    marginBottom: 12,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    backgroundColor: colors.surfaceSubtle,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                  }}
+                >
+                  <Text style={{ flex: 1, fontSize: 12, color: colors.foreground }}>
+                    {undoBar.message}
+                  </Text>
+                  <Button
+                    label="Desfazer"
+                    variant="secondary"
+                    icon="arrow-undo-outline"
+                    disabled={batchBusy}
+                    onPress={() => void handleUndoBatch()}
+                  />
+                </View>
+              ) : null}
 
               <ScrollView showsVerticalScrollIndicator={false}>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 12 }}>
@@ -284,7 +425,10 @@ export default function BibleTabScreen() {
                       return (
                         <Pressable
                           key={chapter}
-                          onPress={() => void toggleChapters(selectedBook.code, [chapter], !isRead)}
+                          disabled={batchBusy}
+                          onPress={() =>
+                            void handleSingleChapterToggle(selectedBook.code, chapter, !isRead)
+                          }
                           style={({ pressed }) => ({
                             height: 40,
                             width: '14.6%',

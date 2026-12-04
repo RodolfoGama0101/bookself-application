@@ -4,6 +4,7 @@ import {
   type CatalogMediaType,
   type CreateBookInput,
   type CreateMediaItemInput,
+  extractApiErrorMessage,
   type GoogleBookSuggestion,
   type MediaSearchSuggestion,
   TOTAL_BIBLE_CHAPTERS,
@@ -212,21 +213,25 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       if (!activePlan || chapters.length === 0) return;
 
       if (apiOnline) {
-        const { data } = await client.PUT('/v1/bible/plans/{planId}/chapters', {
+        const res = await client.PUT('/v1/bible/plans/{planId}/chapters', {
           params: { path: { planId: activePlan.id } },
           body: { bookCode, chapters, completed },
         });
-        if (data) {
-          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
-            params: { path: { planId: activePlan.id } },
-          });
-          setState((prev) => ({
-            ...prev,
-            plans: prev.plans.map((p) => (p.id === data.id ? data : p)),
-            activityDays: actRes.data?.days ?? prev.activityDays,
-          }));
-          return;
+        if (res.error || !res.response.ok || !res.data) {
+          throw new Error(
+            extractApiErrorMessage(res.error, 'Não foi possível atualizar os capítulos na API.'),
+          );
         }
+        const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+          params: { path: { planId: activePlan.id } },
+        });
+        const updatedPlan = res.data;
+        setState((prev) => ({
+          ...prev,
+          plans: prev.plans.map((p) => (p.id === updatedPlan.id ? updatedPlan : p)),
+          activityDays: actRes.data?.days ?? prev.activityDays,
+        }));
+        return;
       }
 
       const today = todayIso();
@@ -388,9 +393,14 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   const deleteBook = useCallback(
     async (bookId: string) => {
       if (apiOnline) {
-        await client.DELETE('/v1/books/{bookId}', {
+        const res = await client.DELETE('/v1/books/{bookId}', {
           params: { path: { bookId } },
         });
+        if (res.error || !res.response.ok) {
+          throw new Error(
+            extractApiErrorMessage(res.error, 'Não foi possível excluir o livro na API.'),
+          );
+        }
       }
       setState((prev) => ({
         ...prev,
@@ -544,9 +554,14 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   const deleteMediaItem = useCallback(
     async (itemId: string) => {
       if (apiOnline) {
-        await client.DELETE('/v1/media/{itemId}', {
+        const res = await client.DELETE('/v1/media/{itemId}', {
           params: { path: { itemId } },
         });
+        if (res.error || !res.response.ok) {
+          throw new Error(
+            extractApiErrorMessage(res.error, 'Não foi possível remover a mídia na API.'),
+          );
+        }
       }
       setState((prev) => ({
         ...prev,

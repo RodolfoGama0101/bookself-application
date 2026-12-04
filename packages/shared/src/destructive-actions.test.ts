@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  BIBLE_CLEAR_CONFIRM_THRESHOLD,
+  buildClearBibleBookCopy,
+  buildDeleteBiblePlanCopy,
+  buildDeleteBookCopy,
+  buildDeleteMediaCopy,
+  computeUnreadChapters,
+  extractApiErrorMessage,
+  shouldConfirmClearBibleBook,
+} from './destructive-actions.ts';
+
+describe('shouldConfirmClearBibleBook', () => {
+  const cases = [
+    { count: -1, expected: false },
+    { count: 0, expected: false },
+    { count: 1, expected: false },
+    { count: BIBLE_CLEAR_CONFIRM_THRESHOLD, expected: true },
+    { count: 50, expected: true },
+  ];
+
+  for (const testCase of cases) {
+    it(`returns ${String(testCase.expected)} for ${testCase.count} read chapters`, () => {
+      assert.equal(shouldConfirmClearBibleBook(testCase.count), testCase.expected);
+    });
+  }
+});
+
+describe('computeUnreadChapters', () => {
+  it('returns sorted missing chapters within 1..totalChapters', () => {
+    assert.deepEqual(computeUnreadChapters(5, [5, 2, 99, 0]), [1, 3, 4]);
+    assert.deepEqual(computeUnreadChapters(3, [1, 2, 3]), []);
+    assert.deepEqual(computeUnreadChapters(0, [1]), []);
+  });
+});
+
+describe('extractApiErrorMessage', () => {
+  const cases: Array<{ name: string; input: unknown; expected: string }> = [
+    {
+      name: 'OpenAPI envelope error.error.message',
+      input: { error: { code: 'internal_error', message: 'Falha no Firestore' } },
+      expected: 'Falha no Firestore',
+    },
+    {
+      name: 'direct object message',
+      input: { message: 'Tempo esgotado' },
+      expected: 'Tempo esgotado',
+    },
+    {
+      name: 'Error instance',
+      input: new Error('Conexão recusada'),
+      expected: 'Conexão recusada',
+    },
+    {
+      name: 'non-empty string',
+      input: '  Erro ao remover  ',
+      expected: 'Erro ao remover',
+    },
+    {
+      name: 'blank or unknown falls back',
+      input: { error: { message: '   ' } },
+      expected: 'Fallback',
+    },
+    {
+      name: 'null falls back',
+      input: null,
+      expected: 'Fallback',
+    },
+  ];
+
+  for (const testCase of cases) {
+    it(testCase.name, () => {
+      assert.equal(extractApiErrorMessage(testCase.input, 'Fallback'), testCase.expected);
+    });
+  }
+});
+
+describe('destructive impact copy builders', () => {
+  it('builds bible plan copy with singular/plural progress and active plan warning', () => {
+    const emptyPlan = buildDeleteBiblePlanCopy({
+      name: 'Novo Ciclo',
+      completedCount: 0,
+      completedBooks: 0,
+      isActive: false,
+    });
+    assert.equal(emptyPlan.tone, 'destructive');
+    assert.equal(emptyPlan.title, 'Excluir plano "Novo Ciclo"?');
+    assert.equal(emptyPlan.confirmLabel, 'Excluir plano');
+    assert.match(emptyPlan.details[0] ?? '', /Nenhum capítulo/);
+
+    const activePlan = buildDeleteBiblePlanCopy({
+      name: 'Leitura Anual',
+      completedCount: 120,
+      completedBooks: 4,
+      isActive: true,
+    });
+    assert.match(
+      activePlan.details[0] ?? '',
+      /120 capítulos lidos de 1189 \(4 livros concluídos\)/,
+    );
+    assert.match(activePlan.details[1] ?? '', /selecionado no momento/);
+  });
+
+  it('builds clear bible book copy with undo guidance', () => {
+    const copy = buildClearBibleBookCopy({
+      bookName: 'Salmos',
+      readCount: 12,
+      totalChapters: 150,
+      planName: 'Anual',
+    });
+    assert.equal(copy.tone, 'warning');
+    assert.equal(copy.confirmLabel, 'Limpar capítulos');
+    assert.match(copy.description, /12 capítulos marcados/);
+    assert.ok(copy.details.some((d) => d.includes('Plano afetado: Anual')));
+    assert.ok(copy.details.some((d) => d.includes('desfazer')));
+  });
+
+  it('builds delete book copy including progress, rating and notes impact', () => {
+    const withMeta = buildDeleteBookCopy({
+      title: 'O Peregrino',
+      author: 'John Bunyan',
+      currentPage: 100,
+      totalPages: 200,
+      rating: 5,
+      hasNotes: true,
+    });
+    assert.equal(withMeta.tone, 'destructive');
+    assert.equal(withMeta.title, 'Excluir "O Peregrino"?');
+    assert.ok(withMeta.details.some((d) => d.includes('Página 100 de 200 (50%)')));
+    assert.ok(withMeta.details.some((d) => d.includes('5 estrelas')));
+    assert.ok(withMeta.details.some((d) => d.includes('anotações')));
+
+    const minimal = buildDeleteBookCopy({
+      title: 'Confissões',
+      author: 'Agostinho',
+      currentPage: 0,
+      totalPages: 300,
+      rating: null,
+      hasNotes: false,
+    });
+    assert.equal(minimal.details.length, 2);
+  });
+
+  it('builds delete media copy for series, movies and music', () => {
+    const series = buildDeleteMediaCopy({
+      title: 'The Chosen',
+      type: 'series',
+      statusLabel: 'Em andamento',
+      currentEpisode: 8,
+      totalEpisodes: 24,
+      rating: 5,
+      hasNotes: true,
+    });
+    assert.equal(series.tone, 'destructive');
+    assert.ok(series.details.some((d) => d.includes('Série')));
+    assert.ok(series.details.some((d) => d.includes('Episódio 8 de 24')));
+    assert.ok(series.details.some((d) => d.includes('5 estrelas')));
+    assert.ok(series.details.some((d) => d.includes('anotações')));
+
+    const music = buildDeleteMediaCopy({
+      title: 'Hinos',
+      type: 'music',
+      statusLabel: 'Planejado',
+      rating: null,
+      hasNotes: false,
+    });
+    assert.equal(music.details.length, 1);
+    assert.match(music.details[0] ?? '', /Música · Status: Planejado/);
+  });
+});

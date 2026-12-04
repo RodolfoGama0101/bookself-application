@@ -2,6 +2,7 @@
 
 import {
   type BookFormat,
+  buildDeleteBookCopy,
   calculateBookProgress,
   createBookSchema,
   getStatusTone,
@@ -25,10 +26,12 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
+import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -115,6 +118,33 @@ export default function BooksPage() {
   const [coverLookupLoading, setCoverLookupLoading] = useState(false);
   const [coverLookupResults, setCoverLookupResults] = useState<GoogleBookSuggestion[]>([]);
   const [coverLookupError, setCoverLookupError] = useState<string | null>(null);
+  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+
+  const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
+  const deleteDialog = useConfirmDialog<BookItem>();
+
+  const deleteCopy = useMemo(() => {
+    const book = deleteDialog.target;
+    if (!book) return null;
+    return buildDeleteBookCopy({
+      title: book.title,
+      author: book.details.author,
+      currentPage: book.details.currentPage,
+      totalPages: book.details.totalPages,
+      rating: book.rating ?? null,
+      hasNotes: book.notes.trim().length > 0,
+    });
+  }, [deleteDialog.target]);
+
+  async function handleConfirmDeleteBook() {
+    await deleteDialog.confirm(async (book) => {
+      await deleteBook(book.id);
+      if (editingBook?.id === book.id) {
+        setEditingBook(null);
+      }
+      setFeedbackMessage(`Livro "${book.title}" excluído permanentemente.`);
+    }, 'Não foi possível excluir o livro da estante.');
+  }
 
   const statusCounts = useMemo(() => {
     const counts: Record<'all' | MediaStatus, number> = {
@@ -318,7 +348,7 @@ export default function BooksPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-6 focus:outline-none">
       <PageHeader
         title="Estante de livros"
         description="Busque títulos no Google Books com capas oficiais e acompanhe seu progresso por páginas."
@@ -341,6 +371,14 @@ export default function BooksPage() {
           </Button>
         }
       />
+
+      {feedbackMessage ? (
+        <ActionFeedbackBanner
+          tone="success"
+          message={feedbackMessage}
+          onDismiss={() => setFeedbackMessage(null)}
+        />
+      ) : null}
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
@@ -1159,7 +1197,8 @@ export default function BooksPage() {
                         variant="ghost"
                         className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
                         aria-label={`Excluir ${book.title}`}
-                        onClick={() => void deleteBook(book.id)}
+                        disabled={deleteDialog.pending && deleteDialog.target?.id === book.id}
+                        onClick={(event) => deleteDialog.open(book, event.currentTarget)}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -1171,6 +1210,17 @@ export default function BooksPage() {
           })
         )}
       </section>
+
+      <ConfirmDialog
+        open={deleteDialog.isOpen}
+        copy={deleteCopy}
+        pending={deleteDialog.pending}
+        error={deleteDialog.error}
+        returnFocusTo={deleteDialog.returnFocusTo}
+        fallbackFocusRef={pageFallbackFocusRef}
+        onCancel={() => deleteDialog.cancel('button')}
+        onConfirm={handleConfirmDeleteBook}
+      />
     </div>
   );
 }

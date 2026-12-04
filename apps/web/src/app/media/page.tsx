@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  buildDeleteMediaCopy,
   type CatalogMediaType,
   createMediaItemSchema,
   getStatusTone,
@@ -29,10 +30,12 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MediaCover } from '@/components/media-cover';
+import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
@@ -110,6 +113,31 @@ export default function MediaPage() {
   const [savedTypeFilter, setSavedTypeFilter] = useState<'all' | CatalogMediaType>('all');
   const [savedStatusFilter, setSavedStatusFilter] = useState<'all' | MediaStatus>('all');
   const [savedSearch, setSavedSearch] = useState('');
+  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+
+  const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
+  const deleteDialog = useConfirmDialog<MediaItem>();
+
+  const deleteCopy = useMemo(() => {
+    const item = deleteDialog.target;
+    if (!item) return null;
+    return buildDeleteMediaCopy({
+      title: item.title,
+      type: item.type,
+      statusLabel: STATUS_LABELS[item.status],
+      currentEpisode: item.details.currentEpisode,
+      totalEpisodes: item.details.totalEpisodes,
+      rating: item.rating ?? null,
+      hasNotes: item.notes.trim().length > 0,
+    });
+  }, [deleteDialog.target]);
+
+  async function handleConfirmDeleteMedia() {
+    await deleteDialog.confirm(async (item) => {
+      await deleteMediaItem(item.id);
+      setFeedbackMessage(`"${item.title}" removido permanentemente da sua lista.`);
+    }, 'Não foi possível remover este item da sua lista.');
+  }
 
   const stopPreview = useCallback(() => {
     if (audioRef.current) {
@@ -294,7 +322,7 @@ export default function MediaPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-6 focus:outline-none">
       <PageHeader
         title="Filmes, músicas e séries"
         description="Catálogo carregado ao vivo direto da API conforme você navega — salve na sua lista apenas o que quiser marcar."
@@ -335,6 +363,14 @@ export default function MediaPage() {
           </div>
         }
       />
+
+      {feedbackMessage ? (
+        <ActionFeedbackBanner
+          tone="success"
+          message={feedbackMessage}
+          onDismiss={() => setFeedbackMessage(null)}
+        />
+      ) : null}
 
       {viewMode === 'explore' ? (
         <div className="space-y-5">
@@ -596,7 +632,10 @@ export default function MediaPage() {
                                 variant="ghost"
                                 className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
                                 aria-label={`Remover ${item.title} da minha lista`}
-                                onClick={() => void deleteMediaItem(saved.id)}
+                                disabled={
+                                  deleteDialog.pending && deleteDialog.target?.id === saved.id
+                                }
+                                onClick={(event) => deleteDialog.open(saved, event.currentTarget)}
                               >
                                 <Trash2 className="h-4 w-4" />
                               </Button>
@@ -878,7 +917,8 @@ export default function MediaPage() {
                             variant="ghost"
                             className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
                             aria-label={`Excluir ${item.title}`}
-                            onClick={() => void deleteMediaItem(item.id)}
+                            disabled={deleteDialog.pending && deleteDialog.target?.id === item.id}
+                            onClick={(event) => deleteDialog.open(item, event.currentTarget)}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -892,6 +932,17 @@ export default function MediaPage() {
           </section>
         </div>
       )}
+
+      <ConfirmDialog
+        open={deleteDialog.isOpen}
+        copy={deleteCopy}
+        pending={deleteDialog.pending}
+        error={deleteDialog.error}
+        returnFocusTo={deleteDialog.returnFocusTo}
+        fallbackFocusRef={pageFallbackFocusRef}
+        onCancel={() => deleteDialog.cancel('button')}
+        onConfirm={handleConfirmDeleteMedia}
+      />
     </div>
   );
 }

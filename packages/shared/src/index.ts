@@ -23,6 +23,17 @@ export {
   type ThemeMode,
 } from './design-tokens.ts';
 export {
+  type ActionImpactCopy,
+  BIBLE_CLEAR_CONFIRM_THRESHOLD,
+  buildClearBibleBookCopy,
+  buildDeleteBiblePlanCopy,
+  buildDeleteBookCopy,
+  buildDeleteMediaCopy,
+  computeUnreadChapters,
+  extractApiErrorMessage,
+  shouldConfirmClearBibleBook,
+} from './destructive-actions.ts';
+export {
   type GoogleBookSuggestion,
   googleBookSuggestionSchema,
   normalizeGoogleBooksCoverUrl,

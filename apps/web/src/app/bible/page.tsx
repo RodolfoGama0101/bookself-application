@@ -3,10 +3,15 @@
 import {
   BIBLE_BOOKS,
   BIBLE_TRANSLATION,
+  buildClearBibleBookCopy,
+  buildDeleteBiblePlanCopy,
   calculateBibleProgress,
+  computeUnreadChapters,
   createBiblePlanSchema,
+  extractApiErrorMessage,
   groupBibleBooksByDivision,
   searchBibleBooks,
+  shouldConfirmClearBibleBook,
   type Testament,
   TOTAL_BIBLE_BOOKS,
   TOTAL_BIBLE_CHAPTERS,
@@ -23,21 +28,46 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Select } from '@/components/ui/select';
-import { useBookself } from '@/lib/bookself-provider';
+import { type BiblePlan, useBookself } from '@/lib/bookself-provider';
+import { createPendingKeyLock } from '@/lib/confirm-action';
 import { cn } from '@/lib/utils';
 
 type TestamentFilter = 'ALL' | Testament;
+
+type BibleConfirmTarget =
+  | { kind: 'delete-plan'; plan: BiblePlan; isActive: boolean }
+  | {
+      kind: 'clear-book';
+      bookCode: string;
+      bookName: string;
+      chapters: number[];
+      totalChapters: number;
+      planName: string | null;
+    };
+
+interface BibleFeedbackState {
+  tone: 'success' | 'error' | 'info';
+  message: string;
+  undo?: {
+    planId: string;
+    bookCode: string;
+    chapters: number[];
+    completed: boolean;
+  };
+}
 
 export default function BiblePage() {
   const { plans, activePlan, selectPlan, createPlan, deletePlan, toggleChapters, toggleWholeBook } =
@@ -52,6 +82,14 @@ export default function BiblePage() {
     'sequential',
   );
   const [planError, setPlanError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<BibleFeedbackState | null>(null);
+  const [batchPending, setBatchPending] = useState(false);
+  const [undoPending, setUndoPending] = useState(false);
+  const [pendingChapter, setPendingChapter] = useState<number | null>(null);
+
+  const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
+  const actionLockRef = useRef(createPendingKeyLock());
+  const confirmDialog = useConfirmDialog<BibleConfirmTarget>();
 
   useEffect(() => {
     const param = new URLSearchParams(window.location.search).get('book')?.toUpperCase();
@@ -119,8 +157,178 @@ export default function BiblePage() {
     return null;
   }, [selectedBook, selectedBookReadList]);
 
+  const confirmCopy = useMemo(() => {
+    const target = confirmDialog.target;
+    if (!target) return null;
+    if (target.kind === 'delete-plan') {
+      const planSummary = calculateBibleProgress(target.plan.completedChapters);
+      return buildDeleteBiblePlanCopy({
+        name: target.plan.name,
+        completedCount: target.plan.completedCount,
+        completedBooks: planSummary.completedBooks,
+        isActive: target.isActive,
+      });
+    }
+    return buildClearBibleBookCopy({
+      bookName: target.bookName,
+      readCount: target.chapters.length,
+      totalChapters: target.totalChapters,
+      planName: target.planName,
+    });
+  }, [confirmDialog.target]);
+
+  async function runSingleChapterToggle(chapter: number, completed: boolean) {
+    if (!selectedBook) return;
+    const key = `chapter:${selectedBook.code}:${chapter}`;
+    if (!actionLockRef.current.acquire(key)) return;
+    setPendingChapter(chapter);
+    try {
+      await toggleChapters(selectedBook.code, [chapter], completed);
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        message: extractApiErrorMessage(err, 'Não foi possível atualizar o capítulo selecionado.'),
+      });
+    } finally {
+      actionLockRef.current.release(key);
+      setPendingChapter((current) => (current === chapter ? null : current));
+    }
+  }
+
+  async function handleMarkWholeBook() {
+    if (!selectedBook || !activePlan) return;
+    const unreadChapters = computeUnreadChapters(selectedBook.chapters, selectedBookReadList);
+    if (unreadChapters.length === 0) return;
+
+    const lockKey = `batch:${selectedBook.code}`;
+    if (!actionLockRef.current.acquire(lockKey)) return;
+
+    setBatchPending(true);
+    try {
+      await toggleWholeBook(selectedBook.code, true);
+      setFeedback({
+        tone: 'success',
+        message: `${unreadChapters.length} ${unreadChapters.length === 1 ? 'capítulo marcado' : 'capítulos marcados'} em ${selectedBook.namePt}.`,
+        undo: {
+          planId: activePlan.id,
+          bookCode: selectedBook.code,
+          chapters: unreadChapters,
+          completed: false,
+        },
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        message: extractApiErrorMessage(err, `Não foi possível marcar ${selectedBook.namePt}.`),
+      });
+    } finally {
+      actionLockRef.current.release(lockKey);
+      setBatchPending(false);
+    }
+  }
+
+  async function executeClearBook(bookCode: string, bookName: string, chapters: number[]) {
+    if (!activePlan || chapters.length === 0) return;
+    const lockKey = `batch:${bookCode}`;
+    if (!actionLockRef.current.acquire(lockKey)) return;
+
+    setBatchPending(true);
+    try {
+      await toggleChapters(bookCode, chapters, false);
+      setFeedback({
+        tone: 'success',
+        message: `${chapters.length} ${chapters.length === 1 ? 'capítulo desmarcado' : 'capítulos desmarcados'} em ${bookName}.`,
+        undo: {
+          planId: activePlan.id,
+          bookCode,
+          chapters,
+          completed: true,
+        },
+      });
+    } finally {
+      actionLockRef.current.release(lockKey);
+      setBatchPending(false);
+    }
+  }
+
+  async function handleClearBookClick(triggerEl: HTMLButtonElement) {
+    if (!selectedBook || selectedBookReadList.length === 0 || batchPending) return;
+    const chaptersToClear = [...selectedBookReadList];
+
+    if (shouldConfirmClearBibleBook(chaptersToClear.length)) {
+      confirmDialog.open(
+        {
+          kind: 'clear-book',
+          bookCode: selectedBook.code,
+          bookName: selectedBook.namePt,
+          chapters: chaptersToClear,
+          totalChapters: selectedBook.chapters,
+          planName: activePlan?.name ?? null,
+        },
+        triggerEl,
+      );
+      return;
+    }
+
+    try {
+      await executeClearBook(selectedBook.code, selectedBook.namePt, chaptersToClear);
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        message: extractApiErrorMessage(
+          err,
+          `Não foi possível limpar o progresso de ${selectedBook.namePt}.`,
+        ),
+      });
+    }
+  }
+
+  async function handleConfirmDialog() {
+    await confirmDialog.confirm(
+      async (target) => {
+        if (target.kind === 'delete-plan') {
+          await deletePlan(target.plan.id);
+          setFeedback({
+            tone: 'success',
+            message: `Plano "${target.plan.name}" excluído permanentemente.`,
+          });
+          return;
+        }
+        await executeClearBook(target.bookCode, target.bookName, target.chapters);
+      },
+      confirmDialog.target?.kind === 'delete-plan'
+        ? 'Não foi possível excluir o plano de leitura.'
+        : 'Não foi possível limpar os capítulos selecionados.',
+    );
+  }
+
+  async function handleUndoFeedback() {
+    const undo = feedback?.undo;
+    if (!undo || !activePlan || undo.planId !== activePlan.id) return;
+    if (!actionLockRef.current.acquire('undo-bible')) return;
+
+    setUndoPending(true);
+    try {
+      await toggleChapters(undo.bookCode, undo.chapters, undo.completed);
+      setFeedback({
+        tone: 'info',
+        message: undo.completed
+          ? `${undo.chapters.length} ${undo.chapters.length === 1 ? 'capítulo restaurado' : 'capítulos restaurados'}.`
+          : 'Marcação em lote desfeita.',
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        message: extractApiErrorMessage(err, 'Não foi possível desfazer a última alteração.'),
+      });
+    } finally {
+      actionLockRef.current.release('undo-bible');
+      setUndoPending(false);
+    }
+  }
+
   return (
-    <div className="space-y-6">
+    <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-6 focus:outline-none">
       <PageHeader
         title="Leitura da Bíblia"
         description={`${BIBLE_TRANSLATION.name} (${BIBLE_TRANSLATION.code}) — ${summary.completedChapters} de ${TOTAL_BIBLE_CHAPTERS} capítulos lidos, ${summary.completedBooks} de ${TOTAL_BIBLE_BOOKS} livros concluídos.`}
@@ -194,10 +402,28 @@ export default function BiblePage() {
         </Card>
       ) : null}
 
+      {feedback ? (
+        <ActionFeedbackBanner
+          tone={feedback.tone}
+          message={feedback.message}
+          undoPending={undoPending}
+          onUndo={
+            feedback.undo && activePlan && feedback.undo.planId === activePlan.id
+              ? handleUndoFeedback
+              : undefined
+          }
+          onDismiss={() => setFeedback(null)}
+        />
+      ) : null}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {plans.map((plan) => {
             const isActive = activePlan?.id === plan.id;
+            const isDeletingThisPlan =
+              confirmDialog.pending &&
+              confirmDialog.target?.kind === 'delete-plan' &&
+              confirmDialog.target.plan.id === plan.id;
             return (
               <div
                 key={plan.id}
@@ -208,7 +434,10 @@ export default function BiblePage() {
               >
                 <button
                   type="button"
-                  onClick={() => selectPlan(plan.id)}
+                  onClick={() => {
+                    selectPlan(plan.id);
+                    setFeedback((current) => (current?.undo ? null : current));
+                  }}
                   className={cn(
                     'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
                     isActive
@@ -232,7 +461,13 @@ export default function BiblePage() {
                     variant="ghost"
                     className="h-7 w-7 text-muted-foreground hover:text-destructive"
                     aria-label={`Remover plano ${plan.name}`}
-                    onClick={() => void deletePlan(plan.id)}
+                    disabled={isDeletingThisPlan}
+                    onClick={(event) =>
+                      confirmDialog.open(
+                        { kind: 'delete-plan', plan, isActive },
+                        event.currentTarget,
+                      )
+                    }
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
@@ -435,9 +670,8 @@ export default function BiblePage() {
                       <Button
                         size="sm"
                         variant="default"
-                        onClick={() =>
-                          void toggleChapters(selectedBook.code, [nextUnreadChapter], true)
-                        }
+                        disabled={batchPending || pendingChapter === nextUnreadChapter}
+                        onClick={() => void runSingleChapterToggle(nextUnreadChapter, true)}
                       >
                         <ArrowRight className="h-3.5 w-3.5" />
                         Marcar cap. {nextUnreadChapter}
@@ -446,7 +680,8 @@ export default function BiblePage() {
                     <Button
                       size="sm"
                       variant="soft"
-                      onClick={() => void toggleWholeBook(selectedBook.code, true)}
+                      disabled={batchPending || selectedBookRead === selectedBook.chapters}
+                      onClick={() => void handleMarkWholeBook()}
                     >
                       <CheckCheck className="h-3.5 w-3.5" />
                       Marcar livro
@@ -454,7 +689,8 @@ export default function BiblePage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => void toggleWholeBook(selectedBook.code, false)}
+                      disabled={batchPending || selectedBookRead === 0}
+                      onClick={(event) => void handleClearBookClick(event.currentTarget)}
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       Limpar
@@ -478,7 +714,8 @@ export default function BiblePage() {
                           type="button"
                           aria-pressed={isRead}
                           aria-label={`${selectedBook.namePt} capítulo ${chapter}`}
-                          onClick={() => void toggleChapters(selectedBook.code, [chapter], !isRead)}
+                          disabled={batchPending || pendingChapter === chapter}
+                          onClick={() => void runSingleChapterToggle(chapter, !isRead)}
                           className={cn(
                             'group relative flex h-11 items-center justify-center rounded-lg text-sm font-medium tabular-nums transition-colors active:scale-95',
                             isRead
@@ -535,6 +772,17 @@ export default function BiblePage() {
           ) : null}
         </div>
       </section>
+
+      <ConfirmDialog
+        open={confirmDialog.isOpen}
+        copy={confirmCopy}
+        pending={confirmDialog.pending}
+        error={confirmDialog.error}
+        returnFocusTo={confirmDialog.returnFocusTo}
+        fallbackFocusRef={pageFallbackFocusRef}
+        onCancel={() => confirmDialog.cancel('button')}
+        onConfirm={handleConfirmDialog}
+      />
     </div>
   );
 }

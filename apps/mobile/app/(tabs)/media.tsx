@@ -1,13 +1,15 @@
 import {
+  buildDeleteMediaCopy,
   type CatalogMediaType,
   createMediaItemSchema,
+  extractApiErrorMessage,
   getStatusTone,
   type MediaSearchSuggestion,
   type MediaStatus,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, ScrollView, Text, View } from 'react-native';
 import {
   Badge,
   Button,
@@ -144,6 +146,45 @@ export default function MediaTabScreen() {
 
   const [savedTypeFilter, setSavedTypeFilter] = useState<'all' | CatalogMediaType>('all');
   const [savedSearch, setSavedSearch] = useState('');
+  const [deletingMediaId, setDeletingMediaId] = useState<string | null>(null);
+  const deletingMediaRef = useRef<string | null>(null);
+
+  async function executeDeleteMedia(itemId: string) {
+    if (deletingMediaRef.current === itemId) return;
+    deletingMediaRef.current = itemId;
+    setDeletingMediaId(itemId);
+    try {
+      await deleteMediaItem(itemId);
+    } catch (err) {
+      Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível remover a mídia.'));
+    } finally {
+      if (deletingMediaRef.current === itemId) {
+        deletingMediaRef.current = null;
+      }
+      setDeletingMediaId((current) => (current === itemId ? null : current));
+    }
+  }
+
+  function confirmDeleteMedia(item: MediaItem) {
+    if (deletingMediaRef.current === item.id) return;
+    const copy = buildDeleteMediaCopy({
+      title: item.title,
+      type: item.type,
+      statusLabel: STATUS_LABELS[item.status],
+      currentEpisode: item.details.currentEpisode,
+      totalEpisodes: item.details.totalEpisodes,
+      rating: item.rating ?? null,
+      hasNotes: item.notes.trim().length > 0,
+    });
+    Alert.alert(copy.title, `${copy.description}\n\n${copy.details.join('\n')}`, [
+      { text: copy.cancelLabel, style: 'cancel' },
+      {
+        text: copy.confirmLabel,
+        style: 'destructive',
+        onPress: () => void executeDeleteMedia(item.id),
+      },
+    ]);
+  }
 
   useEffect(() => {
     if (viewMode !== 'explore') return;
@@ -364,10 +405,11 @@ export default function MediaTabScreen() {
                 />
               ) : null}
               <Button
-                label="Remover"
+                label={deletingMediaId === saved.id ? 'Removendo...' : 'Remover'}
                 variant="destructive"
                 icon="trash-outline"
-                onPress={() => void deleteMediaItem(saved.id)}
+                disabled={deletingMediaId === saved.id}
+                onPress={() => confirmDeleteMedia(saved)}
               />
             </>
           )}
@@ -499,10 +541,11 @@ export default function MediaTabScreen() {
           ) : null}
 
           <Button
-            label="Remover"
+            label={deletingMediaId === item.id ? 'Removendo...' : 'Remover'}
             variant="destructive"
             icon="trash-outline"
-            onPress={() => void deleteMediaItem(item.id)}
+            disabled={deletingMediaId === item.id}
+            onPress={() => confirmDeleteMedia(item)}
           />
         </View>
       </Card>

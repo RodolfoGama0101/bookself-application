@@ -1,13 +1,15 @@
 import {
+  buildDeleteBookCopy,
   calculateBookProgress,
   createBookSchema,
+  extractApiErrorMessage,
   getStatusTone,
   type GoogleBookSuggestion,
   type MediaStatus,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
-import { FlatList, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { Alert, FlatList, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import {
   Badge,
   Button,
@@ -108,6 +110,44 @@ export default function BooksTabScreen() {
   const [gbLoading, setGbLoading] = useState(false);
   const [gbError, setGbError] = useState<string | null>(null);
   const [gbResults, setGbResults] = useState<GoogleBookSuggestion[]>([]);
+  const [deletingBookId, setDeletingBookId] = useState<string | null>(null);
+  const deletingBookRef = useRef<string | null>(null);
+
+  async function executeDeleteBook(bookId: string) {
+    if (deletingBookRef.current === bookId) return;
+    deletingBookRef.current = bookId;
+    setDeletingBookId(bookId);
+    try {
+      await deleteBook(bookId);
+    } catch (err) {
+      Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível excluir o livro.'));
+    } finally {
+      if (deletingBookRef.current === bookId) {
+        deletingBookRef.current = null;
+      }
+      setDeletingBookId((current) => (current === bookId ? null : current));
+    }
+  }
+
+  function confirmDeleteBook(item: BookItem) {
+    if (deletingBookRef.current === item.id) return;
+    const copy = buildDeleteBookCopy({
+      title: item.title,
+      author: item.details.author,
+      currentPage: item.details.currentPage,
+      totalPages: item.details.totalPages,
+      rating: item.rating ?? null,
+      hasNotes: item.notes.trim().length > 0,
+    });
+    Alert.alert(copy.title, `${copy.description}\n\n${copy.details.join('\n')}`, [
+      { text: copy.cancelLabel, style: 'cancel' },
+      {
+        text: copy.confirmLabel,
+        style: 'destructive',
+        onPress: () => void executeDeleteBook(item.id),
+      },
+    ]);
+  }
 
   const filteredBooks = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -285,10 +325,11 @@ export default function BooksTabScreen() {
           ) : null}
 
           <Button
-            label="Excluir"
+            label={deletingBookId === item.id ? 'Excluindo...' : 'Excluir'}
             variant="destructive"
             icon="trash-outline"
-            onPress={() => void deleteBook(item.id)}
+            disabled={deletingBookId === item.id}
+            onPress={() => confirmDeleteBook(item)}
           />
         </View>
       </Card>

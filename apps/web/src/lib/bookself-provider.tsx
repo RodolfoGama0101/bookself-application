@@ -8,6 +8,7 @@ import {
   type CreateBiblePlanInput,
   type CreateBookInput,
   type CreateMediaItemInput,
+  extractApiErrorMessage,
   type GoogleBookSuggestion,
   type MediaSearchSuggestion,
   type MediaStatus,
@@ -436,6 +437,11 @@ function SessionLibrary({
           client.DELETE('/v1/bible/plans/{planId}', { params: { path: { planId } }, signal }),
         );
         if (!result) return;
+        if (result.error || !result.response.ok) {
+          throw new Error(
+            extractApiErrorMessage(result.error, 'Não foi possível excluir o plano de leitura.'),
+          );
+        }
       }
       setState((prev) => {
         const remaining = prev.plans.filter((p) => p.id !== planId);
@@ -465,22 +471,25 @@ function SessionLibrary({
           }),
         );
         if (!result) return;
-        const { data } = result;
-        if (data) {
-          const actRes = await requestForSession((signal) =>
-            client.GET('/v1/bible/plans/{planId}/activity', {
-              params: { path: { planId: targetPlan.id } },
-              signal,
-            }),
+        if (result.error || !result.response.ok || !result.data) {
+          throw new Error(
+            extractApiErrorMessage(result.error, 'Não foi possível atualizar os capítulos na API.'),
           );
-          if (!actRes) return;
-          setState((prev) => ({
-            ...prev,
-            plans: prev.plans.map((p) => (p.id === data.id ? data : p)),
-            activityDays: actRes.data?.days ?? prev.activityDays,
-          }));
-          return;
         }
+        const { data } = result;
+        const actRes = await requestForSession((signal) =>
+          client.GET('/v1/bible/plans/{planId}/activity', {
+            params: { path: { planId: targetPlan.id } },
+            signal,
+          }),
+        );
+        if (!actRes) return;
+        setState((prev) => ({
+          ...prev,
+          plans: prev.plans.map((p) => (p.id === data.id ? data : p)),
+          activityDays: actRes.data?.days ?? prev.activityDays,
+        }));
+        return;
       }
 
       const today = todayIso();
@@ -689,6 +698,11 @@ function SessionLibrary({
           client.DELETE('/v1/books/{bookId}', { params: { path: { bookId } }, signal }),
         );
         if (!result) return;
+        if (result.error || !result.response.ok) {
+          throw new Error(
+            extractApiErrorMessage(result.error, 'Não foi possível excluir o livro na API.'),
+          );
+        }
       }
       setState((prev) => ({
         ...prev,
@@ -848,6 +862,11 @@ function SessionLibrary({
           client.DELETE('/v1/media/{itemId}', { params: { path: { itemId } }, signal }),
         );
         if (!result) return;
+        if (result.error || !result.response.ok) {
+          throw new Error(
+            extractApiErrorMessage(result.error, 'Não foi possível remover a mídia na API.'),
+          );
+        }
       }
       setState((prev) => ({
         ...prev,
