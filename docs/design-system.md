@@ -50,7 +50,7 @@ A identidade parte do **Azul Cobalto (`#2563EB`)** combinado com **neutros Slate
 | `muted`               | `#EEF2F6` / `214 29% 95%`    | `#1E293B` / `217 33% 17%`  | Trilhos de progresso e fundos neutros            |
 | `mutedForeground`     | `#5C6B80` / `215 16% 43%`    | `#94A3B8` / `215 20% 65%`  | Metadados, legendas e placeholders (WCAG AA)     |
 | `primary`             | `#1D4ED8` / `224 76% 48%`    | `#3B82F6` / `217 91% 60%`  | Botões principais, foco, tabs ativas e progresso |
-| `primaryForeground`   | `#FFFFFF` / `0 0% 100%`      | `#FFFFFF` / `0 0% 100%`    | Texto/ícones sobre `primary`                     |
+| `primaryForeground`   | `#FFFFFF` / `0 0% 100%`      | `#0A0F1C` / `223 47% 7.5%` | Texto/ícones sobre `primary` (WCAG AA)           |
 | `secondary`           | `#EDF3FF` / `220 100% 96.5%` | `#172554` / `224 57% 21%`  | Chips ativos suaves e botões secundários         |
 | `secondaryForeground` | `#1E3A8A` / `224 64% 33%`    | `#93C5FD` / `212 96% 78%`  | Texto sobre `secondary`                          |
 | `accent`              | `#E0F2FE` / `204 94% 94%`    | `#0C4A6E` / `202 80% 24%`  | Realces complementares frios                     |
@@ -112,3 +112,4 @@ A identidade parte do **Azul Cobalto (`#2563EB`)** combinado com **neutros Slate
   - **Web**: barra superior fixa com efeito _glassmorphism_ e barra de navegação inferior fixa em viewports `< md` para uso ergonômico com o polegar.
   - **Mobile**: navegação por 4 abas (`Início`, `Bíblia`, `Livros`, `Mídias`) com ícones `Ionicons` e alternador de tema acessível em todas as telas no cabeçalho.
 - **Alvos de Toque**: botões e chips possuem altura mínima de `36px–44px` e feedback tátil/visual claro.
+- **Contraste WCAG 2.2 AA**: no tema escuro, `primaryForeground` usa `#0A0F1C` sobre `primary` (`#3B82F6`), atingindo razão `5.20:1` (em vez de `3.68:1` com `#FFFFFF`), validada automaticamente em `packages/shared/src/accessibility.test.ts`. Veja detalhes em [accessibility.md](./accessibility.md).
