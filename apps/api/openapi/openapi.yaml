@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bookself API
-  version: 0.8.0
+  version: 0.9.0
   description: >
     Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
     Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
@@ -110,6 +110,42 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/bible/active-plan:
+    put:
+      operationId: setActiveBiblePlan
+      summary: Define o plano de leitura bíblica ativo da conta
+      tags:
+        - bible
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetActiveBiblePlanRequest'
+      responses:
+        '200':
+          description: Plano ativo atualizado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardBibleSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '413':
@@ -1041,11 +1077,27 @@ components:
       additionalProperties: false
       required:
         - items
+        - activePlanId
       properties:
         items:
           type: array
           items:
             $ref: '#/components/schemas/BiblePlan'
+        activePlanId:
+          type:
+            - string
+            - 'null'
+
+    SetActiveBiblePlanRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - planId
+      properties:
+        planId:
+          type: string
+          minLength: 1
+          maxLength: 128
 
     CreateBiblePlanRequest:
       type: object

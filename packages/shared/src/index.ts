@@ -14,6 +14,13 @@ export {
   type Testament,
 } from './bible-books.ts';
 export {
+  type BiblePlanLike,
+  type BiblePlanStatus,
+  resolveActiveBiblePlanId,
+  resolveViewingBiblePlanId,
+  selectFallbackActiveBiblePlan,
+} from './bible-plans.ts';
+export {
   DESIGN_TOKENS,
   getStatusTone,
   type ResolvedTheme,
@@ -25,6 +32,7 @@ export {
 export {
   type ActionImpactCopy,
   BIBLE_CLEAR_CONFIRM_THRESHOLD,
+  buildArchiveBiblePlanCopy,
   buildClearBibleBookCopy,
   buildDeleteBiblePlanCopy,
   buildDeleteBookCopy,
@@ -86,6 +94,8 @@ export {
   type CreateMediaItemInput,
   createMediaItemSchema,
   mediaStatusSchema,
+  type SetActiveBiblePlanInput,
+  setActiveBiblePlanSchema,
   type ToggleBibleChaptersInput,
   toggleBibleChaptersSchema,
   type UpdateBiblePlanInput,

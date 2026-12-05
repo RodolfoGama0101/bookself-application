@@ -17,11 +17,14 @@ import (
 
 var (
 	ErrPlanNotFound   = errors.New("bible plan not found")
+	ErrPlanArchived   = errors.New("archived bible plan cannot be set as active")
 	ErrInvalidChapter = errors.New("invalid bible book or chapter")
 )
 
 type Repository interface {
 	ListPlans(ctx context.Context, uid string) ([]Plan, error)
+	GetActivePlanID(ctx context.Context, uid string) (*string, error)
+	SetActivePlan(ctx context.Context, uid, planID string) (Summary, error)
 	CreatePlan(ctx context.Context, uid, name string, planType PlanType) (Plan, error)
 	UpdatePlan(ctx context.Context, uid, planID string, name *string, status *PlanStatus) (Plan, error)
 	DeletePlan(ctx context.Context, uid, planID string) error
@@ -31,25 +34,28 @@ type Repository interface {
 }
 
 type Snapshot struct {
-	Seq      uint64                               `json:"seq"`
-	Plans    map[string]map[string]Plan           `json:"plans"`
-	Activity map[string]map[string]map[string]int `json:"activity"`
+	Seq          uint64                               `json:"seq"`
+	Plans        map[string]map[string]Plan           `json:"plans"`
+	ActivePlanID map[string]string                    `json:"activePlanId,omitempty"`
+	Activity     map[string]map[string]map[string]int `json:"activity"`
 }
 
 type MemoryRepository struct {
-	mu       sync.RWMutex
-	seq      atomic.Uint64
-	plans    map[string]map[string]Plan
-	activity map[string]map[string]map[string]int
-	idemp    *idempotency.MemoryStore
-	onChange func()
+	mu           sync.RWMutex
+	seq          atomic.Uint64
+	plans        map[string]map[string]Plan
+	activePlanID map[string]string
+	activity     map[string]map[string]map[string]int
+	idemp        *idempotency.MemoryStore
+	onChange     func()
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
-		plans:    make(map[string]map[string]Plan),
-		activity: make(map[string]map[string]map[string]int),
-		idemp:    idempotency.NewMemoryStore(),
+		plans:        make(map[string]map[string]Plan),
+		activePlanID: make(map[string]string),
+		activity:     make(map[string]map[string]map[string]int),
+		idemp:        idempotency.NewMemoryStore(),
 	}
 }
 
@@ -91,10 +97,16 @@ func (r *MemoryRepository) Export() Snapshot {
 		}
 	}
 
+	copiedActive := make(map[string]string, len(r.activePlanID))
+	for uid, planID := range r.activePlanID {
+		copiedActive[uid] = planID
+	}
+
 	return Snapshot{
-		Seq:      r.seq.Load(),
-		Plans:    copiedPlans,
-		Activity: copiedActivity,
+		Seq:          r.seq.Load(),
+		Plans:        copiedPlans,
+		ActivePlanID: copiedActive,
+		Activity:     copiedActivity,
 	}
 }
 
@@ -111,6 +123,11 @@ func (r *MemoryRepository) Import(s Snapshot) {
 		}
 	}
 
+	r.activePlanID = make(map[string]string, len(s.ActivePlanID))
+	for uid, planID := range s.ActivePlanID {
+		r.activePlanID[uid] = planID
+	}
+
 	r.activity = make(map[string]map[string]map[string]int, len(s.Activity))
 	for uid, planMap := range s.Activity {
 		r.activity[uid] = make(map[string]map[string]int, len(planMap))
@@ -123,20 +140,111 @@ func (r *MemoryRepository) Import(s Snapshot) {
 	}
 }
 
-func (r *MemoryRepository) ListPlans(_ context.Context, uid string) ([]Plan, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
+func (r *MemoryRepository) userPlansSliceLocked(uid string) []Plan {
 	userPlans := r.plans[uid]
 	result := make([]Plan, 0, len(userPlans))
 	for _, plan := range userPlans {
 		result = append(result, clonePlan(plan))
 	}
-
 	sort.Slice(result, func(i, j int) bool {
 		return result[i].StartedAt.After(result[j].StartedAt)
 	})
-	return result, nil
+	return result
+}
+
+func (r *MemoryRepository) resolveActivePlanIDLocked(uid string) *string {
+	plans := r.userPlansSliceLocked(uid)
+	if len(plans) == 0 {
+		return nil
+	}
+	var stored *string
+	if id, ok := r.activePlanID[uid]; ok && id != "" {
+		stored = &id
+	}
+	return ResolveActivePlanID(plans, stored)
+}
+
+func (r *MemoryRepository) ListPlans(_ context.Context, uid string) ([]Plan, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return r.userPlansSliceLocked(uid), nil
+}
+
+func (r *MemoryRepository) GetActivePlanID(_ context.Context, uid string) (*string, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return r.resolveActivePlanIDLocked(uid), nil
+}
+
+func (r *MemoryRepository) SetActivePlan(ctx context.Context, uid, planID string) (Summary, error) {
+	payload := struct {
+		PlanID string `json:"planId"`
+	}{PlanID: planID}
+
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(payload)
+		if err != nil {
+			return Summary{}, err
+		}
+		rec, hit, err := r.idemp.Get(uid, "bible.setActivePlan", key, reqHash)
+		if err != nil {
+			return Summary{}, err
+		}
+		if hit {
+			return idempotency.DecodeResponse[Summary](rec)
+		}
+	}
+
+	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		rec, hit, err := r.idemp.Get(uid, "bible.setActivePlan", key, reqHash)
+		if err != nil {
+			r.mu.Unlock()
+			return Summary{}, err
+		}
+		if hit {
+			r.mu.Unlock()
+			return idempotency.DecodeResponse[Summary](rec)
+		}
+	}
+
+	plan, ok := r.plans[uid][planID]
+	if !ok {
+		r.mu.Unlock()
+		return Summary{}, ErrPlanNotFound
+	}
+	if plan.Status == PlanStatusArchived {
+		r.mu.Unlock()
+		return Summary{}, ErrPlanArchived
+	}
+
+	r.activePlanID[uid] = planID
+	now := time.Now().UTC()
+	current, longest := CalculateStreak(r.activity[uid][planID], now)
+	id := plan.ID
+	summary := Summary{
+		ActivePlanID:      &id,
+		ChaptersRead:      plan.CompletedCount,
+		TotalChapters:     TotalBibleChapters,
+		CurrentStreakDays: current,
+		LongestStreakDays: longest,
+	}
+
+	if hasKey && r.idemp != nil {
+		if err := r.idemp.Save(uid, "bible.setActivePlan", key, reqHash, planID, summary, now); err != nil {
+			r.mu.Unlock()
+			return Summary{}, err
+		}
+	}
+	r.mu.Unlock()
+
+	r.notifyChange()
+	return summary, nil
 }
 
 func (r *MemoryRepository) CreatePlan(ctx context.Context, uid, name string, planType PlanType) (Plan, error) {
@@ -194,6 +302,7 @@ func (r *MemoryRepository) CreatePlan(ctx context.Context, uid, name string, pla
 	}
 
 	r.plans[uid][id] = plan
+	r.activePlanID[uid] = id
 	cloned := clonePlan(plan)
 	if hasKey && r.idemp != nil {
 		if err := r.idemp.Save(uid, "bible.createPlan", key, reqHash, id, cloned, now); err != nil {
@@ -255,15 +364,49 @@ func (r *MemoryRepository) UpdatePlan(
 		return Plan{}, ErrPlanNotFound
 	}
 
+	now := time.Now().UTC()
 	if name != nil {
 		plan.Name = *name
 	}
 	if status != nil {
-		plan.Status = *status
+		switch *status {
+		case PlanStatusArchived:
+			plan.Status = PlanStatusArchived
+		case PlanStatusActive:
+			if plan.CompletedCount >= TotalBibleChapters {
+				plan.Status = PlanStatusCompleted
+				if plan.FinishedAt == nil {
+					plan.FinishedAt = &now
+				}
+			} else {
+				plan.Status = PlanStatusActive
+				plan.FinishedAt = nil
+			}
+		}
 	}
-	now := time.Now().UTC()
 	plan.UpdatedAt = now
+
+	prevActive := r.resolveActivePlanIDLocked(uid)
 	userPlans[planID] = plan
+
+	if status != nil {
+		switch *status {
+		case PlanStatusArchived:
+			if prevActive == nil || *prevActive == planID {
+				fallback := SelectFallbackActivePlan(r.userPlansSliceLocked(uid), planID)
+				if fallback != nil {
+					r.activePlanID[uid] = fallback.ID
+				} else {
+					delete(r.activePlanID, uid)
+				}
+			}
+		case PlanStatusActive:
+			if prevActive == nil {
+				r.activePlanID[uid] = planID
+			}
+		}
+	}
+
 	cloned := clonePlan(plan)
 	if hasKey && r.idemp != nil {
 		if err := r.idemp.Save(uid, op, key, reqHash, planID, cloned, now); err != nil {
@@ -316,6 +459,14 @@ func (r *MemoryRepository) DeletePlan(ctx context.Context, uid, planID string) e
 	delete(userPlans, planID)
 	if r.activity[uid] != nil {
 		delete(r.activity[uid], planID)
+	}
+	if r.activePlanID[uid] == planID || r.activePlanID[uid] == "" {
+		fallback := SelectFallbackActivePlan(r.userPlansSliceLocked(uid), planID)
+		if fallback != nil {
+			r.activePlanID[uid] = fallback.ID
+		} else {
+			delete(r.activePlanID, uid)
+		}
 	}
 	if hasKey && r.idemp != nil {
 		if err := r.idemp.Save(uid, op, key, reqHash, planID, nil, time.Now().UTC()); err != nil {
@@ -422,8 +573,12 @@ func (r *MemoryRepository) ToggleChapters(
 	now := time.Now().UTC()
 	plan.UpdatedAt = now
 	if totalCount >= TotalBibleChapters {
-		plan.Status = PlanStatusCompleted
-		plan.FinishedAt = &now
+		if plan.Status != PlanStatusArchived {
+			plan.Status = PlanStatusCompleted
+		}
+		if plan.FinishedAt == nil {
+			plan.FinishedAt = &now
+		}
 	} else if plan.Status != PlanStatusArchived {
 		plan.Status = PlanStatusActive
 		plan.FinishedAt = nil
@@ -501,30 +656,21 @@ func (r *MemoryRepository) ActiveSummary(_ context.Context, uid string) (Summary
 		LongestStreakDays: 0,
 	}
 
-	userPlans := r.plans[uid]
-	if len(userPlans) == 0 {
+	activeID := r.resolveActivePlanIDLocked(uid)
+	if activeID == nil {
+		return summary, nil
+	}
+	plan, ok := r.plans[uid][*activeID]
+	if !ok || plan.Status == PlanStatusArchived {
 		return summary, nil
 	}
 
-	var latest *Plan
-	for _, p := range userPlans {
-		if p.Status == PlanStatusArchived {
-			continue
-		}
-		candidate := p
-		if latest == nil || candidate.UpdatedAt.After(latest.UpdatedAt) {
-			latest = &candidate
-		}
-	}
-
-	if latest != nil {
-		id := latest.ID
-		summary.ActivePlanID = &id
-		summary.ChaptersRead = latest.CompletedCount
-		current, longest := CalculateStreak(r.activity[uid][id], time.Now().UTC())
-		summary.CurrentStreakDays = current
-		summary.LongestStreakDays = longest
-	}
+	id := plan.ID
+	summary.ActivePlanID = &id
+	summary.ChaptersRead = plan.CompletedCount
+	current, longest := CalculateStreak(r.activity[uid][id], time.Now().UTC())
+	summary.CurrentStreakDays = current
+	summary.LongestStreakDays = longest
 
 	return summary, nil
 }

@@ -31,6 +31,12 @@ export const updateBiblePlanSchema = z
     message: 'Informe ao menos um campo para atualização',
   });
 
+export const setActiveBiblePlanSchema = z
+  .object({
+    planId: z.string().trim().min(1, 'Identificador do plano é obrigatório').max(128),
+  })
+  .strict();
+
 export const toggleBibleChaptersSchema = z
   .object({
     bookCode: z.string().trim().min(2).max(5),
@@ -190,6 +196,7 @@ export const createCollectionSchema = z.object({
 export type CatalogMediaType = z.infer<typeof catalogMediaTypeSchema>;
 export type CreateBiblePlanInput = z.infer<typeof createBiblePlanSchema>;
 export type UpdateBiblePlanInput = z.infer<typeof updateBiblePlanSchema>;
+export type SetActiveBiblePlanInput = z.infer<typeof setActiveBiblePlanSchema>;
 export type ToggleBibleChaptersInput = z.infer<typeof toggleBibleChaptersSchema>;
 export type CreateBookInput = z.infer<typeof createBookSchema>;
 export type UpdateBookInput = z.infer<typeof updateBookSchema>;

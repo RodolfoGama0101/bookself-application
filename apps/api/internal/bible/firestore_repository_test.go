@@ -12,6 +12,7 @@ import (
 	"cloud.google.com/go/firestore"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
+	"google.golang.org/api/iterator"
 )
 
 func newTestFirestoreClient(t *testing.T) *firestore.Client {
@@ -250,5 +251,119 @@ func TestFirestoreBibleLegacySummaryFallbackAndReconcile(t *testing.T) {
 			got.ChaptersRead != 1 || got.CurrentStreakDays != 2 || got.LongestStreakDays != 2 {
 			t.Fatalf("ReconcileSummary attempt %d = %+v", attempt, got)
 		}
+	}
+}
+
+func TestFirestoreBibleActivePlanLifecycleAndActivityCleanup(t *testing.T) {
+	client := newTestFirestoreClient(t)
+	repo := NewFirestoreRepository(client)
+	ctx := context.Background()
+	uid := uniqueBibleUID("active-lifecycle")
+
+	planA, err := repo.CreatePlan(ctx, uid, "Plano A", PlanTypeSequential)
+	if err != nil {
+		t.Fatalf("CreatePlan A failed: %v", err)
+	}
+	planB, err := repo.CreatePlan(ctx, uid, "Plano B", PlanTypeChronological)
+	if err != nil {
+		t.Fatalf("CreatePlan B failed: %v", err)
+	}
+
+	// Switch active plan to planA and verify users/{uid}.activeBiblePlanId
+	sum, err := repo.SetActivePlan(ctx, uid, planA.ID)
+	if err != nil {
+		t.Fatalf("SetActivePlan A failed: %v", err)
+	}
+	if sum.ActivePlanID == nil || *sum.ActivePlanID != planA.ID {
+		t.Fatalf("expected activePlanId=%q, got %v", planA.ID, sum.ActivePlanID)
+	}
+
+	activeID, err := repo.GetActivePlanID(ctx, uid)
+	if err != nil || activeID == nil || *activeID != planA.ID {
+		t.Fatalf("GetActivePlanID = %v (err=%v), want %q", activeID, err, planA.ID)
+	}
+
+	// Toggle chapters in non-active planB; active plan MUST remain planA
+	if _, err := repo.ToggleChapters(ctx, uid, planB.ID, "GEN", []int{1, 2, 3}, true); err != nil {
+		t.Fatalf("ToggleChapters planB failed: %v", err)
+	}
+	if _, err := repo.ToggleChapters(ctx, uid, planA.ID, "PSA", []int{23}, true); err != nil {
+		t.Fatalf("ToggleChapters planA failed: %v", err)
+	}
+
+	sum, err = repo.ActiveSummary(ctx, uid)
+	if err != nil {
+		t.Fatalf("ActiveSummary failed: %v", err)
+	}
+	if sum.ActivePlanID == nil || *sum.ActivePlanID != planA.ID || sum.ChaptersRead != 1 {
+		t.Fatalf("expected summary to remain on planA (1 chapter), got %+v", sum)
+	}
+
+	// Archive active planA -> fallback to planB with planB's 3 chapters and streak=1
+	archivedStatus := PlanStatusArchived
+	if _, err := repo.UpdatePlan(ctx, uid, planA.ID, nil, &archivedStatus); err != nil {
+		t.Fatalf("archive planA failed: %v", err)
+	}
+	sum, err = repo.ActiveSummary(ctx, uid)
+	if err != nil {
+		t.Fatalf("ActiveSummary after archive failed: %v", err)
+	}
+	if sum.ActivePlanID == nil || *sum.ActivePlanID != planB.ID || sum.ChaptersRead != 3 || sum.CurrentStreakDays != 1 {
+		t.Fatalf("expected fallback to planB (3 chapters, streak 1), got %+v", sum)
+	}
+
+	// Activity for archived planA is retained
+	archAct, err := repo.GetActivity(ctx, uid, planA.ID, "")
+	if err != nil || archAct.TotalChaptersInMonth != 1 {
+		t.Fatalf("expected archived planA activity retained (1 chapter), got %+v (err=%v)", archAct, err)
+	}
+
+	// Restoring planA while planB is active must NOT steal activePlanId
+	activeStatus := PlanStatusActive
+	if _, err := repo.UpdatePlan(ctx, uid, planA.ID, nil, &activeStatus); err != nil {
+		t.Fatalf("restore planA failed: %v", err)
+	}
+	if curID, err := repo.GetActivePlanID(ctx, uid); err != nil || curID == nil || *curID != planB.ID {
+		t.Fatalf("expected planB to remain active after restoring planA, got %v (err=%v)", curID, err)
+	}
+
+	// Deleting active planB cleans up its bibleActivity docs and falls back to planA
+	if err := repo.DeletePlan(ctx, uid, planB.ID); err != nil {
+		t.Fatalf("DeletePlan B failed: %v", err)
+	}
+
+	actIter := repo.activityCollection(uid).Where("planId", "==", planB.ID).Documents(ctx)
+	_, nextErr := actIter.Next()
+	actIter.Stop()
+	if nextErr != iterator.Done {
+		t.Fatalf("expected all bibleActivity docs for deleted planB to be removed, got err=%v", nextErr)
+	}
+
+	sum, err = repo.ActiveSummary(ctx, uid)
+	if err != nil {
+		t.Fatalf("ActiveSummary after delete planB failed: %v", err)
+	}
+	if sum.ActivePlanID == nil || *sum.ActivePlanID != planA.ID || sum.ChaptersRead != 1 {
+		t.Fatalf("expected fallback to planA (1 chapter) after deleting planB, got %+v", sum)
+	}
+
+	// Deleting last planA converges activeBiblePlanId and summary to nil/0
+	if err := repo.DeletePlan(ctx, uid, planA.ID); err != nil {
+		t.Fatalf("DeletePlan A failed: %v", err)
+	}
+	sum, err = repo.ActiveSummary(ctx, uid)
+	if err != nil {
+		t.Fatalf("ActiveSummary after deleting all plans failed: %v", err)
+	}
+	if sum.ActivePlanID != nil || sum.ChaptersRead != 0 || sum.CurrentStreakDays != 0 {
+		t.Fatalf("expected empty bible summary after deleting all plans, got %+v", sum)
+	}
+
+	userSnap, err := repo.userDoc(uid).Get(ctx)
+	if err != nil {
+		t.Fatalf("read user doc failed: %v", err)
+	}
+	if val, ok := userSnap.Data()["activeBiblePlanId"]; !ok || val != nil {
+		t.Fatalf("expected users/%s.activeBiblePlanId == nil, got %v (present=%v)", uid, val, ok)
 	}
 }

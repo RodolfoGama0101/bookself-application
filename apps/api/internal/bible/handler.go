@@ -22,7 +22,12 @@ func NewHandler(repo Repository) *Handler {
 }
 
 type listPlansResponse struct {
-	Items []Plan `json:"items"`
+	Items        []Plan  `json:"items"`
+	ActivePlanID *string `json:"activePlanId"`
+}
+
+type setActivePlanRequest struct {
+	PlanID string `json:"planId"`
 }
 
 type createPlanRequest struct {
@@ -54,7 +59,53 @@ func (h *Handler) ListPlans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_ = httpapi.WriteJSON(w, http.StatusOK, listPlansResponse{Items: plans})
+	storedActiveID, err := h.repo.GetActivePlanID(r.Context(), uid)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to resolve active bible plan")
+		return
+	}
+
+	activePlanID := ResolveActivePlanID(plans, storedActiveID)
+	_ = httpapi.WriteJSON(w, http.StatusOK, listPlansResponse{
+		Items:        plans,
+		ActivePlanID: activePlanID,
+	})
+}
+
+func (h *Handler) SetActivePlan(w http.ResponseWriter, r *http.Request) {
+	uid, ok := httpapi.UserIDFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	var req setActivePlanRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	planID := strings.TrimSpace(req.PlanID)
+	if !httpapi.ValidateResourceID(planID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid planId")
+		return
+	}
+
+	summary, err := h.repo.SetActivePlan(r.Context(), uid, planID)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrPlanNotFound):
+			httpapi.WriteError(w, http.StatusNotFound, "not_found", "bible plan not found")
+		case errors.Is(err, ErrPlanArchived):
+			httpapi.WriteError(w, http.StatusConflict, "conflict", "archived bible plan cannot be set as active")
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+		default:
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to set active bible plan")
+		}
+		return
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, summary)
 }
 
 func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {

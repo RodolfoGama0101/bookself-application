@@ -2,11 +2,14 @@ import type { components } from '@bookself/api-client';
 import {
   BIBLE_BOOKS,
   type CatalogMediaType,
+  type CreateBiblePlanInput,
   type CreateBookInput,
   type CreateMediaItemInput,
   extractApiErrorMessage,
   type GoogleBookSuggestion,
   type MediaSearchSuggestion,
+  resolveActiveBiblePlanId,
+  selectFallbackActiveBiblePlan,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
@@ -22,7 +25,7 @@ export type MediaItem = components['schemas']['MediaItem'];
 
 interface MobileState {
   plans: BiblePlan[];
-  activePlanId: string;
+  activePlanId: string | null;
   activityDays: Record<string, number>;
   books: BookItem[];
   mediaItems: MediaItem[];
@@ -101,12 +104,24 @@ interface BookselfContextValue {
   apiOnline: boolean | null;
   authMode: 'firebase' | 'dev';
   authEmail: string | null;
+  plans: BiblePlan[];
   activePlan: BiblePlan | null;
+  activePlanId: string | null;
   activityDays: Record<string, number>;
   books: BookItem[];
   mediaItems: MediaItem[];
-  toggleChapters: (bookCode: string, chapters: number[], completed: boolean) => Promise<void>;
-  toggleWholeBook: (bookCode: string, completed: boolean) => Promise<void>;
+  setActivePlan: (planId: string) => Promise<void>;
+  createPlan: (input: CreateBiblePlanInput) => Promise<BiblePlan | null>;
+  archivePlan: (planId: string) => Promise<void>;
+  unarchivePlan: (planId: string) => Promise<void>;
+  deletePlan: (planId: string) => Promise<void>;
+  toggleChapters: (
+    bookCode: string,
+    chapters: number[],
+    completed: boolean,
+    planId?: string,
+  ) => Promise<void>;
+  toggleWholeBook: (bookCode: string, completed: boolean, planId?: string) => Promise<void>;
   addBook: (input: CreateBookInput) => Promise<void>;
   advancePages: (bookId: string, delta: number) => Promise<void>;
   markCompleted: (bookId: string) => Promise<void>;
@@ -164,30 +179,29 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
 
         if (!active) return;
 
-        let plans = plansRes.data?.items ?? [];
-        if (plans.length === 0) {
-          const created = await client.POST('/v1/bible/plans', {
-            body: { name: 'Leitura Anual', planType: 'sequential' },
-          });
-          if (created.data) {
-            plans = [created.data];
-          }
-        }
+        const plans = plansRes.data?.items;
+        const resolvedActivePlanId = plans
+          ? resolveActiveBiblePlanId(plans, plansRes.data?.activePlanId)
+          : null;
 
-        const firstPlanId = plans[0]?.id ?? '';
-        let activityDays: Record<string, number> = {};
-        if (firstPlanId) {
+        let activityDays: Record<string, number> | undefined;
+        if (resolvedActivePlanId) {
           const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
-            params: { path: { planId: firstPlanId } },
+            params: { path: { planId: resolvedActivePlanId } },
           });
-          activityDays = actRes.data?.days ?? {};
+          activityDays = actRes.data?.days;
+        } else if (plans) {
+          activityDays = {};
         }
 
         if (!active) return;
         setState((prev) => ({
-          plans: plans.length > 0 ? plans : prev.plans,
-          activePlanId: firstPlanId || prev.activePlanId,
-          activityDays,
+          plans: plans ?? prev.plans,
+          activePlanId: plans ? resolvedActivePlanId : prev.activePlanId,
+          activityDays: plans
+            ? (activityDays ??
+              (resolvedActivePlanId === prev.activePlanId ? prev.activityDays : {}))
+            : prev.activityDays,
           books: booksRes.data?.items ?? prev.books,
           mediaItems: mediaRes.data?.items ?? prev.mediaItems,
         }));
@@ -204,17 +218,271 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   }, [client]);
 
   const activePlan = useMemo(
-    () => state.plans.find((plan) => plan.id === state.activePlanId) ?? state.plans[0] ?? null,
+    () =>
+      state.plans.find((plan) => plan.id === state.activePlanId && plan.status !== 'archived') ??
+      null,
     [state.activePlanId, state.plans],
   );
 
+  const setActivePlan = useCallback(
+    async (planId: string) => {
+      const target = state.plans.find((plan) => plan.id === planId);
+      if (!target) {
+        throw new Error('Plano de leitura não encontrado.');
+      }
+      if (target.status === 'archived') {
+        throw new Error('Planos arquivados não podem ser definidos como ativos.');
+      }
+
+      if (apiOnline) {
+        const res = await client.PUT('/v1/bible/active-plan', {
+          body: { planId },
+        });
+        if (res.error || !res.response.ok) {
+          throw new Error(
+            extractApiErrorMessage(res.error, 'Não foi possível definir o plano ativo na API.'),
+          );
+        }
+        const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+          params: { path: { planId } },
+        });
+        setState((prev) => ({
+          ...prev,
+          activePlanId: planId,
+          activityDays: actRes.data?.days ?? {},
+        }));
+        return;
+      }
+
+      setState((prev) => ({
+        ...prev,
+        activePlanId: planId,
+      }));
+    },
+    [apiOnline, client, state.plans],
+  );
+
+  const createPlan = useCallback(
+    async (input: CreateBiblePlanInput): Promise<BiblePlan | null> => {
+      if (apiOnline) {
+        const res = await client.POST('/v1/bible/plans', { body: input });
+        if (res.error || !res.response.ok || !res.data) {
+          throw new Error(
+            extractApiErrorMessage(res.error, 'Não foi possível criar o plano de leitura.'),
+          );
+        }
+        const created = res.data;
+        setState((prev) => ({
+          ...prev,
+          plans: [created, ...prev.plans],
+          activePlanId: created.id,
+          activityDays: {},
+        }));
+        return created;
+      }
+
+      const now = new Date().toISOString();
+      const newPlan: BiblePlan = {
+        id: `mobile-plan-${Date.now()}`,
+        name: input.name,
+        translation: 'ARC',
+        planType: input.planType,
+        status: 'active',
+        completedCount: 0,
+        completedChapters: {},
+        startedAt: now,
+        finishedAt: null,
+        updatedAt: now,
+      };
+      setState((prev) => ({
+        ...prev,
+        plans: [newPlan, ...prev.plans],
+        activePlanId: newPlan.id,
+        activityDays: {},
+      }));
+      return newPlan;
+    },
+    [apiOnline, client],
+  );
+
+  const archivePlan = useCallback(
+    async (planId: string) => {
+      const wasActive = activePlan?.id === planId;
+      let updatedPlan: BiblePlan | undefined;
+
+      if (apiOnline) {
+        const res = await client.PATCH('/v1/bible/plans/{planId}', {
+          params: { path: { planId } },
+          body: { status: 'archived' },
+        });
+        if (res.error || !res.response.ok || !res.data) {
+          throw new Error(
+            extractApiErrorMessage(res.error, 'Não foi possível arquivar o plano de leitura.'),
+          );
+        }
+        updatedPlan = res.data;
+      }
+
+      const fallback = wasActive
+        ? selectFallbackActiveBiblePlan(
+            state.plans.map((p) => (p.id === planId && updatedPlan ? updatedPlan : p)),
+            planId,
+          )
+        : null;
+
+      let fallbackActivity: Record<string, number> | undefined;
+      if (apiOnline && wasActive) {
+        if (fallback) {
+          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+            params: { path: { planId: fallback.id } },
+          });
+          fallbackActivity = actRes.data?.days ?? {};
+        } else {
+          fallbackActivity = {};
+        }
+      }
+
+      const now = new Date().toISOString();
+      setState((prev) => {
+        const nextPlans: BiblePlan[] = prev.plans.map((p) => {
+          if (p.id !== planId) return p;
+          if (updatedPlan) return updatedPlan;
+          return { ...p, status: 'archived' as const, updatedAt: now };
+        });
+        const nextActiveId =
+          prev.activePlanId === planId
+            ? (selectFallbackActiveBiblePlan(nextPlans, planId)?.id ?? null)
+            : prev.activePlanId;
+        return {
+          ...prev,
+          plans: nextPlans,
+          activePlanId: nextActiveId,
+          activityDays:
+            prev.activePlanId === planId
+              ? (fallbackActivity ?? (nextActiveId ? prev.activityDays : {}))
+              : prev.activityDays,
+        };
+      });
+    },
+    [activePlan?.id, apiOnline, client, state.plans],
+  );
+
+  const unarchivePlan = useCallback(
+    async (planId: string) => {
+      const willPromote = activePlan === null;
+      let updatedPlan: BiblePlan | undefined;
+
+      if (apiOnline) {
+        const res = await client.PATCH('/v1/bible/plans/{planId}', {
+          params: { path: { planId } },
+          body: { status: 'active' },
+        });
+        if (res.error || !res.response.ok || !res.data) {
+          throw new Error(
+            extractApiErrorMessage(res.error, 'Não foi possível restaurar o plano de leitura.'),
+          );
+        }
+        updatedPlan = res.data;
+      }
+
+      let promotedActivity: Record<string, number> | undefined;
+      if (apiOnline && willPromote) {
+        const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+          params: { path: { planId } },
+        });
+        promotedActivity = actRes.data?.days ?? {};
+      }
+
+      const now = new Date().toISOString();
+      setState((prev) => {
+        const nextPlans: BiblePlan[] = prev.plans.map((p) => {
+          if (p.id !== planId) return p;
+          if (updatedPlan) return updatedPlan;
+          const restoredStatus: BiblePlan['status'] =
+            p.completedCount >= TOTAL_BIBLE_CHAPTERS ? 'completed' : 'active';
+          return {
+            ...p,
+            status: restoredStatus,
+            finishedAt: restoredStatus === 'completed' ? (p.finishedAt ?? now) : null,
+            updatedAt: now,
+          };
+        });
+        const nextActiveId = prev.activePlanId ?? planId;
+        return {
+          ...prev,
+          plans: nextPlans,
+          activePlanId: nextActiveId,
+          activityDays: prev.activePlanId === null ? (promotedActivity ?? {}) : prev.activityDays,
+        };
+      });
+    },
+    [activePlan, apiOnline, client],
+  );
+
+  const deletePlan = useCallback(
+    async (planId: string) => {
+      const wasActive = activePlan?.id === planId;
+
+      if (apiOnline) {
+        const res = await client.DELETE('/v1/bible/plans/{planId}', {
+          params: { path: { planId } },
+        });
+        if (res.error || !res.response.ok) {
+          throw new Error(
+            extractApiErrorMessage(res.error, 'Não foi possível excluir o plano de leitura.'),
+          );
+        }
+      }
+
+      const fallback = wasActive
+        ? selectFallbackActiveBiblePlan(
+            state.plans.filter((p) => p.id !== planId),
+            planId,
+          )
+        : null;
+
+      let fallbackActivity: Record<string, number> | undefined;
+      if (apiOnline && wasActive) {
+        if (fallback) {
+          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+            params: { path: { planId: fallback.id } },
+          });
+          fallbackActivity = actRes.data?.days ?? {};
+        } else {
+          fallbackActivity = {};
+        }
+      }
+
+      setState((prev) => {
+        const remaining = prev.plans.filter((p) => p.id !== planId);
+        const nextActive =
+          prev.activePlanId === planId
+            ? (selectFallbackActiveBiblePlan(remaining)?.id ?? null)
+            : prev.activePlanId;
+        return {
+          ...prev,
+          plans: remaining,
+          activePlanId: nextActive,
+          activityDays:
+            prev.activePlanId === planId
+              ? (fallbackActivity ?? (nextActive ? prev.activityDays : {}))
+              : prev.activityDays,
+        };
+      });
+    },
+    [activePlan?.id, apiOnline, client, state.plans],
+  );
+
   const toggleChapters = useCallback(
-    async (bookCode: string, chapters: number[], completed: boolean) => {
-      if (!activePlan || chapters.length === 0) return;
+    async (bookCode: string, chapters: number[], completed: boolean, planId?: string) => {
+      const targetPlan = (planId ? state.plans.find((p) => p.id === planId) : activePlan) ?? null;
+      if (!targetPlan || chapters.length === 0) return;
+
+      const isEditingActive = targetPlan.id === activePlan?.id && targetPlan.status !== 'archived';
 
       if (apiOnline) {
         const res = await client.PUT('/v1/bible/plans/{planId}/chapters', {
-          params: { path: { planId: activePlan.id } },
+          params: { path: { planId: targetPlan.id } },
           body: { bookCode, chapters, completed },
         });
         if (res.error || !res.response.ok || !res.data) {
@@ -222,14 +490,18 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
             extractApiErrorMessage(res.error, 'Não foi possível atualizar os capítulos na API.'),
           );
         }
-        const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
-          params: { path: { planId: activePlan.id } },
-        });
+        let nextActivity: Record<string, number> | undefined;
+        if (isEditingActive) {
+          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+            params: { path: { planId: targetPlan.id } },
+          });
+          nextActivity = actRes.data?.days;
+        }
         const updatedPlan = res.data;
         setState((prev) => ({
           ...prev,
           plans: prev.plans.map((p) => (p.id === updatedPlan.id ? updatedPlan : p)),
-          activityDays: actRes.data?.days ?? prev.activityDays,
+          activityDays: nextActivity ?? prev.activityDays,
         }));
         return;
       }
@@ -238,7 +510,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       setState((prev) => {
         let added = 0;
         const nextPlans = prev.plans.map((plan) => {
-          if (plan.id !== activePlan.id) return plan;
+          if (plan.id !== targetPlan.id) return plan;
 
           const nextMap: Record<string, number[]> = { ...plan.completedChapters };
           const set = new Set(nextMap[bookCode] ?? []);
@@ -262,14 +534,18 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           const completedCount = recountPlan(nextMap);
           const now = new Date().toISOString();
           const nextStatus: BiblePlan['status'] =
-            completedCount >= TOTAL_BIBLE_CHAPTERS ? 'completed' : 'active';
+            plan.status === 'archived'
+              ? 'archived'
+              : completedCount >= TOTAL_BIBLE_CHAPTERS
+                ? 'completed'
+                : 'active';
 
           return {
             ...plan,
             completedChapters: nextMap,
             completedCount,
             status: nextStatus,
-            finishedAt: completedCount >= TOTAL_BIBLE_CHAPTERS ? now : null,
+            finishedAt: completedCount >= TOTAL_BIBLE_CHAPTERS ? (plan.finishedAt ?? now) : null,
             updatedAt: now,
           };
         });
@@ -278,21 +554,21 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           ...prev,
           plans: nextPlans,
           activityDays:
-            added > 0
+            isEditingActive && added > 0
               ? { ...prev.activityDays, [today]: (prev.activityDays[today] ?? 0) + added }
               : prev.activityDays,
         };
       });
     },
-    [activePlan, apiOnline, client],
+    [activePlan, apiOnline, client, state.plans],
   );
 
   const toggleWholeBook = useCallback(
-    async (bookCode: string, completed: boolean) => {
+    async (bookCode: string, completed: boolean, planId?: string) => {
       const total = bookChapterMap.get(bookCode);
       if (!total) return;
       const chapters = Array.from({ length: total }, (_, idx) => idx + 1);
-      await toggleChapters(bookCode, chapters, completed);
+      await toggleChapters(bookCode, chapters, completed, planId);
     },
     [toggleChapters],
   );
@@ -576,10 +852,17 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       apiOnline,
       authMode,
       authEmail,
+      plans: state.plans,
       activePlan,
+      activePlanId: activePlan?.id ?? null,
       activityDays: state.activityDays,
       books: state.books,
       mediaItems: state.mediaItems,
+      setActivePlan,
+      createPlan,
+      archivePlan,
+      unarchivePlan,
+      deletePlan,
       toggleChapters,
       toggleWholeBook,
       addBook,
@@ -601,20 +884,26 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       advanceEpisode,
       advancePages,
       apiOnline,
+      archivePlan,
       authEmail,
       authMode,
+      createPlan,
       deleteBook,
       deleteMediaItem,
+      deletePlan,
       markCompleted,
       markMediaCompleted,
       searchExternalBooks,
       discoverExternalMedia,
       searchExternalMedia,
+      setActivePlan,
       state.activityDays,
       state.books,
       state.mediaItems,
+      state.plans,
       toggleChapters,
       toggleWholeBook,
+      unarchivePlan,
     ],
   );
 

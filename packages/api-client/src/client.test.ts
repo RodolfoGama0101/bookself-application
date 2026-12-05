@@ -191,4 +191,53 @@ describe('createBookselfClient', () => {
     }
     assert.equal('title' in parsed, false);
   });
+
+  it('reads activePlanId on GET /v1/bible/plans and calls PUT /v1/bible/active-plan', async () => {
+    let lastMethod = '';
+    let lastUrl = '';
+    let lastBody = '';
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      lastMethod = req.method;
+      lastUrl = req.url;
+      lastBody = req.method === 'PUT' ? await req.text() : '';
+      if (req.url.endsWith('/v1/bible/plans')) {
+        return new Response(
+          JSON.stringify({
+            items: [],
+            activePlanId: 'plan-42',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          activePlanId: 'plan-42',
+          chaptersRead: 12,
+          totalChapters: 1189,
+          currentStreakDays: 2,
+          longestStreakDays: 4,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const client = createBookselfClient({
+      baseUrl: 'http://localhost:8080',
+      fetch: mockFetch,
+    });
+
+    const listRes = await client.GET('/v1/bible/plans');
+    assert.equal(listRes.error, undefined);
+    assert.equal(listRes.data?.activePlanId, 'plan-42');
+
+    const putRes = await client.PUT('/v1/bible/active-plan', {
+      body: { planId: 'plan-42' },
+    });
+    assert.equal(putRes.error, undefined);
+    assert.equal(lastMethod, 'PUT');
+    assert.equal(lastUrl, 'http://localhost:8080/v1/bible/active-plan');
+    assert.deepEqual(JSON.parse(lastBody), { planId: 'plan-42' });
+    assert.equal(putRes.data?.activePlanId, 'plan-42');
+  });
 });

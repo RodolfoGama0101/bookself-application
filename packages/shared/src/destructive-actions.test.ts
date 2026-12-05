@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   BIBLE_CLEAR_CONFIRM_THRESHOLD,
+  buildArchiveBiblePlanCopy,
   buildClearBibleBookCopy,
   buildDeleteBiblePlanCopy,
   buildDeleteBookCopy,
@@ -94,12 +95,32 @@ describe('destructive impact copy builders', () => {
       completedCount: 120,
       completedBooks: 4,
       isActive: true,
+      remainingActiveFallbackName: 'Plano NT',
     });
     assert.match(
       activePlan.details[0] ?? '',
       /120 capítulos lidos de 1189 \(4 livros concluídos\)/,
     );
-    assert.match(activePlan.details[1] ?? '', /selecionado no momento/);
+    assert.ok(activePlan.details.some((d) => d.includes('Plano NT')));
+
+    const lastActivePlan = buildDeleteBiblePlanCopy({
+      name: 'Último Plano',
+      completedCount: 5,
+      completedBooks: 0,
+      isActive: true,
+    });
+    assert.ok(lastActivePlan.details.some((d) => d.includes('sem plano ativo')));
+
+    const archiveActive = buildArchiveBiblePlanCopy({
+      name: 'Leitura Anual',
+      completedCount: 45,
+      isActive: true,
+      remainingActiveFallbackName: 'Novo Testamento',
+    });
+    assert.equal(archiveActive.tone, 'warning');
+    assert.equal(archiveActive.confirmLabel, 'Arquivar plano');
+    assert.ok(archiveActive.details.some((d) => d.includes('45 de 1189')));
+    assert.ok(archiveActive.details.some((d) => d.includes('Novo Testamento')));
   });
 
   it('builds clear bible book copy with undo guidance', () => {

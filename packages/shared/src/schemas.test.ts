@@ -4,6 +4,7 @@ import {
   createBiblePlanSchema,
   createBookSchema,
   createMediaItemSchema,
+  setActiveBiblePlanSchema,
   toggleBibleChaptersSchema,
   updateBookSchema,
   updateMediaItemSchema,
@@ -29,12 +30,19 @@ describe('shared zod schemas', () => {
     assert.equal(invalid.success, false);
   });
 
-  it('validates createBiblePlanSchema', () => {
+  it('validates createBiblePlanSchema and setActiveBiblePlanSchema', () => {
     const res = createBiblePlanSchema.safeParse({
       name: 'Leitura Anual 2026',
       planType: 'sequential',
     });
     assert.equal(res.success, true);
+
+    assert.equal(setActiveBiblePlanSchema.safeParse({ planId: 'plan-1' }).success, true);
+    assert.equal(setActiveBiblePlanSchema.safeParse({ planId: '   ' }).success, false);
+    assert.equal(
+      setActiveBiblePlanSchema.safeParse({ planId: 'plan-1', extra: true }).success,
+      false,
+    );
   });
 
   it('validates toggleBibleChaptersSchema against book code and max chapters', () => {

@@ -256,7 +256,7 @@ export default function HomeTabScreen() {
             <Badge label={BIBLE_TRANSLATION.code} tone="muted" />
           </View>
           <Text style={{ marginTop: 2, fontSize: 12, color: colors.mutedForeground }}>
-            {activePlan?.name ?? 'Plano padrão'} — {bibleProgress.completedBooks} de{' '}
+            {activePlan?.name ?? 'Sem plano bíblico ativo'} — {bibleProgress.completedBooks} de{' '}
             {TOTAL_BIBLE_BOOKS} livros concluídos
           </Text>
         </View>

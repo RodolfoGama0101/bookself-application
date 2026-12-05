@@ -82,6 +82,7 @@ export function buildDeleteBiblePlanCopy(input: {
   completedBooks: number;
   totalChapters?: number;
   isActive?: boolean;
+  remainingActiveFallbackName?: string | null;
 }): ActionImpactCopy {
   const totalChapters = input.totalChapters ?? TOTAL_BIBLE_CHAPTERS;
   const completedCount = Math.max(0, Math.trunc(input.completedCount));
@@ -96,8 +97,18 @@ export function buildDeleteBiblePlanCopy(input: {
     );
   }
 
+  details.push('O histórico diário de leitura deste plano também será removido.');
+
   if (input.isActive) {
-    details.push('Este é o plano selecionado no momento.');
+    if (input.remainingActiveFallbackName) {
+      details.push(
+        `Este é o plano ativo no momento; "${input.remainingActiveFallbackName}" assumirá como plano ativo.`,
+      );
+    } else {
+      details.push(
+        'Este é o plano ativo no momento; sua conta ficará sem plano ativo até você criar ou restaurar outro.',
+      );
+    }
   }
 
   return {
@@ -105,13 +116,51 @@ export function buildDeleteBiblePlanCopy(input: {
     targetName: input.name,
     description:
       completedCount > 0
-        ? 'Esta ação é permanente e apaga todo o progresso registrado neste plano de leitura.'
-        : 'Esta ação é permanente e remove o plano da sua conta.',
+        ? 'Esta ação é permanente e apaga todo o progresso e o histórico diário registrados neste plano.'
+        : 'Esta ação é permanente e remove o plano e seu histórico da sua conta.',
     details,
     confirmLabel: 'Excluir plano',
     pendingLabel: 'Excluindo plano...',
     cancelLabel: 'Manter plano',
     tone: 'destructive',
+  };
+}
+
+export function buildArchiveBiblePlanCopy(input: {
+  name: string;
+  completedCount: number;
+  totalChapters?: number;
+  isActive?: boolean;
+  remainingActiveFallbackName?: string | null;
+}): ActionImpactCopy {
+  const totalChapters = input.totalChapters ?? TOTAL_BIBLE_CHAPTERS;
+  const completedCount = Math.max(0, Math.trunc(input.completedCount));
+  const details: string[] = [
+    `Seu progresso (${completedCount} de ${totalChapters} capítulos) e o histórico diário serão preservados para consulta ou restauração.`,
+  ];
+
+  if (input.isActive) {
+    if (input.remainingActiveFallbackName) {
+      details.push(
+        `Este é o plano ativo no momento; "${input.remainingActiveFallbackName}" passará a ser o plano ativo no painel.`,
+      );
+    } else {
+      details.push(
+        'Este é o plano ativo no momento; o painel ficará sem plano ativo até você restaurar ou criar outro.',
+      );
+    }
+  }
+
+  return {
+    title: `Arquivar plano "${input.name}"?`,
+    targetName: input.name,
+    description:
+      'O plano sairá da rotação ativa e ficará salvo como histórico, podendo ser restaurado a qualquer momento.',
+    details,
+    confirmLabel: 'Arquivar plano',
+    pendingLabel: 'Arquivando...',
+    cancelLabel: 'Manter ativo',
+    tone: 'warning',
   };
 }
 

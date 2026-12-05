@@ -141,7 +141,7 @@ export default function DashboardPage() {
                 href="/bible"
                 className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'px-2.5' })}
               >
-                Abrir plano
+                {activePlan ? 'Abrir plano' : 'Gerenciar planos'}
               </Link>
             </div>
 

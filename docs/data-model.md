@@ -25,7 +25,7 @@ Perfil e preferências básicas do usuário.
 - `displayName`: `string`
 - `email`: `string`
 - `timezone`: `string` (ex.: `"America/Sao_Paulo"` — essencial para cálculo correto de _streak_ diário)
-- `activeBiblePlanId`: `string | null`
+- `activeBiblePlanId`: `string | null` (plano bíblico ativo autoritativo da conta, mantido em sincronia transacional com `stats/summary.bible.activePlanId`)
 - `createdAt`, `updatedAt`: `timestamp`
 
 ### `users/{uid}/stats/summary`
@@ -101,6 +101,14 @@ Cada plano/ciclo de leitura bíblica (ex.: _"Leitura Anual 2026"_, _"Novo Testam
 - `completedChapters`: `Record<string, number[]>` (mapa código do livro → lista ordenada de capítulos lidos, ex.: `{ "GEN": [1, 2, 3], "MAT": [1] }`).
   - **Por que armazenar no documento do plano?** A Bíblia possui 66 livros e 1.189 capítulos. Mesmo com todos os capítulos lidos, o mapa inteiro ocupa ~8 KB (menos de 1% do limite de 1 MiB por documento do Firestore) e permite carregar toda a tela de progresso em **1 único read**.
 - `updatedAt`: `timestamp`
+
+#### Ciclo de vida do plano bíblico ativo
+
+- **Criar plano (`POST /v1/bible/plans`)**: define o novo plano como `activeBiblePlanId` e atualiza `stats/summary.bible` na mesma transação.
+- **Alternar plano ativo (`PUT /v1/bible/active-plan`)**: valida que o plano existe e não está `archived` (retorna `409 conflict` caso arquivado), persiste `users/{uid}.activeBiblePlanId` e recalcula `stats/summary.bible` atomicamente.
+- **Consultar / editar capítulos (`PUT /v1/bible/plans/{planId}/chapters`)**: permite atualizar capítulos de qualquer plano (inclusive secundário ou arquivado) **sem** alterar `activeBiblePlanId`; só sincroniza `stats/summary.bible` quando o plano editado for o plano ativo vigente. Planos que atingem `1189/1189` passam para `completed` permanecendo ativos até que o usuário troque, arquive ou exclua.
+- **Arquivar / restaurar (`PATCH /v1/bible/plans/{planId}`)**: arquivar preserva o progresso e os documentos `bibleActivity/{planId}_{yyyy-mm}`; se o plano arquivado era o ativo, a transação escolhe um fallback determinístico entre os planos não arquivados (`active` > `completed`, `updatedAt` desc, `startedAt` desc, `id` asc) ou `null`. Restaurar um plano arquivado não rouba o plano ativo atual e só promove o plano restaurado quando `activeBiblePlanId` estiver `null`.
+- **Excluir (`DELETE /v1/bible/plans/{planId}`)**: remove permanentemente o plano e todos os documentos associados em `bibleActivity` na mesma transação e reconcilia `activeBiblePlanId` e `stats/summary.bible` (para o fallback ou para `null` / `0` quando não restam planos não arquivados).
 
 ### `users/{uid}/bibleActivity/{planId}_{yyyy-mm}`
 
