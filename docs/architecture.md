@@ -53,6 +53,42 @@ flowchart LR
 - O cache anterior, `bookself.web.v1`, não registra o dono dos dados. A Web deixa essa cópia intacta e começa o cache da conta com os dados recuperados da API. Edições que ficaram somente na cópia anterior não são importadas automaticamente.
 - Sem Firebase configurado, a Web abre em modo demonstração. Para testar a API Go local com `AUTH_MODE=dev`, informe um UID em **Conta e preferências**. O cache da identidade de desenvolvimento tem sua própria chave.
 
+### Catálogo ao vivo de filmes, séries e músicas
+
+Web e Mobile consultam `GET /v1/media/discover` e `GET /v1/media/search` pelo cliente tipado da API Go. Os dois fluxos exigem sessão. Quando a API está indisponível, a interface permite repetir a consulta e a biblioteca pessoal continua acessível conforme o estado da cópia local.
+
+| Tipo   | Ordem de consulta                                                        |
+| :----- | :----------------------------------------------------------------------- |
+| Filmes | TMDB em `pt-BR` (com chave), Cinemeta, IMDb (busca), iTunes Brasil e EUA |
+| Séries | TMDB em `pt-BR` (com chave), TVMaze                                      |
+| Música | Deezer (álbuns e faixas na busca), iTunes Brasil e EUA (álbuns e faixas) |
+
+A API usa a primeira fonte com resultados úteis e mantém os resultados que chegaram se apenas álbuns, faixas ou detalhes opcionais falharem. Uma lista vazia exige que os provedores consultados tenham respondido sem títulos. Se uma consulta falhou e nenhum provedor retornou títulos, a API responde `502 upstream_error`. O campo `source` identifica a fonte original e os cartões de ambos os clientes exibem essa atribuição.
+
+A API normaliza os espaços do termo e usa um hash sem distinção de maiúsculas, o tipo e o limite na chave de busca. Cada instância compartilha consultas idênticas em andamento e guarda respostas por 10 minutos na busca e por 15 minutos na descoberta, com até 100 chaves em memória. O cancelamento do último solicitante encerra a consulta compartilhada. Cada instância admite até 64 consultas distintas em andamento e 16 chamadas de provedor simultâneas, com orçamento de 9 segundos por consulta e de 1,5 segundo por chamada, incluindo a fila.
+
+Os registros estruturados `media_catalog_lookup` e `media_catalog_provider` permitem agregar contagens, taxa de acerto do cache (`hit`), requisições compartilhadas (`coalesced`), falhas e latência (`duration_ms`) por operação, tipo de mídia, provedor e resultado no Cloud Logging. Os registros da aplicação usam campos de baixa cardinalidade e omitem termos de busca, URLs, credenciais e IDs de conta. Para revisar a retenção dos logs HTTP automáticos do Cloud Run, considere que o campo `httpRequest.requestUrl` pode conter o parâmetro `q` e aplique a política de retenção do ambiente a essa rota. [Consultas de agregação no Cloud Logging](https://docs.cloud.google.com/logging/docs/analyze/examples)
+
+No Observability Analytics, use o nome da vista de logs do ambiente no lugar de `VISTA_DE_LOGS` para calcular o volume e o p95 por hora. A divisão da contagem com `cache = 'hit'` pelo volume de consultas mede o acerto do cache.
+
+```sql
+SELECT
+  TIMESTAMP_TRUNC(timestamp, HOUR) AS hour,
+  JSON_VALUE(json_payload.msg) AS event,
+  JSON_VALUE(json_payload.operation) AS operation,
+  JSON_VALUE(json_payload.media_type) AS media_type,
+  JSON_VALUE(json_payload.provider) AS provider,
+  JSON_VALUE(json_payload.outcome) AS outcome,
+  JSON_VALUE(json_payload.cache) AS cache,
+  COUNT(*) AS volume,
+  APPROX_QUANTILES(SAFE_CAST(JSON_VALUE(json_payload.duration_ms) AS INT64), 100)[OFFSET(95)] AS p95_ms
+FROM `VISTA_DE_LOGS`
+WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR)
+  AND JSON_VALUE(json_payload.msg) IN ('media_catalog_lookup', 'media_catalog_provider')
+GROUP BY hour, event, operation, media_type, provider, outcome, cache
+ORDER BY hour DESC
+```
+
 ### Produção (Google Cloud)
 
 - **API Go**: deploy contínuo no **Cloud Run** (`min-instances=0`, `max-instances` limitado para proteção de cota, região `us-central1` ou `southamerica-east1` conforme cota Always Free — _priorizar `us-central1`/`us-east1`/`us-west1` que integram o Tier 1 do Cloud Run Always Free_).

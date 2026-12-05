@@ -1,12 +1,13 @@
 'use client';
 
+import { MEDIA_CATALOG_UNAVAILABLE } from '@bookself/api-client';
 import {
   buildDeleteMediaCopy,
   type CatalogMediaType,
   createMediaItemSchema,
   extractApiErrorMessage,
   getStatusTone,
-  type MediaSearchSource,
+  MEDIA_SEARCH_SOURCE_LABELS,
   type MediaSearchSuggestion,
   type MediaStatus,
   type StatusTone,
@@ -77,15 +78,6 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
   completed: 'Concluído',
   paused: 'Pausado',
   dropped: 'Abandonado',
-};
-
-const SOURCE_LABELS: Record<MediaSearchSource, string> = {
-  tmdb: 'TMDB',
-  cinemeta: 'Cinemeta',
-  imdb: 'IMDb',
-  deezer: 'Deezer',
-  itunes: 'Apple / iTunes',
-  tvmaze: 'TVMaze',
 };
 
 const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
@@ -225,6 +217,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
   const [liveResult, setLiveResult] = useState<CatalogResult | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const query = exploreQuery.trim();
+  const queryLength = [...query].length;
   const catalogKey = JSON.stringify([exploreType, query, reloadNonce]);
   const currentResult = liveResult?.key === catalogKey ? liveResult : null;
   const viewPositions = useRef<Record<ViewMode, number>>({ explore: 0, saved: 0 });
@@ -359,13 +352,13 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
   );
 
   useEffect(() => {
-    if (query.length === 1) return;
+    if (viewMode !== 'explore' || queryLength === 1) return;
     const controller = new AbortController();
     const timer = window.setTimeout(
       () => {
         const options = { limit: 12, signal: controller.signal };
         const promise =
-          query.length >= 2
+          queryLength >= 2
             ? searchExternalMedia(exploreType, query, options)
             : discoverExternalMedia(exploreType, options);
         void promise.then(
@@ -379,14 +372,22 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
           },
         );
       },
-      query.length >= 2 ? 380 : 0,
+      queryLength >= 2 ? 380 : 0,
     );
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [catalogKey, discoverExternalMedia, exploreType, query, searchExternalMedia]);
+  }, [
+    catalogKey,
+    discoverExternalMedia,
+    exploreType,
+    query,
+    queryLength,
+    searchExternalMedia,
+    viewMode,
+  ]);
 
   const savedLookup = useMemo(() => {
     const map = new Map<string, MediaItem>();
@@ -627,6 +628,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                 autoComplete="off"
                 aria-label={SEARCH_PLACEHOLDER_BY_TYPE[exploreType]}
                 placeholder={SEARCH_PLACEHOLDER_BY_TYPE[exploreType]}
+                maxLength={200}
                 value={exploreQuery}
                 onChange={(event) => {
                   stopPreview();
@@ -682,9 +684,9 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                 size="icon"
                 className="h-10 w-10 shrink-0 aria-disabled:opacity-50"
                 aria-label="Atualizar catálogo"
-                aria-disabled={query.length === 1 || !currentResult || currentResult.failed}
+                aria-disabled={queryLength === 1 || !currentResult || currentResult.failed}
                 onClick={() => {
-                  if (query.length !== 1 && currentResult && !currentResult.failed) reloadCatalog();
+                  if (queryLength !== 1 && currentResult && !currentResult.failed) reloadCatalog();
                 }}
               >
                 <RefreshCw aria-hidden="true" className="h-4 w-4" />
@@ -692,7 +694,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
             </div>
           </div>
 
-          {query.length === 1 ? (
+          {queryLength === 1 ? (
             <p role="status" className="text-sm text-muted-foreground">
               Digite pelo menos 2 caracteres para buscar.
             </p>
@@ -703,7 +705,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
           ) : currentResult.failed ? (
             <Alert tone="error">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>O catálogo está indisponível no momento.</span>
+                <span>{MEDIA_CATALOG_UNAVAILABLE}</span>
                 <Button
                   type="button"
                   variant="outline"
@@ -756,7 +758,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                       coverUrl={item.coverUrl}
                     >
                       <p className="text-xs text-muted-foreground">
-                        Fonte: {SOURCE_LABELS[item.source]}
+                        Fonte: {MEDIA_SEARCH_SOURCE_LABELS[item.source]}
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] tabular-nums text-muted-foreground">
                         {item.kind === 'album' ? (

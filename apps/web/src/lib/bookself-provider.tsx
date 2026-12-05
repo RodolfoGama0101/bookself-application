@@ -1,6 +1,11 @@
 'use client';
 
-import type { components } from '@bookself/api-client';
+import {
+  type components,
+  discoverMediaCatalog,
+  type MediaCatalogOptions,
+  searchMediaCatalog,
+} from '@bookself/api-client';
 import {
   BIBLE_BOOKS,
   type BookFormat,
@@ -70,7 +75,6 @@ import {
 import { createWebApiClient, isApiConfigured } from '@/lib/api';
 import { type AuthMode, useAuth } from '@/lib/auth-provider';
 import { searchGoogleBooks } from '@/lib/google-books';
-import { discoverExternalMedia, searchExternalMedia } from '@/lib/media-search';
 import {
   getWebStorageKeys,
   readPersistedLibrary,
@@ -3066,26 +3070,17 @@ function SessionLibrary({
     [apiOnline, client],
   );
 
+  const catalogClient = syncMode === 'remote' ? client : null;
   const discoverExternalMediaItems = useCallback(
-    (type: CatalogMediaType, options?: { limit?: number; signal?: AbortSignal }) =>
-      discoverExternalMedia(type, {
-        client,
-        apiOnline,
-        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
-        ...(options?.signal ? { signal: options.signal } : {}),
-      }),
-    [apiOnline, client],
+    (type: CatalogMediaType, options?: MediaCatalogOptions) =>
+      discoverMediaCatalog(catalogClient, type, options),
+    [catalogClient],
   );
 
   const searchExternalMediaItems = useCallback(
-    (type: CatalogMediaType, query: string, options?: { limit?: number; signal?: AbortSignal }) =>
-      searchExternalMedia(type, query, {
-        client,
-        apiOnline,
-        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
-        ...(options?.signal ? { signal: options.signal } : {}),
-      }),
-    [apiOnline, client],
+    (type: CatalogMediaType, query: string, options?: MediaCatalogOptions) =>
+      searchMediaCatalog(catalogClient, type, query, options),
+    [catalogClient],
   );
 
   const addMediaItem = useCallback(

@@ -1,0 +1,199 @@
+package catalog
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+)
+
+func TestMediaCatalogSearchOutcomes(t *testing.T) {
+	tests := []struct {
+		name   string
+		album  string
+		track  string
+		status int
+		count  int
+	}{
+		{name: "empty", album: "empty", track: "empty", status: http.StatusOK},
+		{name: "partial results", album: "match", track: "429", status: http.StatusOK, count: 1},
+		{name: "rate limit with no results from fallback", album: "empty", track: "429", status: http.StatusBadGateway},
+		{name: "application error with HTTP 200", album: "error", track: "empty", status: http.StatusBadGateway},
+		{name: "provider times out", album: "timeout", track: "empty", status: http.StatusBadGateway},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var outcome string
+				switch r.URL.Path {
+				case "/search/album":
+					outcome = test.album
+				case "/search/track":
+					outcome = test.track
+				case "/search": // iTunes returns zero matches in both countries.
+					_, _ = w.Write([]byte(`{"results":[]}`))
+					return
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				switch outcome {
+				case "match":
+					_, _ = w.Write([]byte(`{"data":[{"id":1,"title":"Synthetic album"}]}`))
+				case "empty":
+					_, _ = w.Write([]byte(`{"data":[]}`))
+				case "429":
+					w.WriteHeader(http.StatusTooManyRequests)
+				case "error":
+					_, _ = w.Write([]byte(`{"error":{"code":4,"message":"Quota exceeded"}}`))
+				case "timeout":
+					<-r.Context().Done()
+				}
+			}))
+			defer server.Close()
+			client := NewExternalMediaClientWithProviders(ExternalMediaProvidersConfig{
+				DeezerBaseURL: server.URL,
+				ITunesBaseURL: server.URL,
+			}, server.Client())
+			handler := NewHandlerWithSearcher(NewMemoryRepository(), client)
+			req := httptest.NewRequest(http.MethodGet, "/v1/media/search?type=music&q=synthetic", nil)
+			req = req.WithContext(httpapi.WithUserID(req.Context(), "synthetic-user"))
+			response := httptest.NewRecorder()
+			handler.Search(response, req)
+			if response.Code != test.status {
+				t.Fatalf("status = %d, want %d (%s)", response.Code, test.status, response.Body.String())
+			}
+			if test.status == http.StatusOK {
+				var body searchMediaResponse
+				if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+					t.Fatal(err)
+				}
+				if body.Items == nil || len(body.Items) != test.count {
+					t.Fatalf("items = %#v, want a list with %d items", body.Items, test.count)
+				}
+			} else {
+				var body httpapi.ErrorResponse
+				if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+					t.Fatal(err)
+				}
+				if body.Code != "upstream_error" {
+					t.Fatalf("code = %s, want upstream_error", body.Code)
+				}
+			}
+		})
+	}
+}
+
+func TestMediaCatalogCoalescesNormalizedQueriesAndCancelsWaitersIndependently(t *testing.T) {
+	var requests atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			close(started)
+		}
+		select {
+		case <-release:
+			_, _ = w.Write([]byte(`[{"show":{"id":1,"name":"Synthetic show"}}]`))
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	firstCtx, cancelFirst := context.WithCancel(ctx)
+	defer cancelFirst()
+	client := NewExternalMediaClientWithConfig("", server.URL, server.Client())
+	first := make(chan error, 1)
+	go func() {
+		_, err := client.Search(firstCtx, MediaTypeSeries, "  Synthetic   show  ", 8)
+		first <- err
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("provider request never started")
+	}
+	type result struct {
+		items []MediaSearchSuggestion
+		err   error
+	}
+	second := make(chan result, 1)
+	go func() {
+		items, err := client.Search(ctx, MediaTypeSeries, "synthetic SHOW", 8)
+		second <- result{items: items, err: err}
+	}()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+waitForSecondCaller:
+	for {
+		select {
+		case <-ticker.C:
+			client.mu.Lock()
+			for _, flight := range client.inFlight {
+				if flight.waiters == 2 {
+					client.mu.Unlock()
+					break waitForSecondCaller
+				}
+			}
+			client.mu.Unlock()
+		case <-ctx.Done():
+			t.Fatal("the second caller did not join the shared request")
+		}
+	}
+	cancelFirst()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled caller got %v", err)
+	}
+	close(release)
+	got := <-second
+	if got.err != nil || len(got.items) != 1 || got.items[0].Source != "tvmaze" {
+		t.Fatalf("joined caller got %#v", got)
+	}
+	items, err := client.Search(ctx, MediaTypeSeries, "synthetic show", 8)
+	if err != nil || len(items) != 1 || requests.Load() != 1 {
+		t.Fatalf("cached lookup returned %#v, %v after %d provider calls", items, err, requests.Load())
+	}
+}
+
+func TestMediaCatalogCancelsProviderWhenLastWaiterLeaves(t *testing.T) {
+	started, canceled := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+		close(canceled)
+	}))
+	defer server.Close()
+	deadline, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	ctx, cancel := context.WithCancel(deadline)
+	defer cancel()
+	client := NewExternalMediaClientWithConfig("", server.URL, server.Client())
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.Search(ctx, MediaTypeSeries, "synthetic", 8)
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-deadline.Done():
+		t.Fatal("provider request never started")
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled caller got %v", err)
+	}
+	select {
+	case <-canceled:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("provider did not see cancellation before its own timeout")
+	}
+}

@@ -1,4 +1,9 @@
-import type { components } from '@bookself/api-client';
+import {
+  type components,
+  discoverMediaCatalog,
+  type MediaCatalogOptions,
+  searchMediaCatalog,
+} from '@bookself/api-client';
 import {
   BIBLE_BOOKS,
   calculateBooksSummaryFromItems,
@@ -67,7 +72,6 @@ import { mobilePersistence } from './async-storage';
 import { useMobileAuth } from './auth-context';
 import type { MobileAuthMode } from './auth-helpers';
 import { searchMobileGoogleBooks } from './google-books';
-import { discoverMobileExternalMedia, searchMobileExternalMedia } from './media-search';
 import { getMobileStorageKeys } from './storage';
 
 type BibleActivity = components['schemas']['BibleActivityResponse'];
@@ -471,8 +475,15 @@ interface BookselfContextValue {
   markCompleted: (bookId: string) => Promise<MutationOutcome<BookItem>>;
   deleteBook: (bookId: string) => Promise<MutationOutcome>;
   searchExternalBooks: (query: string) => Promise<GoogleBookSuggestion[]>;
-  discoverExternalMedia: (type: CatalogMediaType) => Promise<MediaSearchSuggestion[]>;
-  searchExternalMedia: (type: CatalogMediaType, query: string) => Promise<MediaSearchSuggestion[]>;
+  discoverExternalMedia: (
+    type: CatalogMediaType,
+    options?: MediaCatalogOptions,
+  ) => Promise<MediaSearchSuggestion[]>;
+  searchExternalMedia: (
+    type: CatalogMediaType,
+    query: string,
+    options?: MediaCatalogOptions,
+  ) => Promise<MediaSearchSuggestion[]>;
   addMediaItem: (input: CreateMediaItemInput) => Promise<MutationOutcome<MediaItem>>;
   advanceEpisode: (itemId: string) => Promise<MutationOutcome<MediaItem>>;
   markMediaCompleted: (itemId: string) => Promise<MutationOutcome<MediaItem>>;
@@ -2833,15 +2844,17 @@ function SessionBookselfProvider({
     [apiOnline, client],
   );
 
+  const catalogClient = authMode === 'firebase' ? client : null;
   const discoverExternalMedia = useCallback(
-    (type: CatalogMediaType) => discoverMobileExternalMedia(type, { client, apiOnline }),
-    [apiOnline, client],
+    (type: CatalogMediaType, options?: MediaCatalogOptions) =>
+      discoverMediaCatalog(catalogClient, type, options),
+    [catalogClient],
   );
 
   const searchExternalMedia = useCallback(
-    (type: CatalogMediaType, query: string) =>
-      searchMobileExternalMedia(type, query, { client, apiOnline }),
-    [apiOnline, client],
+    (type: CatalogMediaType, query: string, options?: MediaCatalogOptions) =>
+      searchMediaCatalog(catalogClient, type, query, options),
+    [catalogClient],
   );
 
   const addMediaItem = useCallback(

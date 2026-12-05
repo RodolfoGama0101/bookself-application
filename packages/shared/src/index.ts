@@ -82,6 +82,7 @@ export {
   parseGoogleBooksResponse,
 } from './google-books.ts';
 export {
+  MEDIA_SEARCH_SOURCE_LABELS,
   type MediaSearchSource,
   type MediaSearchSuggestion,
   type MediaSuggestionKind,

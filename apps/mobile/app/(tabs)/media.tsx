@@ -1,9 +1,11 @@
+import { MEDIA_CATALOG_UNAVAILABLE } from '@bookself/api-client';
 import {
   buildDeleteMediaCopy,
   type CatalogMediaType,
   createMediaItemSchema,
   extractApiErrorMessage,
   getStatusTone,
+  MEDIA_SEARCH_SOURCE_LABELS,
   type MediaSearchSuggestion,
   type MediaStatus,
 } from '@bookself/shared';
@@ -82,11 +84,16 @@ export default function MediaTabScreen() {
   const [viewMode, setViewMode] = useState<ViewMode>('explore');
   const [exploreType, setExploreType] = useState<CatalogMediaType>('movie');
   const [exploreQuery, setExploreQuery] = useState('');
-  const [liveItems, setLiveItems] = useState<MediaSearchSuggestion[]>([]);
-  const [liveLoading, setLiveLoading] = useState(true);
-  const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveResult, setLiveResult] = useState<{
+    key: string;
+    items: MediaSearchSuggestion[];
+    failed: boolean;
+  } | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const requestSeqRef = useRef(0);
+  const query = exploreQuery.trim();
+  const queryLength = [...query].length;
+  const catalogKey = JSON.stringify([exploreType, query, reloadNonce]);
+  const currentResult = liveResult?.key === catalogKey ? liveResult : null;
 
   const [savedSearchInput, setSavedSearchInput] = useState(mediaFilter.query);
   const [actionBanner, setActionBanner] = useState<{
@@ -153,50 +160,39 @@ export default function MediaTabScreen() {
   }
 
   useEffect(() => {
-    if (viewMode !== 'explore') return;
-
-    const trimmed = exploreQuery.trim();
-    if (trimmed.length === 1) return;
-
-    const delay = trimmed.length >= 2 ? 420 : 0;
-    const timer = setTimeout(() => {
-      const seq = requestSeqRef.current + 1;
-      requestSeqRef.current = seq;
-      setLiveLoading(true);
-      setLiveError(null);
-
-      const promise =
-        trimmed.length >= 2
-          ? searchExternalMedia(exploreType, trimmed)
-          : discoverExternalMedia(exploreType);
-
-      promise
-        .then((items) => {
-          if (requestSeqRef.current !== seq) return;
-          setLiveItems(items);
-          if (items.length === 0) {
-            setLiveError('Nenhum resultado encontrado na API.');
-          }
-        })
-        .catch((err) => {
-          if (requestSeqRef.current !== seq) return;
-          setLiveError(err instanceof Error ? err.message : 'Erro ao consultar API');
-        })
-        .finally(() => {
-          if (requestSeqRef.current === seq) {
-            setLiveLoading(false);
-          }
-        });
-    }, delay);
+    if (viewMode !== 'explore' || queryLength === 1) return;
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => {
+        const options = { signal: controller.signal };
+        const promise =
+          queryLength >= 2
+            ? searchExternalMedia(exploreType, query, options)
+            : discoverExternalMedia(exploreType, options);
+        void promise.then(
+          (items) => {
+            if (!controller.signal.aborted)
+              setLiveResult({ key: catalogKey, items, failed: false });
+          },
+          () => {
+            if (!controller.signal.aborted)
+              setLiveResult({ key: catalogKey, items: [], failed: true });
+          },
+        );
+      },
+      queryLength >= 2 ? 420 : 0,
+    );
 
     return () => {
       clearTimeout(timer);
+      controller.abort();
     };
   }, [
+    catalogKey,
     discoverExternalMedia,
-    exploreQuery,
     exploreType,
-    reloadNonce,
+    query,
+    queryLength,
     searchExternalMedia,
     viewMode,
   ]);
@@ -348,6 +344,10 @@ export default function MediaTabScreen() {
             </View>
           ) : null}
         </View>
+
+        <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
+          Fonte: {MEDIA_SEARCH_SOURCE_LABELS[item.source]}
+        </Text>
 
         {item.description ? (
           <Text numberOfLines={2} style={{ fontSize: 12, color: colors.mutedForeground }}>
@@ -646,6 +646,7 @@ export default function MediaTabScreen() {
                     ? 'Buscar músicas ou álbuns...'
                     : 'Buscar séries ao vivo...'
               }
+              maxLength={200}
               value={exploreQuery}
               onChangeText={setExploreQuery}
             />
@@ -678,7 +679,11 @@ export default function MediaTabScreen() {
       </View>
 
       {viewMode === 'explore' ? (
-        liveLoading ? (
+        queryLength === 1 ? (
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.mutedForeground }}>
+            Digite pelo menos 2 caracteres para buscar.
+          </Text>
+        ) : !currentResult ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
             <ActivityIndicator color={colors.primary} size="large" />
             <Text style={{ fontSize: 13, color: colors.mutedForeground }}>
@@ -687,7 +692,7 @@ export default function MediaTabScreen() {
           </View>
         ) : (
           <FlatList
-            data={liveItems}
+            data={currentResult.items}
             initialNumToRender={6}
             windowSize={5}
             keyExtractor={(item) => item.id}
@@ -695,16 +700,28 @@ export default function MediaTabScreen() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 24 }}
             ListEmptyComponent={
-              <EmptyState
-                icon="film-outline"
-                title={liveError ?? 'Nenhum item disponível'}
-                description="Tente outro termo ou recarregue o catálogo ao vivo."
-                actionLabel="Recarregar"
-                onAction={() => {
-                  setExploreQuery('');
-                  setReloadNonce((n) => n + 1);
-                }}
-              />
+              currentResult.failed ? (
+                <EmptyState
+                  icon="cloud-offline-outline"
+                  title={MEDIA_CATALOG_UNAVAILABLE}
+                  description="Tente consultar o catálogo novamente."
+                  actionLabel="Tentar novamente"
+                  onAction={() => setReloadNonce((value) => value + 1)}
+                />
+              ) : (
+                <EmptyState
+                  icon="film-outline"
+                  title={query ? 'Nenhum resultado' : 'Nenhum título disponível'}
+                  description={
+                    query
+                      ? 'Tente outro termo ou tipo de mídia.'
+                      : 'Busque por um título ou escolha outro tipo de mídia.'
+                  }
+                  {...(query
+                    ? { actionLabel: 'Ver catálogo', onAction: () => setExploreQuery('') }
+                    : {})}
+                />
+              )
             }
           />
         )

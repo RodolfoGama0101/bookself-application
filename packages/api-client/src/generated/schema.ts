@@ -264,7 +264,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Carrega filmes, músicas e séries em alta sob demanda via APIs externas (TMDB, Deezer, iTunes, TVMaze) */
+        /** Carrega filmes, músicas e séries em alta nos catálogos externos */
         get: operations["discoverMedia"];
         put?: never;
         post?: never;
@@ -281,7 +281,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Busca filmes, músicas e séries em catálogos externos (iTunes e TVMaze) */
+        /** Busca filmes, músicas e séries nos catálogos externos */
         get: operations["searchMedia"];
         put?: never;
         post?: never;
@@ -1383,7 +1383,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Lista ao vivo de mídias em alta */
+            /** @description Lista ao vivo de mídias em alta, vazia quando os provedores consultados responderem sem títulos */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1413,7 +1413,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Sugestões normalizadas de mídia externa */
+            /** @description Sugestões normalizadas de mídia externa, vazias quando os provedores consultados responderem sem correspondências */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -34,6 +34,15 @@ export type MediaSearchSource = z.infer<typeof mediaSearchSourceSchema>;
 export type MediaSuggestionKind = z.infer<typeof mediaSuggestionKindSchema>;
 export type MediaSearchSuggestion = z.infer<typeof mediaSearchSuggestionSchema>;
 
+export const MEDIA_SEARCH_SOURCE_LABELS: Record<MediaSearchSource, string> = {
+  tmdb: 'TMDB',
+  cinemeta: 'Cinemeta',
+  imdb: 'IMDb',
+  deezer: 'Deezer',
+  itunes: 'Apple / iTunes',
+  tvmaze: 'TVMaze',
+};
+
 export const TMDB_GENRE_NAMES_PT: Readonly<Record<number, string>> = {
   28: 'Ação',
   12: 'Aventura',

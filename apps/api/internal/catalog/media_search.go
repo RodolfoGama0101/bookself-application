@@ -2,7 +2,9 @@ package catalog
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -13,8 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 )
 
 const (
@@ -119,8 +119,10 @@ type ExternalMediaClient struct {
 	tvmazeBaseURL   string
 	httpClient      *http.Client
 
-	mu    sync.RWMutex
-	cache map[string]cachedMediaSearchEntry
+	mu            sync.Mutex
+	cache         map[string]cachedMediaSearchEntry
+	inFlight      map[string]*mediaCatalogFlight
+	providerSlots chan struct{}
 }
 
 // NewExternalMediaClient builds a client targeting public zero-key APIs (Deezer, iTunes, TVMaze).
@@ -185,21 +187,13 @@ func NewExternalMediaClientWithProviders(cfg ExternalMediaProvidersConfig, httpC
 		tvmazeBaseURL:   strings.TrimRight(tvmazeBaseURL, "/"),
 		httpClient:      httpClient,
 		cache:           make(map[string]cachedMediaSearchEntry),
+		inFlight:        make(map[string]*mediaCatalogFlight),
+		providerSlots:   make(chan struct{}, mediaProviderConcurrency),
 	}
 }
 
-func (c *ExternalMediaClient) getCached(cacheKey string, now time.Time) ([]MediaSearchSuggestion, bool) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if entry, ok := c.cache[cacheKey]; ok && now.Before(entry.expiresAt) {
-		return cloneMediaSuggestions(entry.items), true
-	}
-	return nil, false
-}
-
+// setCached requires c.mu to be held.
 func (c *ExternalMediaClient) setCached(cacheKey string, items []MediaSearchSuggestion, ttl time.Duration, now time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if len(c.cache) >= mediaSearchMaxCache {
 		for k, entry := range c.cache {
 			if now.After(entry.expiresAt) {
@@ -217,7 +211,7 @@ func (c *ExternalMediaClient) setCached(cacheKey string, items []MediaSearchSugg
 }
 
 func (c *ExternalMediaClient) Search(ctx context.Context, mediaType MediaType, query string, limit int) ([]MediaSearchSuggestion, error) {
-	trimmed := strings.TrimSpace(query)
+	trimmed := strings.Join(strings.Fields(query), " ")
 	if trimmed == "" || !IsValidCatalogMediaType(mediaType) {
 		return []MediaSearchSuggestion{}, nil
 	}
@@ -228,33 +222,17 @@ func (c *ExternalMediaClient) Search(ctx context.Context, mediaType MediaType, q
 		limit = 20
 	}
 
-	cacheKey := "search|" + string(mediaType) + "|" + strings.ToLower(trimmed) + "|" + strconv.Itoa(limit)
-	now := time.Now()
-	if cached, ok := c.getCached(cacheKey, now); ok {
-		return cached, nil
-	}
-
-	var (
-		items []MediaSearchSuggestion
-		err   error
-	)
-
-	switch mediaType {
-	case MediaTypeMovie:
-		items, err = c.searchMovies(ctx, trimmed, limit)
-	case MediaTypeMusic:
-		items, err = c.searchMusic(ctx, trimmed, limit)
-	case MediaTypeSeries:
-		items, err = c.searchSeries(ctx, trimmed, limit)
-	default:
-		items = []MediaSearchSuggestion{}
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	c.setCached(cacheKey, items, mediaSearchCacheTTL, now)
-	return items, nil
+	key := fmt.Sprintf("search|%s|%d|%x", mediaType, limit, sha256.Sum256([]byte(strings.ToLower(trimmed))))
+	return c.lookup(ctx, key, "search", mediaType, mediaSearchCacheTTL, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+		switch mediaType {
+		case MediaTypeMovie:
+			return c.searchMovies(ctx, trimmed, limit)
+		case MediaTypeMusic:
+			return c.searchMusic(ctx, trimmed, limit)
+		default:
+			return c.searchSeries(ctx, trimmed, limit)
+		}
+	})
 }
 
 func (c *ExternalMediaClient) Discover(ctx context.Context, mediaType MediaType, limit int) ([]MediaSearchSuggestion, error) {
@@ -268,173 +246,118 @@ func (c *ExternalMediaClient) Discover(ctx context.Context, mediaType MediaType,
 		limit = 20
 	}
 
-	cacheKey := "discover|" + string(mediaType) + "|" + strconv.Itoa(limit)
-	now := time.Now()
-	if cached, ok := c.getCached(cacheKey, now); ok {
-		return cached, nil
-	}
-
-	var (
-		items []MediaSearchSuggestion
-		err   error
-	)
-
-	switch mediaType {
-	case MediaTypeMovie:
-		items, err = c.discoverMovies(ctx, limit)
-	case MediaTypeMusic:
-		items, err = c.discoverMusic(ctx, limit)
-	case MediaTypeSeries:
-		items, err = c.discoverSeries(ctx, limit)
-	default:
-		items = []MediaSearchSuggestion{}
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	c.setCached(cacheKey, items, mediaDiscoverCacheTTL, now)
-	return items, nil
+	key := fmt.Sprintf("discover|%s|%d", mediaType, limit)
+	return c.lookup(ctx, key, "discover", mediaType, mediaDiscoverCacheTTL, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+		switch mediaType {
+		case MediaTypeMovie:
+			return c.discoverMovies(ctx, limit)
+		case MediaTypeMusic:
+			return c.discoverMusic(ctx, limit)
+		default:
+			return c.discoverSeries(ctx, limit)
+		}
+	})
 }
 
 func (c *ExternalMediaClient) discoverMovies(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
+	var providers []mediaCatalogLookup
 	if c.tmdbAPIKey != "" {
-		items, err := c.fetchTMDBMovies(ctx, "/trending/movie/week", url.Values{"language": {"pt-BR"}}, limit)
-		if err == nil && len(items) > 0 {
-			return items, nil
-		}
+		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.fetchTMDBMovies(ctx, "/trending/movie/week", url.Values{"language": {"pt-BR"}}, limit)
+		})
 	}
-
-	cinemetaItems, cinemetaErr := c.fetchCinemetaCatalog(ctx, "/catalog/movie/top.json", MediaTypeMovie, limit)
-	if cinemetaErr == nil && len(cinemetaItems) > 0 {
-		return cinemetaItems, nil
-	}
-
-	items, err := c.fetchITunes(ctx, "movie", "movie", "BR", "a", limit, normalizeITunesMovie)
-	if err == nil && len(items) > 0 {
-		return items, nil
-	}
-	if err == nil {
-		usItems, usErr := c.fetchITunes(ctx, "movie", "movie", "US", "the", limit, normalizeITunesMovie)
-		if usErr == nil && len(usItems) > 0 {
-			return usItems, nil
-		}
-	}
-
-	if cinemetaErr != nil {
-		return nil, cinemetaErr
-	}
-	return []MediaSearchSuggestion{}, nil
+	return lookupMediaProviders(ctx, append(providers,
+		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.fetchCinemetaCatalog(ctx, "/catalog/movie/top.json", MediaTypeMovie, limit)
+		},
+		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.fetchITunes(ctx, "movie", "movie", "BR", "a", limit, normalizeITunesMovie)
+		},
+		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.fetchITunes(ctx, "movie", "movie", "US", "the", limit, normalizeITunesMovie)
+		},
+	)...)
 }
 
 func (c *ExternalMediaClient) searchMovies(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
+	var providers []mediaCatalogLookup
 	if c.tmdbAPIKey != "" {
-		params := url.Values{}
-		params.Set("language", "pt-BR")
-		params.Set("include_adult", "false")
-		params.Set("query", query)
-		items, err := c.fetchTMDBMovies(ctx, "/search/movie", params, limit)
-		if err == nil && len(items) > 0 {
-			return items, nil
-		}
+		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.fetchTMDBMovies(ctx, "/search/movie", tmdbSearchParams(query), limit)
+		})
 	}
+	return lookupMediaProviders(ctx, append(providers,
+		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			items, err := c.fetchCinemetaCatalog(ctx, "/catalog/movie/top/search="+url.PathEscape(query)+".json", MediaTypeMovie, limit)
+			if err != nil {
+				return nil, err
+			}
+			return c.enrichCinemetaMovies(ctx, items), nil
+		},
+		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.fetchIMDbMovieSuggestions(ctx, query, limit)
+		},
+		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.fetchITunes(ctx, "movie", "movie", "BR", query, limit, normalizeITunesMovie)
+		},
+		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.fetchITunes(ctx, "movie", "movie", "US", query, limit, normalizeITunesMovie)
+		},
+	)...)
+}
 
-	cinemetaItems, cinemetaErr := c.fetchCinemetaCatalog(
-		ctx,
-		"/catalog/movie/top/search="+url.PathEscape(query)+".json",
-		MediaTypeMovie,
-		limit,
-	)
-	if cinemetaErr == nil && len(cinemetaItems) > 0 {
-		return c.enrichCinemetaMovies(ctx, cinemetaItems), nil
-	}
-
-	imdbItems, imdbErr := c.fetchIMDbMovieSuggestions(ctx, query, limit)
-	if imdbErr == nil && len(imdbItems) > 0 {
-		return imdbItems, nil
-	}
-
-	itunesItems, itunesErr := c.fetchITunes(ctx, "movie", "movie", "BR", query, limit, normalizeITunesMovie)
-	if itunesErr == nil && len(itunesItems) > 0 {
-		return itunesItems, nil
-	}
-	if itunesErr == nil {
-		usItems, usErr := c.fetchITunes(ctx, "movie", "movie", "US", query, limit, normalizeITunesMovie)
-		if usErr == nil && len(usItems) > 0 {
-			return usItems, nil
-		}
-	}
-
-	if cinemetaErr != nil && imdbErr != nil && itunesErr != nil {
-		return nil, cinemetaErr
-	}
-	return []MediaSearchSuggestion{}, nil
+func tmdbSearchParams(query string) url.Values {
+	return url.Values{"language": {"pt-BR"}, "include_adult": {"false"}, "query": {query}}
 }
 
 func (c *ExternalMediaClient) discoverMusic(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
-	if c.deezerBaseURL != "" {
-		items, err := c.fetchDeezerChart(ctx, limit)
-		if err == nil && len(items) > 0 {
-			return items, nil
-		}
-	}
-
-	items, err := c.searchITunesMusicByCountry(ctx, "BR", "a", limit)
-	if err != nil {
-		return nil, err
-	}
-	if len(items) == 0 {
-		return c.searchITunesMusicByCountry(ctx, "US", "love", limit)
-	}
-	return items, nil
+	return c.lookupMusic(ctx, "a", "love", limit, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+		return c.fetchDeezerChart(ctx, limit)
+	})
 }
 
 func (c *ExternalMediaClient) searchMusic(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
-	if c.deezerBaseURL != "" {
-		items, err := c.searchDeezerMusic(ctx, query, limit)
-		if err == nil && len(items) > 0 {
-			return items, nil
-		}
-	}
+	return c.lookupMusic(ctx, query, query, limit, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+		return c.searchDeezerMusic(ctx, query, limit)
+	})
+}
 
-	items, err := c.searchITunesMusicByCountry(ctx, "BR", query, limit)
-	if err != nil {
-		return nil, err
-	}
-	if len(items) == 0 {
-		return c.searchITunesMusicByCountry(ctx, "US", query, limit)
-	}
-	return items, nil
+func (c *ExternalMediaClient) lookupMusic(ctx context.Context, brQuery, usQuery string, limit int, deezer mediaCatalogLookup) ([]MediaSearchSuggestion, error) {
+	return lookupMediaProviders(ctx, deezer,
+		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.searchITunesMusicByCountry(ctx, "BR", brQuery, limit)
+		},
+		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.searchITunesMusicByCountry(ctx, "US", usQuery, limit)
+		},
+	)
 }
 
 func (c *ExternalMediaClient) discoverSeries(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
-	if c.tmdbAPIKey != "" {
-		items, err := c.fetchTMDBSeries(ctx, "/trending/tv/week", url.Values{"language": {"pt-BR"}}, limit)
-		if err == nil && len(items) > 0 {
-			return items, nil
-		}
-	}
+	return c.lookupSeries(ctx, "/trending/tv/week", url.Values{"language": {"pt-BR"}}, limit, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+		return c.discoverTVMaze(ctx, limit)
+	})
+}
 
-	reqURL := c.tvmazeBaseURL + "/shows?page=0"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build tvmaze discover request: %w", err)
-	}
-	req.Header.Set("User-Agent", "BookselfAPI/1.0")
+func (c *ExternalMediaClient) searchSeries(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
+	return c.lookupSeries(ctx, "/search/tv", tmdbSearchParams(query), limit, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+		return c.searchTVMaze(ctx, query, limit)
+	})
+}
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request tvmaze discover: %w", err)
+func (c *ExternalMediaClient) lookupSeries(ctx context.Context, tmdbPath string, tmdbParams url.Values, limit int, tvmaze mediaCatalogLookup) ([]MediaSearchSuggestion, error) {
+	if c.tmdbAPIKey == "" {
+		return tvmaze(ctx)
 	}
-	defer resp.Body.Close()
+	return lookupMediaProviders(ctx, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+		return c.fetchTMDBSeries(ctx, tmdbPath, tmdbParams, limit)
+	}, tvmaze)
+}
 
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("tvmaze discover returned status %d", resp.StatusCode)
-	}
-
+func (c *ExternalMediaClient) discoverTVMaze(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
 	var shows []tvMazeShow
-	if err := json.NewDecoder(resp.Body).Decode(&shows); err != nil {
-		return nil, fmt.Errorf("decode tvmaze discover response: %w", err)
+	if err := c.fetchProviderJSON(ctx, "tvmaze", c.tvmazeBaseURL+"/shows?page=0", "", &shows); err != nil {
+		return nil, err
 	}
 
 	sort.Slice(shows, func(i, j int) bool {
@@ -463,41 +386,11 @@ func (c *ExternalMediaClient) discoverSeries(ctx context.Context, limit int) ([]
 	return items, nil
 }
 
-func (c *ExternalMediaClient) searchSeries(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
-	if c.tmdbAPIKey != "" {
-		params := url.Values{}
-		params.Set("language", "pt-BR")
-		params.Set("include_adult", "false")
-		params.Set("query", query)
-		items, err := c.fetchTMDBSeries(ctx, "/search/tv", params, limit)
-		if err == nil && len(items) > 0 {
-			return items, nil
-		}
-	}
-
-	params := url.Values{}
-	params.Set("q", query)
-
-	reqURL := c.tvmazeBaseURL + "/search/shows?" + params.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build tvmaze request: %w", err)
-	}
-	req.Header.Set("User-Agent", "BookselfAPI/1.0")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request tvmaze: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("tvmaze returned status %d", resp.StatusCode)
-	}
-
+func (c *ExternalMediaClient) searchTVMaze(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
+	params := url.Values{"q": {query}}
 	var payload []tvMazeSearchEntry
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode tvmaze response: %w", err)
+	if err := c.fetchProviderJSON(ctx, "tvmaze", c.tvmazeBaseURL+"/search/shows?"+params.Encode(), "", &payload); err != nil {
+		return nil, err
 	}
 
 	items := make([]MediaSearchSuggestion, 0, min(limit, len(payload)))
@@ -522,27 +415,9 @@ func (c *ExternalMediaClient) fetchCinemetaCatalog(
 	mediaType MediaType,
 	limit int,
 ) ([]MediaSearchSuggestion, error) {
-	reqURL := c.cinemetaBaseURL + path
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build cinemeta request: %w", err)
-	}
-	req.Header.Set("User-Agent", "BookselfAPI/1.0")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request cinemeta: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("cinemeta returned status %d", resp.StatusCode)
-	}
-
 	var payload cinemetaCatalogResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode cinemeta response: %w", err)
+	if err := c.fetchProviderJSON(ctx, "cinemeta", c.cinemetaBaseURL+path, "", &payload); err != nil {
+		return nil, err
 	}
 
 	items := make([]MediaSearchSuggestion, 0, min(limit, len(payload.Metas)))
@@ -578,25 +453,8 @@ func (c *ExternalMediaClient) enrichCinemetaMovies(ctx context.Context, items []
 		go func(idx int, id string) {
 			defer wg.Done()
 			reqURL := c.cinemetaBaseURL + "/meta/movie/" + url.PathEscape(id) + ".json"
-			req, err := http.NewRequestWithContext(enrichCtx, http.MethodGet, reqURL, nil)
-			if err != nil {
-				return
-			}
-			req.Header.Set("User-Agent", "BookselfAPI/1.0")
-			req.Header.Set("Accept", "application/json")
-
-			resp, err := c.httpClient.Do(req)
-			if err != nil {
-				return
-			}
-			defer resp.Body.Close()
-
-			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-				return
-			}
-
 			var payload cinemetaMetaResponse
-			if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil || payload.Meta == nil {
+			if err := c.fetchProviderJSON(enrichCtx, "cinemeta", reqURL, "", &payload); err != nil || payload.Meta == nil {
 				return
 			}
 
@@ -634,27 +492,9 @@ func (c *ExternalMediaClient) enrichCinemetaMovies(ctx context.Context, items []
 }
 
 func (c *ExternalMediaClient) fetchIMDbMovieSuggestions(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
-	reqURL := c.imdbBaseURL + "/suggestion/x/" + url.PathEscape(query) + ".json"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build imdb suggestion request: %w", err)
-	}
-	req.Header.Set("User-Agent", "BookselfAPI/1.0")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request imdb suggestions: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("imdb suggestions returned status %d", resp.StatusCode)
-	}
-
 	var payload imdbSuggestionResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode imdb suggestions: %w", err)
+	if err := c.fetchProviderJSON(ctx, "imdb", c.imdbBaseURL+"/suggestion/x/"+url.PathEscape(query)+".json", "", &payload); err != nil {
+		return nil, err
 	}
 
 	items := make([]MediaSearchSuggestion, 0, min(limit, len(payload.D)))
@@ -718,29 +558,13 @@ func (c *ExternalMediaClient) doTMDBRequest(ctx context.Context, path string, pa
 		reqURL += "?" + encoded
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build tmdb request: %w", err)
-	}
-	req.Header.Set("User-Agent", "BookselfAPI/1.0")
-	req.Header.Set("Accept", "application/json")
+	var bearer string
 	if useBearer {
-		req.Header.Set("Authorization", "Bearer "+c.tmdbAPIKey)
+		bearer = c.tmdbAPIKey
 	}
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request tmdb: %s", httpapi.SanitizeURLError(err))
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("tmdb returned status %d", resp.StatusCode)
-	}
-
 	var payload tmdbListResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode tmdb response: %w", err)
+	if err := c.fetchProviderJSON(ctx, "tmdb", reqURL, bearer, &payload); err != nil {
+		return nil, err
 	}
 	return &payload, nil
 }
@@ -830,27 +654,9 @@ func (c *ExternalMediaClient) fetchTMDBSeries(ctx context.Context, path string, 
 func (c *ExternalMediaClient) fetchDeezerChart(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
 	params := url.Values{}
 	params.Set("limit", strconv.Itoa(limit))
-	reqURL := c.deezerBaseURL + "/chart?" + params.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build deezer chart request: %w", err)
-	}
-	req.Header.Set("User-Agent", "BookselfAPI/1.0")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request deezer chart: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("deezer chart returned status %d", resp.StatusCode)
-	}
-
 	var payload deezerChartResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode deezer chart: %w", err)
+	if err := c.fetchProviderJSON(ctx, "deezer", c.deezerBaseURL+"/chart?"+params.Encode(), "", &payload); err != nil {
+		return nil, err
 	}
 
 	albums := mapDeezerAlbums(payload.Albums.Data)
@@ -862,14 +668,14 @@ func (c *ExternalMediaClient) searchDeezerMusic(ctx context.Context, query strin
 	albumLimit := max(1, (limit+1)/2)
 	songLimit := limit - albumLimit
 	if songLimit < 1 {
-		albums, err := c.fetchDeezerAlbumsSearch(ctx, query, 1)
-		if err != nil {
-			return nil, err
-		}
-		if len(albums) > 0 {
-			return albums, nil
-		}
-		return c.fetchDeezerTracksSearch(ctx, query, 1)
+		return lookupMediaProviders(ctx,
+			func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+				return c.fetchDeezerAlbumsSearch(ctx, query, 1)
+			},
+			func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+				return c.fetchDeezerTracksSearch(ctx, query, 1)
+			},
+		)
 	}
 
 	var (
@@ -891,44 +697,22 @@ func (c *ExternalMediaClient) searchDeezerMusic(ctx context.Context, query strin
 	}()
 	wg.Wait()
 
-	if albumErr != nil && trackErr != nil {
-		return nil, albumErr
+	items := mergeMediaSuggestions([][]MediaSearchSuggestion{albums, tracks}, limit)
+	if len(items) == 0 {
+		return items, errors.Join(albumErr, trackErr)
 	}
-	if albumErr != nil {
-		return tracks, nil
-	}
-	if trackErr != nil {
-		return albums, nil
-	}
-	return mergeMediaSuggestions([][]MediaSearchSuggestion{albums, tracks}, limit), nil
+	return items, nil
 }
 
 func (c *ExternalMediaClient) fetchDeezerAlbumsSearch(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
 	params := url.Values{}
 	params.Set("q", query)
 	params.Set("limit", strconv.Itoa(limit))
-	reqURL := c.deezerBaseURL + "/search/album?" + params.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build deezer album search: %w", err)
-	}
-	req.Header.Set("User-Agent", "BookselfAPI/1.0")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request deezer album search: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("deezer album search returned status %d", resp.StatusCode)
-	}
-
 	var payload deezerAlbumsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode deezer album search: %w", err)
+	if err := c.fetchProviderJSON(ctx, "deezer", c.deezerBaseURL+"/search/album?"+params.Encode(), "", &payload); err != nil {
+		return nil, err
 	}
+
 	return mapDeezerAlbums(payload.Data), nil
 }
 
@@ -936,28 +720,11 @@ func (c *ExternalMediaClient) fetchDeezerTracksSearch(ctx context.Context, query
 	params := url.Values{}
 	params.Set("q", query)
 	params.Set("limit", strconv.Itoa(limit))
-	reqURL := c.deezerBaseURL + "/search/track?" + params.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build deezer track search: %w", err)
-	}
-	req.Header.Set("User-Agent", "BookselfAPI/1.0")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request deezer track search: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("deezer track search returned status %d", resp.StatusCode)
-	}
-
 	var payload deezerTracksResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode deezer track search: %w", err)
+	if err := c.fetchProviderJSON(ctx, "deezer", c.deezerBaseURL+"/search/track?"+params.Encode(), "", &payload); err != nil {
+		return nil, err
 	}
+
 	return mapDeezerTracks(payload.Data), nil
 }
 
@@ -965,14 +732,14 @@ func (c *ExternalMediaClient) searchITunesMusicByCountry(ctx context.Context, co
 	albumLimit := max(1, (limit+1)/2)
 	songLimit := limit - albumLimit
 	if songLimit < 1 {
-		albumItems, err := c.fetchITunes(ctx, "music", "album", country, query, 1, normalizeITunesMusic)
-		if err != nil {
-			return nil, err
-		}
-		if len(albumItems) > 0 {
-			return albumItems, nil
-		}
-		return c.fetchITunes(ctx, "music", "song", country, query, 1, normalizeITunesMusic)
+		return lookupMediaProviders(ctx,
+			func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+				return c.fetchITunes(ctx, "music", "album", country, query, 1, normalizeITunesMusic)
+			},
+			func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+				return c.fetchITunes(ctx, "music", "song", country, query, 1, normalizeITunesMusic)
+			},
+		)
 	}
 
 	var (
@@ -994,17 +761,11 @@ func (c *ExternalMediaClient) searchITunesMusicByCountry(ctx context.Context, co
 	}()
 	wg.Wait()
 
-	if albumErr != nil && songErr != nil {
-		return nil, albumErr
+	items := mergeMediaSuggestions([][]MediaSearchSuggestion{albums, songs}, limit)
+	if len(items) == 0 {
+		return items, errors.Join(albumErr, songErr)
 	}
-	if albumErr != nil {
-		return songs, nil
-	}
-	if songErr != nil {
-		return albums, nil
-	}
-
-	return mergeMediaSuggestions([][]MediaSearchSuggestion{albums, songs}, limit), nil
+	return items, nil
 }
 
 func (c *ExternalMediaClient) fetchITunes(
@@ -1023,26 +784,9 @@ func (c *ExternalMediaClient) fetchITunes(
 	params.Set("country", country)
 	params.Set("limit", strconv.Itoa(limit))
 
-	reqURL := c.itunesBaseURL + "/search?" + params.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build itunes request: %w", err)
-	}
-	req.Header.Set("User-Agent", "BookselfAPI/1.0")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request itunes: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("itunes returned status %d", resp.StatusCode)
-	}
-
 	var payload itunesSearchResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode itunes response: %w", err)
+	if err := c.fetchProviderJSON(ctx, "itunes", c.itunesBaseURL+"/search?"+params.Encode(), "", &payload); err != nil {
+		return nil, err
 	}
 
 	items := make([]MediaSearchSuggestion, 0, len(payload.Results))
@@ -1127,16 +871,27 @@ type tmdbMediaItem struct {
 	VoteAverage   float64 `json:"vote_average"`
 }
 
+type deezerResponseError struct {
+	Error json.RawMessage `json:"error"`
+}
+
+func (r deezerResponseError) hasProviderError() bool {
+	return len(r.Error) > 0 && string(r.Error) != "null"
+}
+
 type deezerChartResponse struct {
+	deezerResponseError
 	Albums deezerAlbumsResponse `json:"albums"`
 	Tracks deezerTracksResponse `json:"tracks"`
 }
 
 type deezerAlbumsResponse struct {
+	deezerResponseError
 	Data []deezerAlbum `json:"data"`
 }
 
 type deezerTracksResponse struct {
+	deezerResponseError
 	Data []deezerTrack `json:"data"`
 }
 
