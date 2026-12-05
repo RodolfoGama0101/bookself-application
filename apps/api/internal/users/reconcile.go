@@ -8,6 +8,7 @@ import (
 	"cloud.google.com/go/firestore"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/bible"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/books"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"google.golang.org/api/iterator"
 )
 
@@ -19,10 +20,15 @@ type BibleReconciler interface {
 	ReconcileSummary(ctx context.Context, uid string) (bible.Summary, error)
 }
 
+type MediaReconciler interface {
+	ReconcileSummary(ctx context.Context, uid string) (catalog.Summary, error)
+}
+
 type ReconcileResult struct {
-	UID   string        `json:"uid"`
-	Books books.Summary `json:"books"`
-	Bible bible.Summary `json:"bible"`
+	UID   string          `json:"uid"`
+	Books books.Summary   `json:"books"`
+	Media catalog.Summary `json:"media"`
+	Bible bible.Summary   `json:"bible"`
 }
 
 func ReconcileUserSummary(
@@ -30,6 +36,7 @@ func ReconcileUserSummary(
 	uid string,
 	booksRepo BooksReconciler,
 	bibleRepo BibleReconciler,
+	mediaRepo ...MediaReconciler,
 ) (ReconcileResult, error) {
 	uid = strings.TrimSpace(uid)
 	if uid == "" {
@@ -41,6 +48,14 @@ func ReconcileUserSummary(
 		return ReconcileResult{}, fmt.Errorf("reconcile books summary for %s: %w", uid, err)
 	}
 
+	var mediaSummary catalog.Summary
+	if len(mediaRepo) > 0 && mediaRepo[0] != nil {
+		mediaSummary, err = mediaRepo[0].ReconcileSummary(ctx, uid)
+		if err != nil {
+			return ReconcileResult{}, fmt.Errorf("reconcile media summary for %s: %w", uid, err)
+		}
+	}
+
 	bibleSummary, err := bibleRepo.ReconcileSummary(ctx, uid)
 	if err != nil {
 		return ReconcileResult{}, fmt.Errorf("reconcile bible summary for %s: %w", uid, err)
@@ -49,6 +64,7 @@ func ReconcileUserSummary(
 	return ReconcileResult{
 		UID:   uid,
 		Books: booksSummary,
+		Media: mediaSummary,
 		Bible: bibleSummary,
 	}, nil
 }
@@ -58,6 +74,7 @@ func ReconcileAllUserSummaries(
 	client *firestore.Client,
 	booksRepo BooksReconciler,
 	bibleRepo BibleReconciler,
+	mediaRepo ...MediaReconciler,
 ) ([]ReconcileResult, error) {
 	iter := client.Collection("users").DocumentRefs(ctx)
 	results := make([]ReconcileResult, 0)
@@ -71,7 +88,7 @@ func ReconcileAllUserSummaries(
 			return nil, fmt.Errorf("list user document refs: %w", err)
 		}
 
-		res, err := ReconcileUserSummary(ctx, ref.ID, booksRepo, bibleRepo)
+		res, err := ReconcileUserSummary(ctx, ref.ID, booksRepo, bibleRepo, mediaRepo...)
 		if err != nil {
 			return nil, err
 		}

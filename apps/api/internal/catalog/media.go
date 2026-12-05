@@ -106,3 +106,14 @@ type MediaItem struct {
 	CreatedAt     time.Time    `json:"createdAt"`
 	UpdatedAt     time.Time    `json:"updatedAt"`
 }
+
+// Summary holds aggregated per-user counters for non-book catalog media items.
+type Summary struct {
+	Total      int `json:"total" firestore:"total"`
+	Movies     int `json:"movies" firestore:"movies"`
+	Series     int `json:"series" firestore:"series"`
+	Music      int `json:"music" firestore:"music"`
+	Planned    int `json:"planned" firestore:"planned"`
+	InProgress int `json:"inProgress" firestore:"inProgress"`
+	Completed  int `json:"completed" firestore:"completed"`
+}

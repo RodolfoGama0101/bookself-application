@@ -72,6 +72,7 @@ type Repository interface {
 	Create(ctx context.Context, uid string, input CreateMediaInput) (MediaItem, error)
 	Update(ctx context.Context, uid, itemID string, input UpdateMediaInput) (MediaItem, error)
 	Delete(ctx context.Context, uid, itemID string) error
+	Summary(ctx context.Context, uid string) (Summary, error)
 }
 
 type Snapshot struct {
@@ -481,6 +482,17 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, itemID string) error
 
 	r.notifyChange()
 	return nil
+}
+
+func (r *MemoryRepository) Summary(_ context.Context, uid string) (Summary, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var summary Summary
+	for _, item := range r.items[uid] {
+		summary = applySummaryDelta(summary, deltaForCreate(item.Type, item.Status))
+	}
+	return summary, nil
 }
 
 func cloneStringPtr(v *string) *string {

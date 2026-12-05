@@ -26,9 +26,10 @@ const DOT_BY_TONE: Record<OverallSyncTone, string> = {
 };
 
 const QUERY_LABELS: Record<QueryDomain, string> = {
+  summary: 'Resumo',
+  recentBooks: 'Lendo agora',
   plans: 'Planos',
   activity: 'Atividade',
-  summary: 'Resumo',
   books: 'Livros',
   media: 'Mídias',
 };

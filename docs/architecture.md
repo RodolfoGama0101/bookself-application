@@ -38,9 +38,17 @@ flowchart LR
   - Emulator UI: `localhost:4000`
 - **Web & Mobile**: consomem a API Go local usando o cliente tipado de `packages/api-client`.
 
-### Sessão e cache da biblioteca Web
+### Sessão e cache da biblioteca Web e carregamento sob demanda
 
 - A Web aguarda o Firebase resolver a sessão para carregar a biblioteca. O cache de planos, atividade, livros e mídias usa chaves por UID. O modo demonstração guarda seus dados em uma chave própria e funciona no navegador.
+- **Carregamento sob demanda e invalidação seletiva (Web e Mobile)**:
+  - A abertura do aplicativo não dispara mais `GET /health` nem pré-carrega todos os fluxos em cascata (`/v1/bible/plans`, `/v1/books`, `/v1/media`, `/v1/bible/plans/{id}/activity`).
+  - O **Dashboard** (`/` na Web e aba Início no Mobile) solicita apenas `GET /v1/dashboard/summary` (**1 read** em `users/{uid}/stats/summary` contendo `books`, `media` e `bible` completo com `bookChapterCounts`, testamentos e janela de 7 dias) e só busca `GET /v1/books?status=in_progress&limit=4` quando `summary.books.inProgress > 0`.
+  - A estante (`/books`), o catálogo pessoal (`/media`), os planos bíblicos (`/bible`) e o histórico mensal (`/v1/bible/plans/{planId}/activity`) carregam somente ao entrar em seus respectivos fluxos.
+  - Mutações invalidam apenas os domínios afetados (`getInvalidatedDomainsForMutation`) e distinguem explicitamente estados de **skeleton**, **vazio** e **erro recuperável**.
+- **Comparativo de carregamento inicial (antes vs. depois, medido em trace com Firestore Emulator — 55 livros + 55 mídias + plano bíblico ativo)**:
+  - **Antes**: 6 requisições HTTP na abertura em cascata de 3 etapas (`GET /health` → `GET /v1/bible/plans` + `GET /v1/dashboard/summary` + `GET /v1/books?limit=20` + `GET /v1/media?limit=20` → `GET /v1/bible/plans/{id}/activity`), lendo >40 documentos no Firestore e calculando totais de mídias/Bíblia a partir de fatias parciais.
+  - **Depois**: **1 requisição HTTP** (`GET /v1/dashboard/summary`, **1 read** no Firestore, `summary_latency_ms=1.71` no trace local) quando não há livros em andamento, ou **2 requisições HTTP** (`GET /v1/dashboard/summary` + `GET /v1/books?status=in_progress&limit=4`, total de **6 reads**: 1 do resumo + 5 da fatia de até 4 livros, `recent_latency_ms=103.54` no trace local) quando `books.inProgress > 0`, com totais exatos para bibliotecas acima de 50 itens.
 - Ao trocar de conta ou sair, a Web reinicia a biblioteca e cancela as requisições de sincronização e de edição da sessão anterior. Ao voltar à mesma conta, o cache daquele UID permite consultar os dados quando a API estiver indisponível.
 - O cache anterior, `bookself.web.v1`, não registra o dono dos dados. A Web deixa essa cópia intacta e começa o cache da conta com os dados recuperados da API. Edições que ficaram somente na cópia anterior não são importadas automaticamente.
 - Sem Firebase configurado, a Web abre em modo demonstração. Para testar a API Go local com `AUTH_MODE=dev`, informe um UID em **Conta e preferências**. O cache da identidade de desenvolvimento tem sua própria chave.

@@ -21,6 +21,23 @@ export {
   selectFallbackActiveBiblePlan,
 } from './bible-plans.ts';
 export {
+  type BookSummaryInput,
+  calculateBibleSummaryMetrics,
+  calculateBooksSummaryFromItems,
+  calculateMediaSummaryFromItems,
+  DASHBOARD_RECENT_BOOKS_LIMIT,
+  type DashboardBibleSummaryData,
+  type DashboardBooksSummaryData,
+  type DashboardMediaSummaryData,
+  type DashboardSummaryData,
+  getInvalidatedDomainsForMutation,
+  type MediaSummaryInput,
+  type MutationInvalidationKind,
+  shouldLoadDashboardRecentBooks,
+  TOTAL_NEW_TESTAMENT_CHAPTERS,
+  TOTAL_OLD_TESTAMENT_CHAPTERS,
+} from './dashboard.ts';
+export {
   DESIGN_TOKENS,
   getStatusTone,
   type ResolvedTheme,

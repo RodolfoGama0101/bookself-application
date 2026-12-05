@@ -19,6 +19,7 @@ import {
   FilterChip,
   InputField,
   ProgressBar,
+  SkeletonBox,
 } from '../../src/components/ui';
 import { type MediaItem, useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
@@ -132,6 +133,7 @@ export default function MediaTabScreen() {
     mediaLoading,
     mediaLoadingMore,
     mediaError,
+    ensureMediaLoaded,
     setMediaFilter,
     loadMoreMedia,
     retryMedia,
@@ -143,6 +145,10 @@ export default function MediaTabScreen() {
     discoverExternalMedia,
     searchExternalMedia,
   } = useBookselfMobile();
+
+  useEffect(() => {
+    void ensureMediaLoaded();
+  }, [ensureMediaLoaded]);
   const { colors } = useMobileTheme();
 
   const [viewMode, setViewMode] = useState<ViewMode>('explore');
@@ -786,12 +792,18 @@ export default function MediaTabScreen() {
             contentContainerStyle={{ paddingBottom: 24 }}
             ListEmptyComponent={
               mediaLoading ? (
-                <View style={{ paddingVertical: 32, alignItems: 'center', gap: 10 }}>
-                  <ActivityIndicator color={colors.primary} />
-                  <Text style={{ fontSize: 13, color: colors.mutedForeground }}>
-                    Carregando itens salvos...
-                  </Text>
+                <View style={{ gap: 12, paddingVertical: 8 }}>
+                  <SkeletonBox height={108} borderRadius={16} />
+                  <SkeletonBox height={108} borderRadius={16} />
                 </View>
+              ) : mediaError ? (
+                <EmptyState
+                  icon="bookmark-outline"
+                  title="Não foi possível carregar sua lista"
+                  description={mediaError}
+                  actionLabel="Tentar novamente"
+                  onAction={retryMedia}
+                />
               ) : mediaHasMore ? (
                 <EmptyState
                   icon="bookmark-outline"

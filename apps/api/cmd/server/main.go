@@ -144,7 +144,13 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	booksHandler := books.NewHandlerWithSearcher(booksRepo, books.NewGoogleBooksClient(cfg.GoogleBooksAPIKey))
 	collectionsHandler := collections.NewHandler(collectionsRepo)
 	catalogHandler := catalog.NewHandlerWithSearcher(catalogRepo, catalog.NewExternalMediaClientWithTMDB(cfg.TMDBAPIKey))
-	usersHandler := users.NewHandler(booksRepo, bibleRepo)
+	var summaryReader users.SummaryReader
+	if cfg.StorageBackend == "firestore" {
+		summaryReader = users.NewFirestoreSummaryReader(fbClients.Firestore)
+	} else {
+		summaryReader = users.NewCompositeSummaryReader(booksRepo, bibleRepo, catalogRepo)
+	}
+	usersHandler := users.NewHandlerWithSummaryReader(booksRepo, bibleRepo, summaryReader)
 
 	limits := cfg.EffectiveLimits()
 	limiter := httpapi.NewIdentityRateLimiter(nil)
@@ -269,24 +275,37 @@ func runReconcileSummaries(ctx context.Context, logger *slog.Logger, cfg config.
 
 	booksRepo := books.NewFirestoreRepository(clients.Firestore)
 	bibleRepo := bible.NewFirestoreRepository(clients.Firestore)
+	catalogRepo := catalog.NewFirestoreRepository(clients.Firestore)
 
 	if uid != "" {
-		res, err := users.ReconcileUserSummary(ctx, uid, booksRepo, bibleRepo)
+		res, err := users.ReconcileUserSummary(ctx, uid, booksRepo, bibleRepo, catalogRepo)
 		if err != nil {
 			logger.Error("reconcile user summary failed", "uid", uid, "error", err)
 			return 1
 		}
-		logger.Info("reconciled user summary", "uid", res.UID, "books_total", res.Books.Total, "bible_chapters_read", res.Bible.ChaptersRead)
+		logger.Info(
+			"reconciled user summary",
+			"uid", res.UID,
+			"books_total", res.Books.Total,
+			"media_total", res.Media.Total,
+			"bible_chapters_read", res.Bible.ChaptersRead,
+		)
 		return 0
 	}
 
-	results, err := users.ReconcileAllUserSummaries(ctx, clients.Firestore, booksRepo, bibleRepo)
+	results, err := users.ReconcileAllUserSummaries(ctx, clients.Firestore, booksRepo, bibleRepo, catalogRepo)
 	if err != nil {
 		logger.Error("reconcile all summaries failed", "error", err)
 		return 1
 	}
 	for _, res := range results {
-		logger.Info("reconciled user summary", "uid", res.UID, "books_total", res.Books.Total, "bible_chapters_read", res.Bible.ChaptersRead)
+		logger.Info(
+			"reconciled user summary",
+			"uid", res.UID,
+			"books_total", res.Books.Total,
+			"media_total", res.Media.Total,
+			"bible_chapters_read", res.Bible.ChaptersRead,
+		)
 	}
 	logger.Info("reconciled all user summaries", "users_count", len(results))
 	return 0

@@ -18,9 +18,10 @@ import (
 )
 
 type FirestoreRepository struct {
-	client    *firestore.Client
-	readCount atomic.Int64
-	maxScan   int
+	client         *firestore.Client
+	beforeTxCommit func(op string) error
+	readCount      atomic.Int64
+	maxScan        int
 }
 
 func NewFirestoreRepository(client *firestore.Client) *FirestoreRepository {
@@ -81,6 +82,10 @@ type fsMediaDoc struct {
 
 func (r *FirestoreRepository) mediaCollection(uid string) *firestore.CollectionRef {
 	return r.client.Collection("users").Doc(uid).Collection("mediaItems")
+}
+
+func (r *FirestoreRepository) summaryDoc(uid string) *firestore.DocumentRef {
+	return r.client.Collection("users").Doc(uid).Collection("stats").Doc("summary")
 }
 
 func docToMediaItem(id string, d fsMediaDoc) MediaItem {
@@ -276,6 +281,7 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		UpdatedAt: now,
 	}
 	item := docToMediaItem(docRef.ID, d)
+	summaryRef := r.summaryDoc(uid)
 
 	var created MediaItem
 	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
@@ -292,6 +298,7 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 			}
 			idempKey = key
 			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID("media.create", key))
+			r.readCount.Add(1)
 			rec, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
 			if checkErr != nil {
 				return checkErr
@@ -306,11 +313,28 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 			}
 		}
 
+		baseSummary, _, sumErr := r.readSummaryInTx(tx, summaryRef)
+		if sumErr != nil {
+			return sumErr
+		}
+		nextSummary := applySummaryDelta(baseSummary, deltaForCreate(input.Type, input.Status))
+
 		if err := tx.Set(docRef, d); err != nil {
 			return fmt.Errorf("create media item in firestore: %w", err)
 		}
+		if err := tx.Set(summaryRef, map[string]any{
+			"media":     nextSummary,
+			"updatedAt": now,
+		}, firestore.MergeAll); err != nil {
+			return fmt.Errorf("sync media summary: %w", err)
+		}
 		if idempRef != nil {
 			if err := idempotency.SaveInTx(tx, idempRef, idempKey, "media.create", reqHash, docRef.ID, item, now); err != nil {
+				return err
+			}
+		}
+		if r.beforeTxCommit != nil {
+			if err := r.beforeTxCommit("media.create"); err != nil {
 				return err
 			}
 		}
@@ -326,6 +350,7 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 
 func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, input UpdateMediaInput) (MediaItem, error) {
 	docRef := r.mediaCollection(uid).Doc(itemID)
+	summaryRef := r.summaryDoc(uid)
 	op := "media.update:" + itemID
 
 	var updated MediaItem
@@ -343,6 +368,7 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 			}
 			idempKey = key
 			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID(op, key))
+			r.readCount.Add(1)
 			rec, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
 			if checkErr != nil {
 				return checkErr
@@ -357,6 +383,7 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 			}
 		}
 
+		r.readCount.Add(1)
 		snap, err := tx.Get(docRef)
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
@@ -372,6 +399,8 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 		if !IsValidCatalogMediaType(MediaType(d.Type)) {
 			return ErrMediaNotFound
 		}
+
+		oldStatus := MediaStatus(d.Status)
 
 		if input.Title != nil {
 			d.Title = *input.Title
@@ -421,13 +450,34 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		d.SearchTokens = pagination.BuildSearchTokens(d.Title, creatorOrEmpty(d.Details.Creator), creatorOrEmpty(d.Details.Album))
 		d.UpdatedAt = now
+
+		delta := deltaForUpdate(oldStatus, MediaStatus(d.Status))
+		baseSummary, hasSummary, sumErr := r.readSummaryInTx(tx, summaryRef)
+		if sumErr != nil {
+			return sumErr
+		}
+
 		if err := tx.Set(docRef, d); err != nil {
 			return fmt.Errorf("update media item %s: %w", itemID, err)
+		}
+		if !delta.isZero() || !hasSummary {
+			nextSummary := applySummaryDelta(baseSummary, delta)
+			if err := tx.Set(summaryRef, map[string]any{
+				"media":     nextSummary,
+				"updatedAt": now,
+			}, firestore.MergeAll); err != nil {
+				return fmt.Errorf("sync media summary: %w", err)
+			}
 		}
 
 		item := docToMediaItem(itemID, d)
 		if idempRef != nil {
 			if err := idempotency.SaveInTx(tx, idempRef, idempKey, op, reqHash, itemID, item, now); err != nil {
+				return err
+			}
+		}
+		if r.beforeTxCommit != nil {
+			if err := r.beforeTxCommit("media.update"); err != nil {
 				return err
 			}
 		}
@@ -444,6 +494,7 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 
 func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) error {
 	docRef := r.mediaCollection(uid).Doc(itemID)
+	summaryRef := r.summaryDoc(uid)
 	op := "media.delete:" + itemID
 
 	return r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
@@ -458,6 +509,7 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 			}
 			idempKey = key
 			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID(op, key))
+			r.readCount.Add(1)
 			_, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
 			if checkErr != nil {
 				return checkErr
@@ -467,6 +519,7 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 			}
 		}
 
+		r.readCount.Add(1)
 		snap, err := tx.Get(docRef)
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
@@ -483,14 +536,123 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 			return ErrMediaNotFound
 		}
 
+		baseSummary, _, sumErr := r.readSummaryInTx(tx, summaryRef)
+		if sumErr != nil {
+			return sumErr
+		}
+
+		now := time.Now().UTC()
+		nextSummary := applySummaryDelta(baseSummary, deltaForDelete(MediaType(d.Type), MediaStatus(d.Status)))
+
 		if err := tx.Delete(docRef); err != nil {
 			return fmt.Errorf("delete media item %s: %w", itemID, err)
 		}
+		if err := tx.Set(summaryRef, map[string]any{
+			"media":     nextSummary,
+			"updatedAt": now,
+		}, firestore.MergeAll); err != nil {
+			return fmt.Errorf("sync media summary: %w", err)
+		}
 		if idempRef != nil {
-			if err := idempotency.SaveInTx(tx, idempRef, idempKey, op, reqHash, itemID, nil, time.Now().UTC()); err != nil {
+			if err := idempotency.SaveInTx(tx, idempRef, idempKey, op, reqHash, itemID, nil, now); err != nil {
+				return err
+			}
+		}
+		if r.beforeTxCommit != nil {
+			if err := r.beforeTxCommit("media.delete"); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+func (r *FirestoreRepository) readSummaryInTx(tx *firestore.Transaction, summaryRef *firestore.DocumentRef) (Summary, bool, error) {
+	r.readCount.Add(1)
+	snap, err := tx.Get(summaryRef)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return Summary{}, false, nil
+		}
+		return Summary{}, false, fmt.Errorf("read media summary: %w", err)
+	}
+
+	var raw struct {
+		Media *Summary `firestore:"media"`
+	}
+	if err := snap.DataTo(&raw); err != nil {
+		return Summary{}, false, fmt.Errorf("decode media summary: %w", err)
+	}
+	if raw.Media == nil {
+		return Summary{}, false, nil
+	}
+	return *raw.Media, true, nil
+}
+
+func (r *FirestoreRepository) ReconcileSummary(ctx context.Context, uid string) (Summary, error) {
+	summaryRef := r.summaryDoc(uid)
+	var reconciled Summary
+
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		reconciled = Summary{}
+		iter := tx.Documents(r.mediaCollection(uid).Where("type", "in", []string{
+			string(MediaTypeMovie),
+			string(MediaTypeSeries),
+			string(MediaTypeMusic),
+		}))
+		defer iter.Stop()
+
+		var s Summary
+		for {
+			doc, err := iter.Next()
+			if err == iterator.Done {
+				break
+			}
+			if err != nil {
+				return fmt.Errorf("recount media summary: %w", err)
+			}
+			r.readCount.Add(1)
+
+			var d fsMediaDoc
+			if err := doc.DataTo(&d); err != nil {
+				return fmt.Errorf("decode media %s for summary: %w", doc.Ref.ID, err)
+			}
+			s = applySummaryDelta(s, deltaForCreate(MediaType(d.Type), MediaStatus(d.Status)))
+		}
+
+		now := time.Now().UTC()
+		if err := tx.Set(summaryRef, map[string]any{
+			"media":     s,
+			"updatedAt": now,
+		}, firestore.MergeAll); err != nil {
+			return fmt.Errorf("sync media summary: %w", err)
+		}
+
+		reconciled = s
+		return nil
+	})
+	if err != nil {
+		return Summary{}, err
+	}
+
+	return reconciled, nil
+}
+
+func (r *FirestoreRepository) Summary(ctx context.Context, uid string) (Summary, error) {
+	var summary Summary
+
+	r.readCount.Add(1)
+	snap, err := r.summaryDoc(uid).Get(ctx)
+	if err == nil {
+		var raw struct {
+			Media *Summary `firestore:"media"`
+		}
+		if err := snap.DataTo(&raw); err == nil && raw.Media != nil {
+			return *raw.Media, nil
+		}
+	} else if status.Code(err) != codes.NotFound {
+		return summary, fmt.Errorf("read media summary: %w", err)
+	}
+
+	return summary, nil
 }

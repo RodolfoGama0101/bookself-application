@@ -133,4 +133,64 @@ describe('Web sync storage', () => {
     assert.deepEqual(lib, fallback);
     assert.deepEqual(queue, []);
   });
+
+  it('persists optional dashboardSummary and recentBooks cleanly', () => {
+    const storage = createMemoryStorage();
+    const keys = getWebStorageKeys('firebase', 'user-summary');
+    const summarySnapshot = {
+      books: { total: 60, planned: 10, inProgress: 2, completed: 48, pagesReadTotal: 9000 },
+      media: {
+        total: 12,
+        movies: 5,
+        series: 4,
+        music: 3,
+        planned: 3,
+        inProgress: 2,
+        completed: 7,
+      },
+      bible: {
+        activePlanId: 'plan-1',
+        activePlanName: 'Plano 2026',
+        chaptersRead: 25,
+        totalChapters: 1189,
+        completedBooks: 2,
+        oldTestamentChaptersRead: 15,
+        newTestamentChaptersRead: 10,
+        bookChapterCounts: { GEN: 15, JHN: 10 },
+        currentStreakDays: 3,
+        longestStreakDays: 5,
+        today: '2026-12-05',
+        recentDays: { '2026-12-05': 2 },
+      },
+      updatedAt: '2026-12-05T10:00:00Z',
+    };
+    writePersistedLibrary(storage, keys.libraryKey, {
+      plans: [],
+      activePlanId: 'plan-1',
+      activity: null,
+      books: [],
+      mediaItems: [],
+      dashboardSummary: summarySnapshot,
+      recentBooks: [{ id: 'book-1', title: 'Confissões' }],
+    });
+
+    const loaded = readPersistedLibrary(
+      storage,
+      keys.libraryKey,
+      {
+        plans: [] as Array<BiblePlanLike & { translation?: string }>,
+        activePlanId: null as string | null,
+        activity: null,
+        books: [] as Array<{ id: string; title: string }>,
+        mediaItems: [] as unknown[],
+        dashboardSummary: null as typeof summarySnapshot | null,
+        recentBooks: [] as Array<{ id: string; title: string }>,
+      },
+      (plan) => plan,
+    );
+
+    assert.equal(loaded.dashboardSummary?.books.total, 60);
+    assert.equal(loaded.dashboardSummary?.media.total, 12);
+    assert.equal(loaded.recentBooks?.length, 1);
+  });
 });

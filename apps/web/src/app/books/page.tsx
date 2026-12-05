@@ -41,6 +41,7 @@ import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { type BookItem, useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
@@ -87,6 +88,7 @@ export default function BooksPage() {
     booksLoading,
     booksLoadingMore,
     booksError,
+    ensureBooksLoaded,
     setBooksFilter,
     loadMoreBooks,
     retryBooks,
@@ -96,6 +98,10 @@ export default function BooksPage() {
     getItemSyncState,
     searchExternalBooks,
   } = useBookself();
+
+  useEffect(() => {
+    void ensureBooksLoaded();
+  }, [ensureBooksLoaded]);
 
   const [searchInput, setSearchInput] = useState(booksFilter.query);
   const [showForm, setShowForm] = useState(false);
@@ -1145,8 +1151,42 @@ export default function BooksPage() {
 
       <section className="grid gap-4 md:grid-cols-2">
         {booksLoading && books.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground md:col-span-2">
-            Carregando livros da biblioteca…
+          <>
+            <Card className="space-y-4 p-5 md:col-span-1" aria-busy="true">
+              <div className="flex gap-4">
+                <Skeleton className="h-24 w-16 shrink-0 rounded-lg" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-5 w-3/4" />
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-3 w-full" />
+                </div>
+              </div>
+              <Skeleton className="h-8 w-full" />
+            </Card>
+            <Card className="space-y-4 p-5 md:col-span-1" aria-busy="true">
+              <div className="flex gap-4">
+                <Skeleton className="h-24 w-16 shrink-0 rounded-lg" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-5 w-3/4" />
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-3 w-full" />
+                </div>
+              </div>
+              <Skeleton className="h-8 w-full" />
+            </Card>
+          </>
+        ) : booksError && books.length === 0 ? (
+          <div className="md:col-span-2">
+            <EmptyState
+              icon={Library}
+              title="Não foi possível carregar sua estante"
+              description={booksError}
+              action={
+                <Button type="button" size="sm" variant="outline" onClick={retryBooks}>
+                  Tentar novamente
+                </Button>
+              }
+            />
           </div>
         ) : books.length === 0 ? (
           booksHasMore ? (

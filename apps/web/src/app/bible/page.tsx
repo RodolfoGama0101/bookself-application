@@ -49,6 +49,7 @@ import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { type BiblePlan, useBookself } from '@/lib/bookself-provider';
 import { createPendingKeyLock } from '@/lib/confirm-action';
 import { cn } from '@/lib/utils';
@@ -81,9 +82,13 @@ interface BibleFeedbackState {
 
 export default function BiblePage() {
   const {
+    syncMode,
     plans,
     activePlanId,
+    activity,
     queries,
+    ensurePlansLoaded,
+    ensureActivityLoaded,
     retryPlans,
     getItemSyncState,
     setActivePlan,
@@ -94,6 +99,12 @@ export default function BiblePage() {
     toggleChapters,
     toggleWholeBook,
   } = useBookself();
+
+  useEffect(() => {
+    void ensurePlansLoaded();
+  }, [ensurePlansLoaded]);
+
+  const [showMonthlyHistory, setShowMonthlyHistory] = useState(false);
 
   const [filter, setFilter] = useState<TestamentFilter>('ALL');
   const [search, setSearch] = useState('');
@@ -597,7 +608,31 @@ export default function BiblePage() {
         />
       ) : null}
 
-      {plans.length === 0 ? (
+      {plans.length === 0 && syncMode === 'remote' && queries.plans.status === 'loading' ? (
+        <Card className="space-y-4 p-6" aria-busy="true" aria-label="Carregando planos bíblicos">
+          <div className="flex flex-wrap gap-2">
+            <Skeleton className="h-9 w-40 rounded-xl" />
+            <Skeleton className="h-9 w-36 rounded-xl" />
+          </div>
+          <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
+            <Skeleton className="h-80 w-full rounded-2xl" />
+            <Skeleton className="h-80 w-full rounded-2xl" />
+          </div>
+        </Card>
+      ) : plans.length === 0 && syncMode === 'remote' && queries.plans.status === 'error' ? (
+        <Card className="p-6">
+          <EmptyState
+            icon={BookOpen}
+            title="Não foi possível carregar os planos bíblicos"
+            description={queries.plans.error ?? 'Tente novamente para sincronizar seus planos.'}
+            action={
+              <Button type="button" size="sm" variant="outline" onClick={() => void retryPlans()}>
+                Tentar novamente
+              </Button>
+            }
+          />
+        </Card>
+      ) : plans.length === 0 ? (
         <Card className="p-6">
           <EmptyState
             icon={BookOpen}
@@ -1056,6 +1091,83 @@ export default function BiblePage() {
               ) : null}
             </div>
           </section>
+
+          {viewingPlan ? (
+            <Card>
+              <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="font-serif text-base">
+                    Histórico mensal de leitura
+                  </CardTitle>
+                  <CardDescription>
+                    Consultado sob demanda para manter o carregamento inicial leve.
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const next = !showMonthlyHistory;
+                    setShowMonthlyHistory(next);
+                    if (next) {
+                      void ensureActivityLoaded(viewingPlan.id);
+                    }
+                  }}
+                >
+                  {showMonthlyHistory ? 'Ocultar histórico' : 'Ver histórico do mês'}
+                </Button>
+              </CardHeader>
+              {showMonthlyHistory ? (
+                <CardContent className="space-y-3">
+                  {queries.activity.status === 'loading' ? (
+                    <div className="space-y-2" aria-busy="true">
+                      <Skeleton className="h-5 w-48" />
+                      <Skeleton className="h-16 w-full" />
+                    </div>
+                  ) : queries.activity.status === 'error' ? (
+                    <Alert
+                      tone="error"
+                      className="flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <span>
+                        {queries.activity.error ?? 'Não foi possível carregar o histórico mensal.'}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void ensureActivityLoaded(viewingPlan.id)}
+                      >
+                        Tentar novamente
+                      </Button>
+                    </Alert>
+                  ) : activity && Object.keys(activity.days).length > 0 ? (
+                    <div className="space-y-2">
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        {activity.totalChaptersInMonth} capítulos lidos em {activity.month} ·
+                        Sequência atual: {activity.currentStreakDays} dias (recorde:{' '}
+                        {activity.longestStreakDays} dias)
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {Object.entries(activity.days)
+                          .sort(([a], [b]) => b.localeCompare(a))
+                          .map(([day, count]) => (
+                            <Badge key={day} variant="outline" className="tabular-nums">
+                              {day}: {count} {count === 1 ? 'capítulo' : 'capítulos'}
+                            </Badge>
+                          ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Nenhuma leitura registrada neste mês para o plano selecionado.
+                    </p>
+                  )}
+                </CardContent>
+              ) : null}
+            </Card>
+          ) : null}
         </>
       )}
 

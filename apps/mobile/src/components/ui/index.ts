@@ -6,4 +6,5 @@ export { EmptyState, type EmptyStateProps } from './empty-state';
 export { FilterChip, type FilterChipProps } from './filter-chip';
 export { InputField, type InputFieldProps } from './input';
 export { ProgressBar, type ProgressBarProps, type ProgressTone } from './progress-bar';
+export { SkeletonBox, type SkeletonBoxProps } from './skeleton';
 export { ThemeToggle } from './theme-toggle';

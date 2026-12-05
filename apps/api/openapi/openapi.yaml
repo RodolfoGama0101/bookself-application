@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bookself API
-  version: 0.10.0
+  version: 0.11.0
   description: >
     Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
     Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
@@ -1024,17 +1024,55 @@ components:
         pagesReadTotal:
           type: integer
 
+    DashboardMediaSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - total
+        - movies
+        - series
+        - music
+        - planned
+        - inProgress
+        - completed
+      properties:
+        total:
+          type: integer
+        movies:
+          type: integer
+        series:
+          type: integer
+        music:
+          type: integer
+        planned:
+          type: integer
+        inProgress:
+          type: integer
+        completed:
+          type: integer
+
     DashboardBibleSummary:
       type: object
       additionalProperties: false
       required:
         - activePlanId
+        - activePlanName
         - chaptersRead
         - totalChapters
+        - completedBooks
+        - oldTestamentChaptersRead
+        - newTestamentChaptersRead
+        - bookChapterCounts
         - currentStreakDays
         - longestStreakDays
+        - today
+        - recentDays
       properties:
         activePlanId:
+          type:
+            - string
+            - 'null'
+        activePlanName:
           type:
             - string
             - 'null'
@@ -1042,21 +1080,41 @@ components:
           type: integer
         totalChapters:
           type: integer
+        completedBooks:
+          type: integer
+        oldTestamentChaptersRead:
+          type: integer
+        newTestamentChaptersRead:
+          type: integer
+        bookChapterCounts:
+          type: object
+          additionalProperties:
+            type: integer
         currentStreakDays:
           type: integer
         longestStreakDays:
           type: integer
+        today:
+          type: string
+          format: date
+        recentDays:
+          type: object
+          additionalProperties:
+            type: integer
 
     DashboardSummary:
       type: object
       additionalProperties: false
       required:
         - books
+        - media
         - bible
         - updatedAt
       properties:
         books:
           $ref: '#/components/schemas/DashboardBooksSummary'
+        media:
+          $ref: '#/components/schemas/DashboardMediaSummary'
         bible:
           $ref: '#/components/schemas/DashboardBibleSummary'
         updatedAt:

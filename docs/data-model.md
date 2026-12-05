@@ -30,14 +30,15 @@ Perfil e preferências básicas do usuário.
 
 ### `users/{uid}/stats/summary`
 
-Documento único de contadores agregados para carregar o Dashboard em **1 read**.
+Documento único de contadores agregados para carregar o Dashboard em **1 read** (`GET /v1/dashboard/summary` via `users.FirestoreSummaryReader`, sem fallback de varredura).
 
 - `books`: `{ total: number, planned: number, inProgress: number, completed: number, pagesReadTotal: number }`
-- `bible`: `{ activePlanId: string | null, chaptersRead: number, totalChapters: 1189, currentStreakDays: number, longestStreakDays: number, lastReadDate: string | null }`
-- `timezone`: cópia transacional da preferência da conta. A API usa esse fuso e `lastReadDate` para expirar a sequência no calendário local sem uma leitura adicional. Em disco, `currentStreakDays` guarda o comprimento da sequência até `lastReadDate`.
+- `media`: `{ total: number, movies: number, series: number, music: number, planned: number, inProgress: number, completed: number }`
+- `bible`: `{ activePlanId: string | null, activePlanName: string | null, chaptersRead: number, totalChapters: 1189, completedBooks: number, oldTestamentChaptersRead: number, newTestamentChaptersRead: number, bookChapterCounts: Record<string, number>, currentStreakDays: number, longestStreakDays: number, lastReadDate: string | null, recentDays: Record<string, number> }`
+- `timezone`: cópia transacional da preferência da conta. A API usa esse fuso e `lastReadDate` para expirar a sequência no calendário local sem uma leitura adicional. Em disco, `currentStreakDays` guarda o comprimento da sequência até `lastReadDate`, e `recentDays` mantém os últimos dias (podados além de 14 dias) para montar a janela móvel de 7 dias no painel em 1 único read.
 - `updatedAt`: `timestamp`
 
-> **Consistência atômica e custo constante (O(1))**: mutações em `mediaItems` (livros) e `biblePlans` executam dentro de transações do Firestore (`RunTransaction`) aplicando deltas incrementais em `stats/summary` e `bibleActivity` na mesma transação, sem re-varrer a estante. Para reconstrução idempotente de agregados legados ou divergentes, execute o comando `reconcile-summaries --uid <uid>` ou `reconcile-summaries --all` no binário da API.
+> **Consistência atômica e custo constante (O(1))**: mutações em `mediaItems` (livros e catálogo de mídias) e `biblePlans` executam dentro de transações do Firestore (`RunTransaction`) aplicando deltas incrementais em `stats/summary` e `bibleActivity` na mesma transação, sem re-varrer a estante. Para reconstrução idempotente de agregados legados ou divergentes, execute o comando `reconcile-summaries --uid <uid>` ou `reconcile-summaries --all` no binário da API.
 
 ### `users/{uid}/mediaItems/{itemId}`
 

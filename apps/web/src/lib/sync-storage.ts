@@ -12,12 +12,14 @@ export interface StorageLike {
   removeItem?(key: string): void;
 }
 
-export interface PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia> {
+export interface PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary = unknown> {
   plans: TPlan[];
   activePlanId: string | null;
   activity: TActivity | null;
   books: TBook[];
   mediaItems: TMedia[];
+  dashboardSummary?: TSummary | null;
+  recentBooks?: TBook[];
 }
 
 export function readPersistedLibrary<
@@ -25,23 +27,24 @@ export function readPersistedLibrary<
   TActivity,
   TBook,
   TMedia,
+  TSummary = unknown,
 >(
   storage: StorageLike | null | undefined,
   libraryKey: string,
-  fallback: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia>,
+  fallback: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary>,
   normalizePlan: (plan: TPlan) => TPlan,
   legacyActivityFallback?: (
     activePlanId: string | null,
     activityDays: Record<string, number>,
   ) => TActivity | null,
-): PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia> {
+): PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary> {
   if (!storage) return fallback;
   try {
     const raw = storage.getItem(libraryKey);
     if (!raw) return fallback;
 
     const parsed = JSON.parse(raw) as
-      | (Partial<PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia>> & {
+      | (Partial<PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary>> & {
           activityDays?: Record<string, number>;
         })
       | null;
@@ -62,16 +65,23 @@ export function readPersistedLibrary<
           : null),
       books: parsed.books,
       mediaItems: Array.isArray(parsed.mediaItems) ? parsed.mediaItems : fallback.mediaItems,
+      dashboardSummary:
+        parsed.dashboardSummary !== undefined
+          ? parsed.dashboardSummary
+          : (fallback.dashboardSummary ?? null),
+      recentBooks: Array.isArray(parsed.recentBooks)
+        ? parsed.recentBooks
+        : (fallback.recentBooks ?? []),
     };
   } catch {
     return fallback;
   }
 }
 
-export function writePersistedLibrary<TPlan, TActivity, TBook, TMedia>(
+export function writePersistedLibrary<TPlan, TActivity, TBook, TMedia, TSummary = unknown>(
   storage: StorageLike | null | undefined,
   libraryKey: string,
-  state: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia>,
+  state: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary>,
 ): void {
   if (!storage) return;
   try {

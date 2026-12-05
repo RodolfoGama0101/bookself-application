@@ -202,4 +202,66 @@ describe('Mobile AsyncStorage persistence', () => {
     assert.equal(afterDemo.hadPersistedData, true);
     assert.equal(afterDemo.snapshot.books[0]?.title, 'Demonstração');
   });
+
+  it('persists optional dashboardSummary and recentBooks cleanly', async () => {
+    const backingStore = new Map<string, string>();
+    const keys = getMobileStorageKeys('firebase', 'mobile-uid-summary');
+    const persistence = createMobilePersistence(createMemoryAsyncStorage(backingStore));
+
+    const summarySnapshot = {
+      books: { total: 55, planned: 15, inProgress: 3, completed: 37, pagesReadTotal: 8100 },
+      media: {
+        total: 10,
+        movies: 4,
+        series: 3,
+        music: 3,
+        planned: 2,
+        inProgress: 2,
+        completed: 6,
+      },
+      bible: {
+        activePlanId: 'plan-1',
+        activePlanName: 'Plano Anual',
+        chaptersRead: 30,
+        totalChapters: 1189,
+        completedBooks: 2,
+        oldTestamentChaptersRead: 20,
+        newTestamentChaptersRead: 10,
+        bookChapterCounts: { GEN: 20, MAT: 10 },
+        currentStreakDays: 2,
+        longestStreakDays: 4,
+        today: '2026-12-05',
+        recentDays: { '2026-12-05': 2 },
+      },
+      updatedAt: '2026-12-05T10:00:00Z',
+    };
+
+    await persistence.writeLibrary(keys.libraryKey, {
+      plans: [],
+      activePlanId: 'plan-1',
+      activity: null,
+      books: [],
+      mediaItems: [],
+      dashboardSummary: summarySnapshot,
+      recentBooks: [{ id: 'book-1', title: 'Confissões' }],
+    });
+
+    const loaded = await persistence.readLibrary(
+      keys.libraryKey,
+      {
+        plans: [] as Array<BiblePlanLike & { translation?: string }>,
+        activePlanId: null as string | null,
+        activity: null,
+        books: [] as Array<{ id: string; title: string }>,
+        mediaItems: [] as unknown[],
+        dashboardSummary: null as typeof summarySnapshot | null,
+        recentBooks: [] as Array<{ id: string; title: string }>,
+      },
+      (p) => p,
+    );
+
+    assert.equal(loaded.snapshot.dashboardSummary?.books.total, 55);
+    assert.equal(loaded.snapshot.dashboardSummary?.media.total, 10);
+    assert.equal(loaded.snapshot.recentBooks?.length, 1);
+  });
 });

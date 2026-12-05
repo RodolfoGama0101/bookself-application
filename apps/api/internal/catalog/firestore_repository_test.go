@@ -362,3 +362,104 @@ func TestFirestoreCatalogPaginationIndexesAndBoundedReads(t *testing.T) {
 		t.Fatalf("invalid cursor triggered %d reads, want 0", repo.ReadCount())
 	}
 }
+
+func TestFirestoreCatalogAtomicSummaryAndReconcile(t *testing.T) {
+	if os.Getenv("FIRESTORE_EMULATOR_HOST") == "" {
+		t.Skip("FIRESTORE_EMULATOR_HOST not set")
+	}
+	ctx := context.Background()
+	client, err := firestore.NewClient(ctx, "bookself-local")
+	if err != nil {
+		t.Fatalf("create firestore client: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	repo := NewFirestoreRepository(client)
+	uid := fmt.Sprintf("test-catalog-summary-%d", time.Now().UnixNano())
+
+	movie, err := repo.Create(ctx, uid, CreateMediaInput{
+		Title:  "Interestelar",
+		Type:   MediaTypeMovie,
+		Status: StatusPlanned,
+	})
+	if err != nil {
+		t.Fatalf("Create movie failed: %v", err)
+	}
+	series, err := repo.Create(ctx, uid, CreateMediaInput{
+		Title:  "The Chosen",
+		Type:   MediaTypeSeries,
+		Status: StatusInProgress,
+	})
+	if err != nil {
+		t.Fatalf("Create series failed: %v", err)
+	}
+	music, err := repo.Create(ctx, uid, CreateMediaInput{
+		Title:  "Oceans",
+		Type:   MediaTypeMusic,
+		Status: StatusCompleted,
+	})
+	if err != nil {
+		t.Fatalf("Create music failed: %v", err)
+	}
+
+	repo.ResetReadCount()
+	sum, err := repo.Summary(ctx, uid)
+	if err != nil {
+		t.Fatalf("Summary failed: %v", err)
+	}
+	if repo.ReadCount() != 1 {
+		t.Fatalf("expected Summary to perform 1 read, got %d", repo.ReadCount())
+	}
+	want := Summary{Total: 3, Movies: 1, Series: 1, Music: 1, Planned: 1, InProgress: 1, Completed: 1}
+	if sum != want {
+		t.Fatalf("unexpected initial summary: got %+v, want %+v", sum, want)
+	}
+
+	// Update movie status from planned -> completed
+	completed := StatusCompleted
+	if _, err := repo.Update(ctx, uid, movie.ID, UpdateMediaInput{Status: &completed}); err != nil {
+		t.Fatalf("Update movie failed: %v", err)
+	}
+	// Simulated rollback preserves summary
+	repo.beforeTxCommit = func(string) error { return errors.New("boom") }
+	if err := repo.Delete(ctx, uid, series.ID); err == nil {
+		t.Fatalf("expected simulated delete error")
+	}
+	repo.beforeTxCommit = nil
+
+	sum, err = repo.Summary(ctx, uid)
+	if err != nil {
+		t.Fatalf("Summary after update/rollback failed: %v", err)
+	}
+	want = Summary{Total: 3, Movies: 1, Series: 1, Music: 1, Planned: 0, InProgress: 1, Completed: 2}
+	if sum != want {
+		t.Fatalf("unexpected summary after update/rollback: got %+v, want %+v", sum, want)
+	}
+
+	// Delete music item
+	if err := repo.Delete(ctx, uid, music.ID); err != nil {
+		t.Fatalf("Delete music failed: %v", err)
+	}
+	sum, err = repo.Summary(ctx, uid)
+	if err != nil {
+		t.Fatalf("Summary after delete failed: %v", err)
+	}
+	want = Summary{Total: 2, Movies: 1, Series: 1, Music: 0, Planned: 0, InProgress: 1, Completed: 1}
+	if sum != want {
+		t.Fatalf("unexpected summary after delete: got %+v, want %+v", sum, want)
+	}
+
+	// Corrupt summary and reconcile
+	if _, err := repo.summaryDoc(uid).Set(ctx, map[string]any{
+		"media": Summary{Total: 99, Movies: 99},
+	}, firestore.MergeAll); err != nil {
+		t.Fatalf("corrupt summary failed: %v", err)
+	}
+	reconciled, err := repo.ReconcileSummary(ctx, uid)
+	if err != nil {
+		t.Fatalf("ReconcileSummary failed: %v", err)
+	}
+	if reconciled != want {
+		t.Fatalf("unexpected reconciled summary: got %+v, want %+v", reconciled, want)
+	}
+}

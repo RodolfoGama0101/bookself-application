@@ -335,15 +335,37 @@ export interface components {
             completed: number;
             pagesReadTotal: number;
         };
+        DashboardMediaSummary: {
+            total: number;
+            movies: number;
+            series: number;
+            music: number;
+            planned: number;
+            inProgress: number;
+            completed: number;
+        };
         DashboardBibleSummary: {
             activePlanId: string | null;
+            activePlanName: string | null;
             chaptersRead: number;
             totalChapters: number;
+            completedBooks: number;
+            oldTestamentChaptersRead: number;
+            newTestamentChaptersRead: number;
+            bookChapterCounts: {
+                [key: string]: number;
+            };
             currentStreakDays: number;
             longestStreakDays: number;
+            /** Format: date */
+            today: string;
+            recentDays: {
+                [key: string]: number;
+            };
         };
         DashboardSummary: {
             books: components["schemas"]["DashboardBooksSummary"];
+            media: components["schemas"]["DashboardMediaSummary"];
             bible: components["schemas"]["DashboardBibleSummary"];
             /** Format: date-time */
             updatedAt: string;

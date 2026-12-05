@@ -370,4 +370,14 @@ describe('Identity-scoped offline queue lifecycle', () => {
     const discarded = removeQueueOperation(regenerated, regenerated[0]!.id);
     assert.equal(discarded.length, 0);
   });
+
+  it('initializes all on-demand query domains including recentBooks as idle', () => {
+    const initial = createInitialQueriesState();
+    assert.equal(initial.summary.status, 'idle');
+    assert.equal(initial.recentBooks.status, 'idle');
+    assert.equal(initial.books.status, 'idle');
+    assert.equal(initial.media.status, 'idle');
+    assert.equal(initial.plans.status, 'idle');
+    assert.equal(initial.activity.status, 'idle');
+  });
 });

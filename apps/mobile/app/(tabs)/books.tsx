@@ -9,16 +9,7 @@ import {
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Image,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { Alert, FlatList, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   Badge,
@@ -28,6 +19,7 @@ import {
   FilterChip,
   InputField,
   ProgressBar,
+  SkeletonBox,
 } from '../../src/components/ui';
 import { type BookItem, useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
@@ -109,6 +101,7 @@ export default function BooksTabScreen() {
     booksLoading,
     booksLoadingMore,
     booksError,
+    ensureBooksLoaded,
     setBooksFilter,
     loadMoreBooks,
     retryBooks,
@@ -119,6 +112,10 @@ export default function BooksTabScreen() {
     getItemSyncState,
     searchExternalBooks,
   } = useBookselfMobile();
+
+  useEffect(() => {
+    void ensureBooksLoaded();
+  }, [ensureBooksLoaded]);
   const { colors } = useMobileTheme();
 
   const [searchInput, setSearchInput] = useState(booksFilter.query);
@@ -644,12 +641,18 @@ export default function BooksTabScreen() {
         contentContainerStyle={{ paddingBottom: 24 }}
         ListEmptyComponent={
           booksLoading ? (
-            <View style={{ paddingVertical: 32, alignItems: 'center', gap: 10 }}>
-              <ActivityIndicator color={colors.primary} />
-              <Text style={{ fontSize: 13, color: colors.mutedForeground }}>
-                Carregando livros da biblioteca...
-              </Text>
+            <View style={{ gap: 12, paddingVertical: 8 }}>
+              <SkeletonBox height={116} borderRadius={16} />
+              <SkeletonBox height={116} borderRadius={16} />
             </View>
+          ) : booksError ? (
+            <EmptyState
+              icon="library-outline"
+              title="Não foi possível carregar sua estante"
+              description={booksError}
+              actionLabel="Tentar novamente"
+              onAction={retryBooks}
+            />
           ) : booksHasMore ? (
             <EmptyState
               icon="library-outline"

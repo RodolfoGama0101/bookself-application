@@ -236,15 +236,7 @@ func (r *MemoryRepository) SetActivePlan(ctx context.Context, uid, planID string
 
 	r.activePlanID[uid] = planID
 	now := time.Now().UTC()
-	current, longest := CalculateStreak(r.activity[uid][planID], activityTime(now, r.timezones[uid]))
-	id := plan.ID
-	summary := Summary{
-		ActivePlanID:      &id,
-		ChaptersRead:      plan.CompletedCount,
-		TotalChapters:     TotalBibleChapters,
-		CurrentStreakDays: current,
-		LongestStreakDays: longest,
-	}
+	summary := r.buildSummaryLocked(uid, plan, now)
 
 	if hasKey && r.idemp != nil {
 		if err := r.idemp.Save(uid, "bible.setActivePlan", key, reqHash, planID, summary, now); err != nil {
@@ -647,17 +639,34 @@ func (r *MemoryRepository) GetActivity(_ context.Context, uid, planID, month str
 	return newActivityResponse(planID, month, now, monthDays, recent, newReadingHistory(allDays).streak()), nil
 }
 
+func (r *MemoryRepository) buildSummaryLocked(uid string, plan Plan, now time.Time) Summary {
+	today := activityTime(now, r.timezones[uid])
+	id := plan.ID
+	name := plan.Name
+	current, longest := CalculateStreak(r.activity[uid][id], today)
+	chaptersRead, completedBooks, otChapters, ntChapters, bookCounts := ComputeProgressCounts(plan.CompletedChapters)
+	return Summary{
+		ActivePlanID:             &id,
+		ActivePlanName:           &name,
+		ChaptersRead:             chaptersRead,
+		TotalChapters:            TotalBibleChapters,
+		CompletedBooks:           completedBooks,
+		OldTestamentChaptersRead: otChapters,
+		NewTestamentChaptersRead: ntChapters,
+		BookChapterCounts:        bookCounts,
+		CurrentStreakDays:        current,
+		LongestStreakDays:        longest,
+		Today:                    today.Format(activityDate),
+		RecentDays:               recentActivityDays(today, r.activity[uid][id], nil),
+	}
+}
+
 func (r *MemoryRepository) ActiveSummary(_ context.Context, uid string) (Summary, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	summary := Summary{
-		ActivePlanID:      nil,
-		ChaptersRead:      0,
-		TotalChapters:     TotalBibleChapters,
-		CurrentStreakDays: 0,
-		LongestStreakDays: 0,
-	}
+	now := time.Now().UTC()
+	summary := EmptySummary(now, r.timezones[uid])
 
 	activeID := r.resolveActivePlanIDLocked(uid)
 	if activeID == nil {
@@ -668,14 +677,7 @@ func (r *MemoryRepository) ActiveSummary(_ context.Context, uid string) (Summary
 		return summary, nil
 	}
 
-	id := plan.ID
-	summary.ActivePlanID = &id
-	summary.ChaptersRead = plan.CompletedCount
-	current, longest := CalculateStreak(r.activity[uid][id], activityTime(time.Now(), r.timezones[uid]))
-	summary.CurrentStreakDays = current
-	summary.LongestStreakDays = longest
-
-	return summary, nil
+	return r.buildSummaryLocked(uid, plan, now), nil
 }
 
 func clonePlan(plan Plan) Plan {

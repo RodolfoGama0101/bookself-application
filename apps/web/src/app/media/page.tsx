@@ -43,6 +43,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
+import { Skeleton } from '@/components/ui/skeleton';
 import { type MediaItem, useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
 
@@ -94,11 +95,13 @@ const SEARCH_PLACEHOLDER_BY_TYPE: Record<CatalogMediaType, string> = {
 export default function MediaPage() {
   const {
     mediaItems,
+    mediaSummary,
     mediaFilter,
     mediaHasMore,
     mediaLoading,
     mediaLoadingMore,
     mediaError,
+    ensureMediaLoaded,
     setMediaFilter,
     loadMoreMedia,
     retryMedia,
@@ -109,6 +112,10 @@ export default function MediaPage() {
     discoverExternalMedia,
     searchExternalMedia,
   } = useBookself();
+
+  useEffect(() => {
+    void ensureMediaLoaded();
+  }, [ensureMediaLoaded]);
 
   const [viewMode, setViewMode] = useState<ViewMode>('explore');
   const [exploreType, setExploreType] = useState<CatalogMediaType>('movie');
@@ -286,6 +293,15 @@ export default function MediaPage() {
   }, [mediaItems]);
 
   const savedTypeCounts = useMemo<Record<'all' | CatalogMediaType, number | null>>(() => {
+    if (mediaSummary && mediaFilter.status === 'all' && mediaFilter.query.trim() === '') {
+      return {
+        all: mediaSummary.total,
+        movie: mediaSummary.movies,
+        music: mediaSummary.music,
+        series: mediaSummary.series,
+      };
+    }
+
     const allLoadedUnfiltered =
       !mediaHasMore &&
       mediaFilter.type === 'all' &&
@@ -311,7 +327,14 @@ export default function MediaPage() {
       music: mediaFilter.type === 'music' && !mediaHasMore ? mediaItems.length : null,
       series: mediaFilter.type === 'series' && !mediaHasMore ? mediaItems.length : null,
     };
-  }, [mediaFilter.query, mediaFilter.status, mediaFilter.type, mediaHasMore, mediaItems]);
+  }, [
+    mediaFilter.query,
+    mediaFilter.status,
+    mediaFilter.type,
+    mediaHasMore,
+    mediaItems,
+    mediaSummary,
+  ]);
 
   const hasSavedFilter =
     mediaFilter.type !== 'all' ||
@@ -837,9 +860,28 @@ export default function MediaPage() {
 
           <section className="grid gap-4 md:grid-cols-2">
             {mediaLoading && mediaItems.length === 0 ? (
-              <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground md:col-span-2">
-                Carregando itens salvos…
-              </div>
+              <>
+                <Card className="space-y-3 p-5" aria-busy="true">
+                  <Skeleton className="h-24 w-full rounded-lg" />
+                  <Skeleton className="h-8 w-full" />
+                </Card>
+                <Card className="space-y-3 p-5" aria-busy="true">
+                  <Skeleton className="h-24 w-full rounded-lg" />
+                  <Skeleton className="h-8 w-full" />
+                </Card>
+              </>
+            ) : mediaError && mediaItems.length === 0 ? (
+              <EmptyState
+                icon={Clapperboard}
+                title="Não foi possível carregar sua lista pessoal"
+                description={mediaError}
+                className="md:col-span-2"
+                action={
+                  <Button type="button" size="sm" variant="outline" onClick={retryMedia}>
+                    Tentar novamente
+                  </Button>
+                }
+              />
             ) : mediaItems.length === 0 ? (
               mediaHasMore ? (
                 <EmptyState

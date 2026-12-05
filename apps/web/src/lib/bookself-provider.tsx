@@ -4,6 +4,8 @@ import type { components } from '@bookself/api-client';
 import {
   BIBLE_BOOKS,
   type BookFormat,
+  calculateBooksSummaryFromItems,
+  calculateMediaSummaryFromItems,
   type CatalogMediaType,
   classifyHttpError,
   classifyThrownError,
@@ -14,11 +16,14 @@ import {
   createInitialQueryState,
   type CreateMediaItemInput,
   createPendingEntityId,
+  DASHBOARD_RECENT_BOOKS_LIMIT,
+  type DashboardSummaryData,
   DEFAULT_LIBRARY_PAGE_SIZE,
   deriveOverallSyncStatus,
   enqueueOfflineOperation,
   flushOfflineQueue,
   generateIdempotencyKey,
+  getInvalidatedDomainsForMutation,
   getItemSyncState as computeItemSyncState,
   type GoogleBookSuggestion,
   isPendingEntityId,
@@ -28,6 +33,7 @@ import {
   type MediaSearchSuggestion,
   type MediaStatus,
   mergeUniqueById,
+  type MutationInvalidationKind,
   type MutationOutcome,
   type OfflineOperationPayload,
   type OfflineQueueOperation,
@@ -40,6 +46,7 @@ import {
   resolveActiveBiblePlanId,
   selectFallbackActiveBiblePlan,
   type SessionAuthState,
+  shouldLoadDashboardRecentBooks,
   shouldQueueOfflineError,
   type SyncEntityKind,
   type SyncMode,
@@ -77,6 +84,9 @@ export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
 export type MediaItem = components['schemas']['MediaItem'];
 export type BooksSummary = components['schemas']['DashboardBooksSummary'];
+export type MediaSummary = components['schemas']['DashboardMediaSummary'];
+export type BibleSummary = components['schemas']['DashboardBibleSummary'];
+export type DashboardSummary = components['schemas']['DashboardSummary'];
 
 export interface BooksFilter {
   status: 'all' | MediaStatus;
@@ -165,6 +175,8 @@ interface PersistedState {
   activity: BibleActivity | null;
   books: BookItem[];
   mediaItems: MediaItem[];
+  dashboardSummary: DashboardSummary | null;
+  recentBooks: BookItem[];
 }
 
 const EMPTY_LIBRARY: PersistedState = {
@@ -173,6 +185,8 @@ const EMPTY_LIBRARY: PersistedState = {
   activity: null,
   books: [],
   mediaItems: [],
+  dashboardSummary: null,
+  recentBooks: [],
 };
 
 function todayIso(): string {
@@ -253,6 +267,8 @@ function createDemoLibrary(): PersistedState {
       },
     ],
     mediaItems: [],
+    dashboardSummary: null,
+    recentBooks: [],
   };
 }
 
@@ -426,14 +442,25 @@ interface BookselfContextValue {
   syncNow: () => Promise<void>;
   retryOperation: (opId: string, options?: { regenerateIdempotencyKey?: boolean }) => Promise<void>;
   discardOperation: (opId: string) => Promise<void>;
+  ensureDashboardLoaded: () => Promise<void>;
+  ensureBooksLoaded: () => Promise<void>;
+  ensureMediaLoaded: () => Promise<void>;
+  ensurePlansLoaded: () => Promise<void>;
+  ensureActivityLoaded: (planId?: string) => Promise<void>;
+  retryDashboard: () => Promise<void>;
+  retryRecentBooks: () => Promise<void>;
   retryPlans: () => Promise<void>;
   getItemSyncState: (entityKind: SyncEntityKind, entityId: string) => ItemSyncState;
   plans: BiblePlan[];
   activePlan: BiblePlan | null;
   activePlanId: string | null;
   activity: BibleActivity | null;
+  dashboardSummary: DashboardSummary | null;
   books: BookItem[];
+  recentBooks: BookItem[];
   booksSummary: BooksSummary | null;
+  mediaSummary: MediaSummary | null;
+  bibleSummary: BibleSummary | null;
   booksFilter: BooksFilter;
   booksHasMore: boolean;
   booksLoading: boolean;
@@ -597,6 +624,7 @@ function SessionLibrary({
           plans: createInitialQueryState({ status: 'ready', fromCache: true }),
           activity: createInitialQueryState({ status: 'ready', fromCache: true }),
           summary: createInitialQueryState({ status: 'ready', fromCache: true }),
+          recentBooks: createInitialQueryState({ status: 'ready', fromCache: true }),
           books: createInitialQueryState({ status: 'ready', fromCache: true }),
           media: createInitialQueryState({ status: 'ready', fromCache: true }),
         }
@@ -612,6 +640,15 @@ function SessionLibrary({
   const authStateRef = useRef(authState);
   const syncingQueueRef = useRef(syncingQueue);
   const syncInFlightRef = useRef<Promise<void> | null>(null);
+  const requestedDomainsRef = useRef<Set<QueryDomain>>(new Set());
+  const invalidatedDomainsRef = useRef<Set<QueryDomain>>(new Set());
+  const summaryInFlightRef = useRef<Promise<DashboardSummary | null> | null>(null);
+  const recentBooksInFlightRef = useRef<Promise<void> | null>(null);
+  const plansInFlightRef = useRef<Promise<void> | null>(null);
+  const activityInFlightRef = useRef<Promise<void> | null>(null);
+  const activityLoadedPlanIdRef = useRef<string | null>(null);
+  const booksLoadedOnceRef = useRef(false);
+  const mediaLoadedOnceRef = useRef(false);
 
   stateRef.current = state;
   queueRef.current = queue;
@@ -619,7 +656,6 @@ function SessionLibrary({
   authStateRef.current = authState;
   syncingQueueRef.current = syncingQueue;
 
-  const [booksSummary, setBooksSummary] = useState<BooksSummary | null>(null);
   const [booksFilter, setBooksFilterState] = useState<BooksFilter>(DEFAULT_BOOKS_FILTER);
   const [booksNextCursor, setBooksNextCursor] = useState<string | null>(null);
   const [booksHasMore, setBooksHasMore] = useState(false);
@@ -628,7 +664,6 @@ function SessionLibrary({
   const [booksError, setBooksError] = useState<string | null>(null);
   const [booksReloadNonce, setBooksReloadNonce] = useState(0);
   const [demoBooksPages, setDemoBooksPages] = useState(1);
-  const booksInitialSyncedRef = useRef(false);
   const booksSeqRef = useRef(0);
   const booksAbortRef = useRef<AbortController | null>(null);
 
@@ -640,7 +675,6 @@ function SessionLibrary({
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [mediaReloadNonce, setMediaReloadNonce] = useState(0);
   const [demoMediaPages, setDemoMediaPages] = useState(1);
-  const mediaInitialSyncedRef = useRef(false);
   const mediaSeqRef = useRef(0);
   const mediaAbortRef = useRef<AbortController | null>(null);
 
@@ -708,7 +742,13 @@ function SessionLibrary({
   useEffect(() => {
     const initial = authMode === 'demo' ? createDemoLibrary() : EMPTY_LIBRARY;
     const storage = typeof window !== 'undefined' ? window.localStorage : null;
-    const nextState = readPersistedLibrary<BiblePlan, BibleActivity, BookItem, MediaItem>(
+    const loaded = readPersistedLibrary<
+      BiblePlan,
+      BibleActivity,
+      BookItem,
+      MediaItem,
+      DashboardSummary
+    >(
       storage,
       libraryKey,
       initial,
@@ -721,6 +761,11 @@ function SessionLibrary({
             activePlanId ? localBibleActivity(activePlanId, todayIso(), days) : null
         : undefined,
     );
+    const nextState: PersistedState = {
+      ...loaded,
+      dashboardSummary: loaded.dashboardSummary ?? null,
+      recentBooks: loaded.recentBooks ?? [],
+    };
     const nextQueue = authMode === 'demo' ? [] : readPersistedQueue(storage, queueKey);
     stateRef.current = nextState;
     queueRef.current = nextQueue;
@@ -912,52 +957,368 @@ function SessionLibrary({
     [client],
   );
 
-  const refreshBooksSummary = useCallback(async () => {
-    if (syncMode === 'demo' || connectivityRef.current !== 'online') return;
-    try {
-      const res = await requestForSession((signal) =>
-        client.GET('/v1/dashboard/summary', { signal }),
-      );
-      if (!res) return;
-      if (res.error || !res.response.ok) {
-        const err = classifyHttpError({
-          status: res.response.status,
-          error: res.error,
-          responseHeaders: res.response.headers,
-          fallbackMessage: 'Não foi possível atualizar o resumo.',
+  const fetchSummaryInternal = useCallback(
+    async (signal: AbortSignal): Promise<DashboardSummary | null> => {
+      if (syncMode === 'demo') return null;
+      if (summaryInFlightRef.current) {
+        return summaryInFlightRef.current;
+      }
+
+      const run = (async () => {
+        setQueryState('summary', { status: 'loading', error: null, errorKind: null });
+        try {
+          const res = await client.GET('/v1/dashboard/summary', { signal });
+          if (signal.aborted) return null;
+          if (res.error || !res.response.ok || !res.data) {
+            const err = classifyHttpError({
+              status: res.response.status,
+              error: res.error,
+              responseHeaders: res.response.headers,
+              fallbackMessage: 'Não foi possível carregar o resumo da biblioteca.',
+            });
+            if (err.kind === 'auth') {
+              setConnectivity('online');
+              setAuthState('expired');
+            } else if (err.kind === 'network') {
+              setConnectivity('offline');
+            } else {
+              setConnectivity('online');
+            }
+            setQueryState('summary', {
+              status: 'error',
+              error: err.message,
+              errorKind: err.kind,
+              fromCache: Boolean(stateRef.current.dashboardSummary),
+            });
+            return null;
+          }
+
+          const summary = res.data;
+          invalidatedDomainsRef.current.delete('summary');
+          setConnectivity('online');
+          setAuthState('authenticated');
+          setState((prev) => ({
+            ...prev,
+            dashboardSummary: summary,
+            activePlanId: summary.bible.activePlanId ?? prev.activePlanId,
+          }));
+          setQueryState('summary', {
+            status: 'ready',
+            error: null,
+            errorKind: null,
+            fromCache: false,
+            lastSyncedAt: new Date().toISOString(),
+          });
+          return summary;
+        } catch (err) {
+          if (signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+            return null;
+          }
+          const classified = classifyThrownError(
+            err,
+            'Não foi possível carregar o resumo da biblioteca.',
+          );
+          if (classified.kind === 'auth') {
+            setConnectivity('online');
+            setAuthState('expired');
+          } else if (classified.kind === 'network') {
+            setConnectivity('offline');
+          }
+          setQueryState('summary', {
+            status: 'error',
+            error: classified.message,
+            errorKind: classified.kind,
+            fromCache: Boolean(stateRef.current.dashboardSummary),
+          });
+          return null;
+        } finally {
+          summaryInFlightRef.current = null;
+        }
+      })();
+
+      summaryInFlightRef.current = run;
+      return run;
+    },
+    [client, setQueryState, syncMode],
+  );
+
+  const fetchRecentBooksInternal = useCallback(
+    async (signal: AbortSignal, summaryData?: DashboardSummary | null) => {
+      if (syncMode === 'demo') return;
+      if (recentBooksInFlightRef.current) {
+        return recentBooksInFlightRef.current;
+      }
+
+      const effectiveSummary = summaryData ?? stateRef.current.dashboardSummary;
+      if (
+        effectiveSummary &&
+        !shouldLoadDashboardRecentBooks(effectiveSummary as DashboardSummaryData)
+      ) {
+        invalidatedDomainsRef.current.delete('recentBooks');
+        setState((prev) => (prev.recentBooks.length === 0 ? prev : { ...prev, recentBooks: [] }));
+        setQueryState('recentBooks', {
+          status: 'ready',
+          error: null,
+          errorKind: null,
+          fromCache: false,
+          lastSyncedAt: new Date().toISOString(),
         });
-        if (err.kind === 'auth') setAuthState('expired');
-        setQueryState('summary', { status: 'error', error: err.message, errorKind: err.kind });
         return;
       }
-      if (res.data?.books) {
-        setBooksSummary(res.data.books);
+
+      const run = (async () => {
+        setQueryState('recentBooks', { status: 'loading', error: null, errorKind: null });
+        try {
+          const res = await client.GET('/v1/books', {
+            params: { query: { status: 'in_progress', limit: DASHBOARD_RECENT_BOOKS_LIMIT } },
+            signal,
+          });
+          if (signal.aborted) return;
+          if (res.error || !res.response.ok || !res.data) {
+            const err = classifyHttpError({
+              status: res.response.status,
+              error: res.error,
+              responseHeaders: res.response.headers,
+              fallbackMessage: 'Não foi possível carregar as leituras atuais.',
+            });
+            if (err.kind === 'auth') setAuthState('expired');
+            else if (err.kind === 'network') setConnectivity('offline');
+            setQueryState('recentBooks', {
+              status: 'error',
+              error: err.message,
+              errorKind: err.kind,
+              fromCache: stateRef.current.recentBooks.length > 0,
+            });
+            return;
+          }
+
+          const mergedRecent = mergeServerItemsWithPending(
+            res.data.items,
+            stateRef.current.recentBooks,
+            'book',
+            queueRef.current,
+          ).filter((book) => book.status === 'in_progress');
+          invalidatedDomainsRef.current.delete('recentBooks');
+          setConnectivity('online');
+          setAuthState('authenticated');
+          setState((prev) => ({
+            ...prev,
+            recentBooks: mergedRecent.slice(0, DASHBOARD_RECENT_BOOKS_LIMIT),
+          }));
+          setQueryState('recentBooks', {
+            status: 'ready',
+            error: null,
+            errorKind: null,
+            fromCache: false,
+            lastSyncedAt: new Date().toISOString(),
+          });
+        } catch (err) {
+          if (signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+            return;
+          }
+          const classified = classifyThrownError(
+            err,
+            'Não foi possível carregar as leituras atuais.',
+          );
+          if (classified.kind === 'auth') setAuthState('expired');
+          else if (classified.kind === 'network') setConnectivity('offline');
+          setQueryState('recentBooks', {
+            status: 'error',
+            error: classified.message,
+            errorKind: classified.kind,
+            fromCache: stateRef.current.recentBooks.length > 0,
+          });
+        } finally {
+          recentBooksInFlightRef.current = null;
+        }
+      })();
+
+      recentBooksInFlightRef.current = run;
+      return run;
+    },
+    [client, setQueryState, syncMode],
+  );
+
+  const fetchPlansInternal = useCallback(
+    async (signal: AbortSignal) => {
+      if (syncMode === 'demo') return;
+      if (plansInFlightRef.current) {
+        return plansInFlightRef.current;
       }
-      setQueryState('summary', {
-        status: 'ready',
-        error: null,
-        errorKind: null,
-        fromCache: false,
-        lastSyncedAt: new Date().toISOString(),
-      });
-    } catch (err) {
-      const classified = classifyThrownError(err, 'Não foi possível atualizar o resumo.');
-      if (classified.kind === 'auth') setAuthState('expired');
-      setQueryState('summary', {
-        status: 'error',
-        error: classified.message,
-        errorKind: classified.kind,
-      });
-    }
-  }, [client, requestForSession, setQueryState, syncMode]);
+
+      const run = (async () => {
+        setQueryState('plans', { status: 'loading', error: null, errorKind: null });
+        try {
+          const plansRes = await client.GET('/v1/bible/plans', { signal });
+          if (signal.aborted) return;
+          if (plansRes.error || !plansRes.response.ok || !plansRes.data) {
+            const err = classifyHttpError({
+              status: plansRes.response.status,
+              error: plansRes.error,
+              responseHeaders: plansRes.response.headers,
+              fallbackMessage: 'Não foi possível carregar os planos bíblicos.',
+            });
+            if (err.kind === 'auth') {
+              setConnectivity('online');
+              setAuthState('expired');
+            } else if (err.kind === 'network') {
+              setConnectivity('offline');
+            }
+            setQueryState('plans', {
+              status: 'error',
+              error: err.message,
+              errorKind: err.kind,
+              fromCache: stateRef.current.plans.length > 0,
+            });
+            return;
+          }
+
+          const loadedPlans = plansRes.data.items;
+          const resolvedActivePlanId = resolveActiveBiblePlanId(
+            loadedPlans,
+            plansRes.data.activePlanId,
+          );
+          const pendingBiblePlanIds = new Set(
+            queueRef.current
+              .filter((op) => op.entityKind === 'bible_plan')
+              .map((op) => op.entityId),
+          );
+
+          invalidatedDomainsRef.current.delete('plans');
+          setConnectivity('online');
+          setAuthState('authenticated');
+          setState((prev) => ({
+            ...prev,
+            plans: loadedPlans.map((serverPlan) =>
+              pendingBiblePlanIds.has(serverPlan.id)
+                ? (prev.plans.find((p) => p.id === serverPlan.id) ?? serverPlan)
+                : serverPlan,
+            ),
+            activePlanId: resolvedActivePlanId,
+          }));
+          setQueryState('plans', {
+            status: 'ready',
+            error: null,
+            errorKind: null,
+            fromCache: false,
+            lastSyncedAt: new Date().toISOString(),
+          });
+        } catch (err) {
+          if (signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+            return;
+          }
+          const classified = classifyThrownError(
+            err,
+            'Não foi possível carregar os planos bíblicos.',
+          );
+          if (classified.kind === 'auth') {
+            setConnectivity('online');
+            setAuthState('expired');
+          } else if (classified.kind === 'network') {
+            setConnectivity('offline');
+          }
+          setQueryState('plans', {
+            status: 'error',
+            error: classified.message,
+            errorKind: classified.kind,
+            fromCache: stateRef.current.plans.length > 0,
+          });
+        } finally {
+          plansInFlightRef.current = null;
+        }
+      })();
+
+      plansInFlightRef.current = run;
+      return run;
+    },
+    [client, setQueryState, syncMode],
+  );
+
+  const fetchActivityInternal = useCallback(
+    async (signal: AbortSignal, planId: string) => {
+      if (syncMode === 'demo' || !planId) return;
+      if (activityInFlightRef.current) {
+        return activityInFlightRef.current;
+      }
+
+      const run = (async () => {
+        setQueryState('activity', { status: 'loading', error: null, errorKind: null });
+        try {
+          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+            params: { path: { planId } },
+            signal,
+          });
+          if (signal.aborted) return;
+          if (actRes.error || !actRes.response.ok || !actRes.data) {
+            const err = classifyHttpError({
+              status: actRes.response.status,
+              error: actRes.error,
+              responseHeaders: actRes.response.headers,
+              fallbackMessage: 'Não foi possível carregar a atividade bíblica.',
+            });
+            if (err.kind === 'auth') setAuthState('expired');
+            else if (err.kind === 'network') setConnectivity('offline');
+            setQueryState('activity', {
+              status: 'error',
+              error: err.message,
+              errorKind: err.kind,
+              fromCache: Boolean(stateRef.current.activity),
+            });
+            return;
+          }
+
+          invalidatedDomainsRef.current.delete('activity');
+          activityLoadedPlanIdRef.current = planId;
+          setConnectivity('online');
+          setAuthState('authenticated');
+          setState((prev) => ({
+            ...prev,
+            activity: actRes.data,
+          }));
+          setQueryState('activity', {
+            status: 'ready',
+            error: null,
+            errorKind: null,
+            fromCache: false,
+            lastSyncedAt: new Date().toISOString(),
+          });
+        } catch (err) {
+          if (signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+            return;
+          }
+          const classified = classifyThrownError(
+            err,
+            'Não foi possível carregar a atividade bíblica.',
+          );
+          if (classified.kind === 'auth') setAuthState('expired');
+          else if (classified.kind === 'network') setConnectivity('offline');
+          setQueryState('activity', {
+            status: 'error',
+            error: classified.message,
+            errorKind: classified.kind,
+            fromCache: Boolean(stateRef.current.activity),
+          });
+        } finally {
+          activityInFlightRef.current = null;
+        }
+      })();
+
+      activityInFlightRef.current = run;
+      return run;
+    },
+    [client, setQueryState, syncMode],
+  );
 
   const flushQueueInternal = useCallback(
-    async (signal: AbortSignal): Promise<{ authExpired: boolean; offline: boolean }> => {
+    async (
+      signal: AbortSignal,
+    ): Promise<{ authExpired: boolean; offline: boolean; synced: boolean }> => {
       if (syncMode === 'demo' || syncingQueueRef.current || queueRef.current.length === 0) {
-        return { authExpired: false, offline: false };
+        return { authExpired: false, offline: false, synced: false };
       }
 
       setSyncingQueue(true);
+      const touchedDomains = new Set<QueryDomain>();
       try {
         const result = await flushOfflineQueue(
           queueRef.current,
@@ -975,6 +1336,13 @@ function SessionLibrary({
                   ? prev.books.map((b) => (b.id === matchId ? serverBook : b))
                   : mergeUniqueById([serverBook], prev.books),
               }));
+              for (const d of getInvalidatedDomainsForMutation('book:update')) {
+                touchedDomains.add(d);
+              }
+            } else if (op.payload.type === 'book:delete') {
+              for (const d of getInvalidatedDomainsForMutation('book:delete')) {
+                touchedDomains.add(d);
+              }
             }
             if (exec.media) {
               const serverMedia = exec.media;
@@ -985,6 +1353,13 @@ function SessionLibrary({
                   ? prev.mediaItems.map((m) => (m.id === matchId ? serverMedia : m))
                   : mergeUniqueById([serverMedia], prev.mediaItems),
               }));
+              for (const d of getInvalidatedDomainsForMutation('media:update')) {
+                touchedDomains.add(d);
+              }
+            } else if (op.payload.type === 'media:delete') {
+              for (const d of getInvalidatedDomainsForMutation('media:delete')) {
+                touchedDomains.add(d);
+              }
             }
             if (exec.plan) {
               const serverPlan = exec.plan;
@@ -992,6 +1367,9 @@ function SessionLibrary({
                 ...prev,
                 plans: prev.plans.map((p) => (p.id === serverPlan.id ? serverPlan : p)),
               }));
+              for (const d of getInvalidatedDomainsForMutation('bible:toggle_chapters')) {
+                touchedDomains.add(d);
+              }
             }
             return exec.remappedId ? { remappedId: exec.remappedId } : {};
           },
@@ -1006,15 +1384,24 @@ function SessionLibrary({
         queueRef.current = result.queue;
         setQueue(result.queue);
 
+        for (const d of touchedDomains) {
+          invalidatedDomainsRef.current.add(d);
+        }
+
         if (result.authExpired) {
           setAuthState('expired');
         } else if (result.offline) {
           setConnectivity('offline');
         } else if (result.syncedCount > 0) {
+          setConnectivity('online');
           setAuthState('authenticated');
         }
 
-        return { authExpired: result.authExpired, offline: result.offline };
+        return {
+          authExpired: result.authExpired,
+          offline: result.offline,
+          synced: result.syncedCount > 0,
+        };
       } finally {
         setSyncingQueue(false);
       }
@@ -1022,359 +1409,9 @@ function SessionLibrary({
     [executeRemoteOperation, syncMode],
   );
 
-  const syncFromApi = useCallback(async () => {
-    const requestSignal = session.current?.signal;
-    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
-
-    if (syncInFlightRef.current) {
-      return syncInFlightRef.current;
-    }
-
-    const run = (async () => {
-      setConnectivity('checking');
-      try {
-        const healthRes = await client.GET('/health', { signal: requestSignal });
-        if (requestSignal.aborted) return;
-
-        const isOnline = healthRes.response.ok && healthRes.data?.status === 'ok';
-        if (!isOnline) {
-          setConnectivity('offline');
-          return;
-        }
-        setConnectivity('online');
-
-        if (queueRef.current.length > 0) {
-          const flushRes = await flushQueueInternal(requestSignal);
-          if (requestSignal.aborted) return;
-          if (flushRes.offline) {
-            setConnectivity('offline');
-            return;
-          }
-          if (flushRes.authExpired) {
-            return;
-          }
-        }
-
-        setAuthState((prev) => (prev === 'local' ? 'checking' : prev));
-        setQueryState('plans', { status: 'loading', error: null, errorKind: null });
-        setQueryState('summary', { status: 'loading', error: null, errorKind: null });
-        setQueryState('books', { status: 'loading', error: null, errorKind: null });
-        setQueryState('media', { status: 'loading', error: null, errorKind: null });
-
-        const [plansRes, summaryRes, booksRes, mediaRes] = await Promise.all([
-          client.GET('/v1/bible/plans', { signal: requestSignal }),
-          client.GET('/v1/dashboard/summary', { signal: requestSignal }),
-          client.GET('/v1/books', {
-            params: { query: { limit: DEFAULT_LIBRARY_PAGE_SIZE } },
-            signal: requestSignal,
-          }),
-          client.GET('/v1/media', {
-            params: { query: { limit: DEFAULT_LIBRARY_PAGE_SIZE } },
-            signal: requestSignal,
-          }),
-        ]);
-
-        if (requestSignal.aborted) return;
-        const now = new Date().toISOString();
-        let sawAuthError = false;
-        let sawSuccess = false;
-
-        const plansErr =
-          plansRes.error || !plansRes.response.ok
-            ? classifyHttpError({
-                status: plansRes.response.status,
-                error: plansRes.error,
-                responseHeaders: plansRes.response.headers,
-                fallbackMessage: 'Não foi possível carregar os planos bíblicos.',
-              })
-            : null;
-        if (plansErr) {
-          if (plansErr.kind === 'auth') sawAuthError = true;
-          setQueryState('plans', {
-            status: 'error',
-            error: plansErr.message,
-            errorKind: plansErr.kind,
-            fromCache: stateRef.current.plans.length > 0,
-          });
-        } else {
-          sawSuccess = true;
-          setQueryState('plans', {
-            status: 'ready',
-            error: null,
-            errorKind: null,
-            fromCache: false,
-            lastSyncedAt: now,
-          });
-        }
-
-        const summaryErr =
-          summaryRes.error || !summaryRes.response.ok
-            ? classifyHttpError({
-                status: summaryRes.response.status,
-                error: summaryRes.error,
-                responseHeaders: summaryRes.response.headers,
-                fallbackMessage: 'Não foi possível carregar o resumo da biblioteca.',
-              })
-            : null;
-        if (summaryErr) {
-          if (summaryErr.kind === 'auth') sawAuthError = true;
-          setQueryState('summary', {
-            status: 'error',
-            error: summaryErr.message,
-            errorKind: summaryErr.kind,
-            fromCache: stateRef.current.books.length > 0,
-          });
-        } else {
-          sawSuccess = true;
-          if (summaryRes.data?.books) {
-            setBooksSummary(summaryRes.data.books);
-          }
-          setQueryState('summary', {
-            status: 'ready',
-            error: null,
-            errorKind: null,
-            fromCache: false,
-            lastSyncedAt: now,
-          });
-        }
-
-        const booksErr =
-          booksRes.error || !booksRes.response.ok
-            ? classifyHttpError({
-                status: booksRes.response.status,
-                error: booksRes.error,
-                responseHeaders: booksRes.response.headers,
-                fallbackMessage: 'Não foi possível carregar os livros.',
-              })
-            : null;
-        if (booksErr) {
-          if (booksErr.kind === 'auth') sawAuthError = true;
-          setBooksError(booksErr.message);
-          setQueryState('books', {
-            status: 'error',
-            error: booksErr.message,
-            errorKind: booksErr.kind,
-            fromCache: stateRef.current.books.length > 0,
-          });
-        } else if (booksRes.data) {
-          sawSuccess = true;
-          booksInitialSyncedRef.current = true;
-          setBooksNextCursor(booksRes.data.nextCursor ?? null);
-          setBooksHasMore(Boolean(booksRes.data.nextCursor));
-          setBooksError(null);
-          setQueryState('books', {
-            status: 'ready',
-            error: null,
-            errorKind: null,
-            fromCache: false,
-            lastSyncedAt: now,
-          });
-        }
-
-        const mediaErr =
-          mediaRes.error || !mediaRes.response.ok
-            ? classifyHttpError({
-                status: mediaRes.response.status,
-                error: mediaRes.error,
-                responseHeaders: mediaRes.response.headers,
-                fallbackMessage: 'Não foi possível carregar as mídias.',
-              })
-            : null;
-        if (mediaErr) {
-          if (mediaErr.kind === 'auth') sawAuthError = true;
-          setMediaError(mediaErr.message);
-          setQueryState('media', {
-            status: 'error',
-            error: mediaErr.message,
-            errorKind: mediaErr.kind,
-            fromCache: stateRef.current.mediaItems.length > 0,
-          });
-        } else if (mediaRes.data) {
-          sawSuccess = true;
-          mediaInitialSyncedRef.current = true;
-          setMediaNextCursor(mediaRes.data.nextCursor ?? null);
-          setMediaHasMore(Boolean(mediaRes.data.nextCursor));
-          setMediaError(null);
-          setQueryState('media', {
-            status: 'ready',
-            error: null,
-            errorKind: null,
-            fromCache: false,
-            lastSyncedAt: now,
-          });
-        }
-
-        const loadedPlans = !plansErr ? plansRes.data?.items : undefined;
-        const resolvedActivePlanId = loadedPlans
-          ? resolveActiveBiblePlanId(loadedPlans, plansRes.data?.activePlanId)
-          : null;
-
-        let loadedActivity: BibleActivity | undefined;
-        if (resolvedActivePlanId) {
-          setQueryState('activity', { status: 'loading', error: null, errorKind: null });
-          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
-            params: { path: { planId: resolvedActivePlanId } },
-            signal: requestSignal,
-          });
-          if (requestSignal.aborted) return;
-          if (actRes.error || !actRes.response.ok) {
-            const actErr = classifyHttpError({
-              status: actRes.response.status,
-              error: actRes.error,
-              responseHeaders: actRes.response.headers,
-              fallbackMessage: 'Não foi possível carregar a atividade bíblica.',
-            });
-            if (actErr.kind === 'auth') sawAuthError = true;
-            setQueryState('activity', {
-              status: 'error',
-              error: actErr.message,
-              errorKind: actErr.kind,
-              fromCache: Boolean(stateRef.current.activity),
-            });
-          } else {
-            loadedActivity = actRes.data;
-            setQueryState('activity', {
-              status: 'ready',
-              error: null,
-              errorKind: null,
-              fromCache: false,
-              lastSyncedAt: now,
-            });
-          }
-        }
-
-        if (sawAuthError) {
-          setAuthState('expired');
-        } else if (sawSuccess) {
-          setAuthState('authenticated');
-        }
-
-        const activeQueue = queueRef.current;
-        const pendingBiblePlanIds = new Set(
-          activeQueue.filter((op) => op.entityKind === 'bible_plan').map((op) => op.entityId),
-        );
-
-        setState((prev) => ({
-          plans: loadedPlans
-            ? loadedPlans.map((serverPlan) =>
-                pendingBiblePlanIds.has(serverPlan.id)
-                  ? (prev.plans.find((p) => p.id === serverPlan.id) ?? serverPlan)
-                  : serverPlan,
-              )
-            : prev.plans,
-          activePlanId: loadedPlans ? resolvedActivePlanId : prev.activePlanId,
-          activity: loadedPlans
-            ? (loadedActivity ??
-              (resolvedActivePlanId === prev.activePlanId ? prev.activity : null))
-            : prev.activity,
-          books:
-            !booksErr && booksRes.data
-              ? mergeServerItemsWithPending(booksRes.data.items, prev.books, 'book', activeQueue)
-              : prev.books,
-          mediaItems:
-            !mediaErr && mediaRes.data
-              ? mergeServerItemsWithPending(
-                  mediaRes.data.items,
-                  prev.mediaItems,
-                  'media',
-                  activeQueue,
-                )
-              : prev.mediaItems,
-        }));
-      } catch (err) {
-        if (requestSignal.aborted) return;
-        const classified = classifyThrownError(err, 'Falha de conexão com a API.');
-        if (classified.kind === 'auth') {
-          setConnectivity('online');
-          setAuthState('expired');
-        } else {
-          setConnectivity('offline');
-        }
-      } finally {
-        syncInFlightRef.current = null;
-      }
-    })();
-
-    syncInFlightRef.current = run;
-    return run;
-  }, [client, flushQueueInternal, hydrated, setQueryState, syncMode]);
-
-  useEffect(() => {
-    void syncFromApi();
-  }, [syncFromApi]);
-
-  useEffect(() => {
-    if (syncMode === 'demo' || typeof window === 'undefined') return;
-
-    const handleOffline = () => {
-      setConnectivity('offline');
-    };
-    const handleOnline = () => {
-      void syncFromApi();
-    };
-
-    window.addEventListener('offline', handleOffline);
-    window.addEventListener('online', handleOnline);
-    return () => {
-      window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('online', handleOnline);
-    };
-  }, [syncFromApi, syncMode]);
-
-  const syncNow = useCallback(async () => {
-    if (syncMode === 'demo') return;
-    await syncFromApi();
-  }, [syncFromApi, syncMode]);
-
-  const retryPlans = useCallback(async () => {
-    if (syncMode === 'demo') return;
-    await syncFromApi();
-  }, [syncFromApi, syncMode]);
-
-  const retryOperation = useCallback(
-    async (opId: string, options?: { regenerateIdempotencyKey?: boolean }) => {
-      const nextQueue = prepareOperationForRetry(queueRef.current, opId, options);
-      queueRef.current = nextQueue;
-      setQueue(nextQueue);
-      await syncFromApi();
-    },
-    [syncFromApi],
-  );
-
-  const discardOperation = useCallback(
-    async (opId: string) => {
-      const target = queueRef.current.find((op) => op.id === opId);
-      const nextQueue = removeQueueOperation(queueRef.current, opId);
-      queueRef.current = nextQueue;
-      setQueue(nextQueue);
-
-      if (target?.payload.type === 'book:create') {
-        const tempId = target.payload.tempId;
-        setState((prev) => ({
-          ...prev,
-          books: prev.books.filter((book) => book.id !== tempId),
-        }));
-        return;
-      }
-      if (target?.payload.type === 'media:create') {
-        const tempId = target.payload.tempId;
-        setState((prev) => ({
-          ...prev,
-          mediaItems: prev.mediaItems.filter((item) => item.id !== tempId),
-        }));
-        return;
-      }
-
-      if (syncMode === 'remote') {
-        await syncFromApi();
-      }
-    },
-    [syncFromApi, syncMode],
-  );
-
   const fetchBooksPage = useCallback(
     async (filter: BooksFilter, cursor: string | null, append: boolean) => {
-      if (syncMode === 'demo' || connectivityRef.current !== 'online') return;
+      if (syncMode === 'demo') return;
       const sessionSignal = session.current?.signal;
       if (!sessionSignal || sessionSignal.aborted) return;
 
@@ -1416,7 +1453,12 @@ function SessionLibrary({
             responseHeaders: res.response.headers,
             fallbackMessage: 'Não foi possível carregar os livros.',
           });
-          if (classified.kind === 'auth') setAuthState('expired');
+          if (classified.kind === 'auth') {
+            setConnectivity('online');
+            setAuthState('expired');
+          } else if (classified.kind === 'network') {
+            setConnectivity('offline');
+          }
           setBooksError(classified.message);
           setQueryState('books', {
             status: 'error',
@@ -1428,6 +1470,10 @@ function SessionLibrary({
         }
         const nextItems = res.data.items;
         const nextCur = res.data.nextCursor ?? null;
+        invalidatedDomainsRef.current.delete('books');
+        booksLoadedOnceRef.current = true;
+        setConnectivity('online');
+        setAuthState('authenticated');
         setState((prev) => ({
           ...prev,
           books: append
@@ -1436,7 +1482,6 @@ function SessionLibrary({
         }));
         setBooksNextCursor(nextCur);
         setBooksHasMore(Boolean(nextCur));
-        setAuthState('authenticated');
         setQueryState('books', {
           status: 'ready',
           error: null,
@@ -1448,8 +1493,12 @@ function SessionLibrary({
         if (controller.signal.aborted || seq !== booksSeqRef.current) return;
         if (err instanceof DOMException && err.name === 'AbortError') return;
         const classified = classifyThrownError(err, 'Não foi possível carregar os livros.');
-        if (classified.kind === 'auth') setAuthState('expired');
-        if (classified.kind === 'network') setConnectivity('offline');
+        if (classified.kind === 'auth') {
+          setConnectivity('online');
+          setAuthState('expired');
+        } else if (classified.kind === 'network') {
+          setConnectivity('offline');
+        }
         setBooksError(classified.message);
         setQueryState('books', {
           status: 'error',
@@ -1470,7 +1519,7 @@ function SessionLibrary({
 
   const fetchMediaPage = useCallback(
     async (filter: MediaFilter, cursor: string | null, append: boolean) => {
-      if (syncMode === 'demo' || connectivityRef.current !== 'online') return;
+      if (syncMode === 'demo') return;
       const sessionSignal = session.current?.signal;
       if (!sessionSignal || sessionSignal.aborted) return;
 
@@ -1512,7 +1561,12 @@ function SessionLibrary({
             responseHeaders: res.response.headers,
             fallbackMessage: 'Não foi possível carregar as mídias.',
           });
-          if (classified.kind === 'auth') setAuthState('expired');
+          if (classified.kind === 'auth') {
+            setConnectivity('online');
+            setAuthState('expired');
+          } else if (classified.kind === 'network') {
+            setConnectivity('offline');
+          }
           setMediaError(classified.message);
           setQueryState('media', {
             status: 'error',
@@ -1524,6 +1578,10 @@ function SessionLibrary({
         }
         const nextItems = res.data.items;
         const nextCur = res.data.nextCursor ?? null;
+        invalidatedDomainsRef.current.delete('media');
+        mediaLoadedOnceRef.current = true;
+        setConnectivity('online');
+        setAuthState('authenticated');
         setState((prev) => ({
           ...prev,
           mediaItems: append
@@ -1532,7 +1590,6 @@ function SessionLibrary({
         }));
         setMediaNextCursor(nextCur);
         setMediaHasMore(Boolean(nextCur));
-        setAuthState('authenticated');
         setQueryState('media', {
           status: 'ready',
           error: null,
@@ -1544,8 +1601,12 @@ function SessionLibrary({
         if (controller.signal.aborted || seq !== mediaSeqRef.current) return;
         if (err instanceof DOMException && err.name === 'AbortError') return;
         const classified = classifyThrownError(err, 'Não foi possível carregar as mídias.');
-        if (classified.kind === 'auth') setAuthState('expired');
-        if (classified.kind === 'network') setConnectivity('offline');
+        if (classified.kind === 'auth') {
+          setConnectivity('online');
+          setAuthState('expired');
+        } else if (classified.kind === 'network') {
+          setConnectivity('offline');
+        }
         setMediaError(classified.message);
         setQueryState('media', {
           status: 'error',
@@ -1564,29 +1625,355 @@ function SessionLibrary({
     [client, setQueryState, syncMode],
   );
 
-  useEffect(() => {
-    if (syncMode === 'demo' || connectivity !== 'online') return;
-    const isDefault =
-      booksFilter.status === 'all' && booksFilter.query === '' && booksFilter.tag === '';
-    if (booksInitialSyncedRef.current && isDefault && booksReloadNonce === 0) {
-      booksInitialSyncedRef.current = false;
+  const flushIfNeeded = useCallback(
+    async (signal: AbortSignal): Promise<boolean> => {
+      if (queueRef.current.length === 0) return true;
+      const flushRes = await flushQueueInternal(signal);
+      if (signal.aborted || flushRes.offline || flushRes.authExpired) {
+        return false;
+      }
+      return true;
+    },
+    [flushQueueInternal],
+  );
+
+  const refreshActiveDomains = useCallback(
+    async (domainsToRefresh: Iterable<QueryDomain>, force = false) => {
+      const requestSignal = session.current?.signal;
+      if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+
+      const set = new Set(domainsToRefresh);
+      const tasks: Promise<unknown>[] = [];
+
+      if (set.has('summary') && (force || requestedDomainsRef.current.has('summary'))) {
+        tasks.push(
+          fetchSummaryInternal(requestSignal).then(async (summary) => {
+            if (
+              summary &&
+              (requestedDomainsRef.current.has('recentBooks') || set.has('recentBooks'))
+            ) {
+              await fetchRecentBooksInternal(requestSignal, summary);
+            }
+          }),
+        );
+      } else if (
+        set.has('recentBooks') &&
+        (force || requestedDomainsRef.current.has('recentBooks'))
+      ) {
+        tasks.push(fetchRecentBooksInternal(requestSignal));
+      }
+
+      if (set.has('plans') && (force || requestedDomainsRef.current.has('plans'))) {
+        tasks.push(fetchPlansInternal(requestSignal));
+      }
+      if (set.has('books') && (force || requestedDomainsRef.current.has('books'))) {
+        tasks.push(fetchBooksPage(booksFilter, null, false));
+      }
+      if (set.has('media') && (force || requestedDomainsRef.current.has('media'))) {
+        tasks.push(fetchMediaPage(mediaFilter, null, false));
+      }
+      if (set.has('activity') && (force || requestedDomainsRef.current.has('activity'))) {
+        const targetPlanId = stateRef.current.activePlanId ?? activityLoadedPlanIdRef.current;
+        if (targetPlanId) {
+          tasks.push(fetchActivityInternal(requestSignal, targetPlanId));
+        }
+      }
+
+      await Promise.all(tasks);
+    },
+    [
+      booksFilter,
+      fetchActivityInternal,
+      fetchBooksPage,
+      fetchMediaPage,
+      fetchPlansInternal,
+      fetchRecentBooksInternal,
+      fetchSummaryInternal,
+      hydrated,
+      mediaFilter,
+      syncMode,
+    ],
+  );
+
+  const invalidateDomains = useCallback(
+    async (kind: MutationInvalidationKind) => {
+      if (syncMode === 'demo') return;
+      const targets = getInvalidatedDomainsForMutation(kind);
+      for (const domain of targets) {
+        invalidatedDomainsRef.current.add(domain);
+      }
+
+      const immediate: QueryDomain[] = [];
+      for (const domain of targets) {
+        if (domain === 'summary') {
+          immediate.push('summary');
+        } else if (domain === 'recentBooks' && requestedDomainsRef.current.has('recentBooks')) {
+          immediate.push('recentBooks');
+        }
+      }
+      if (immediate.length > 0) {
+        await refreshActiveDomains(immediate, true);
+      }
+    },
+    [refreshActiveDomains, syncMode],
+  );
+
+  const ensureDashboardLoaded = useCallback(async () => {
+    const requestSignal = session.current?.signal;
+    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+
+    const firstRequest =
+      !requestedDomainsRef.current.has('summary') ||
+      !requestedDomainsRef.current.has('recentBooks');
+    requestedDomainsRef.current.add('summary');
+    requestedDomainsRef.current.add('recentBooks');
+
+    const needSummary =
+      firstRequest ||
+      invalidatedDomainsRef.current.has('summary') ||
+      !stateRef.current.dashboardSummary;
+    const needRecent = firstRequest || invalidatedDomainsRef.current.has('recentBooks');
+    if (!needSummary && !needRecent) return;
+
+    const ok = await flushIfNeeded(requestSignal);
+    if (!ok || requestSignal.aborted) return;
+
+    const summary = needSummary
+      ? await fetchSummaryInternal(requestSignal)
+      : stateRef.current.dashboardSummary;
+    if (requestSignal.aborted) return;
+
+    if (summary) {
+      await fetchRecentBooksInternal(requestSignal, summary);
+    } else if (needRecent && stateRef.current.dashboardSummary) {
+      await fetchRecentBooksInternal(requestSignal, stateRef.current.dashboardSummary);
+    }
+  }, [fetchRecentBooksInternal, fetchSummaryInternal, flushIfNeeded, hydrated, syncMode]);
+
+  const ensureBooksLoaded = useCallback(async () => {
+    const requestSignal = session.current?.signal;
+    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+
+    const firstRequest = !requestedDomainsRef.current.has('books');
+    requestedDomainsRef.current.add('books');
+    const needSummary =
+      !stateRef.current.dashboardSummary || invalidatedDomainsRef.current.has('summary');
+    const needBooks =
+      firstRequest || !booksLoadedOnceRef.current || invalidatedDomainsRef.current.has('books');
+    if (!needSummary && !needBooks) {
       return;
     }
-    booksInitialSyncedRef.current = false;
-    void fetchBooksPage(booksFilter, null, false);
-  }, [booksFilter, booksReloadNonce, connectivity, fetchBooksPage, syncMode]);
+
+    const ok = await flushIfNeeded(requestSignal);
+    if (!ok || requestSignal.aborted) return;
+
+    await Promise.all([
+      needSummary ? fetchSummaryInternal(requestSignal) : Promise.resolve(null),
+      needBooks ? fetchBooksPage(booksFilter, null, false) : Promise.resolve(),
+    ]);
+  }, [booksFilter, fetchBooksPage, fetchSummaryInternal, flushIfNeeded, hydrated, syncMode]);
+
+  const ensureMediaLoaded = useCallback(async () => {
+    const requestSignal = session.current?.signal;
+    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+
+    const firstRequest = !requestedDomainsRef.current.has('media');
+    requestedDomainsRef.current.add('media');
+    const needSummary =
+      !stateRef.current.dashboardSummary || invalidatedDomainsRef.current.has('summary');
+    const needMedia =
+      firstRequest || !mediaLoadedOnceRef.current || invalidatedDomainsRef.current.has('media');
+    if (!needSummary && !needMedia) return;
+
+    const ok = await flushIfNeeded(requestSignal);
+    if (!ok || requestSignal.aborted) return;
+
+    await Promise.all([
+      needSummary ? fetchSummaryInternal(requestSignal) : Promise.resolve(null),
+      needMedia ? fetchMediaPage(mediaFilter, null, false) : Promise.resolve(),
+    ]);
+  }, [fetchMediaPage, fetchSummaryInternal, flushIfNeeded, hydrated, mediaFilter, syncMode]);
+
+  const ensurePlansLoaded = useCallback(async () => {
+    const requestSignal = session.current?.signal;
+    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+
+    const firstRequest = !requestedDomainsRef.current.has('plans');
+    requestedDomainsRef.current.add('plans');
+    if (
+      !firstRequest &&
+      stateRef.current.plans.length > 0 &&
+      !invalidatedDomainsRef.current.has('plans')
+    ) {
+      return;
+    }
+
+    const ok = await flushIfNeeded(requestSignal);
+    if (!ok || requestSignal.aborted) return;
+    await fetchPlansInternal(requestSignal);
+  }, [fetchPlansInternal, flushIfNeeded, hydrated, syncMode]);
+
+  const ensureActivityLoaded = useCallback(
+    async (planId?: string) => {
+      const requestSignal = session.current?.signal;
+      if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+
+      const targetPlanId = planId ?? stateRef.current.activePlanId;
+      if (!targetPlanId) return;
+
+      requestedDomainsRef.current.add('activity');
+      if (
+        activityLoadedPlanIdRef.current === targetPlanId &&
+        stateRef.current.activity?.planId === targetPlanId &&
+        !invalidatedDomainsRef.current.has('activity')
+      ) {
+        return;
+      }
+
+      const ok = await flushIfNeeded(requestSignal);
+      if (!ok || requestSignal.aborted) return;
+      await fetchActivityInternal(requestSignal, targetPlanId);
+    },
+    [fetchActivityInternal, flushIfNeeded, hydrated, syncMode],
+  );
+
+  const syncFromApi = useCallback(async () => {
+    const requestSignal = session.current?.signal;
+    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+    if (syncInFlightRef.current) {
+      return syncInFlightRef.current;
+    }
+
+    const run = (async () => {
+      try {
+        if (queueRef.current.length > 0) {
+          setConnectivity('checking');
+          const flushRes = await flushQueueInternal(requestSignal);
+          if (requestSignal.aborted || flushRes.offline || flushRes.authExpired) {
+            return;
+          }
+        }
+        const activeDomains = Array.from(requestedDomainsRef.current);
+        if (activeDomains.length > 0) {
+          await refreshActiveDomains(activeDomains, true);
+        }
+      } finally {
+        syncInFlightRef.current = null;
+      }
+    })();
+
+    syncInFlightRef.current = run;
+    return run;
+  }, [flushQueueInternal, hydrated, refreshActiveDomains, syncMode]);
 
   useEffect(() => {
-    if (syncMode === 'demo' || connectivity !== 'online') return;
-    const isDefault =
-      mediaFilter.type === 'all' && mediaFilter.status === 'all' && mediaFilter.query === '';
-    if (mediaInitialSyncedRef.current && isDefault && mediaReloadNonce === 0) {
-      mediaInitialSyncedRef.current = false;
-      return;
+    if (syncMode === 'demo' || !hydrated) return;
+    if (queueRef.current.length > 0) {
+      void syncFromApi();
     }
-    mediaInitialSyncedRef.current = false;
+  }, [hydrated, syncFromApi, syncMode]);
+
+  useEffect(() => {
+    if (syncMode === 'demo' || typeof window === 'undefined') return;
+
+    const handleOffline = () => {
+      setConnectivity('offline');
+    };
+    const handleOnline = () => {
+      if (queueRef.current.length > 0 || requestedDomainsRef.current.size > 0) {
+        void syncFromApi();
+      }
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [syncFromApi, syncMode]);
+
+  const syncNow = useCallback(async () => {
+    if (syncMode === 'demo') return;
+    await syncFromApi();
+  }, [syncFromApi, syncMode]);
+
+  const retryDashboard = useCallback(async () => {
+    if (syncMode === 'demo') return;
+    invalidatedDomainsRef.current.add('summary');
+    invalidatedDomainsRef.current.add('recentBooks');
+    await ensureDashboardLoaded();
+  }, [ensureDashboardLoaded, syncMode]);
+
+  const retryRecentBooks = useCallback(async () => {
+    const requestSignal = session.current?.signal;
+    if (syncMode === 'demo' || !requestSignal || requestSignal.aborted) return;
+    requestedDomainsRef.current.add('recentBooks');
+    invalidatedDomainsRef.current.add('recentBooks');
+    await fetchRecentBooksInternal(requestSignal);
+  }, [fetchRecentBooksInternal, syncMode]);
+
+  const retryPlans = useCallback(async () => {
+    if (syncMode === 'demo') return;
+    invalidatedDomainsRef.current.add('plans');
+    await ensurePlansLoaded();
+  }, [ensurePlansLoaded, syncMode]);
+
+  const retryOperation = useCallback(
+    async (opId: string, options?: { regenerateIdempotencyKey?: boolean }) => {
+      const nextQueue = prepareOperationForRetry(queueRef.current, opId, options);
+      queueRef.current = nextQueue;
+      setQueue(nextQueue);
+      await syncFromApi();
+    },
+    [syncFromApi],
+  );
+
+  const discardOperation = useCallback(
+    async (opId: string) => {
+      const target = queueRef.current.find((op) => op.id === opId);
+      const nextQueue = removeQueueOperation(queueRef.current, opId);
+      queueRef.current = nextQueue;
+      setQueue(nextQueue);
+
+      if (target?.payload.type === 'book:create') {
+        const tempId = target.payload.tempId;
+        setState((prev) => ({
+          ...prev,
+          books: prev.books.filter((book) => book.id !== tempId),
+          recentBooks: prev.recentBooks.filter((book) => book.id !== tempId),
+        }));
+        return;
+      }
+      if (target?.payload.type === 'media:create') {
+        const tempId = target.payload.tempId;
+        setState((prev) => ({
+          ...prev,
+          mediaItems: prev.mediaItems.filter((item) => item.id !== tempId),
+        }));
+        return;
+      }
+
+      if (syncMode === 'remote') {
+        await syncFromApi();
+      }
+    },
+    [syncFromApi, syncMode],
+  );
+
+  useEffect(() => {
+    if (syncMode === 'demo' || !hydrated) return;
+    if (!requestedDomainsRef.current.has('books')) return;
+    if (!booksLoadedOnceRef.current && booksReloadNonce === 0) return;
+    void fetchBooksPage(booksFilter, null, false);
+  }, [booksFilter, booksReloadNonce, fetchBooksPage, hydrated, syncMode]);
+
+  useEffect(() => {
+    if (syncMode === 'demo' || !hydrated) return;
+    if (!requestedDomainsRef.current.has('media')) return;
+    if (!mediaLoadedOnceRef.current && mediaReloadNonce === 0) return;
     void fetchMediaPage(mediaFilter, null, false);
-  }, [connectivity, fetchMediaPage, mediaFilter, mediaReloadNonce, syncMode]);
+  }, [fetchMediaPage, hydrated, mediaFilter, mediaReloadNonce, syncMode]);
 
   const setBooksFilter = useCallback((next: Partial<BooksFilter>) => {
     setBooksFilterState((prev) => {
@@ -1627,7 +2014,7 @@ function SessionLibrary({
   }, []);
 
   const loadMoreBooks = useCallback(async () => {
-    if (syncMode === 'remote' && connectivity === 'online') {
+    if (syncMode === 'remote' && connectivity !== 'offline') {
       if (!booksNextCursor || booksLoading || booksLoadingMore) return;
       await fetchBooksPage(booksFilter, booksNextCursor, true);
       return;
@@ -1644,7 +2031,7 @@ function SessionLibrary({
   ]);
 
   const loadMoreMedia = useCallback(async () => {
-    if (syncMode === 'remote' && connectivity === 'online') {
+    if (syncMode === 'remote' && connectivity !== 'offline') {
       if (!mediaNextCursor || mediaLoading || mediaLoadingMore) return;
       await fetchMediaPage(mediaFilter, mediaNextCursor, true);
       return;
@@ -1662,45 +2049,25 @@ function SessionLibrary({
 
   const retryBooks = useCallback(() => {
     if (syncMode === 'demo') return;
-    if (connectivity !== 'online') {
-      void syncFromApi();
-      return;
-    }
+    requestedDomainsRef.current.add('books');
+    invalidatedDomainsRef.current.add('books');
     if (booksNextCursor && state.books.length > 0) {
       void fetchBooksPage(booksFilter, booksNextCursor, true);
       return;
     }
     setBooksReloadNonce((n) => n + 1);
-  }, [
-    booksFilter,
-    booksNextCursor,
-    connectivity,
-    fetchBooksPage,
-    state.books.length,
-    syncFromApi,
-    syncMode,
-  ]);
+  }, [booksFilter, booksNextCursor, fetchBooksPage, state.books.length, syncMode]);
 
   const retryMedia = useCallback(() => {
     if (syncMode === 'demo') return;
-    if (connectivity !== 'online') {
-      void syncFromApi();
-      return;
-    }
+    requestedDomainsRef.current.add('media');
+    invalidatedDomainsRef.current.add('media');
     if (mediaNextCursor && state.mediaItems.length > 0) {
       void fetchMediaPage(mediaFilter, mediaNextCursor, true);
       return;
     }
     setMediaReloadNonce((n) => n + 1);
-  }, [
-    connectivity,
-    fetchMediaPage,
-    mediaFilter,
-    mediaNextCursor,
-    state.mediaItems.length,
-    syncFromApi,
-    syncMode,
-  ]);
+  }, [fetchMediaPage, mediaFilter, mediaNextCursor, state.mediaItems.length, syncMode]);
 
   const activePlan = useMemo(
     () =>
@@ -1761,18 +2128,17 @@ function SessionLibrary({
             if (err.kind === 'auth') setAuthState('expired');
             throw err;
           }
-          const actRes = await requestForSession((signal) =>
-            client.GET('/v1/bible/plans/{planId}/activity', {
-              params: { path: { planId } },
-              signal,
-            }),
-          );
           setAuthState('authenticated');
+          activityLoadedPlanIdRef.current = null;
           setState((prev) => ({
             ...prev,
             activePlanId: planId,
-            activity: actRes?.data ?? null,
+            activity: null,
           }));
+          if (requestedDomainsRef.current.has('activity')) {
+            await requestForSession((signal) => fetchActivityInternal(signal, planId));
+          }
+          void invalidateDomains('bible:plan_change');
           return;
         } catch (err) {
           const classified = classifyThrownError(
@@ -1792,7 +2158,15 @@ function SessionLibrary({
         activePlanId: planId,
       }));
     },
-    [beginSaving, client, requestForSession, requireRemoteOnline, syncMode],
+    [
+      beginSaving,
+      client,
+      fetchActivityInternal,
+      invalidateDomains,
+      requestForSession,
+      requireRemoteOnline,
+      syncMode,
+    ],
   );
 
   const createPlan = useCallback(
@@ -1821,12 +2195,14 @@ function SessionLibrary({
           }
           const created = result.data;
           setAuthState('authenticated');
+          activityLoadedPlanIdRef.current = null;
           setState((prev) => ({
             ...prev,
             plans: [created, ...prev.plans],
             activePlanId: created.id,
             activity: null,
           }));
+          void invalidateDomains('bible:plan_change');
           return created;
         } catch (err) {
           const classified = classifyThrownError(err, 'Não foi possível criar o plano de leitura.');
@@ -1857,7 +2233,7 @@ function SessionLibrary({
       }));
       return newPlan;
     },
-    [client, requestForSession, requireRemoteOnline, syncMode],
+    [client, invalidateDomains, requestForSession, requireRemoteOnline, syncMode],
   );
 
   const archivePlan = useCallback(
@@ -1915,7 +2291,7 @@ function SessionLibrary({
         : null;
 
       let fallbackActivity: BibleActivity | null = null;
-      if (syncMode === 'remote' && fallback) {
+      if (syncMode === 'remote' && fallback && requestedDomainsRef.current.has('activity')) {
         const actRes = await requestForSession((signal) =>
           client.GET('/v1/bible/plans/{planId}/activity', {
             params: { path: { planId: fallback.id } },
@@ -1923,6 +2299,9 @@ function SessionLibrary({
           }),
         );
         fallbackActivity = actRes?.data ?? null;
+        activityLoadedPlanIdRef.current = fallbackActivity ? fallback.id : null;
+      } else if (wasActive) {
+        activityLoadedPlanIdRef.current = null;
       }
 
       const now = new Date().toISOString();
@@ -1943,8 +2322,19 @@ function SessionLibrary({
           activity: prev.activePlanId === planId ? fallbackActivity : prev.activity,
         };
       });
+      if (syncMode === 'remote') {
+        void invalidateDomains('bible:plan_change');
+      }
     },
-    [activePlan?.id, beginSaving, client, requestForSession, requireRemoteOnline, syncMode],
+    [
+      activePlan?.id,
+      beginSaving,
+      client,
+      invalidateDomains,
+      requestForSession,
+      requireRemoteOnline,
+      syncMode,
+    ],
   );
 
   const unarchivePlan = useCallback(
@@ -1995,7 +2385,7 @@ function SessionLibrary({
       }
 
       let promotedActivity: BibleActivity | null = null;
-      if (syncMode === 'remote' && willPromote) {
+      if (syncMode === 'remote' && willPromote && requestedDomainsRef.current.has('activity')) {
         const actRes = await requestForSession((signal) =>
           client.GET('/v1/bible/plans/{planId}/activity', {
             params: { path: { planId } },
@@ -2003,6 +2393,7 @@ function SessionLibrary({
           }),
         );
         promotedActivity = actRes?.data ?? null;
+        activityLoadedPlanIdRef.current = promotedActivity ? planId : null;
       }
 
       const now = new Date().toISOString();
@@ -2027,8 +2418,19 @@ function SessionLibrary({
           activity: prev.activePlanId === null ? promotedActivity : prev.activity,
         };
       });
+      if (syncMode === 'remote') {
+        void invalidateDomains('bible:plan_change');
+      }
     },
-    [activePlan, beginSaving, client, requestForSession, requireRemoteOnline, syncMode],
+    [
+      activePlan,
+      beginSaving,
+      client,
+      invalidateDomains,
+      requestForSession,
+      requireRemoteOnline,
+      syncMode,
+    ],
   );
 
   const deletePlan = useCallback(
@@ -2083,7 +2485,7 @@ function SessionLibrary({
         : null;
 
       let fallbackActivity: BibleActivity | null = null;
-      if (syncMode === 'remote' && fallback) {
+      if (syncMode === 'remote' && fallback && requestedDomainsRef.current.has('activity')) {
         const actRes = await requestForSession((signal) =>
           client.GET('/v1/bible/plans/{planId}/activity', {
             params: { path: { planId: fallback.id } },
@@ -2091,6 +2493,9 @@ function SessionLibrary({
           }),
         );
         fallbackActivity = actRes?.data ?? null;
+        activityLoadedPlanIdRef.current = fallbackActivity ? fallback.id : null;
+      } else if (wasActive) {
+        activityLoadedPlanIdRef.current = null;
       }
 
       const nextQueue = queueRef.current.filter(
@@ -2112,8 +2517,19 @@ function SessionLibrary({
           activity: prev.activePlanId === planId ? fallbackActivity : prev.activity,
         };
       });
+      if (syncMode === 'remote') {
+        void invalidateDomains('bible:plan_change');
+      }
     },
-    [activePlan?.id, beginSaving, client, requestForSession, requireRemoteOnline, syncMode],
+    [
+      activePlan?.id,
+      beginSaving,
+      client,
+      invalidateDomains,
+      requestForSession,
+      requireRemoteOnline,
+      syncMode,
+    ],
   );
 
   const applyLocalChapterToggle = useCallback(
@@ -2272,7 +2688,7 @@ function SessionLibrary({
         const updatedPlan = result.plan;
         setAuthState('authenticated');
         let nextActivity: BibleActivity | undefined;
-        if (isEditingActive) {
+        if (isEditingActive && requestedDomainsRef.current.has('activity')) {
           const actRes = await requestForSession((signal) =>
             client.GET('/v1/bible/plans/{planId}/activity', {
               params: { path: { planId: targetPlan.id } },
@@ -2287,6 +2703,7 @@ function SessionLibrary({
           activity:
             prev.activePlanId === targetPlan.id ? (nextActivity ?? prev.activity) : prev.activity,
         }));
+        void invalidateDomains('bible:toggle_chapters');
         return { status: 'saved' };
       } catch (err) {
         const classified = classifyThrownError(
@@ -2312,6 +2729,7 @@ function SessionLibrary({
       beginSaving,
       client,
       executeRemoteOperation,
+      invalidateDomains,
       requestForSession,
       syncMode,
     ],
@@ -2402,7 +2820,7 @@ function SessionLibrary({
             ? mergeUniqueById([savedBook], prev.books)
             : prev.books,
         }));
-        void refreshBooksSummary();
+        void invalidateDomains('book:create');
         return { status: 'saved', data: savedBook };
       } catch (err) {
         const classified = classifyThrownError(err, 'Não foi possível salvar o livro na API.');
@@ -2423,7 +2841,7 @@ function SessionLibrary({
       beginSaving,
       booksFilter,
       executeRemoteOperation,
-      refreshBooksSummary,
+      invalidateDomains,
       requestForSession,
       syncMode,
     ],
@@ -2513,7 +2931,7 @@ function SessionLibrary({
               : mergeUniqueById([savedBook], prev.books)
             : prev.books.filter((book) => book.id !== bookId),
         }));
-        void refreshBooksSummary();
+        void invalidateDomains('book:update');
         return { status: 'saved', data: savedBook };
       } catch (err) {
         const classified = classifyThrownError(err, 'Não foi possível atualizar o livro na API.');
@@ -2534,7 +2952,7 @@ function SessionLibrary({
       beginSaving,
       booksFilter,
       executeRemoteOperation,
-      refreshBooksSummary,
+      invalidateDomains,
       requestForSession,
       syncMode,
     ],
@@ -2603,7 +3021,7 @@ function SessionLibrary({
           ...prev,
           books: prev.books.filter((book) => book.id !== bookId),
         }));
-        void refreshBooksSummary();
+        void invalidateDomains('book:delete');
         return { status: 'saved' };
       } catch (err) {
         const classified = classifyThrownError(err, 'Não foi possível excluir o livro na API.');
@@ -2620,7 +3038,7 @@ function SessionLibrary({
         endSaving();
       }
     },
-    [beginSaving, executeRemoteOperation, refreshBooksSummary, requestForSession, syncMode],
+    [beginSaving, executeRemoteOperation, invalidateDomains, requestForSession, syncMode],
   );
 
   const searchExternalBooks = useCallback(
@@ -2729,6 +3147,7 @@ function SessionLibrary({
             ? mergeUniqueById([savedItem], prev.mediaItems)
             : prev.mediaItems,
         }));
+        void invalidateDomains('media:create');
         return { status: 'saved', data: savedItem };
       } catch (err) {
         const classified = classifyThrownError(err, 'Não foi possível salvar a mídia na API.');
@@ -2745,7 +3164,14 @@ function SessionLibrary({
         endSaving();
       }
     },
-    [beginSaving, executeRemoteOperation, mediaFilter, requestForSession, syncMode],
+    [
+      beginSaving,
+      executeRemoteOperation,
+      invalidateDomains,
+      mediaFilter,
+      requestForSession,
+      syncMode,
+    ],
   );
 
   const updateMediaItem = useCallback(
@@ -2833,6 +3259,7 @@ function SessionLibrary({
               : mergeUniqueById([savedItem], prev.mediaItems)
             : prev.mediaItems.filter((item) => item.id !== itemId),
         }));
+        void invalidateDomains('media:update');
         return { status: 'saved', data: savedItem };
       } catch (err) {
         const classified = classifyThrownError(err, 'Não foi possível atualizar a mídia na API.');
@@ -2849,7 +3276,14 @@ function SessionLibrary({
         endSaving();
       }
     },
-    [beginSaving, executeRemoteOperation, mediaFilter, requestForSession, syncMode],
+    [
+      beginSaving,
+      executeRemoteOperation,
+      invalidateDomains,
+      mediaFilter,
+      requestForSession,
+      syncMode,
+    ],
   );
 
   const deleteMediaItem = useCallback(
@@ -2915,6 +3349,7 @@ function SessionLibrary({
           ...prev,
           mediaItems: prev.mediaItems.filter((item) => item.id !== itemId),
         }));
+        void invalidateDomains('media:delete');
         return { status: 'saved' };
       } catch (err) {
         const classified = classifyThrownError(err, 'Não foi possível remover a mídia na API.');
@@ -2931,7 +3366,7 @@ function SessionLibrary({
         endSaving();
       }
     },
-    [beginSaving, executeRemoteOperation, requestForSession, syncMode],
+    [beginSaving, executeRemoteOperation, invalidateDomains, requestForSession, syncMode],
   );
 
   const localBooksPage = useMemo(() => {
@@ -2947,29 +3382,113 @@ function SessionLibrary({
   }, [connectivity, demoMediaPages, mediaFilter, state.mediaItems, syncMode]);
 
   const hasPendingBookQueue = useMemo(() => queue.some((op) => op.entityKind === 'book'), [queue]);
+  const hasPendingMediaQueue = useMemo(
+    () => queue.some((op) => op.entityKind === 'media'),
+    [queue],
+  );
 
   const effectiveBooksSummary = useMemo<BooksSummary | null>(() => {
-    if (syncMode === 'remote' && booksSummary && !hasPendingBookQueue) {
-      return booksSummary;
+    if (syncMode === 'remote' && state.dashboardSummary?.books && !hasPendingBookQueue) {
+      return state.dashboardSummary.books;
     }
-    let planned = 0;
-    let inProgress = 0;
-    let completed = 0;
-    let pagesReadTotal = 0;
-    for (const book of state.books) {
-      pagesReadTotal += book.details.currentPage;
-      if (book.status === 'planned') planned += 1;
-      else if (book.status === 'in_progress') inProgress += 1;
-      else if (book.status === 'completed') completed += 1;
+    if (
+      syncMode === 'remote' &&
+      connectivity === 'checking' &&
+      !state.dashboardSummary &&
+      state.books.length === 0
+    ) {
+      return null;
+    }
+    return calculateBooksSummaryFromItems(state.books);
+  }, [connectivity, hasPendingBookQueue, state.books, state.dashboardSummary, syncMode]);
+
+  const effectiveMediaSummary = useMemo<MediaSummary | null>(() => {
+    if (syncMode === 'remote' && state.dashboardSummary?.media && !hasPendingMediaQueue) {
+      return state.dashboardSummary.media;
+    }
+    if (
+      syncMode === 'remote' &&
+      connectivity === 'checking' &&
+      !state.dashboardSummary &&
+      state.mediaItems.length === 0
+    ) {
+      return null;
+    }
+    return calculateMediaSummaryFromItems(state.mediaItems);
+  }, [connectivity, hasPendingMediaQueue, state.dashboardSummary, state.mediaItems, syncMode]);
+
+  const effectiveBibleSummary = useMemo<BibleSummary | null>(() => {
+    if (syncMode === 'remote' && state.dashboardSummary?.bible) {
+      return state.dashboardSummary.bible;
+    }
+    if (syncMode === 'demo' || activePlan) {
+      const counts: Record<string, number> = {};
+      let ot = 0;
+      let nt = 0;
+      let completedBooks = 0;
+      let chaptersRead = 0;
+      for (const book of BIBLE_BOOKS) {
+        const readCount = (activePlan?.completedChapters[book.code] ?? []).length;
+        if (readCount > 0) {
+          counts[book.code] = readCount;
+          chaptersRead += readCount;
+          if (readCount >= book.chapters) completedBooks += 1;
+          if (book.testament === 'OT') ot += readCount;
+          else nt += readCount;
+        }
+      }
+      const today = state.activity?.today ?? todayIso();
+      return {
+        activePlanId: activePlan?.id ?? null,
+        activePlanName: activePlan?.name ?? null,
+        chaptersRead,
+        totalChapters: TOTAL_BIBLE_CHAPTERS,
+        completedBooks,
+        oldTestamentChaptersRead: ot,
+        newTestamentChaptersRead: nt,
+        bookChapterCounts: counts,
+        currentStreakDays: state.activity?.currentStreakDays ?? 0,
+        longestStreakDays: state.activity?.longestStreakDays ?? 0,
+        today,
+        recentDays: state.activity?.recentDays ?? state.activity?.days ?? {},
+      };
+    }
+    return null;
+  }, [activePlan, state.activity, state.dashboardSummary, syncMode]);
+
+  const effectiveRecentBooks = useMemo<BookItem[]>(() => {
+    if (syncMode === 'remote') {
+      if (state.recentBooks.length > 0 || !hasPendingBookQueue) {
+        return state.recentBooks
+          .filter((book) => book.status === 'in_progress')
+          .slice(0, DASHBOARD_RECENT_BOOKS_LIMIT);
+      }
+    }
+    return state.books
+      .filter((book) => book.status === 'in_progress')
+      .slice(0, DASHBOARD_RECENT_BOOKS_LIMIT);
+  }, [hasPendingBookQueue, state.books, state.recentBooks, syncMode]);
+
+  const effectiveDashboardSummary = useMemo<DashboardSummary | null>(() => {
+    if (syncMode === 'remote') {
+      return state.dashboardSummary;
+    }
+    if (!effectiveBooksSummary || !effectiveMediaSummary || !effectiveBibleSummary) {
+      return null;
     }
     return {
-      total: state.books.length,
-      planned,
-      inProgress,
-      completed,
-      pagesReadTotal,
+      books: effectiveBooksSummary,
+      media: effectiveMediaSummary,
+      bible: effectiveBibleSummary,
+      updatedAt: new Date().toISOString(),
     };
-  }, [booksSummary, hasPendingBookQueue, state.books, syncMode]);
+  }, [
+    effectiveBibleSummary,
+    effectiveBooksSummary,
+    effectiveMediaSummary,
+    state.dashboardSummary,
+    syncMode,
+  ]);
 
   const syncSummary = useMemo(
     () =>
@@ -3014,14 +3533,25 @@ function SessionLibrary({
       syncNow,
       retryOperation,
       discardOperation,
+      ensureDashboardLoaded,
+      ensureBooksLoaded,
+      ensureMediaLoaded,
+      ensurePlansLoaded,
+      ensureActivityLoaded,
+      retryDashboard,
+      retryRecentBooks,
       retryPlans,
       getItemSyncState,
       plans: state.plans,
       activePlan,
       activePlanId: activePlan?.id ?? null,
       activity: state.activity?.planId === activePlan?.id ? state.activity : null,
+      dashboardSummary: effectiveDashboardSummary,
       books: visibleBooks,
+      recentBooks: effectiveRecentBooks,
       booksSummary: effectiveBooksSummary,
+      mediaSummary: effectiveMediaSummary,
+      bibleSummary: effectiveBibleSummary,
       booksFilter,
       booksHasMore: effectiveBooksHasMore,
       booksLoading,
@@ -3074,9 +3604,18 @@ function SessionLibrary({
       deletePlan,
       discardOperation,
       discoverExternalMediaItems,
+      effectiveBibleSummary,
       effectiveBooksHasMore,
       effectiveBooksSummary,
+      effectiveDashboardSummary,
       effectiveMediaHasMore,
+      effectiveMediaSummary,
+      effectiveRecentBooks,
+      ensureActivityLoaded,
+      ensureBooksLoaded,
+      ensureDashboardLoaded,
+      ensureMediaLoaded,
+      ensurePlansLoaded,
       getItemSyncState,
       loadMoreBooks,
       loadMoreMedia,
@@ -3087,9 +3626,11 @@ function SessionLibrary({
       queries,
       queue,
       retryBooks,
+      retryDashboard,
       retryMedia,
       retryOperation,
       retryPlans,
+      retryRecentBooks,
       searchExternalBooks,
       searchExternalMediaItems,
       setActivePlan,

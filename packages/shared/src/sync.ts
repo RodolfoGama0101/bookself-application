@@ -13,7 +13,7 @@ export type SessionAuthState = 'local' | 'checking' | 'authenticated' | 'expired
 export type SyncErrorKind =
   'network' | 'auth' | 'validation' | 'conflict' | 'rate_limit' | 'server' | 'unknown';
 
-export type QueryDomain = 'plans' | 'activity' | 'summary' | 'books' | 'media';
+export type QueryDomain = 'plans' | 'activity' | 'summary' | 'recentBooks' | 'books' | 'media';
 export type QueryStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface QueryState {
@@ -143,6 +143,7 @@ export function createInitialQueriesState(): QueriesState {
     plans: createInitialQueryState(),
     activity: createInitialQueryState(),
     summary: createInitialQueryState(),
+    recentBooks: createInitialQueryState(),
     books: createInitialQueryState(),
     media: createInitialQueryState(),
   };

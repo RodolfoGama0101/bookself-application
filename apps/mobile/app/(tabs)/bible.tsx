@@ -15,7 +15,7 @@ import {
   type Testament,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
@@ -26,6 +26,7 @@ import {
   FilterChip,
   InputField,
   ProgressBar,
+  SkeletonBox,
 } from '../../src/components/ui';
 import { type BiblePlan, useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
@@ -37,7 +38,10 @@ export default function BibleTabScreen() {
   const {
     plans,
     activePlanId,
+    activity,
     queries,
+    ensurePlansLoaded,
+    ensureActivityLoaded,
     retryPlans,
     getItemSyncState,
     setActivePlan,
@@ -48,6 +52,12 @@ export default function BibleTabScreen() {
     toggleChapters,
     toggleWholeBook,
   } = useBookselfMobile();
+
+  useEffect(() => {
+    void ensurePlansLoaded();
+  }, [ensurePlansLoaded]);
+
+  const [showMonthlyHistory, setShowMonthlyHistory] = useState(false);
   const { colors } = useMobileTheme();
   const [filter, setFilter] = useState<Filter>('ALL');
   const [search, setSearch] = useState('');
@@ -612,13 +622,28 @@ export default function BibleTabScreen() {
       </View>
 
       {viewingPlan === null ? (
-        <EmptyState
-          icon="book-outline"
-          title="Nenhum plano de leitura"
-          description="Crie um plano para acompanhar seus capítulos lidos na Bíblia ARC."
-          actionLabel="Criar primeiro plano"
-          onAction={() => setShowPlanForm(true)}
-        />
+        queries.plans.status === 'loading' ? (
+          <View style={{ gap: 12 }}>
+            <SkeletonBox height={130} borderRadius={16} />
+            <SkeletonBox height={90} borderRadius={16} />
+          </View>
+        ) : queries.plans.status === 'error' ? (
+          <EmptyState
+            icon="book-outline"
+            title="Não foi possível carregar os planos"
+            description={queries.plans.error ?? 'Tente novamente para sincronizar os planos.'}
+            actionLabel="Tentar novamente"
+            onAction={() => void retryPlans()}
+          />
+        ) : (
+          <EmptyState
+            icon="book-outline"
+            title="Nenhum plano de leitura"
+            description="Crie um plano para acompanhar seus capítulos lidos na Bíblia ARC."
+            actionLabel="Criar primeiro plano"
+            onAction={() => setShowPlanForm(true)}
+          />
+        )
       ) : (
         <FlatList
           data={books}
@@ -626,6 +651,64 @@ export default function BibleTabScreen() {
           renderItem={renderBook}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 24 }}
+          ListFooterComponent={
+            <Card style={{ marginTop: 12, gap: 10 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}>
+                    Histórico mensal
+                  </Text>
+                  <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
+                    Consultado sob demanda para economizar dados.
+                  </Text>
+                </View>
+                <Button
+                  label={showMonthlyHistory ? 'Ocultar' : 'Ver mês'}
+                  variant="outline"
+                  onPress={() => {
+                    const next = !showMonthlyHistory;
+                    setShowMonthlyHistory(next);
+                    if (next) {
+                      void ensureActivityLoaded(viewingPlan.id);
+                    }
+                  }}
+                />
+              </View>
+              {showMonthlyHistory ? (
+                queries.activity.status === 'loading' ? (
+                  <SkeletonBox height={44} borderRadius={10} />
+                ) : queries.activity.status === 'error' ? (
+                  <View style={{ gap: 8 }}>
+                    <Text style={{ fontSize: 12, color: colors.destructive }}>
+                      {queries.activity.error ?? 'Não foi possível carregar o histórico mensal.'}
+                    </Text>
+                    <Button
+                      label="Tentar novamente"
+                      variant="outline"
+                      onPress={() => void ensureActivityLoaded(viewingPlan.id)}
+                    />
+                  </View>
+                ) : activity && Object.keys(activity.days).length > 0 ? (
+                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                    {activity.totalChaptersInMonth} capítulos lidos em {activity.month} · Sequência
+                    atual: {activity.currentStreakDays} dias (recorde: {activity.longestStreakDays}{' '}
+                    dias)
+                  </Text>
+                ) : (
+                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                    Nenhuma leitura registrada neste mês para o plano selecionado.
+                  </Text>
+                )
+              ) : null}
+            </Card>
+          }
           ListEmptyComponent={
             <EmptyState
               icon="book-outline"

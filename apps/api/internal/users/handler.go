@@ -7,18 +7,36 @@ import (
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/bible"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/books"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 )
 
 type Handler struct {
-	booksRepo books.Repository
-	bibleRepo bible.Repository
+	booksRepo     books.Repository
+	bibleRepo     bible.Repository
+	summaryReader SummaryReader
 }
 
 func NewHandler(booksRepo books.Repository, bibleRepo bible.Repository) *Handler {
+	return NewHandlerWithSummaryReader(
+		booksRepo,
+		bibleRepo,
+		NewCompositeSummaryReader(booksRepo, bibleRepo, nil),
+	)
+}
+
+func NewHandlerWithSummaryReader(
+	booksRepo books.Repository,
+	bibleRepo bible.Repository,
+	summaryReader SummaryReader,
+) *Handler {
+	if summaryReader == nil {
+		summaryReader = NewCompositeSummaryReader(booksRepo, bibleRepo, nil)
+	}
 	return &Handler{
-		booksRepo: booksRepo,
-		bibleRepo: bibleRepo,
+		booksRepo:     booksRepo,
+		bibleRepo:     bibleRepo,
+		summaryReader: summaryReader,
 	}
 }
 
@@ -30,9 +48,10 @@ type UserProfile struct {
 }
 
 type DashboardSummary struct {
-	Books     books.Summary `json:"books"`
-	Bible     bible.Summary `json:"bible"`
-	UpdatedAt time.Time     `json:"updatedAt"`
+	Books     books.Summary   `json:"books"`
+	Media     catalog.Summary `json:"media"`
+	Bible     bible.Summary   `json:"bible"`
+	UpdatedAt time.Time       `json:"updatedAt"`
 }
 
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
@@ -89,21 +108,11 @@ func (h *Handler) DashboardSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	booksSummary, err := h.booksRepo.Summary(r.Context(), uid)
+	summary, err := h.summaryReader.ReadSummary(r.Context(), uid)
 	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load books summary")
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load dashboard summary")
 		return
 	}
 
-	bibleSummary, err := h.bibleRepo.ActiveSummary(r.Context(), uid)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load bible summary")
-		return
-	}
-
-	_ = httpapi.WriteJSON(w, http.StatusOK, DashboardSummary{
-		Books:     booksSummary,
-		Bible:     bibleSummary,
-		UpdatedAt: time.Now().UTC(),
-	})
+	_ = httpapi.WriteJSON(w, http.StatusOK, summary)
 }

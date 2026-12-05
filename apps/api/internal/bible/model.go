@@ -41,11 +41,28 @@ type Plan struct {
 }
 
 type Summary struct {
-	ActivePlanID      *string `json:"activePlanId" firestore:"activePlanId"`
-	ChaptersRead      int     `json:"chaptersRead" firestore:"chaptersRead"`
-	TotalChapters     int     `json:"totalChapters" firestore:"totalChapters"`
-	CurrentStreakDays int     `json:"currentStreakDays" firestore:"currentStreakDays"`
-	LongestStreakDays int     `json:"longestStreakDays" firestore:"longestStreakDays"`
+	ActivePlanID             *string        `json:"activePlanId" firestore:"activePlanId"`
+	ActivePlanName           *string        `json:"activePlanName" firestore:"activePlanName"`
+	ChaptersRead             int            `json:"chaptersRead" firestore:"chaptersRead"`
+	TotalChapters            int            `json:"totalChapters" firestore:"totalChapters"`
+	CompletedBooks           int            `json:"completedBooks" firestore:"completedBooks"`
+	OldTestamentChaptersRead int            `json:"oldTestamentChaptersRead" firestore:"oldTestamentChaptersRead"`
+	NewTestamentChaptersRead int            `json:"newTestamentChaptersRead" firestore:"newTestamentChaptersRead"`
+	BookChapterCounts        map[string]int `json:"bookChapterCounts" firestore:"bookChapterCounts"`
+	CurrentStreakDays        int            `json:"currentStreakDays" firestore:"currentStreakDays"`
+	LongestStreakDays        int            `json:"longestStreakDays" firestore:"longestStreakDays"`
+	Today                    string         `json:"today" firestore:"-"`
+	RecentDays               map[string]int `json:"recentDays" firestore:"-"`
+}
+
+func EmptySummary(now time.Time, timezone string) Summary {
+	today := activityTime(now, timezone)
+	return Summary{
+		TotalChapters:     TotalBibleChapters,
+		BookChapterCounts: map[string]int{},
+		Today:             today.Format(activityDate),
+		RecentDays:        recentActivityDays(today, nil, nil),
+	}
 }
 
 type ActivityResponse struct {
