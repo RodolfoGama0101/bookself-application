@@ -15,6 +15,7 @@ import {
   searchBibleBooks,
   selectFallbackActiveBiblePlan,
   shouldConfirmClearBibleBook,
+  SyncMutationError,
   type Testament,
   TOTAL_BIBLE_BOOKS,
   TOTAL_BIBLE_CHAPTERS,
@@ -35,6 +36,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -66,7 +68,7 @@ type BibleConfirmTarget =
     };
 
 interface BibleFeedbackState {
-  tone: 'success' | 'error' | 'info';
+  tone: 'success' | 'warning' | 'error' | 'info';
   message: string;
   undo?: {
     planId: string;
@@ -74,12 +76,16 @@ interface BibleFeedbackState {
     chapters: number[];
     completed: boolean;
   };
+  retry?: () => Promise<void>;
 }
 
 export default function BiblePage() {
   const {
     plans,
     activePlanId,
+    queries,
+    retryPlans,
+    getItemSyncState,
     setActivePlan,
     createPlan,
     archivePlan,
@@ -103,6 +109,7 @@ export default function BiblePage() {
   const [feedback, setFeedback] = useState<BibleFeedbackState | null>(null);
   const [batchPending, setBatchPending] = useState(false);
   const [undoPending, setUndoPending] = useState(false);
+  const [retryPending, setRetryPending] = useState(false);
   const [pendingChapter, setPendingChapter] = useState<number | null>(null);
 
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
@@ -286,11 +293,21 @@ export default function BiblePage() {
     if (!actionLockRef.current.acquire(key)) return;
     setPendingChapter(chapter);
     try {
-      await toggleChapters(selectedBook.code, [chapter], completed, viewingPlan.id);
+      const outcome = await toggleChapters(selectedBook.code, [chapter], completed, viewingPlan.id);
+      if (outcome.status === 'queued') {
+        setFeedback({
+          tone: 'warning',
+          message: `Capítulo ${chapter} de ${selectedBook.namePt} salvo na fila pendente para envio ao reconectar.`,
+        });
+      }
     } catch (err) {
+      const recoverable = err instanceof SyncMutationError ? err.recoverable : true;
       setFeedback({
         tone: 'error',
         message: extractApiErrorMessage(err, 'Não foi possível atualizar o capítulo selecionado.'),
+        ...(recoverable && !(err instanceof SyncMutationError && err.kind === 'auth')
+          ? { retry: () => runSingleChapterToggle(chapter, completed) }
+          : {}),
       });
     } finally {
       actionLockRef.current.release(key);
@@ -308,10 +325,14 @@ export default function BiblePage() {
 
     setBatchPending(true);
     try {
-      await toggleWholeBook(selectedBook.code, true, viewingPlan.id);
+      const outcome = await toggleWholeBook(selectedBook.code, true, viewingPlan.id);
+      const countLabel = `${unreadChapters.length} ${unreadChapters.length === 1 ? 'capítulo marcado' : 'capítulos marcados'} em ${selectedBook.namePt}`;
       setFeedback({
-        tone: 'success',
-        message: `${unreadChapters.length} ${unreadChapters.length === 1 ? 'capítulo marcado' : 'capítulos marcados'} em ${selectedBook.namePt}.`,
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `${countLabel} (salvo na fila pendente).`
+            : `${countLabel}.`,
         undo: {
           planId: viewingPlan.id,
           bookCode: selectedBook.code,
@@ -320,9 +341,13 @@ export default function BiblePage() {
         },
       });
     } catch (err) {
+      const recoverable = err instanceof SyncMutationError ? err.recoverable : true;
       setFeedback({
         tone: 'error',
         message: extractApiErrorMessage(err, `Não foi possível marcar ${selectedBook.namePt}.`),
+        ...(recoverable && !(err instanceof SyncMutationError && err.kind === 'auth')
+          ? { retry: () => handleMarkWholeBook() }
+          : {}),
       });
     } finally {
       actionLockRef.current.release(lockKey);
@@ -342,10 +367,14 @@ export default function BiblePage() {
 
     setBatchPending(true);
     try {
-      await toggleChapters(bookCode, chapters, false, planId);
+      const outcome = await toggleChapters(bookCode, chapters, false, planId);
+      const countLabel = `${chapters.length} ${chapters.length === 1 ? 'capítulo desmarcado' : 'capítulos desmarcados'} em ${bookName}`;
       setFeedback({
-        tone: 'success',
-        message: `${chapters.length} ${chapters.length === 1 ? 'capítulo desmarcado' : 'capítulos desmarcados'} em ${bookName}.`,
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `${countLabel} (salvo na fila pendente).`
+            : `${countLabel}.`,
         undo: {
           planId,
           bookCode,
@@ -528,10 +557,36 @@ export default function BiblePage() {
         </Card>
       ) : null}
 
+      {queries.plans.status === 'error' ? (
+        <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
+          <span>
+            {queries.plans.error ?? 'Não foi possível sincronizar os planos bíblicos com a API.'}
+          </span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void retryPlans()}>
+            Tentar novamente
+          </Button>
+        </Alert>
+      ) : null}
+
       {feedback ? (
         <ActionFeedbackBanner
           tone={feedback.tone}
           message={feedback.message}
+          actionPending={retryPending}
+          onAction={
+            feedback.retry
+              ? async () => {
+                  const retryFn = feedback.retry;
+                  if (!retryFn) return;
+                  setRetryPending(true);
+                  try {
+                    await retryFn();
+                  } finally {
+                    setRetryPending(false);
+                  }
+                }
+              : undefined
+          }
           undoPending={undoPending}
           onUndo={
             feedback.undo && viewingPlan && feedback.undo.planId === viewingPlan.id
@@ -624,13 +679,16 @@ export default function BiblePage() {
           {viewingPlan ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface-subtle/50 px-4 py-3">
               <div className="space-y-0.5 text-xs">
-                <p className="font-semibold text-foreground">
-                  {viewingPlan.id === activePlanId
-                    ? `Plano ativo da conta: ${viewingPlan.name}`
-                    : viewingPlan.status === 'archived'
-                      ? `Consultando plano arquivado: ${viewingPlan.name}`
-                      : `Consultando plano secundário: ${viewingPlan.name}`}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold text-foreground">
+                    {viewingPlan.id === activePlanId
+                      ? `Plano ativo da conta: ${viewingPlan.name}`
+                      : viewingPlan.status === 'archived'
+                        ? `Consultando plano arquivado: ${viewingPlan.name}`
+                        : `Consultando plano secundário: ${viewingPlan.name}`}
+                  </p>
+                  <ItemSyncBadge state={getItemSyncState('bible_plan', viewingPlan.id)} />
+                </div>
                 <p className="text-muted-foreground">
                   {viewingPlan.id === activePlanId
                     ? 'Este plano alimenta o resumo do painel inicial e acompanha suas leituras entre dispositivos.'

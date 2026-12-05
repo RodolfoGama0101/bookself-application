@@ -5,10 +5,12 @@ import {
   buildDeleteBookCopy,
   calculateBookProgress,
   createBookSchema,
+  extractApiErrorMessage,
   getStatusTone,
   type GoogleBookSuggestion,
   type MediaStatus,
   type StatusTone,
+  SyncMutationError,
   updateBookSchema,
 } from '@bookself/shared';
 import {
@@ -26,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
+import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
@@ -90,6 +93,7 @@ export default function BooksPage() {
     addBook,
     updateBook,
     deleteBook,
+    getItemSyncState,
     searchExternalBooks,
   } = useBookself();
 
@@ -144,7 +148,14 @@ export default function BooksPage() {
   const [coverLookupLoading, setCoverLookupLoading] = useState(false);
   const [coverLookupResults, setCoverLookupResults] = useState<GoogleBookSuggestion[]>([]);
   const [coverLookupError, setCoverLookupError] = useState<string | null>(null);
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [createPending, setCreatePending] = useState(false);
+  const [editPending, setEditPending] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    tone: 'success' | 'warning' | 'error' | 'info';
+    message: string;
+    retry?: () => Promise<void>;
+  } | null>(null);
+  const [retryPending, setRetryPending] = useState(false);
 
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
   const deleteDialog = useConfirmDialog<BookItem>();
@@ -164,11 +175,19 @@ export default function BooksPage() {
 
   async function handleConfirmDeleteBook() {
     await deleteDialog.confirm(async (book) => {
-      await deleteBook(book.id);
+      const outcome = await deleteBook(book.id);
       if (editingBook?.id === book.id) {
         setEditingBook(null);
       }
-      setFeedbackMessage(`Livro "${book.title}" excluído permanentemente.`);
+      setFeedback({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `Exclusão de "${book.title}" salva na fila pendente para envio ao reconectar.`
+            : outcome.status === 'local'
+              ? `Livro "${book.title}" removido do modo demonstração local.`
+              : `Livro "${book.title}" excluído permanentemente.`,
+      });
     }, 'Não foi possível excluir o livro da estante.');
   }
 
@@ -320,9 +339,26 @@ export default function BooksPage() {
       return;
     }
 
-    await addBook(parsed.data);
-    resetCreateForm();
-    setShowForm(false);
+    setCreatePending(true);
+    try {
+      const outcome = await addBook(parsed.data);
+      const savedTitle = parsed.data.title;
+      resetCreateForm();
+      setShowForm(false);
+      setFeedback({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `Livro "${savedTitle}" salvo na fila pendente e será sincronizado ao reconectar.`
+            : outcome.status === 'local'
+              ? `Livro "${savedTitle}" salvo apenas no modo demonstração local.`
+              : `Livro "${savedTitle}" salvo na sua estante.`,
+      });
+    } catch (err) {
+      setFormError(extractApiErrorMessage(err, 'Não foi possível adicionar o livro.'));
+    } finally {
+      setCreatePending(false);
+    }
   }
 
   function startEditing(book: BookItem) {
@@ -392,8 +428,53 @@ export default function BooksPage() {
       return;
     }
 
-    await updateBook(editingBook.id, parsed.data);
-    setEditingBook(null);
+    setEditPending(true);
+    try {
+      const outcome = await updateBook(editingBook.id, parsed.data);
+      const savedTitle = editTitle.trim() || editingBook.title;
+      setEditingBook(null);
+      setFeedback({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `Alterações em "${savedTitle}" salvas na fila pendente para envio posterior.`
+            : outcome.status === 'local'
+              ? `Alterações em "${savedTitle}" salvas no modo demonstração local.`
+              : `Alterações em "${savedTitle}" confirmadas no servidor.`,
+      });
+    } catch (err) {
+      setEditError(extractApiErrorMessage(err, 'Não foi possível salvar as alterações do livro.'));
+    } finally {
+      setEditPending(false);
+    }
+  }
+
+  async function runQuickBookUpdate(
+    book: BookItem,
+    patch: Parameters<typeof updateBook>[1],
+    successLabel: string,
+  ) {
+    try {
+      const outcome = await updateBook(book.id, patch);
+      setFeedback({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `${successLabel} em "${book.title}" salvo como pendente (aguardando rede).`
+            : outcome.status === 'local'
+              ? `${successLabel} em "${book.title}" salvo localmente (demonstração).`
+              : `${successLabel} em "${book.title}" confirmado.`,
+      });
+    } catch (err) {
+      const recoverable = err instanceof SyncMutationError ? err.recoverable : true;
+      setFeedback({
+        tone: 'error',
+        message: extractApiErrorMessage(err, `Não foi possível atualizar "${book.title}".`),
+        ...(recoverable && !(err instanceof SyncMutationError && err.kind === 'auth')
+          ? { retry: () => runQuickBookUpdate(book, patch, successLabel) }
+          : {}),
+      });
+    }
   }
 
   return (
@@ -421,11 +502,26 @@ export default function BooksPage() {
         }
       />
 
-      {feedbackMessage ? (
+      {feedback ? (
         <ActionFeedbackBanner
-          tone="success"
-          message={feedbackMessage}
-          onDismiss={() => setFeedbackMessage(null)}
+          tone={feedback.tone}
+          message={feedback.message}
+          actionPending={retryPending}
+          onAction={
+            feedback.retry
+              ? async () => {
+                  const retryFn = feedback.retry;
+                  if (!retryFn) return;
+                  setRetryPending(true);
+                  try {
+                    await retryFn();
+                  } finally {
+                    setRetryPending(false);
+                  }
+                }
+              : undefined
+          }
+          onDismiss={() => setFeedback(null)}
         />
       ) : null}
 
@@ -707,7 +803,9 @@ export default function BooksPage() {
                   >
                     Cancelar
                   </Button>
-                  <Button type="submit">Adicionar livro</Button>
+                  <Button type="submit" disabled={createPending}>
+                    {createPending ? 'Salvando...' : 'Adicionar livro'}
+                  </Button>
                 </div>
               </div>
             </form>
@@ -984,7 +1082,9 @@ export default function BooksPage() {
                   <Button type="button" variant="outline" onClick={() => setEditingBook(null)}>
                     Cancelar
                   </Button>
-                  <Button type="submit">Salvar alterações</Button>
+                  <Button type="submit" disabled={editPending}>
+                    {editPending ? 'Salvando...' : 'Salvar alterações'}
+                  </Button>
                 </div>
               </div>
             </form>
@@ -1164,9 +1264,12 @@ export default function BooksPage() {
                       </div>
                     </div>
 
-                    <Badge variant={BADGE_VARIANT_BY_TONE[tone]} className="shrink-0">
-                      {STATUS_LABELS[book.status]}
-                    </Badge>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
+                        {STATUS_LABELS[book.status]}
+                      </Badge>
+                      <ItemSyncBadge state={getItemSyncState('book', book.id)} />
+                    </div>
                   </div>
                 </CardHeader>
 
@@ -1207,7 +1310,11 @@ export default function BooksPage() {
                                 : `Avaliar com ${star} estrelas`
                             }
                             onClick={() =>
-                              void updateBook(book.id, { rating: selected ? null : star })
+                              void runQuickBookUpdate(
+                                book,
+                                { rating: selected ? null : star },
+                                'Avaliação',
+                              )
                             }
                             className="rounded p-1 transition-transform hover:scale-110"
                           >
@@ -1227,7 +1334,9 @@ export default function BooksPage() {
                           type="button"
                           aria-label="Limpar avaliação"
                           title="Limpar avaliação"
-                          onClick={() => void updateBook(book.id, { rating: null })}
+                          onClick={() =>
+                            void runQuickBookUpdate(book, { rating: null }, 'Remoção de avaliação')
+                          }
                           className="ml-0.5 rounded p-1 text-muted-foreground/70 transition-colors hover:text-foreground"
                         >
                           <X className="h-3.5 w-3.5" />
@@ -1246,11 +1355,17 @@ export default function BooksPage() {
                                 book.details.totalPages,
                                 book.details.currentPage + 10,
                               );
-                              void updateBook(book.id, {
-                                currentPage: nextPage,
-                                status:
-                                  nextPage >= book.details.totalPages ? 'completed' : 'in_progress',
-                              });
+                              void runQuickBookUpdate(
+                                book,
+                                {
+                                  currentPage: nextPage,
+                                  status:
+                                    nextPage >= book.details.totalPages
+                                      ? 'completed'
+                                      : 'in_progress',
+                                },
+                                'Progresso de páginas',
+                              );
                             }}
                           >
                             +10 pág.
@@ -1259,10 +1374,14 @@ export default function BooksPage() {
                             size="sm"
                             variant="soft"
                             onClick={() =>
-                              void updateBook(book.id, {
-                                currentPage: book.details.totalPages,
-                                status: 'completed',
-                              })
+                              void runQuickBookUpdate(
+                                book,
+                                {
+                                  currentPage: book.details.totalPages,
+                                  status: 'completed',
+                                },
+                                'Conclusão',
+                              )
                             }
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />

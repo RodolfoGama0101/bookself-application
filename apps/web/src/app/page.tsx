@@ -12,8 +12,9 @@ import { BookOpen, Film, Flame, Library, Music, Tv } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo } from 'react';
 import { BookCover } from '@/components/book-cover';
+import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { buttonVariants } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/ui/page-header';
@@ -24,7 +25,11 @@ import { cn } from '@/lib/utils';
 const WEEKDAY_INITIALS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'] as const;
 
 export default function DashboardPage() {
-  const { activePlan, activity, books, booksSummary, mediaItems } = useBookself();
+  const { activePlan, activity, books, booksSummary, mediaItems, queries, syncNow } = useBookself();
+
+  const failedQueries = (['summary', 'plans', 'books', 'media'] as const).filter(
+    (domain) => queries[domain].status === 'error',
+  );
 
   const bibleSummary = useMemo(
     () => calculateBibleProgress(activePlan?.completedChapters ?? {}),
@@ -124,6 +129,18 @@ export default function DashboardPage() {
           </>
         }
       />
+
+      {failedQueries.length > 0 ? (
+        <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
+          <span>
+            Algumas seções não puderam ser carregadas ({failedQueries.join(', ')}). Os números
+            exibidos podem estar em cache.
+          </span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void syncNow()}>
+            Tentar novamente
+          </Button>
+        </Alert>
+      ) : null}
 
       <section className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
         <Card className="flex flex-col justify-between p-6 sm:p-7">

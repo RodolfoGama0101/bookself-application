@@ -1,10 +1,18 @@
 'use client';
 
-import { AlertCircle, CheckCircle2, Info, Loader2, RotateCcw, X } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  Loader2,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-export type ActionFeedbackTone = 'error' | 'success' | 'info';
+export type ActionFeedbackTone = 'error' | 'warning' | 'success' | 'info';
 
 export interface ActionFeedbackBannerProps {
   tone?: ActionFeedbackTone;
@@ -12,18 +20,23 @@ export interface ActionFeedbackBannerProps {
   undoLabel?: string;
   undoPending?: boolean;
   onUndo?: () => Promise<void> | void;
+  actionLabel?: string;
+  actionPending?: boolean;
+  onAction?: () => Promise<void> | void;
   onDismiss?: () => void;
   className?: string;
 }
 
 const TONE_STYLES: Record<ActionFeedbackTone, string> = {
   error: 'border-destructive/35 bg-destructive-subtle text-destructive-foreground',
+  warning: 'border-warning/35 bg-warning-subtle text-warning-foreground',
   success: 'border-success/35 bg-success-subtle text-success-foreground',
   info: 'border-info/35 bg-info-subtle text-info-foreground',
 };
 
 const TONE_ICONS: Record<ActionFeedbackTone, typeof Info> = {
   error: AlertCircle,
+  warning: AlertTriangle,
   success: CheckCircle2,
   info: Info,
 };
@@ -34,6 +47,9 @@ export function ActionFeedbackBanner({
   undoLabel = 'Desfazer',
   undoPending = false,
   onUndo,
+  actionLabel = 'Tentar novamente',
+  actionPending = false,
+  onAction,
   onDismiss,
   className,
 }: ActionFeedbackBannerProps) {
@@ -55,6 +71,24 @@ export function ActionFeedbackBanner({
       </div>
 
       <div className="flex items-center gap-1.5">
+        {onAction ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={actionPending}
+            onClick={() => void onAction()}
+            className="h-9 border-current/25 bg-card/90 text-foreground hover:bg-card"
+          >
+            {actionPending ? (
+              <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+            )}
+            <span>{actionPending ? 'Processando...' : actionLabel}</span>
+          </Button>
+        ) : null}
+
         {onUndo ? (
           <Button
             type="button"

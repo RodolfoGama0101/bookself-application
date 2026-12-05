@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  type BiblePlanLike,
+  createPendingEntityId,
+  enqueueOfflineOperation,
+  type OfflineQueueOperation,
+} from '@bookself/shared';
+import {
+  getWebStorageKeys,
+  readPersistedLibrary,
+  readPersistedQueue,
+  type StorageLike,
+  writePersistedLibrary,
+  writePersistedQueue,
+} from './sync-storage.ts';
+
+function createMemoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem(key) {
+      return map.get(key) ?? null;
+    },
+    setItem(key, value) {
+      map.set(key, value);
+    },
+    removeItem(key) {
+      map.delete(key);
+    },
+  };
+}
+
+describe('Web sync storage', () => {
+  it('isolates library snapshots and offline queues across accounts and survives reload', () => {
+    const storage = createMemoryStorage();
+    const keysA = getWebStorageKeys('firebase', 'user-a');
+    const keysB = getWebStorageKeys('firebase', 'user-b');
+    const keysDemo = getWebStorageKeys('demo', '');
+
+    const tempBookId = createPendingEntityId('book');
+    const snapshotA = {
+      plans: [
+        {
+          id: 'plan-a',
+          status: 'active' as const,
+          translation: 'ARC',
+          startedAt: '2026-12-04T00:00:00Z',
+          updatedAt: '2026-12-04T00:00:00Z',
+        },
+      ],
+      activePlanId: 'plan-a',
+      activity: null,
+      books: [{ id: tempBookId, title: 'Livro A' }],
+      mediaItems: [],
+    };
+    writePersistedLibrary(storage, keysA.libraryKey, snapshotA);
+
+    const queueResult = enqueueOfflineOperation([] as OfflineQueueOperation[], {
+      entityKind: 'book',
+      entityId: tempBookId,
+      label: 'Criar Livro A',
+      payload: {
+        type: 'book:create',
+        tempId: tempBookId,
+        input: {
+          title: 'Livro A',
+          author: 'Autor A',
+          totalPages: 200,
+          currentPage: 0,
+          status: 'planned',
+          format: 'physical',
+          tags: [],
+          notes: '',
+        },
+      },
+    });
+    writePersistedQueue(
+      storage,
+      keysA.queueKey,
+      queueResult.queue.map((op) => ({ ...op, status: 'syncing' as const })),
+    );
+
+    const emptyFallback = {
+      plans: [] as Array<BiblePlanLike & { translation?: string }>,
+      activePlanId: null as string | null,
+      activity: null,
+      books: [] as Array<{ id: string; title: string }>,
+      mediaItems: [] as unknown[],
+    };
+
+    const reloadedA = readPersistedLibrary(
+      storage,
+      keysA.libraryKey,
+      emptyFallback,
+      (plan) => plan,
+    );
+    const reloadedQueueA = readPersistedQueue(storage, keysA.queueKey);
+    assert.equal(reloadedA.books.length, 1);
+    assert.equal(reloadedA.books[0]?.id, tempBookId);
+    assert.equal(reloadedQueueA.length, 1);
+    assert.equal(reloadedQueueA[0]?.status, 'pending');
+
+    const reloadedB = readPersistedLibrary(
+      storage,
+      keysB.libraryKey,
+      emptyFallback,
+      (plan) => plan,
+    );
+    const reloadedQueueB = readPersistedQueue(storage, keysB.queueKey);
+    const reloadedDemoQueue = readPersistedQueue(storage, keysDemo.queueKey);
+
+    assert.equal(reloadedB.books.length, 0);
+    assert.equal(reloadedQueueB.length, 0);
+    assert.equal(reloadedDemoQueue.length, 0);
+  });
+
+  it('recovers gracefully from corrupted storage JSON', () => {
+    const storage = createMemoryStorage();
+    const keys = getWebStorageKeys('firebase', 'user-x');
+    storage.setItem(keys.libraryKey, '{broken-json');
+    storage.setItem(keys.queueKey, '{broken-queue');
+
+    const fallback = {
+      plans: [],
+      activePlanId: null,
+      activity: null,
+      books: [],
+      mediaItems: [],
+    };
+    const lib = readPersistedLibrary(storage, keys.libraryKey, fallback, (p) => p);
+    const queue = readPersistedQueue(storage, keys.queueKey);
+
+    assert.deepEqual(lib, fallback);
+    assert.deepEqual(queue, []);
+  });
+});

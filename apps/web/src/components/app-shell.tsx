@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import bookselfIcon from '@/app/icon.png';
 import { ApiStatusBadge } from '@/components/api-status-badge';
+import { SyncStatusBanner } from '@/components/sync-status-banner';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { useAuth } from '@/lib/auth-provider';
 import { cn } from '@/lib/utils';
@@ -98,7 +99,10 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pb-24 pt-8 sm:px-6 md:pb-14">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 pb-24 pt-8 sm:px-6 md:pb-14">
+        <SyncStatusBanner />
+        {children}
+      </main>
 
       <nav
         aria-label="Navegação móvel"

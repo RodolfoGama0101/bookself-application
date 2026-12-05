@@ -4,11 +4,13 @@ import {
   buildDeleteMediaCopy,
   type CatalogMediaType,
   createMediaItemSchema,
+  extractApiErrorMessage,
   getStatusTone,
   type MediaSearchSource,
   type MediaSearchSuggestion,
   type MediaStatus,
   type StatusTone,
+  SyncMutationError,
 } from '@bookself/shared';
 import {
   Bookmark,
@@ -29,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { MediaCover } from '@/components/media-cover';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
@@ -102,6 +105,7 @@ export default function MediaPage() {
     addMediaItem,
     updateMediaItem,
     deleteMediaItem,
+    getItemSyncState,
     discoverExternalMedia,
     searchExternalMedia,
   } = useBookself();
@@ -119,7 +123,12 @@ export default function MediaPage() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const [savedSearchInput, setSavedSearchInput] = useState(mediaFilter.query);
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    tone: 'success' | 'warning' | 'error' | 'info';
+    message: string;
+    retry?: () => Promise<void>;
+  } | null>(null);
+  const [retryPending, setRetryPending] = useState(false);
 
   useEffect(() => {
     setSavedSearchInput(mediaFilter.query);
@@ -152,8 +161,16 @@ export default function MediaPage() {
 
   async function handleConfirmDeleteMedia() {
     await deleteDialog.confirm(async (item) => {
-      await deleteMediaItem(item.id);
-      setFeedbackMessage(`"${item.title}" removido permanentemente da sua lista.`);
+      const outcome = await deleteMediaItem(item.id);
+      setFeedback({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `Remoção de "${item.title}" salva na fila pendente para envio ao reconectar.`
+            : outcome.status === 'local'
+              ? `"${item.title}" removido do modo demonstração local.`
+              : `"${item.title}" removido permanentemente da sua lista.`,
+      });
     }, 'Não foi possível remover este item da sua lista.');
   }
 
@@ -313,32 +330,95 @@ export default function MediaPage() {
     rating?: number,
   ) {
     const existing = savedLookup.get(`${suggestion.type}|${suggestion.title.trim().toLowerCase()}`);
-    if (existing) {
-      await updateMediaItem(existing.id, {
+    try {
+      if (existing) {
+        const outcome = await updateMediaItem(existing.id, {
+          status: targetStatus,
+          ...(rating !== undefined ? { rating } : {}),
+        });
+        setFeedback({
+          tone: outcome.status === 'queued' ? 'warning' : 'success',
+          message:
+            outcome.status === 'queued'
+              ? `"${suggestion.title}" atualizado na fila pendente (aguardando rede).`
+              : outcome.status === 'local'
+                ? `"${suggestion.title}" atualizado no modo demonstração local.`
+                : `"${suggestion.title}" atualizado na sua lista.`,
+        });
+        return;
+      }
+
+      const parsed = createMediaItemSchema.safeParse({
+        title: suggestion.title,
+        type: suggestion.type,
+        coverUrl: suggestion.coverUrl,
         status: targetStatus,
-        ...(rating !== undefined ? { rating } : {}),
+        creator: suggestion.creator,
+        releaseYear: suggestion.releaseYear,
+        runtimeMinutes: suggestion.type === 'movie' ? suggestion.runtimeMinutes : null,
+        totalEpisodes: suggestion.type === 'series' ? suggestion.totalEpisodes : null,
+        currentEpisode: suggestion.type === 'series' && suggestion.totalEpisodes ? 0 : null,
+        album: suggestion.type === 'music' ? suggestion.album : null,
+        totalTracks: suggestion.type === 'music' ? suggestion.totalTracks : null,
+        tags: suggestion.genres,
+        notes: suggestion.description ?? '',
       });
-      return;
+
+      if (!parsed.success) {
+        setFeedback({
+          tone: 'error',
+          message: parsed.error.issues[0]?.message ?? 'Dados inválidos para salvar esta mídia.',
+        });
+        return;
+      }
+      const outcome = await addMediaItem(parsed.data);
+      setFeedback({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `"${suggestion.title}" salvo na fila pendente para sincronizar ao reconectar.`
+            : outcome.status === 'local'
+              ? `"${suggestion.title}" salvo apenas no modo demonstração local.`
+              : `"${suggestion.title}" salvo na sua lista.`,
+      });
+    } catch (err) {
+      const recoverable = err instanceof SyncMutationError ? err.recoverable : true;
+      setFeedback({
+        tone: 'error',
+        message: extractApiErrorMessage(err, `Não foi possível salvar "${suggestion.title}".`),
+        ...(recoverable && !(err instanceof SyncMutationError && err.kind === 'auth')
+          ? { retry: () => saveOrUpdateFromLive(suggestion, targetStatus, rating) }
+          : {}),
+      });
     }
+  }
 
-    const parsed = createMediaItemSchema.safeParse({
-      title: suggestion.title,
-      type: suggestion.type,
-      coverUrl: suggestion.coverUrl,
-      status: targetStatus,
-      creator: suggestion.creator,
-      releaseYear: suggestion.releaseYear,
-      runtimeMinutes: suggestion.type === 'movie' ? suggestion.runtimeMinutes : null,
-      totalEpisodes: suggestion.type === 'series' ? suggestion.totalEpisodes : null,
-      currentEpisode: suggestion.type === 'series' && suggestion.totalEpisodes ? 0 : null,
-      album: suggestion.type === 'music' ? suggestion.album : null,
-      totalTracks: suggestion.type === 'music' ? suggestion.totalTracks : null,
-      tags: suggestion.genres,
-      notes: suggestion.description ?? '',
-    });
-
-    if (!parsed.success) return;
-    await addMediaItem(parsed.data);
+  async function runQuickMediaUpdate(
+    item: MediaItem,
+    patch: Parameters<typeof updateMediaItem>[1],
+    successLabel: string,
+  ) {
+    try {
+      const outcome = await updateMediaItem(item.id, patch);
+      setFeedback({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `${successLabel} de "${item.title}" salvo na fila pendente.`
+            : outcome.status === 'local'
+              ? `${successLabel} de "${item.title}" salvo localmente (demonstração).`
+              : `${successLabel} de "${item.title}" confirmado.`,
+      });
+    } catch (err) {
+      const recoverable = err instanceof SyncMutationError ? err.recoverable : true;
+      setFeedback({
+        tone: 'error',
+        message: extractApiErrorMessage(err, `Não foi possível atualizar "${item.title}".`),
+        ...(recoverable && !(err instanceof SyncMutationError && err.kind === 'auth')
+          ? { retry: () => runQuickMediaUpdate(item, patch, successLabel) }
+          : {}),
+      });
+    }
   }
 
   return (
@@ -384,11 +464,26 @@ export default function MediaPage() {
         }
       />
 
-      {feedbackMessage ? (
+      {feedback ? (
         <ActionFeedbackBanner
-          tone="success"
-          message={feedbackMessage}
-          onDismiss={() => setFeedbackMessage(null)}
+          tone={feedback.tone}
+          message={feedback.message}
+          actionPending={retryPending}
+          onAction={
+            feedback.retry
+              ? async () => {
+                  const retryFn = feedback.retry;
+                  if (!retryFn) return;
+                  setRetryPending(true);
+                  try {
+                    await retryFn();
+                  } finally {
+                    setRetryPending(false);
+                  }
+                }
+              : undefined
+          }
+          onDismiss={() => setFeedback(null)}
         />
       ) : null}
 
@@ -550,9 +645,12 @@ export default function MediaPage() {
                         </div>
 
                         {saved && tone ? (
-                          <Badge variant={BADGE_VARIANT_BY_TONE[tone]} className="shrink-0">
-                            {STATUS_LABELS[saved.status]}
-                          </Badge>
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
+                              {STATUS_LABELS[saved.status]}
+                            </Badge>
+                            <ItemSyncBadge state={getItemSyncState('media', saved.id)} />
+                          </div>
                         ) : null}
                       </div>
                     </CardHeader>
@@ -639,7 +737,11 @@ export default function MediaPage() {
                                   size="sm"
                                   variant="soft"
                                   onClick={() =>
-                                    void updateMediaItem(saved.id, { status: 'completed' })
+                                    void runQuickMediaUpdate(
+                                      saved,
+                                      { status: 'completed' },
+                                      'Conclusão',
+                                    )
                                   }
                                 >
                                   <CheckCircle2 className="h-3.5 w-3.5" />
@@ -843,9 +945,12 @@ export default function MediaPage() {
                           </div>
                         </div>
 
-                        <Badge variant={BADGE_VARIANT_BY_TONE[tone]} className="shrink-0">
-                          {STATUS_LABELS[item.status]}
-                        </Badge>
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
+                            {STATUS_LABELS[item.status]}
+                          </Badge>
+                          <ItemSyncBadge state={getItemSyncState('media', item.id)} />
+                        </div>
                       </div>
                     </CardHeader>
 
@@ -908,9 +1013,11 @@ export default function MediaPage() {
                                     : `Avaliar com ${star} estrelas`
                                 }
                                 onClick={() =>
-                                  void updateMediaItem(item.id, {
-                                    rating: selected ? null : star,
-                                  })
+                                  void runQuickMediaUpdate(
+                                    item,
+                                    { rating: selected ? null : star },
+                                    'Avaliação',
+                                  )
                                 }
                                 className="rounded p-1 transition-transform hover:scale-110"
                               >
@@ -930,7 +1037,13 @@ export default function MediaPage() {
                               type="button"
                               aria-label="Limpar avaliação"
                               title="Limpar avaliação"
-                              onClick={() => void updateMediaItem(item.id, { rating: null })}
+                              onClick={() =>
+                                void runQuickMediaUpdate(
+                                  item,
+                                  { rating: null },
+                                  'Remoção de avaliação',
+                                )
+                              }
                               className="ml-0.5 rounded p-1 text-muted-foreground/70 transition-colors hover:text-foreground"
                             >
                               <X className="h-3.5 w-3.5" />
@@ -946,11 +1059,17 @@ export default function MediaPage() {
                               onClick={() => {
                                 const nextEp =
                                   totalEp > 0 ? Math.min(totalEp, currEp + 1) : currEp + 1;
-                                void updateMediaItem(item.id, {
-                                  currentEpisode: nextEp,
-                                  status:
-                                    totalEp > 0 && nextEp >= totalEp ? 'completed' : 'in_progress',
-                                });
+                                void runQuickMediaUpdate(
+                                  item,
+                                  {
+                                    currentEpisode: nextEp,
+                                    status:
+                                      totalEp > 0 && nextEp >= totalEp
+                                        ? 'completed'
+                                        : 'in_progress',
+                                  },
+                                  'Progresso de episódio',
+                                );
                               }}
                             >
                               +1 episódio
@@ -962,10 +1081,14 @@ export default function MediaPage() {
                               size="sm"
                               variant="soft"
                               onClick={() =>
-                                void updateMediaItem(item.id, {
-                                  status: 'completed',
-                                  ...(totalEp > 0 ? { currentEpisode: totalEp } : {}),
-                                })
+                                void runQuickMediaUpdate(
+                                  item,
+                                  {
+                                    status: 'completed',
+                                    ...(totalEp > 0 ? { currentEpisode: totalEp } : {}),
+                                  },
+                                  'Conclusão',
+                                )
                               }
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" />
