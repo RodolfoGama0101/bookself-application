@@ -44,6 +44,7 @@ import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
+import { StarRating } from '@/components/ui/star-rating';
 import { type MediaItem, useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
 
@@ -456,9 +457,14 @@ export default function MediaPage() {
           </Badge>
         }
         actions={
-          <div className="inline-flex rounded-xl border border-border bg-muted/50 p-1">
+          <div
+            role="group"
+            aria-label="Modo de visualização"
+            className="inline-flex rounded-xl border border-border bg-muted/50 p-1"
+          >
             <button
               type="button"
+              aria-pressed={viewMode === 'explore'}
               onClick={() => setViewMode('explore')}
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
@@ -467,11 +473,12 @@ export default function MediaPage() {
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              <Compass className="h-3.5 w-3.5" />
+              <Compass aria-hidden="true" className="h-3.5 w-3.5" />
               <span>Explorar (ao vivo)</span>
             </button>
             <button
               type="button"
+              aria-pressed={viewMode === 'saved'}
               onClick={() => setViewMode('saved')}
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums transition-colors',
@@ -480,7 +487,7 @@ export default function MediaPage() {
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              <Bookmark className="h-3.5 w-3.5" />
+              <Bookmark aria-hidden="true" className="h-3.5 w-3.5" />
               <span>Minha lista ({mediaItems.length})</span>
             </button>
           </div>
@@ -513,7 +520,11 @@ export default function MediaPage() {
       {viewMode === 'explore' ? (
         <div className="space-y-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="inline-flex w-fit rounded-xl border border-border bg-muted/50 p-1">
+            <div
+              role="group"
+              aria-label="Tipo de mídia do catálogo"
+              className="inline-flex w-fit rounded-xl border border-border bg-muted/50 p-1"
+            >
               {(['movie', 'music', 'series'] as const).map((mediaType) => {
                 const active = exploreType === mediaType;
                 const Icon = mediaType === 'movie' ? Film : mediaType === 'music' ? Music : Tv;
@@ -521,6 +532,7 @@ export default function MediaPage() {
                   <button
                     key={mediaType}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => {
                       stopPreview();
                       setExploreType(mediaType);
@@ -532,7 +544,7 @@ export default function MediaPage() {
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
-                    <Icon className="h-3.5 w-3.5" />
+                    <Icon aria-hidden="true" className="h-3.5 w-3.5" />
                     <span>{TYPE_PLURAL_LABELS[mediaType]}</span>
                   </button>
                 );
@@ -541,8 +553,13 @@ export default function MediaPage() {
 
             <div className="flex flex-1 items-center gap-2 lg:max-w-md">
               <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                />
                 <Input
+                  type="search"
+                  aria-label={SEARCH_PLACEHOLDER_BY_TYPE[exploreType]}
                   placeholder={SEARCH_PLACEHOLDER_BY_TYPE[exploreType]}
                   value={exploreQuery}
                   onChange={(e) => setExploreQuery(e.target.value)}
@@ -800,8 +817,13 @@ export default function MediaPage() {
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                />
                 <Input
+                  type="search"
+                  aria-label="Buscar na minha lista"
                   placeholder="Buscar por título, criador ou álbum"
                   value={savedSearchInput}
                   onChange={(e) => setSavedSearchInput(e.target.value)}
@@ -809,7 +831,11 @@ export default function MediaPage() {
                 />
               </div>
 
-              <div className="inline-flex flex-wrap rounded-xl border border-border bg-muted/50 p-1">
+              <div
+                role="group"
+                aria-label="Filtrar minha lista por tipo"
+                className="inline-flex flex-wrap rounded-xl border border-border bg-muted/50 p-1"
+              >
                 {(['all', 'movie', 'music', 'series'] as const).map((t) => {
                   const active = mediaFilter.type === t;
                   const count = savedTypeCounts[t];
@@ -817,6 +843,7 @@ export default function MediaPage() {
                     <button
                       key={t}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setMediaFilter({ type: t })}
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums transition-colors',
@@ -835,17 +862,25 @@ export default function MediaPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
-              {(['all', 'in_progress', 'planned', 'completed'] as const).map((st) => (
-                <Button
-                  key={st}
-                  size="sm"
-                  variant={mediaFilter.status === st ? 'secondary' : 'outline'}
-                  onClick={() => setMediaFilter({ status: st })}
-                >
-                  {st === 'all' ? 'Todos os status' : STATUS_LABELS[st]}
-                </Button>
-              ))}
+            <div
+              role="group"
+              aria-label="Filtrar minha lista por status"
+              className="flex flex-wrap gap-1.5"
+            >
+              {(['all', 'in_progress', 'planned', 'completed'] as const).map((st) => {
+                const active = mediaFilter.status === st;
+                return (
+                  <Button
+                    key={st}
+                    size="sm"
+                    variant={active ? 'secondary' : 'outline'}
+                    aria-pressed={active}
+                    onClick={() => setMediaFilter({ status: st })}
+                  >
+                    {st === 'all' ? 'Todos os status' : STATUS_LABELS[st]}
+                  </Button>
+                );
+              })}
             </div>
           </div>
 
@@ -1007,6 +1042,8 @@ export default function MediaPage() {
                           </div>
                           <Progress
                             value={seriesPct}
+                            label={`Progresso em ${item.title}`}
+                            valueText={`Episódio ${currEp} de ${totalEp} (${seriesPct}%)`}
                             size="sm"
                             tone={item.status === 'completed' ? 'success' : 'info'}
                           />
@@ -1040,58 +1077,18 @@ export default function MediaPage() {
                       ) : null}
 
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-                        <div className="flex items-center gap-0.5">
-                          {[1, 2, 3, 4, 5].map((star) => {
-                            const active = (item.rating ?? 0) >= star;
-                            const selected = item.rating === star;
-                            return (
-                              <button
-                                key={star}
-                                type="button"
-                                aria-pressed={selected}
-                                aria-label={
-                                  selected
-                                    ? `Remover avaliação (${star} estrelas)`
-                                    : `Avaliar com ${star} estrelas`
-                                }
-                                onClick={() =>
-                                  void runQuickMediaUpdate(
-                                    item,
-                                    { rating: selected ? null : star },
-                                    'Avaliação',
-                                  )
-                                }
-                                className="rounded p-1 transition-transform hover:scale-110"
-                              >
-                                <Star
-                                  className={cn(
-                                    'h-4 w-4',
-                                    active
-                                      ? 'fill-warning text-warning'
-                                      : 'text-muted-foreground/50 hover:text-muted-foreground',
-                                  )}
-                                />
-                              </button>
-                            );
-                          })}
-                          {item.rating !== null ? (
-                            <button
-                              type="button"
-                              aria-label="Limpar avaliação"
-                              title="Limpar avaliação"
-                              onClick={() =>
-                                void runQuickMediaUpdate(
-                                  item,
-                                  { rating: null },
-                                  'Remoção de avaliação',
-                                )
-                              }
-                              className="ml-0.5 rounded p-1 text-muted-foreground/70 transition-colors hover:text-foreground"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          ) : null}
-                        </div>
+                        <StarRating
+                          value={item.rating ?? null}
+                          onChange={(next) =>
+                            void runQuickMediaUpdate(
+                              item,
+                              { rating: next },
+                              next === null ? 'Remoção de avaliação' : 'Avaliação',
+                            )
+                          }
+                          label={`Avaliação de ${item.title}`}
+                          clearStyle="icon"
+                        />
 
                         <div className="flex flex-wrap items-center gap-1.5">
                           {item.type === 'series' && item.status !== 'completed' ? (

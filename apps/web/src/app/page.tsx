@@ -303,7 +303,13 @@ export default function DashboardPage() {
                       {bibleMetrics.oldTestament.percentage}%)
                     </span>
                   </div>
-                  <Progress value={bibleMetrics.oldTestament.percentage} tone="primary" size="sm" />
+                  <Progress
+                    value={bibleMetrics.oldTestament.percentage}
+                    label="Progresso do Antigo Testamento"
+                    valueText={`${bibleMetrics.oldTestament.completed} de ${bibleMetrics.oldTestament.total} capítulos (${bibleMetrics.oldTestament.percentage}%)`}
+                    tone="primary"
+                    size="sm"
+                  />
                 </div>
 
                 <div className="space-y-2">
@@ -314,7 +320,13 @@ export default function DashboardPage() {
                       {bibleMetrics.newTestament.percentage}%)
                     </span>
                   </div>
-                  <Progress value={bibleMetrics.newTestament.percentage} tone="info" size="sm" />
+                  <Progress
+                    value={bibleMetrics.newTestament.percentage}
+                    label="Progresso do Novo Testamento"
+                    valueText={`${bibleMetrics.newTestament.completed} de ${bibleMetrics.newTestament.total} capítulos (${bibleMetrics.newTestament.percentage}%)`}
+                    tone="info"
+                    size="sm"
+                  />
                 </div>
               </div>
             </Card>
@@ -483,7 +495,12 @@ export default function DashboardPage() {
                         </Badge>
                       </div>
 
-                      <Progress value={progress.percentage} size="sm" />
+                      <Progress
+                        value={progress.percentage}
+                        label={`Progresso de leitura de ${book.title}`}
+                        valueText={`Página ${progress.currentPage} de ${progress.totalPages} (${progress.percentage}%)`}
+                        size="sm"
+                      />
 
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums text-muted-foreground">
                         <span>

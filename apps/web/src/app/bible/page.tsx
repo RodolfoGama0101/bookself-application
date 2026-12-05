@@ -10,6 +10,7 @@ import {
   computeUnreadChapters,
   createBiblePlanSchema,
   extractApiErrorMessage,
+  getChapterButtonLabel,
   groupBibleBooksByDivision,
   resolveViewingBiblePlanId,
   searchBibleBooks,
@@ -649,7 +650,11 @@ export default function BiblePage() {
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Planos de leitura bíblica"
+              className="flex flex-wrap items-center gap-2"
+            >
               {plans.map((plan) => {
                 const isViewing = viewingPlan?.id === plan.id;
                 const isActive = activePlanId === plan.id;
@@ -714,7 +719,11 @@ export default function BiblePage() {
           {viewingPlan ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface-subtle/50 px-4 py-3">
               <div className="space-y-0.5 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Planos de leitura bíblica"
+                  className="flex flex-wrap items-center gap-2"
+                >
                   <p className="font-semibold text-foreground">
                     {viewingPlan.id === activePlanId
                       ? `Plano ativo da conta: ${viewingPlan.name}`
@@ -733,7 +742,11 @@ export default function BiblePage() {
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Planos de leitura bíblica"
+                className="flex flex-wrap items-center gap-2"
+              >
                 {viewingPlan.id !== activePlanId && viewingPlan.status !== 'archived' ? (
                   <Button
                     size="sm"
@@ -809,8 +822,13 @@ export default function BiblePage() {
               <div className="flex flex-col border-b border-border lg:border-b-0">
                 <div className="space-y-3 border-b border-border/80 bg-surface-subtle/40 p-4">
                   <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Search
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                    />
                     <Input
+                      type="search"
+                      aria-label="Buscar livro, sigla ou divisão da Bíblia"
                       placeholder="Buscar livro, sigla ou divisão (ex: Sl, Jonas)"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
@@ -818,7 +836,11 @@ export default function BiblePage() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-muted/60 p-1">
+                  <div
+                    role="group"
+                    aria-label="Filtrar livros da Bíblia"
+                    className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-muted/60 p-1"
+                  >
                     {(
                       [
                         { key: 'ALL', label: 'Todos (66)' },
@@ -831,6 +853,7 @@ export default function BiblePage() {
                         <button
                           key={tab.key}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => setFilter(tab.key)}
                           className={cn(
                             'rounded-lg px-2 py-1.5 text-xs font-medium tabular-nums transition-colors',
@@ -845,7 +868,12 @@ export default function BiblePage() {
                     })}
                   </div>
 
-                  <Progress value={summary.percentage} size="sm" />
+                  <Progress
+                    value={summary.percentage}
+                    label={`Progresso do plano ${viewingPlan?.name ?? 'bíblico'}`}
+                    valueText={`${summary.completedChapters} de ${TOTAL_BIBLE_CHAPTERS} capítulos (${summary.percentage}%)`}
+                    size="sm"
+                  />
                 </div>
 
                 {divisionGroups.length === 0 ? (
@@ -892,6 +920,7 @@ export default function BiblePage() {
                               <button
                                 key={book.code}
                                 type="button"
+                                aria-pressed={isSelected}
                                 onClick={() => setSelectedBookCode(book.code)}
                                 className={cn(
                                   'relative flex w-full flex-col gap-1.5 px-4 py-2.5 text-left transition-colors',
@@ -1019,6 +1048,8 @@ export default function BiblePage() {
 
                     <Progress
                       value={selectedBookPct}
+                      label={`Progresso em ${selectedBook.namePt}`}
+                      valueText={`${selectedBookRead} de ${selectedBook.chapters} capítulos (${selectedBookPct}%)`}
                       size="sm"
                       tone={selectedBookRead === selectedBook.chapters ? 'success' : 'primary'}
                     />
@@ -1032,7 +1063,7 @@ export default function BiblePage() {
                               key={chapter}
                               type="button"
                               aria-pressed={isRead}
-                              aria-label={`${selectedBook.namePt} capítulo ${chapter}`}
+                              aria-label={getChapterButtonLabel(selectedBook.namePt, chapter)}
                               disabled={batchPending || pendingChapter === chapter}
                               onClick={() => void runSingleChapterToggle(chapter, !isRead)}
                               className={cn(

@@ -6,6 +6,8 @@ export type ProgressSize = 'sm' | 'md';
 
 export interface ProgressProps extends React.HTMLAttributes<HTMLDivElement> {
   value: number;
+  label: string;
+  valueText?: string;
   tone?: ProgressTone;
   size?: ProgressSize;
 }
@@ -24,6 +26,8 @@ const SIZE_CLASS: Record<ProgressSize, string> = {
 
 export function Progress({
   value,
+  label,
+  valueText,
   tone = 'primary',
   size = 'md',
   className,
@@ -33,9 +37,11 @@ export function Progress({
   return (
     <div
       role="progressbar"
+      aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={clamped}
+      aria-valuenow={Math.round(clamped)}
+      aria-valuetext={valueText ?? `${Math.round(clamped)}%`}
       className={cn(
         'relative w-full overflow-hidden rounded-full bg-muted',
         SIZE_CLASS[size],

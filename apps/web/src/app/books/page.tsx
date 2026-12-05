@@ -22,11 +22,10 @@ import {
   Plus,
   Search,
   Sparkles,
-  Star,
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
@@ -42,6 +41,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { StarRating } from '@/components/ui/star-rating';
 import { Textarea } from '@/components/ui/textarea';
 import { type BookItem, useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
@@ -164,7 +164,31 @@ export default function BooksPage() {
   const [retryPending, setRetryPending] = useState(false);
 
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
+  const editTriggerRef = useRef<HTMLElement | null>(null);
+  const editRegionRef = useRef<HTMLElement | null>(null);
   const deleteDialog = useConfirmDialog<BookItem>();
+
+  const closeEditing = useCallback(() => {
+    setEditingBook(null);
+    window.requestAnimationFrame(() => {
+      const trigger = editTriggerRef.current;
+      editTriggerRef.current = null;
+      if (trigger && trigger.isConnected) {
+        trigger.focus();
+        return;
+      }
+      pageFallbackFocusRef.current?.focus();
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!editingBook) return;
+    editRegionRef.current?.scrollIntoView({ block: 'start' });
+    const frame = window.requestAnimationFrame(() => {
+      editRegionRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [editingBook]);
 
   const deleteCopy = useMemo(() => {
     const book = deleteDialog.target;
@@ -183,6 +207,7 @@ export default function BooksPage() {
     await deleteDialog.confirm(async (book) => {
       const outcome = await deleteBook(book.id);
       if (editingBook?.id === book.id) {
+        editTriggerRef.current = null;
         setEditingBook(null);
       }
       setFeedback({
@@ -367,7 +392,8 @@ export default function BooksPage() {
     }
   }
 
-  function startEditing(book: BookItem) {
+  function startEditing(book: BookItem, triggerEl?: HTMLElement | null) {
+    editTriggerRef.current = triggerEl ?? null;
     setEditingBook(book);
     setEditTitle(book.title);
     setEditAuthor(book.details.author);
@@ -438,7 +464,7 @@ export default function BooksPage() {
     try {
       const outcome = await updateBook(editingBook.id, parsed.data);
       const savedTitle = editTitle.trim() || editingBook.title;
-      setEditingBook(null);
+      closeEditing();
       setFeedback({
         tone: outcome.status === 'queued' ? 'warning' : 'success',
         message:
@@ -499,6 +525,7 @@ export default function BooksPage() {
             variant={showForm ? 'outline' : 'default'}
             onClick={() => {
               setShowForm((prev) => !prev);
+              editTriggerRef.current = null;
               setEditingBook(null);
             }}
           >
@@ -571,7 +598,10 @@ export default function BooksPage() {
 
               <div className="flex flex-col gap-2 sm:flex-row">
                 <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Search
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  />
                   <Input
                     id="google-books-search"
                     placeholder="Ex: Cristianismo Puro e Simples, C. S. Lewis ou ISBN"
@@ -820,288 +850,274 @@ export default function BooksPage() {
       ) : null}
 
       {editingBook ? (
-        <Card className="border-primary/35">
-          <CardHeader className="flex-row items-start justify-between gap-4">
-            <div>
-              <CardTitle className="font-serif">Editar livro</CardTitle>
-              <CardDescription>
-                Atualize página atual, status, metadados ou busque a capa oficial no Google Books.
-              </CardDescription>
-            </div>
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              aria-label="Fechar edição"
-              onClick={() => setEditingBook(null)}
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <form
-              onSubmit={handleSaveEdit}
-              className="grid gap-6 lg:grid-cols-[120px_1fr] lg:items-start"
-            >
-              <div className="flex flex-col items-center gap-2.5">
-                <BookCover
-                  title={editTitle || editingBook.title}
-                  author={editAuthor || editingBook.details.author}
-                  coverUrl={editCoverUrl || null}
-                  size="lg"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="soft"
-                  disabled={coverLookupLoading}
-                  onClick={() => void handleFindCoverForEditingBook()}
-                  className="w-full text-xs"
-                >
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  {coverLookupLoading ? 'Buscando...' : 'Buscar capa'}
-                </Button>
-                {editCoverUrl.trim() ? (
+        <section
+          ref={editRegionRef}
+          tabIndex={-1}
+          aria-labelledby="edit-book-heading"
+          className="focus:outline-none"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !editPending) {
+              event.stopPropagation();
+              closeEditing();
+            }
+          }}
+        >
+          <Card className="border-primary/35">
+            <CardHeader className="flex-row items-start justify-between gap-4">
+              <div>
+                <CardTitle id="edit-book-heading" className="font-serif">
+                  Editar livro
+                </CardTitle>
+                <CardDescription>
+                  Atualize página atual, status, metadados ou busque a capa oficial no Google Books.
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="Fechar edição"
+                onClick={closeEditing}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={handleSaveEdit}
+                className="grid gap-6 lg:grid-cols-[120px_1fr] lg:items-start"
+              >
+                <div className="flex flex-col items-center gap-2.5">
+                  <BookCover
+                    title={editTitle || editingBook.title}
+                    author={editAuthor || editingBook.details.author}
+                    coverUrl={editCoverUrl || null}
+                    size="lg"
+                  />
                   <Button
                     type="button"
                     size="sm"
-                    variant="ghost"
-                    onClick={() => setEditCoverUrl('')}
-                    className="w-full text-xs text-muted-foreground hover:text-foreground"
+                    variant="soft"
+                    disabled={coverLookupLoading}
+                    onClick={() => void handleFindCoverForEditingBook()}
+                    className="w-full text-xs"
                   >
-                    <X className="h-3.5 w-3.5" />
-                    Remover capa
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    {coverLookupLoading ? 'Buscando...' : 'Buscar capa'}
                   </Button>
-                ) : null}
-              </div>
+                  {editCoverUrl.trim() ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setEditCoverUrl('')}
+                      className="w-full text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Remover capa
+                    </Button>
+                  ) : null}
+                </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                {coverLookupError ? (
-                  <Alert tone="error" className="sm:col-span-2">
-                    {coverLookupError}
-                  </Alert>
-                ) : null}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {coverLookupError ? (
+                    <Alert tone="error" className="sm:col-span-2">
+                      {coverLookupError}
+                    </Alert>
+                  ) : null}
 
-                {coverLookupResults.length > 0 ? (
-                  <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/60 p-3 sm:col-span-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-foreground">
-                        Escolha uma capa do Google Books
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setCoverLookupResults([])}
-                        className="text-xs text-muted-foreground hover:text-foreground"
-                      >
-                        Fechar
-                      </button>
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-3">
-                      {coverLookupResults.map((candidate) => (
+                  {coverLookupResults.length > 0 ? (
+                    <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/60 p-3 sm:col-span-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-foreground">
+                          Escolha uma capa do Google Books
+                        </span>
                         <button
-                          key={candidate.id}
                           type="button"
-                          onClick={() => {
-                            if (candidate.coverUrl) setEditCoverUrl(candidate.coverUrl);
-                            if (!editIsbn && candidate.isbn) setEditIsbn(candidate.isbn);
-                            if (!editPublisher && candidate.publisher) {
-                              setEditPublisher(candidate.publisher);
-                            }
-                            setCoverLookupResults([]);
-                          }}
-                          className="flex items-center gap-2.5 rounded-lg border border-border bg-card p-2 text-left transition-colors hover:border-primary/50"
+                          onClick={() => setCoverLookupResults([])}
+                          className="text-xs text-muted-foreground hover:text-foreground"
                         >
-                          <BookCover
-                            title={candidate.title}
-                            author={candidate.author}
-                            coverUrl={candidate.coverUrl}
-                            size="xs"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="line-clamp-2 text-xs font-medium text-foreground">
-                              {candidate.title}
-                            </p>
-                            <p className="truncate text-[11px] text-muted-foreground">
-                              {candidate.publisher ?? candidate.author}
-                            </p>
-                          </div>
+                          Fechar
                         </button>
-                      ))}
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        {coverLookupResults.map((candidate) => (
+                          <button
+                            key={candidate.id}
+                            type="button"
+                            onClick={() => {
+                              if (candidate.coverUrl) setEditCoverUrl(candidate.coverUrl);
+                              if (!editIsbn && candidate.isbn) setEditIsbn(candidate.isbn);
+                              if (!editPublisher && candidate.publisher) {
+                                setEditPublisher(candidate.publisher);
+                              }
+                              setCoverLookupResults([]);
+                            }}
+                            className="flex items-center gap-2.5 rounded-lg border border-border bg-card p-2 text-left transition-colors hover:border-primary/50"
+                          >
+                            <BookCover
+                              title={candidate.title}
+                              author={candidate.author}
+                              coverUrl={candidate.coverUrl}
+                              size="xs"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="line-clamp-2 text-xs font-medium text-foreground">
+                                {candidate.title}
+                              </p>
+                              <p className="truncate text-[11px] text-muted-foreground">
+                                {candidate.publisher ?? candidate.author}
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ) : null}
+                  ) : null}
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-title">Título</Label>
-                  <Input
-                    id="edit-title"
-                    value={editTitle}
-                    onChange={(e) => setEditTitle(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-author">Autor</Label>
-                  <Input
-                    id="edit-author"
-                    value={editAuthor}
-                    onChange={(e) => setEditAuthor(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-current-page">Página atual</Label>
-                  <Input
-                    id="edit-current-page"
-                    type="number"
-                    min={0}
-                    value={editCurrentPage}
-                    onChange={(e) => setEditCurrentPage(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-total-pages">Total de páginas</Label>
-                  <Input
-                    id="edit-total-pages"
-                    type="number"
-                    min={1}
-                    value={editTotalPages}
-                    onChange={(e) => setEditTotalPages(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-status">Status</Label>
-                  <Select
-                    id="edit-status"
-                    value={editStatus}
-                    onChange={(e) => setEditStatus(e.target.value as MediaStatus)}
-                  >
-                    <option value="planned">Planejado</option>
-                    <option value="in_progress">Lendo</option>
-                    <option value="completed">Concluído</option>
-                    <option value="paused">Pausado</option>
-                    <option value="dropped">Abandonado</option>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-format">Formato</Label>
-                  <Select
-                    id="edit-format"
-                    value={editFormat}
-                    onChange={(e) => setEditFormat(e.target.value as BookFormat)}
-                  >
-                    <option value="physical">Físico</option>
-                    <option value="ebook">E-book</option>
-                    <option value="audiobook">Audiobook</option>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-publisher">Editora</Label>
-                  <Input
-                    id="edit-publisher"
-                    value={editPublisher}
-                    onChange={(e) => setEditPublisher(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-isbn">ISBN</Label>
-                  <Input
-                    id="edit-isbn"
-                    value={editIsbn}
-                    onChange={(e) => setEditIsbn(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="edit-cover-url">URL da capa</Label>
-                  <Input
-                    id="edit-cover-url"
-                    type="url"
-                    value={editCoverUrl}
-                    onChange={(e) => setEditCoverUrl(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="edit-tags">Tags</Label>
-                  <Input
-                    id="edit-tags"
-                    value={editTagsInput}
-                    onChange={(e) => setEditTagsInput(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label>Avaliação</Label>
-                  <div className="flex flex-wrap items-center gap-1">
-                    {[1, 2, 3, 4, 5].map((star) => {
-                      const active = (editRating ?? 0) >= star;
-                      const selected = editRating === star;
-                      return (
-                        <button
-                          key={star}
-                          type="button"
-                          aria-pressed={selected}
-                          aria-label={
-                            selected
-                              ? `Remover avaliação (${star} estrelas)`
-                              : `Avaliar com ${star} estrelas`
-                          }
-                          onClick={() => setEditRating(selected ? null : star)}
-                          className="rounded p-1 transition-transform hover:scale-110"
-                        >
-                          <Star
-                            className={cn(
-                              'h-4 w-4',
-                              active
-                                ? 'fill-warning text-warning'
-                                : 'text-muted-foreground/50 hover:text-muted-foreground',
-                            )}
-                          />
-                        </button>
-                      );
-                    })}
-                    {editRating !== null ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setEditRating(null)}
-                        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                      >
-                        Limpar
-                      </Button>
-                    ) : null}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-title">Título</Label>
+                    <Input
+                      id="edit-title"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-author">Autor</Label>
+                    <Input
+                      id="edit-author"
+                      value={editAuthor}
+                      onChange={(e) => setEditAuthor(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-current-page">Página atual</Label>
+                    <Input
+                      id="edit-current-page"
+                      type="number"
+                      min={0}
+                      value={editCurrentPage}
+                      onChange={(e) => setEditCurrentPage(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-total-pages">Total de páginas</Label>
+                    <Input
+                      id="edit-total-pages"
+                      type="number"
+                      min={1}
+                      value={editTotalPages}
+                      onChange={(e) => setEditTotalPages(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-status">Status</Label>
+                    <Select
+                      id="edit-status"
+                      value={editStatus}
+                      onChange={(e) => setEditStatus(e.target.value as MediaStatus)}
+                    >
+                      <option value="planned">Planejado</option>
+                      <option value="in_progress">Lendo</option>
+                      <option value="completed">Concluído</option>
+                      <option value="paused">Pausado</option>
+                      <option value="dropped">Abandonado</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-format">Formato</Label>
+                    <Select
+                      id="edit-format"
+                      value={editFormat}
+                      onChange={(e) => setEditFormat(e.target.value as BookFormat)}
+                    >
+                      <option value="physical">Físico</option>
+                      <option value="ebook">E-book</option>
+                      <option value="audiobook">Audiobook</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-publisher">Editora</Label>
+                    <Input
+                      id="edit-publisher"
+                      value={editPublisher}
+                      onChange={(e) => setEditPublisher(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-isbn">ISBN</Label>
+                    <Input
+                      id="edit-isbn"
+                      value={editIsbn}
+                      onChange={(e) => setEditIsbn(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="edit-cover-url">URL da capa</Label>
+                    <Input
+                      id="edit-cover-url"
+                      type="url"
+                      value={editCoverUrl}
+                      onChange={(e) => setEditCoverUrl(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="edit-tags">Tags</Label>
+                    <Input
+                      id="edit-tags"
+                      value={editTagsInput}
+                      onChange={(e) => setEditTagsInput(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <span className="text-sm font-medium leading-none">Avaliação</span>
+                    <StarRating
+                      value={editRating}
+                      onChange={setEditRating}
+                      label="Avaliação"
+                      clearStyle="text"
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="edit-notes">Notas</Label>
+                    <Textarea
+                      id="edit-notes"
+                      value={editNotes}
+                      onChange={(e) => setEditNotes(e.target.value)}
+                    />
+                  </div>
+
+                  {editError ? (
+                    <Alert tone="error" className="sm:col-span-2">
+                      {editError}
+                    </Alert>
+                  ) : null}
+
+                  <div className="flex justify-end gap-2 sm:col-span-2">
+                    <Button type="button" variant="outline" onClick={closeEditing}>
+                      Cancelar
+                    </Button>
+                    <Button type="submit" disabled={editPending}>
+                      {editPending ? 'Salvando...' : 'Salvar alterações'}
+                    </Button>
                   </div>
                 </div>
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="edit-notes">Notas</Label>
-                  <Textarea
-                    id="edit-notes"
-                    value={editNotes}
-                    onChange={(e) => setEditNotes(e.target.value)}
-                  />
-                </div>
-
-                {editError ? (
-                  <Alert tone="error" className="sm:col-span-2">
-                    {editError}
-                  </Alert>
-                ) : null}
-
-                <div className="flex justify-end gap-2 sm:col-span-2">
-                  <Button type="button" variant="outline" onClick={() => setEditingBook(null)}>
-                    Cancelar
-                  </Button>
-                  <Button type="submit" disabled={editPending}>
-                    {editPending ? 'Salvando...' : 'Salvar alterações'}
-                  </Button>
-                </div>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+              </form>
+            </CardContent>
+          </Card>
+        </section>
       ) : null}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="relative w-full sm:max-w-xs">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+          />
           <Input
+            type="search"
+            aria-label="Buscar livros por título ou autor"
             placeholder="Buscar por título ou autor"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
@@ -1109,7 +1125,7 @@ export default function BooksPage() {
           />
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div role="group" aria-label="Filtrar livros por status" className="flex flex-wrap gap-1.5">
           {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
             (st) => {
               const active = booksFilter.status === st;
@@ -1119,6 +1135,7 @@ export default function BooksPage() {
                   key={st}
                   size="sm"
                   variant={active ? 'default' : 'outline'}
+                  aria-pressed={active}
                   onClick={() => setBooksFilter({ status: st })}
                   className="tabular-nums"
                 >
@@ -1323,6 +1340,8 @@ export default function BooksPage() {
                     </div>
                     <Progress
                       value={progress.percentage}
+                      label={`Progresso de ${book.title}`}
+                      valueText={`Página ${progress.currentPage} de ${progress.totalPages} (${progress.percentage}%)`}
                       size="sm"
                       tone={book.status === 'completed' ? 'success' : 'primary'}
                     />
@@ -1335,54 +1354,18 @@ export default function BooksPage() {
                   ) : null}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-                    <div className="flex items-center gap-0.5">
-                      {[1, 2, 3, 4, 5].map((star) => {
-                        const active = (book.rating ?? 0) >= star;
-                        const selected = book.rating === star;
-                        return (
-                          <button
-                            key={star}
-                            type="button"
-                            aria-pressed={selected}
-                            aria-label={
-                              selected
-                                ? `Remover avaliação (${star} estrelas)`
-                                : `Avaliar com ${star} estrelas`
-                            }
-                            onClick={() =>
-                              void runQuickBookUpdate(
-                                book,
-                                { rating: selected ? null : star },
-                                'Avaliação',
-                              )
-                            }
-                            className="rounded p-1 transition-transform hover:scale-110"
-                          >
-                            <Star
-                              className={cn(
-                                'h-4 w-4',
-                                active
-                                  ? 'fill-warning text-warning'
-                                  : 'text-muted-foreground/50 hover:text-muted-foreground',
-                              )}
-                            />
-                          </button>
-                        );
-                      })}
-                      {book.rating !== null ? (
-                        <button
-                          type="button"
-                          aria-label="Limpar avaliação"
-                          title="Limpar avaliação"
-                          onClick={() =>
-                            void runQuickBookUpdate(book, { rating: null }, 'Remoção de avaliação')
-                          }
-                          className="ml-0.5 rounded p-1 text-muted-foreground/70 transition-colors hover:text-foreground"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                    </div>
+                    <StarRating
+                      value={book.rating ?? null}
+                      onChange={(next) =>
+                        void runQuickBookUpdate(
+                          book,
+                          { rating: next },
+                          next === null ? 'Remoção de avaliação' : 'Avaliação',
+                        )
+                      }
+                      label={`Avaliação de ${book.title}`}
+                      clearStyle="icon"
+                    />
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       {book.status !== 'completed' ? (
@@ -1435,7 +1418,7 @@ export default function BooksPage() {
                         variant="ghost"
                         className="h-9 w-9 text-muted-foreground hover:text-foreground"
                         aria-label={`Editar ${book.title}`}
-                        onClick={() => startEditing(book)}
+                        onClick={(event) => startEditing(book, event.currentTarget)}
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>

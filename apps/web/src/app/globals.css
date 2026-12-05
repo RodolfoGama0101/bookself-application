@@ -44,7 +44,7 @@
     --card-foreground: 214 32% 96%;
     --surface-subtle: 219 40% 14%;
     --primary: 217 91% 60%;
-    --primary-foreground: 0 0% 100%;
+    --primary-foreground: 223 47% 7.5%;
     --secondary: 224 57% 21%;
     --secondary-foreground: 212 96% 78%;
     --muted: 217 33% 17%;
@@ -75,6 +75,11 @@
   body {
     @apply bg-background text-foreground antialiased selection:bg-primary/20 selection:text-foreground;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  :where(a, button, summary, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
 }
 
