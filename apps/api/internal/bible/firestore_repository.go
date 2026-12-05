@@ -18,12 +18,13 @@ import (
 
 type FirestoreRepository struct {
 	client         *firestore.Client
+	now            func() time.Time
 	beforeTxCommit func(op string) error
 	readCount      atomic.Int64
 }
 
 func NewFirestoreRepository(client *firestore.Client) *FirestoreRepository {
-	return &FirestoreRepository{client: client}
+	return &FirestoreRepository{client: client, now: time.Now}
 }
 
 type fsPlanDoc struct {
@@ -36,6 +37,7 @@ type fsPlanDoc struct {
 	StartedAt         time.Time        `firestore:"startedAt"`
 	FinishedAt        *time.Time       `firestore:"finishedAt"`
 	UpdatedAt         time.Time        `firestore:"updatedAt"`
+	ReadingHistory    *readingHistory  `firestore:"readingHistory,omitempty"`
 }
 
 type fsActivityDoc struct {
@@ -55,17 +57,21 @@ type fsBibleSummary struct {
 	LastReadDate      *string `firestore:"lastReadDate"`
 }
 
-func (s fsBibleSummary) toSummary() Summary {
+func (s fsBibleSummary) toSummary(today time.Time) Summary {
 	var activePlanID *string
 	if s.ActivePlanID != nil {
 		copied := *s.ActivePlanID
 		activePlanID = &copied
 	}
+	current := s.CurrentStreakDays
+	if s.LastReadDate != nil && *s.LastReadDate < civilDay(today).AddDate(0, 0, -1).Format(activityDate) {
+		current = 0
+	}
 	return Summary{
 		ActivePlanID:      activePlanID,
 		ChaptersRead:      s.ChaptersRead,
 		TotalChapters:     s.TotalChapters,
-		CurrentStreakDays: s.CurrentStreakDays,
+		CurrentStreakDays: current,
 		LongestStreakDays: s.LongestStreakDays,
 	}
 }
@@ -145,6 +151,7 @@ func (r *FirestoreRepository) CreatePlan(ctx context.Context, uid, name string, 
 		Status:            string(PlanStatusActive),
 		CompletedCount:    0,
 		CompletedChapters: map[string][]int{},
+		ReadingHistory:    newReadingHistory(nil),
 		StartedAt:         now,
 		FinishedAt:        nil,
 		UpdatedAt:         now,
@@ -275,7 +282,7 @@ func (r *FirestoreRepository) SetActivePlan(ctx context.Context, uid, planID str
 	var result Summary
 	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		result = Summary{}
-		now := time.Now().UTC()
+		now := r.now().UTC()
 
 		var idempRef *firestore.DocumentRef
 		var idempKey string
@@ -320,16 +327,20 @@ func (r *FirestoreRepository) SetActivePlan(ctx context.Context, uid, planID str
 			return ErrPlanArchived
 		}
 
-		plan := docToPlan(planID, d)
-		nextSummary, err := r.buildSummaryForPlanInTx(tx, uid, &plan, now)
+		settings, err := r.readUserSettingsInTx(tx, userRef)
 		if err != nil {
 			return err
 		}
+		history, err := r.readingHistoryInTx(tx, uid, planID, d.ReadingHistory)
+		if err != nil {
+			return err
+		}
+		nextSummary := summaryFromHistory(planID, d.CompletedCount, history)
 
 		if err := r.writeActiveAndSummaryInTx(tx, userRef, summaryRef, nextSummary, now); err != nil {
 			return err
 		}
-		summary := nextSummary.toSummary()
+		summary := nextSummary.toSummary(activityTime(now, settings.timezone))
 		if idempRef != nil {
 			if err := idempotency.SaveInTx(tx, idempRef, idempKey, "bible.setActivePlan", reqHash, planID, summary, now); err != nil {
 				return err
@@ -435,7 +446,7 @@ func (r *FirestoreRepository) UpdatePlan(
 				}
 			}
 
-			storedID, hasUserField, _, _, err := r.resolveStoredActiveIDInTx(tx, userRef, summaryRef)
+			storedID, hasUserField, _, err := r.resolveStoredActiveIDInTx(tx, userRef, summaryRef)
 			if err != nil {
 				return err
 			}
@@ -471,7 +482,7 @@ func (r *FirestoreRepository) UpdatePlan(
 						return err
 					}
 					fallback := SelectFallbackActivePlan(plans, planID)
-					nextSummary, err = r.buildSummaryForPlanInTx(tx, uid, fallback, now)
+					nextSummary, err = r.buildSummaryForPlanInTx(tx, uid, fallback)
 					if err != nil {
 						return err
 					}
@@ -481,7 +492,7 @@ func (r *FirestoreRepository) UpdatePlan(
 				restored := docToPlan(planID, d)
 				restored.UpdatedAt = now
 				if activeID == planID {
-					nextSummary, err = r.buildSummaryForPlanInTx(tx, uid, &restored, now)
+					nextSummary, err = r.buildSummaryForPlanInTx(tx, uid, &restored)
 					if err != nil {
 						return err
 					}
@@ -515,7 +526,7 @@ func (r *FirestoreRepository) UpdatePlan(
 					}
 
 					if !hasValidOther {
-						nextSummary, err = r.buildSummaryForPlanInTx(tx, uid, &restored, now)
+						nextSummary, err = r.buildSummaryForPlanInTx(tx, uid, &restored)
 						if err != nil {
 							return err
 						}
@@ -611,7 +622,7 @@ func (r *FirestoreRepository) DeletePlan(ctx context.Context, uid, planID string
 		}
 		actIter.Stop()
 
-		storedID, hasUserField, _, _, err := r.resolveStoredActiveIDInTx(tx, userRef, summaryRef)
+		storedID, hasUserField, _, err := r.resolveStoredActiveIDInTx(tx, userRef, summaryRef)
 		if err != nil {
 			return err
 		}
@@ -649,7 +660,7 @@ func (r *FirestoreRepository) DeletePlan(ctx context.Context, uid, planID string
 			} else {
 				target = SelectFallbackActivePlan(remaining, "")
 			}
-			nextSummary, err = r.buildSummaryForPlanInTx(tx, uid, target, now)
+			nextSummary, err = r.buildSummaryForPlanInTx(tx, uid, target)
 			if err != nil {
 				return err
 			}
@@ -705,15 +716,10 @@ func (r *FirestoreRepository) ToggleChapters(
 		Completed bool   `json:"completed"`
 	}{BookCode: bookCode, Chapters: chapters, Completed: completed}
 
+	now := r.now().UTC()
 	var updatedPlan Plan
 	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		updatedPlan = Plan{}
-		now := time.Now().UTC()
-		month := now.Format("2006-01")
-		dayKey := now.Format("2006-01-02")
-		yesterdayStr := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).
-			AddDate(0, 0, -1).
-			Format("2006-01-02")
 
 		var idempRef *firestore.DocumentRef
 		var idempKey string
@@ -805,6 +811,18 @@ func (r *FirestoreRepository) ToggleChapters(
 			d.FinishedAt = nil
 		}
 
+		storedID, hasUserField, timezone, sumErr := r.resolveStoredActiveIDInTx(tx, userRef, summaryRef)
+		if sumErr != nil {
+			return sumErr
+		}
+		localNow := activityTime(now, timezone)
+		month := localNow.Format(activityMonth)
+		dayKey := localNow.Format(activityDate)
+		d.ReadingHistory, err = r.readingHistoryInTx(tx, uid, planID, d.ReadingHistory)
+		if err != nil {
+			return err
+		}
+
 		var actRef *firestore.DocumentRef
 		var actDoc fsActivityDoc
 		if addedDelta > 0 {
@@ -826,6 +844,7 @@ func (r *FirestoreRepository) ToggleChapters(
 			if actDoc.Days == nil {
 				actDoc.Days = make(map[string]int)
 			}
+			d.ReadingHistory.record(localNow)
 			actDoc.Days[dayKey] += addedDelta
 			totalInMonth := 0
 			for _, count := range actDoc.Days {
@@ -835,10 +854,6 @@ func (r *FirestoreRepository) ToggleChapters(
 			actDoc.UpdatedAt = now
 		}
 
-		storedID, hasUserField, prevSummary, hasSummary, sumErr := r.resolveStoredActiveIDInTx(tx, userRef, summaryRef)
-		if sumErr != nil {
-			return sumErr
-		}
 		activeID := ""
 		if storedID != nil {
 			activeID = *storedID
@@ -855,46 +870,6 @@ func (r *FirestoreRepository) ToggleChapters(
 
 		isActivePlan := PlanStatus(d.Status) != PlanStatusArchived && activeID == planID
 
-		var nextSummary fsBibleSummary
-		if isActivePlan {
-			canUseFastPath := hasSummary && prevSummary.ActivePlanID != nil && *prevSummary.ActivePlanID == planID &&
-				((prevSummary.LastReadDate != nil && (*prevSummary.LastReadDate != yesterdayStr || prevSummary.CurrentStreakDays > 0)) ||
-					(prevSummary.CurrentStreakDays == 0 && prevSummary.LongestStreakDays == 0))
-
-			var currentStreak, longestStreak int
-			var lastReadDate *string
-			if canUseFastPath {
-				currentStreak, longestStreak, lastReadDate = AdvanceStreak(
-					prevSummary.CurrentStreakDays,
-					prevSummary.LongestStreakDays,
-					prevSummary.LastReadDate,
-					dayKey,
-					now,
-					addedDelta,
-				)
-			} else {
-				allDays, err := r.loadActivityDaysInTx(tx, uid, planID)
-				if err != nil {
-					return err
-				}
-				if addedDelta > 0 {
-					allDays[dayKey] += addedDelta
-				}
-				currentStreak, longestStreak = CalculateStreak(allDays, now)
-				lastReadDate = LatestActiveDay(allDays)
-			}
-
-			summaryActiveID := planID
-			nextSummary = fsBibleSummary{
-				ActivePlanID:      &summaryActiveID,
-				ChaptersRead:      totalCount,
-				TotalChapters:     TotalBibleChapters,
-				CurrentStreakDays: currentStreak,
-				LongestStreakDays: longestStreak,
-				LastReadDate:      lastReadDate,
-			}
-		}
-
 		if err := tx.Set(planRef, d); err != nil {
 			return err
 		}
@@ -904,6 +879,7 @@ func (r *FirestoreRepository) ToggleChapters(
 			}
 		}
 		if isActivePlan {
+			nextSummary := summaryFromHistory(planID, totalCount, d.ReadingHistory)
 			if !hasUserField {
 				if err := r.writeActiveAndSummaryInTx(tx, userRef, summaryRef, nextSummary, now); err != nil {
 					return err
@@ -938,123 +914,135 @@ func (r *FirestoreRepository) ToggleChapters(
 	return updatedPlan, nil
 }
 
-func (r *FirestoreRepository) loadAllActivityDays(ctx context.Context, uid, planID string) (map[string]int, error) {
-	iter := r.activityCollection(uid).Where("planId", "==", planID).Documents(ctx)
-	defer iter.Stop()
-
-	allDays := make(map[string]int)
-	for {
-		doc, err := iter.Next()
-		if err == iterator.Done {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("iterate bible activity: %w", err)
-		}
-		var d fsActivityDoc
-		if err := doc.DataTo(&d); err != nil {
-			return nil, fmt.Errorf("decode bible activity %s: %w", doc.Ref.ID, err)
-		}
-		for day, count := range d.Days {
-			if count > 0 {
-				allDays[day] += count
-			}
-		}
+func (r *FirestoreRepository) readMonthInTx(tx *firestore.Transaction, uid, planID, month string) (map[string]int, error) {
+	r.readCount.Add(1)
+	snap, err := tx.Get(r.activityCollection(uid).Doc(planID + "_" + month))
+	if status.Code(err) == codes.NotFound {
+		return map[string]int{}, nil
 	}
-
-	return allDays, nil
+	if err != nil {
+		return nil, fmt.Errorf("read bible activity for %s: %w", month, err)
+	}
+	doc := fsActivityDoc{Days: map[string]int{}}
+	if err := snap.DataTo(&doc); err != nil {
+		return nil, fmt.Errorf("decode bible activity for %s: %w", month, err)
+	}
+	if doc.Days == nil {
+		doc.Days = map[string]int{}
+	}
+	return doc.Days, nil
 }
 
 func (r *FirestoreRepository) GetActivity(ctx context.Context, uid, planID, month string) (ActivityResponse, error) {
-	if _, err := r.plansCollection(uid).Doc(planID).Get(ctx); err != nil {
+	now := r.now()
+	planRef := r.plansCollection(uid).Doc(planID)
+	var response ActivityResponse
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		r.readCount.Add(1)
+		snap, err := tx.Get(planRef)
 		if status.Code(err) == codes.NotFound {
-			return ActivityResponse{}, ErrPlanNotFound
+			return ErrPlanNotFound
 		}
-		return ActivityResponse{}, fmt.Errorf("check bible plan %s: %w", planID, err)
-	}
+		if err != nil {
+			return fmt.Errorf("read bible plan %s: %w", planID, err)
+		}
+		var plan fsPlanDoc
+		if err := snap.DataTo(&plan); err != nil {
+			return fmt.Errorf("decode bible plan %s: %w", planID, err)
+		}
+		settings, err := r.readUserSettingsInTx(tx, r.userDoc(uid))
+		if err != nil {
+			return err
+		}
+		today := activityTime(now, settings.timezone)
+		requestedMonth := month
+		if requestedMonth == "" {
+			requestedMonth = today.Format(activityMonth)
+		}
 
-	now := time.Now().UTC()
-	if month == "" {
-		month = now.Format("2006-01")
-	}
+		days, err := r.readMonthInTx(tx, uid, planID, requestedMonth)
+		if err != nil {
+			return err
+		}
+		var recent map[string]int
+		if month == "" {
+			var previousDays map[string]int
+			previousMonth := today.AddDate(0, 0, -6).Format(activityMonth)
+			if previousMonth != requestedMonth {
+				previousDays, err = r.readMonthInTx(tx, uid, planID, previousMonth)
+				if err != nil {
+					return err
+				}
+			}
+			recent = recentActivityDays(today, days, previousDays)
+		}
 
-	allDays, err := r.loadAllActivityDays(ctx, uid, planID)
+		history, err := r.readingHistoryInTx(tx, uid, planID, plan.ReadingHistory)
+		if err != nil {
+			return err
+		}
+		if plan.ReadingHistory == nil {
+			if err := tx.Update(planRef, []firestore.Update{{Path: "readingHistory", Value: history}}); err != nil {
+				return fmt.Errorf("initialize bible reading history: %w", err)
+			}
+		}
+		response = newActivityResponse(planID, requestedMonth, today, days, recent, history.streak())
+		return nil
+	})
 	if err != nil {
 		return ActivityResponse{}, err
 	}
-
-	monthDays := make(map[string]int)
-	totalInMonth := 0
-	prefix := month + "-"
-	for dayKey, count := range allDays {
-		if strings.HasPrefix(dayKey, prefix) && count > 0 {
-			monthDays[dayKey] = count
-			totalInMonth += count
-		}
-	}
-
-	currentStreak, longestStreak := CalculateStreak(allDays, now)
-	return ActivityResponse{
-		PlanID:               planID,
-		Month:                month,
-		Days:                 monthDays,
-		TotalChaptersInMonth: totalInMonth,
-		CurrentStreakDays:    currentStreak,
-		LongestStreakDays:    longestStreak,
-	}, nil
+	return response, nil
 }
 
-func (r *FirestoreRepository) readUserActivePlanInTx(tx *firestore.Transaction, userRef *firestore.DocumentRef) (*string, bool, error) {
+type userBibleSettings struct {
+	activePlanID  *string
+	hasActivePlan bool
+	timezone      string
+}
+
+func (r *FirestoreRepository) readUserSettingsInTx(tx *firestore.Transaction, userRef *firestore.DocumentRef) (userBibleSettings, error) {
 	r.readCount.Add(1)
 	snap, err := tx.Get(userRef)
+	if status.Code(err) == codes.NotFound {
+		return userBibleSettings{}, nil
+	}
 	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return nil, false, nil
-		}
-		return nil, false, fmt.Errorf("read user active bible plan: %w", err)
+		return userBibleSettings{}, fmt.Errorf("read user bible settings: %w", err)
 	}
-
-	rawVal, exists := snap.Data()["activeBiblePlanId"]
-	if !exists {
-		return nil, false, nil
+	values := snap.Data()
+	timezone, _ := values["timezone"].(string)
+	rawID, hasActivePlan := values["activeBiblePlanId"]
+	settings := userBibleSettings{hasActivePlan: hasActivePlan, timezone: timezone}
+	if id, ok := rawID.(string); ok && strings.TrimSpace(id) != "" {
+		id = strings.TrimSpace(id)
+		settings.activePlanID = &id
 	}
-	if rawVal == nil {
-		return nil, true, nil
-	}
-	str, ok := rawVal.(string)
-	if !ok {
-		return nil, true, nil
-	}
-	trimmed := strings.TrimSpace(str)
-	if trimmed == "" {
-		return nil, true, nil
-	}
-	return &trimmed, true, nil
+	return settings, nil
 }
 
 func (r *FirestoreRepository) resolveStoredActiveIDInTx(
 	tx *firestore.Transaction,
 	userRef, summaryRef *firestore.DocumentRef,
-) (storedID *string, hasUserField bool, prevSummary fsBibleSummary, hasSummary bool, err error) {
-	userActiveID, hasUserField, err := r.readUserActivePlanInTx(tx, userRef)
+) (*string, bool, string, error) {
+	settings, err := r.readUserSettingsInTx(tx, userRef)
 	if err != nil {
-		return nil, false, fsBibleSummary{}, false, err
+		return nil, false, "", err
 	}
-	prevSummary, hasSummary, err = r.readSummaryInTx(tx, summaryRef)
+	if settings.hasActivePlan {
+		return settings.activePlanID, true, settings.timezone, nil
+	}
+	previous, hasSummary, err := r.readSummaryInTx(tx, summaryRef)
 	if err != nil {
-		return nil, false, fsBibleSummary{}, false, err
+		return nil, false, "", err
 	}
-	if hasUserField {
-		storedID = userActiveID
-	} else if hasSummary && prevSummary.ActivePlanID != nil {
-		trimmed := strings.TrimSpace(*prevSummary.ActivePlanID)
-		if trimmed != "" {
-			storedID = &trimmed
+	if hasSummary && previous.ActivePlanID != nil {
+		if trimmed := strings.TrimSpace(*previous.ActivePlanID); trimmed != "" {
+			return &trimmed, false, settings.timezone, nil
 		}
 	}
-	return storedID, hasUserField, prevSummary, hasSummary, nil
+	return nil, false, settings.timezone, nil
 }
-
 func (r *FirestoreRepository) loadPlansInTx(tx *firestore.Transaction, uid string) ([]Plan, error) {
 	iter := tx.Documents(r.plansCollection(uid).OrderBy("startedAt", firestore.Desc))
 	defer iter.Stop()
@@ -1078,32 +1066,52 @@ func (r *FirestoreRepository) loadPlansInTx(tx *firestore.Transaction, uid strin
 	return plans, nil
 }
 
-func (r *FirestoreRepository) buildSummaryForPlanInTx(
-	tx *firestore.Transaction,
-	uid string,
-	plan *Plan,
-	now time.Time,
-) (fsBibleSummary, error) {
-	next := fsBibleSummary{
-		TotalChapters: TotalBibleChapters,
+func summaryFromHistory(id string, chaptersRead int, history *readingHistory) fsBibleSummary {
+	streak := history.streak()
+	summary := fsBibleSummary{
+		ActivePlanID:      &id,
+		ChaptersRead:      chaptersRead,
+		TotalChapters:     TotalBibleChapters,
+		CurrentStreakDays: streak.trailing,
+		LongestStreakDays: streak.longest,
 	}
+	if !streak.last.IsZero() {
+		date := streak.last.Format(activityDate)
+		summary.LastReadDate = &date
+	}
+	return summary
+}
+
+func (r *FirestoreRepository) readingHistoryInTx(tx *firestore.Transaction, uid, planID string, history *readingHistory) (*readingHistory, error) {
+	if history != nil {
+		return history, nil
+	}
+	days, err := r.loadActivityDaysInTx(tx, uid, planID)
+	if err != nil {
+		return nil, err
+	}
+	return newReadingHistory(days), nil
+}
+
+func (r *FirestoreRepository) buildSummaryForPlanInTx(tx *firestore.Transaction, uid string, plan *Plan) (fsBibleSummary, error) {
 	if plan == nil {
-		return next, nil
+		return fsBibleSummary{TotalChapters: TotalBibleChapters}, nil
 	}
-	allDays, err := r.loadActivityDaysInTx(tx, uid, plan.ID)
+	r.readCount.Add(1)
+	snap, err := tx.Get(r.plansCollection(uid).Doc(plan.ID))
+	if err != nil {
+		return fsBibleSummary{}, fmt.Errorf("read bible plan %s: %w", plan.ID, err)
+	}
+	var doc fsPlanDoc
+	if err := snap.DataTo(&doc); err != nil {
+		return fsBibleSummary{}, fmt.Errorf("decode bible plan %s: %w", plan.ID, err)
+	}
+	history, err := r.readingHistoryInTx(tx, uid, plan.ID, doc.ReadingHistory)
 	if err != nil {
 		return fsBibleSummary{}, err
 	}
-	currentStreak, longestStreak := CalculateStreak(allDays, now)
-	id := plan.ID
-	next.ActivePlanID = &id
-	next.ChaptersRead = plan.CompletedCount
-	next.CurrentStreakDays = currentStreak
-	next.LongestStreakDays = longestStreak
-	next.LastReadDate = LatestActiveDay(allDays)
-	return next, nil
+	return summaryFromHistory(plan.ID, plan.CompletedCount, history), nil
 }
-
 func (r *FirestoreRepository) writeActiveAndSummaryInTx(
 	tx *firestore.Transaction,
 	userRef, summaryRef *firestore.DocumentRef,
@@ -1188,9 +1196,9 @@ func (r *FirestoreRepository) ReconcileSummary(ctx context.Context, uid string) 
 		reconciled = Summary{
 			TotalChapters: TotalBibleChapters,
 		}
-		now := time.Now().UTC()
+		now := r.now().UTC()
 
-		storedID, _, _, _, sumErr := r.resolveStoredActiveIDInTx(tx, userRef, summaryRef)
+		storedID, _, timezone, sumErr := r.resolveStoredActiveIDInTx(tx, userRef, summaryRef)
 		if sumErr != nil {
 			return sumErr
 		}
@@ -1210,7 +1218,7 @@ func (r *FirestoreRepository) ReconcileSummary(ctx context.Context, uid string) 
 			}
 		}
 
-		nextSummary, err := r.buildSummaryForPlanInTx(tx, uid, selected, now)
+		nextSummary, err := r.buildSummaryForPlanInTx(tx, uid, selected)
 		if err != nil {
 			return err
 		}
@@ -1219,7 +1227,7 @@ func (r *FirestoreRepository) ReconcileSummary(ctx context.Context, uid string) 
 			return err
 		}
 
-		reconciled = nextSummary.toSummary()
+		reconciled = nextSummary.toSummary(activityTime(now, timezone))
 		return nil
 	})
 	if err != nil {
@@ -1237,10 +1245,11 @@ func (r *FirestoreRepository) ActiveSummary(ctx context.Context, uid string) (Su
 	snap, err := r.summaryDoc(uid).Get(ctx)
 	if err == nil {
 		var raw struct {
-			Bible *Summary `firestore:"bible"`
+			Bible *fsBibleSummary `firestore:"bible"`
 		}
 		if err := snap.DataTo(&raw); err == nil && raw.Bible != nil {
-			return *raw.Bible, nil
+			timezone, _ := snap.Data()["timezone"].(string)
+			return raw.Bible.toSummary(activityTime(r.now(), timezone)), nil
 		}
 	} else if status.Code(err) != codes.NotFound {
 		return summary, fmt.Errorf("read bible summary: %w", err)
@@ -1263,10 +1272,12 @@ func (r *FirestoreRepository) ActiveSummary(ctx context.Context, uid string) (Su
 			id := p.ID
 			summary.ActivePlanID = &id
 			summary.ChaptersRead = p.CompletedCount
-			allDays, err := r.loadAllActivityDays(ctx, uid, id)
-			if err == nil {
-				summary.CurrentStreakDays, summary.LongestStreakDays = CalculateStreak(allDays, time.Now().UTC())
+			activity, err := r.GetActivity(ctx, uid, id, "")
+			if err != nil {
+				return Summary{}, err
 			}
+			summary.CurrentStreakDays = activity.CurrentStreakDays
+			summary.LongestStreakDays = activity.LongestStreakDays
 			break
 		}
 	}

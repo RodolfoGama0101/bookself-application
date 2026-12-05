@@ -44,6 +44,41 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+    patch:
+      operationId: updateMeTimezone
+      summary: Atualiza o fuso horário das próximas leituras da conta
+      tags:
+        - users
+      security:
+        - FirebaseBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - timezone
+              properties:
+                timezone:
+                  type: string
+                  description: Identificador IANA de fuso horário, como America/Sao_Paulo.
+      responses:
+        '200':
+          description: Perfil com o fuso horário atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   /v1/dashboard/summary:
     get:
@@ -279,7 +314,7 @@ paths:
         - name: month
           in: query
           required: false
-          description: Mês no formato YYYY-MM (padrão mês atual UTC)
+          description: Mês no formato YYYY-MM. Por padrão, usa o mês atual no fuso da conta e inclui os últimos sete dias.
           schema:
             type: string
       responses:
@@ -1155,6 +1190,7 @@ components:
       required:
         - planId
         - month
+        - today
         - days
         - totalChaptersInMonth
         - currentStreakDays
@@ -1164,16 +1200,27 @@ components:
           type: string
         month:
           type: string
+        today:
+          type: string
+          format: date
+          description: Data atual no fuso da conta.
         days:
           type: object
+          additionalProperties:
+            type: integer
+        recentDays:
+          type: object
+          description: Últimos sete dias no fuso da conta, inclusive hoje. Presente quando o mês não é informado.
           additionalProperties:
             type: integer
         totalChaptersInMonth:
           type: integer
         currentStreakDays:
           type: integer
+          description: Sequência atual do plano, considerando datas fora do mês consultado.
         longestStreakDays:
           type: integer
+          description: Maior sequência registrada no plano.
 
     MediaStatus:
       type: string

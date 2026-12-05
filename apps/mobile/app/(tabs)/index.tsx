@@ -2,7 +2,6 @@ import {
   BIBLE_TRANSLATION,
   calculateBibleProgress,
   calculateBookProgress,
-  calculateReadingStreak,
   TOTAL_BIBLE_BOOKS,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
@@ -14,20 +13,13 @@ import { useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
 export default function HomeTabScreen() {
-  const { apiOnline, authMode, authEmail, activePlan, activityDays, books } = useBookselfMobile();
+  const { apiOnline, authMode, authEmail, activePlan, activity, books } = useBookselfMobile();
   const { colors } = useMobileTheme();
 
   const bibleProgress = useMemo(
     () => calculateBibleProgress(activePlan?.completedChapters ?? {}),
     [activePlan],
   );
-
-  const streak = useMemo(() => {
-    const dates = Object.entries(activityDays)
-      .filter(([, count]) => count > 0)
-      .map(([date]) => date);
-    return calculateReadingStreak(dates, new Date().toISOString().slice(0, 10));
-  }, [activityDays]);
 
   const booksStats = useMemo(() => {
     let reading = 0;
@@ -237,10 +229,10 @@ export default function HomeTabScreen() {
               fontVariant: ['tabular-nums'],
             }}
           >
-            {streak.currentStreakDays}d
+            {activity?.currentStreakDays ?? 0}d
           </Text>
           <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
-            Recorde: {streak.longestStreakDays} dias
+            Recorde: {activity?.longestStreakDays ?? 0} dias
           </Text>
         </Card>
       </View>

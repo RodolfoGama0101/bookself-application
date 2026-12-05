@@ -190,12 +190,17 @@ func TestFirestoreBibleLegacySummaryFallbackAndReconcile(t *testing.T) {
 		t.Fatalf("CreatePlan failed: %v", err)
 	}
 
-	now := time.Now().UTC()
-	yesterday := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
+	now := activityTime(time.Now(), DefaultTimezone)
+	yesterday := now.AddDate(0, 0, -1)
 	yMonth := yesterday.Format("2006-01")
 	yDay := yesterday.Format("2006-01-02")
 
-	// Seed yesterday's activity and simulate a legacy summary missing lastReadDate
+	// Seed yesterday's activity and simulate documents from before the aggregate.
+	if _, err := repo.plansCollection(uid).Doc(plan.ID).Update(ctx, []firestore.Update{
+		{Path: "readingHistory", Value: firestore.Delete},
+	}); err != nil {
+		t.Fatalf("simulate legacy plan: %v", err)
+	}
 	if _, err := repo.activityCollection(uid).Doc(plan.ID+"_"+yMonth).Set(ctx, fsActivityDoc{
 		PlanID:               plan.ID,
 		Month:                yMonth,
@@ -215,6 +220,18 @@ func TestFirestoreBibleLegacySummaryFallbackAndReconcile(t *testing.T) {
 		},
 	}, firestore.MergeAll); err != nil {
 		t.Fatalf("seed legacy summary failed: %v", err)
+	}
+
+	legacyActivity, err := repo.GetActivity(ctx, uid, plan.ID, yMonth)
+	if err != nil || legacyActivity.TotalChaptersInMonth != 2 || legacyActivity.CurrentStreakDays != 1 {
+		t.Fatalf("read legacy activity: %+v, %v", legacyActivity, err)
+	}
+	before := repo.readCount.Load()
+	if _, err := repo.GetActivity(ctx, uid, plan.ID, yMonth); err != nil {
+		t.Fatal(err)
+	}
+	if reads := repo.readCount.Load() - before; reads != 3 {
+		t.Fatalf("expected 3 reads after initializing legacy history, got %d", reads)
 	}
 
 	if _, err := repo.ToggleChapters(ctx, uid, plan.ID, "GEN", []int{1}, true); err != nil {

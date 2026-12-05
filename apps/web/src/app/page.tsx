@@ -5,7 +5,6 @@ import {
   BIBLE_TRANSLATION,
   calculateBibleProgress,
   calculateBookProgress,
-  calculateReadingStreak,
   TOTAL_BIBLE_BOOKS,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
@@ -25,7 +24,7 @@ import { cn } from '@/lib/utils';
 const WEEKDAY_INITIALS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'] as const;
 
 export default function DashboardPage() {
-  const { activePlan, activityDays, books, mediaItems } = useBookself();
+  const { activePlan, activity, books, mediaItems } = useBookself();
 
   const bibleSummary = useMemo(
     () => calculateBibleProgress(activePlan?.completedChapters ?? {}),
@@ -34,30 +33,27 @@ export default function DashboardPage() {
 
   const completedMap = useMemo(() => activePlan?.completedChapters ?? {}, [activePlan]);
 
-  const streak = useMemo(() => {
-    const activeDates = Object.entries(activityDays)
-      .filter(([, count]) => count > 0)
-      .map(([date]) => date);
-    return calculateReadingStreak(activeDates, new Date().toISOString().slice(0, 10));
-  }, [activityDays]);
+  const currentStreak = activity?.currentStreakDays ?? 0;
+  const longestStreak = activity?.longestStreakDays ?? 0;
 
   const recentWeek = useMemo(() => {
-    const today = new Date();
-    const todayStr = today.toISOString().slice(0, 10);
+    const todayStr = activity?.today ?? new Date().toISOString().slice(0, 10);
+    const today = new Date(`${todayStr}T00:00:00Z`);
+    const days = activity?.recentDays ?? activity?.days;
     return Array.from({ length: 7 }, (_, index) => {
       const date = new Date(today);
-      date.setDate(today.getDate() - (6 - index));
+      date.setUTCDate(today.getUTCDate() - (6 - index));
       const iso = date.toISOString().slice(0, 10);
-      const count = activityDays[iso] ?? 0;
+      const count = days?.[iso] ?? 0;
       return {
         iso,
-        label: WEEKDAY_INITIALS[date.getDay()] ?? 'D',
+        label: WEEKDAY_INITIALS[date.getUTCDay()] ?? 'D',
         active: count > 0,
         count,
         isToday: iso === todayStr,
       };
     });
-  }, [activityDays]);
+  }, [activity]);
 
   const booksStats = useMemo(() => {
     let reading = 0;
@@ -278,11 +274,11 @@ export default function DashboardPage() {
                   <span>Constância diária</span>
                 </div>
                 <p className="text-3xl font-bold tracking-[-0.02em] tabular-nums text-foreground">
-                  {streak.currentStreakDays} {streak.currentStreakDays === 1 ? 'dia' : 'dias'}
+                  {currentStreak} {currentStreak === 1 ? 'dia' : 'dias'}
                 </p>
               </div>
               <Badge variant="outline" className="tabular-nums">
-                Recorde: {streak.longestStreakDays} dias
+                Recorde: {longestStreak} dias
               </Badge>
             </div>
 

@@ -1,6 +1,7 @@
 package users
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -41,11 +42,43 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	timezone, err := h.bibleRepo.UserTimezone(r.Context(), uid)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load timezone")
+		return
+	}
+	writeProfile(w, uid, timezone)
+}
+
+func (h *Handler) UpdateTimezone(w http.ResponseWriter, r *http.Request) {
+	uid, ok := httpapi.UserIDFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	var input struct {
+		Timezone string `json:"timezone"`
+	}
+	if !httpapi.DecodeJSON(w, r, &input) {
+		return
+	}
+	if err := h.bibleRepo.SetUserTimezone(r.Context(), uid, input.Timezone); err != nil {
+		if errors.Is(err, bible.ErrInvalidTimezone) {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "timezone must be a valid IANA timezone")
+			return
+		}
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to save timezone")
+		return
+	}
+	writeProfile(w, uid, input.Timezone)
+}
+
+func writeProfile(w http.ResponseWriter, uid, timezone string) {
 	_ = httpapi.WriteJSON(w, http.StatusOK, UserProfile{
 		UID:         uid,
 		Email:       uid + "@local.bookself.dev",
 		DisplayName: "Bookself User",
-		Timezone:    "America/Sao_Paulo",
+		Timezone:    timezone,
 	})
 }
 

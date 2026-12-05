@@ -34,5 +34,7 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    { "collectionGroup": "biblePlans", "fieldPath": "readingHistory", "indexes": [] }
+  ]
 }

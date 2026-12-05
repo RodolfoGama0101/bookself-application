@@ -7,6 +7,7 @@ import {
   type CreateMediaItemInput,
   extractApiErrorMessage,
   type GoogleBookSuggestion,
+  localBibleActivity,
   type MediaSearchSuggestion,
   resolveActiveBiblePlanId,
   selectFallbackActiveBiblePlan,
@@ -19,6 +20,8 @@ import { getMobileAuthToken, getMobileFirebaseAuth } from './firebase';
 import { searchMobileGoogleBooks } from './google-books';
 import { discoverMobileExternalMedia, searchMobileExternalMedia } from './media-search';
 
+type BibleActivity = components['schemas']['BibleActivityResponse'];
+
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
 export type MediaItem = components['schemas']['MediaItem'];
@@ -26,7 +29,7 @@ export type MediaItem = components['schemas']['MediaItem'];
 interface MobileState {
   plans: BiblePlan[];
   activePlanId: string | null;
-  activityDays: Record<string, number>;
+  activity: BibleActivity | null;
   books: BookItem[];
   mediaItems: MediaItem[];
 }
@@ -58,9 +61,7 @@ function createInitialMobileState(): MobileState {
       },
     ],
     activePlanId: 'mobile-plan-1',
-    activityDays: {
-      [today]: 2,
-    },
+    activity: localBibleActivity('mobile-plan-1', today, { [today]: 2 }),
     books: [
       {
         id: 'mobile-book-1',
@@ -107,7 +108,7 @@ interface BookselfContextValue {
   plans: BiblePlan[];
   activePlan: BiblePlan | null;
   activePlanId: string | null;
-  activityDays: Record<string, number>;
+  activity: BibleActivity | null;
   books: BookItem[];
   mediaItems: MediaItem[];
   setActivePlan: (planId: string) => Promise<void>;
@@ -184,24 +185,22 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           ? resolveActiveBiblePlanId(plans, plansRes.data?.activePlanId)
           : null;
 
-        let activityDays: Record<string, number> | undefined;
+        let loadedActivity: BibleActivity | undefined;
         if (resolvedActivePlanId) {
           const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
             params: { path: { planId: resolvedActivePlanId } },
           });
-          activityDays = actRes.data?.days;
-        } else if (plans) {
-          activityDays = {};
+          loadedActivity = actRes.data;
         }
 
         if (!active) return;
         setState((prev) => ({
           plans: plans ?? prev.plans,
           activePlanId: plans ? resolvedActivePlanId : prev.activePlanId,
-          activityDays: plans
-            ? (activityDays ??
-              (resolvedActivePlanId === prev.activePlanId ? prev.activityDays : {}))
-            : prev.activityDays,
+          activity: plans
+            ? (loadedActivity ??
+              (resolvedActivePlanId === prev.activePlanId ? prev.activity : null))
+            : prev.activity,
           books: booksRes.data?.items ?? prev.books,
           mediaItems: mediaRes.data?.items ?? prev.mediaItems,
         }));
@@ -249,7 +248,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         setState((prev) => ({
           ...prev,
           activePlanId: planId,
-          activityDays: actRes.data?.days ?? {},
+          activity: actRes.data ?? null,
         }));
         return;
       }
@@ -276,7 +275,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           ...prev,
           plans: [created, ...prev.plans],
           activePlanId: created.id,
-          activityDays: {},
+          activity: null,
         }));
         return created;
       }
@@ -298,7 +297,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         ...prev,
         plans: [newPlan, ...prev.plans],
         activePlanId: newPlan.id,
-        activityDays: {},
+        activity: null,
       }));
       return newPlan;
     },
@@ -330,16 +329,12 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           )
         : null;
 
-      let fallbackActivity: Record<string, number> | undefined;
-      if (apiOnline && wasActive) {
-        if (fallback) {
-          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
-            params: { path: { planId: fallback.id } },
-          });
-          fallbackActivity = actRes.data?.days ?? {};
-        } else {
-          fallbackActivity = {};
-        }
+      let fallbackActivity: BibleActivity | null = null;
+      if (apiOnline && fallback) {
+        const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+          params: { path: { planId: fallback.id } },
+        });
+        fallbackActivity = actRes.data ?? null;
       }
 
       const now = new Date().toISOString();
@@ -357,10 +352,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           ...prev,
           plans: nextPlans,
           activePlanId: nextActiveId,
-          activityDays:
-            prev.activePlanId === planId
-              ? (fallbackActivity ?? (nextActiveId ? prev.activityDays : {}))
-              : prev.activityDays,
+          activity: prev.activePlanId === planId ? fallbackActivity : prev.activity,
         };
       });
     },
@@ -385,12 +377,12 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         updatedPlan = res.data;
       }
 
-      let promotedActivity: Record<string, number> | undefined;
+      let promotedActivity: BibleActivity | null = null;
       if (apiOnline && willPromote) {
         const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
           params: { path: { planId } },
         });
-        promotedActivity = actRes.data?.days ?? {};
+        promotedActivity = actRes.data ?? null;
       }
 
       const now = new Date().toISOString();
@@ -412,7 +404,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           ...prev,
           plans: nextPlans,
           activePlanId: nextActiveId,
-          activityDays: prev.activePlanId === null ? (promotedActivity ?? {}) : prev.activityDays,
+          activity: prev.activePlanId === null ? promotedActivity : prev.activity,
         };
       });
     },
@@ -441,16 +433,12 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           )
         : null;
 
-      let fallbackActivity: Record<string, number> | undefined;
-      if (apiOnline && wasActive) {
-        if (fallback) {
-          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
-            params: { path: { planId: fallback.id } },
-          });
-          fallbackActivity = actRes.data?.days ?? {};
-        } else {
-          fallbackActivity = {};
-        }
+      let fallbackActivity: BibleActivity | null = null;
+      if (apiOnline && fallback) {
+        const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
+          params: { path: { planId: fallback.id } },
+        });
+        fallbackActivity = actRes.data ?? null;
       }
 
       setState((prev) => {
@@ -463,10 +451,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           ...prev,
           plans: remaining,
           activePlanId: nextActive,
-          activityDays:
-            prev.activePlanId === planId
-              ? (fallbackActivity ?? (nextActive ? prev.activityDays : {}))
-              : prev.activityDays,
+          activity: prev.activePlanId === planId ? fallbackActivity : prev.activity,
         };
       });
     },
@@ -490,18 +475,19 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
             extractApiErrorMessage(res.error, 'Não foi possível atualizar os capítulos na API.'),
           );
         }
-        let nextActivity: Record<string, number> | undefined;
+        let nextActivity: BibleActivity | undefined;
         if (isEditingActive) {
           const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
             params: { path: { planId: targetPlan.id } },
           });
-          nextActivity = actRes.data?.days;
+          nextActivity = actRes.data;
         }
         const updatedPlan = res.data;
         setState((prev) => ({
           ...prev,
           plans: prev.plans.map((p) => (p.id === updatedPlan.id ? updatedPlan : p)),
-          activityDays: nextActivity ?? prev.activityDays,
+          activity:
+            prev.activePlanId === targetPlan.id ? (nextActivity ?? prev.activity) : prev.activity,
         }));
         return;
       }
@@ -550,17 +536,19 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           };
         });
 
-        return {
-          ...prev,
-          plans: nextPlans,
-          activityDays:
-            isEditingActive && added > 0
-              ? { ...prev.activityDays, [today]: (prev.activityDays[today] ?? 0) + added }
-              : prev.activityDays,
-        };
+        const days = prev.activity?.planId === targetPlan.id ? prev.activity.days : {};
+        const activity =
+          authMode === 'dev' && isEditingActive && added > 0
+            ? localBibleActivity(targetPlan.id, today, {
+                ...days,
+                [today]: (days[today] ?? 0) + added,
+              })
+            : prev.activity;
+
+        return { ...prev, plans: nextPlans, activity };
       });
     },
-    [activePlan, apiOnline, client, state.plans],
+    [activePlan, apiOnline, authMode, client, state.plans],
   );
 
   const toggleWholeBook = useCallback(
@@ -855,7 +843,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       plans: state.plans,
       activePlan,
       activePlanId: activePlan?.id ?? null,
-      activityDays: state.activityDays,
+      activity: state.activity?.planId === activePlan?.id ? state.activity : null,
       books: state.books,
       mediaItems: state.mediaItems,
       setActivePlan,
@@ -897,7 +885,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       discoverExternalMedia,
       searchExternalMedia,
       setActivePlan,
-      state.activityDays,
+      state.activity,
       state.books,
       state.mediaItems,
       state.plans,

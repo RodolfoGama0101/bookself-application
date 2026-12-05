@@ -116,3 +116,19 @@ export function calculateReadingStreak(
     lastReadDate,
   };
 }
+export function localBibleActivity(planId: string, today: string, days: Record<string, number>) {
+  const month = today.slice(0, 7);
+  const totalChaptersInMonth = Object.entries(days).reduce(
+    (total, [day, count]) => (day.startsWith(month + '-') ? total + count : total),
+    0,
+  );
+  const readDates = Object.keys(days).filter((day) => (days[day] ?? 0) > 0);
+  return {
+    planId,
+    today,
+    month,
+    days,
+    totalChaptersInMonth,
+    ...calculateReadingStreak(readDates, today),
+  };
+}
