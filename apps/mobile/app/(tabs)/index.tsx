@@ -9,13 +9,23 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMemo } from 'react';
 import { Image, ScrollView, Text, View } from 'react-native';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
-import { Badge, Card, EmptyState, ProgressBar } from '../../src/components/ui';
+import { AlertBanner, Badge, Card, EmptyState, ProgressBar } from '../../src/components/ui';
+import { useMobileAuth } from '../../src/lib/auth-context';
 import { useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
 export default function HomeTabScreen() {
-  const { syncSummary, authMode, authEmail, activePlan, activity, books, booksSummary } =
-    useBookselfMobile();
+  const { exitDemoMode } = useMobileAuth();
+  const {
+    syncSummary,
+    authMode,
+    authEmail,
+    isDemoMode,
+    activePlan,
+    activity,
+    books,
+    booksSummary,
+  } = useBookselfMobile();
   const { colors } = useMobileTheme();
 
   const bibleProgress = useMemo(
@@ -100,9 +110,21 @@ export default function HomeTabScreen() {
           Sua biblioteca pessoal
         </Text>
         <Text style={{ marginTop: 4, fontSize: 12, color: colors.mutedForeground }}>
-          Sessão: {authMode === 'firebase' ? (authEmail ?? 'Firebase Auth') : 'dev:demo-user'}
+          {authMode === 'firebase'
+            ? `Conta conectada: ${authEmail ?? 'Firebase Auth'}`
+            : 'Modo demonstração local (dados apenas neste aparelho)'}
         </Text>
       </Card>
+
+      {isDemoMode ? (
+        <AlertBanner
+          tone="info"
+          title="Você está no modo demonstração"
+          message="Os livros e planos exibidos agora ficam salvos apenas neste aparelho. Entre com sua conta para sincronizar com a Web."
+          actionLabel="Entrar na conta"
+          onAction={exitDemoMode}
+        />
+      ) : null}
 
       <SyncStatusCard compact />
 

@@ -143,5 +143,13 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
         // Ignore persistence errors
       }
     },
+
+    async clearSession(libraryKey: string, queueKey: string): Promise<void> {
+      try {
+        await Promise.all([storage.removeItem(libraryKey), storage.removeItem(queueKey)]);
+      } catch {
+        // Ignore persistence errors
+      }
+    },
   };
 }

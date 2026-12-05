@@ -1,9 +1,27 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApp, getApps, initializeApp } from 'firebase/app';
-import { type Auth, connectAuthEmulator, getAuth } from 'firebase/auth';
+import * as FirebaseAuth from 'firebase/auth';
+import type { Auth, Persistence } from 'firebase/auth';
+import { Platform } from 'react-native';
+import { type MobileAuthPersistenceKind, resolveFirebaseAuthInitialization } from './auth-helpers';
 
 const DEFAULT_EMULATOR_URL = 'http://127.0.0.1:9099';
 
+let authInstance: Auth | null = null;
+let authPersistenceKind: MobileAuthPersistenceKind =
+  Platform.OS === 'web' ? 'browser-local' : 'memory';
 let emulatorConnected = false;
+
+type ReactNativePersistenceFactory = (storage: typeof AsyncStorage) => Persistence;
+
+function readReactNativePersistenceFactory(): ReactNativePersistenceFactory | undefined {
+  const candidate = (FirebaseAuth as unknown as { getReactNativePersistence?: unknown })
+    .getReactNativePersistence;
+  if (typeof candidate === 'function') {
+    return candidate as ReactNativePersistenceFactory;
+  }
+  return undefined;
+}
 
 export function isMobileEmulatorMode(): boolean {
   return process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATORS === 'true';
@@ -20,9 +38,17 @@ export function isMobileFirebaseConfigured(): boolean {
   );
 }
 
+export function getMobileAuthPersistenceKind(): MobileAuthPersistenceKind {
+  return authPersistenceKind;
+}
+
 export function getMobileFirebaseAuth(): Auth | null {
   if (!isMobileFirebaseConfigured()) {
     return null;
+  }
+
+  if (authInstance) {
+    return authInstance;
   }
 
   const storageBucket = process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET?.trim();
@@ -39,22 +65,32 @@ export function getMobileFirebaseAuth(): Auth | null {
   };
 
   const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-  const auth = getAuth(app);
+  const initialized = resolveFirebaseAuthInitialization({
+    platformOS: Platform.OS,
+    app,
+    storage: AsyncStorage,
+    getAuth: FirebaseAuth.getAuth,
+    initializeAuth: FirebaseAuth.initializeAuth,
+    getReactNativePersistence: readReactNativePersistenceFactory(),
+  });
+
+  authInstance = initialized.auth;
+  authPersistenceKind = initialized.persistenceKind;
 
   if (isMobileEmulatorMode() && !emulatorConnected) {
     const emulatorUrl = process.env.EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_URL || DEFAULT_EMULATOR_URL;
-    connectAuthEmulator(auth, emulatorUrl, { disableWarnings: true });
+    FirebaseAuth.connectAuthEmulator(authInstance, emulatorUrl, { disableWarnings: true });
     emulatorConnected = true;
   }
 
-  return auth;
+  return authInstance;
 }
 
-export async function getMobileAuthToken(fallbackDevUid = 'demo-user'): Promise<string> {
+export async function getMobileAuthToken(forceRefresh = false): Promise<string | null> {
   const auth = getMobileFirebaseAuth();
   const currentUser = auth?.currentUser;
-  if (currentUser) {
-    return currentUser.getIdToken();
+  if (!currentUser) {
+    return null;
   }
-  return `dev:${fallbackDevUid}`;
+  return currentUser.getIdToken(forceRefresh);
 }

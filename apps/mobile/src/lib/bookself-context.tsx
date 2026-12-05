@@ -8,6 +8,7 @@ import {
   type CreateBiblePlanInput,
   type CreateBookInput,
   createInitialQueriesState,
+  createInitialQueryState,
   type CreateMediaItemInput,
   createPendingEntityId,
   DEFAULT_LIBRARY_PAGE_SIZE,
@@ -54,10 +55,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
 import { createMobileApiClient } from './api';
 import { mobilePersistence } from './async-storage';
-import { getMobileFirebaseAuth } from './firebase';
+import { useMobileAuth } from './auth-context';
+import type { MobileAuthMode } from './auth-helpers';
 import { searchMobileGoogleBooks } from './google-books';
 import { discoverMobileExternalMedia, searchMobileExternalMedia } from './media-search';
 import { getMobileStorageKeys } from './storage';
@@ -395,8 +396,10 @@ interface BookselfContextValue {
   discardOperation: (opId: string) => Promise<void>;
   retryPlans: () => Promise<void>;
   getItemSyncState: (entityKind: SyncEntityKind, entityId: string) => ItemSyncState;
-  authMode: 'firebase' | 'dev';
+  authMode: MobileAuthMode;
+  authUid: string | null;
   authEmail: string | null;
+  isDemoMode: boolean;
   plans: BiblePlan[];
   activePlan: BiblePlan | null;
   activePlanId: string | null;
@@ -452,18 +455,63 @@ interface BookselfContextValue {
 const BookselfContext = createContext<BookselfContextValue | null>(null);
 
 export function BookselfProvider({ children }: Readonly<{ children: React.ReactNode }>) {
+  const { authMode, user, getAuthToken } = useMobileAuth();
+  const authIdentity =
+    authMode === 'firebase' ? (user?.uid ?? '') : authMode === 'demo' ? 'local-demo' : 'anon';
+  const authEmail = authMode === 'firebase' ? (user?.email ?? user?.uid ?? null) : null;
+  const sessionKey = `${authMode}:${authIdentity || 'anon'}`;
+
+  return (
+    <SessionBookselfProvider
+      key={sessionKey}
+      authMode={authMode}
+      authIdentity={authIdentity}
+      authEmail={authEmail}
+      getAuthToken={getAuthToken}
+    >
+      {children}
+    </SessionBookselfProvider>
+  );
+}
+
+function SessionBookselfProvider({
+  children,
+  authMode,
+  authIdentity,
+  authEmail,
+  getAuthToken,
+}: Readonly<{
+  children: React.ReactNode;
+  authMode: MobileAuthMode;
+  authIdentity: string;
+  authEmail: string | null;
+  getAuthToken: (forceRefresh?: boolean) => Promise<string>;
+}>) {
+  const syncMode: SyncMode = authMode === 'firebase' ? 'remote' : 'demo';
+  const isDemoMode = authMode === 'demo';
+  const authUid = authMode === 'firebase' ? authIdentity : null;
+
   const [state, setState] = useState<MobileState>(EMPTY_MOBILE_STATE);
   const [queue, setQueue] = useState<OfflineQueueOperation[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
-  const [authReady, setAuthReady] = useState(() => !getMobileFirebaseAuth());
-  const [authMode, setAuthMode] = useState<'firebase' | 'dev'>('dev');
-  const [authIdentity, setAuthIdentity] = useState('demo-user');
-  const [authEmail, setAuthEmail] = useState<string | null>(null);
-
-  const [connectivity, setConnectivity] = useState<ConnectivityState>('checking');
-  const [authState, setAuthState] = useState<SessionAuthState>('checking');
-  const [queries, setQueries] = useState<QueriesState>(() => createInitialQueriesState());
+  const [connectivity, setConnectivity] = useState<ConnectivityState>(
+    authMode === 'firebase' ? 'checking' : 'offline',
+  );
+  const [authState, setAuthState] = useState<SessionAuthState>(
+    authMode === 'firebase' ? 'checking' : 'local',
+  );
+  const [queries, setQueries] = useState<QueriesState>(() =>
+    authMode === 'demo'
+      ? {
+          plans: createInitialQueryState({ status: 'ready', fromCache: true }),
+          activity: createInitialQueryState({ status: 'ready', fromCache: true }),
+          summary: createInitialQueryState({ status: 'ready', fromCache: true }),
+          books: createInitialQueryState({ status: 'ready', fromCache: true }),
+          media: createInitialQueryState({ status: 'ready', fromCache: true }),
+        }
+      : createInitialQueriesState(),
+  );
   const [syncingQueue, setSyncingQueue] = useState(false);
   const [savingKeys, setSavingKeys] = useState<Set<string>>(() => new Set());
 
@@ -504,50 +552,31 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   const mediaInitialSyncedRef = useRef(false);
   const mediaSeqRef = useRef(0);
 
-  const syncMode: SyncMode = 'remote';
-  const apiOnline: boolean | null = connectivity === 'checking' ? null : connectivity === 'online';
+  const apiOnline: boolean | null =
+    authMode !== 'firebase'
+      ? false
+      : connectivity === 'checking'
+        ? null
+        : connectivity === 'online';
 
   const { libraryKey, queueKey } = useMemo(
-    () => getMobileStorageKeys(authMode, authIdentity),
+    () =>
+      getMobileStorageKeys(
+        authMode === 'firebase' ? 'firebase' : 'demo',
+        authMode === 'firebase' ? authIdentity : 'local-demo',
+      ),
     [authIdentity, authMode],
   );
-
-  useEffect(() => {
-    const auth = getMobileFirebaseAuth();
-    if (!auth) {
-      setAuthReady(true);
-      return;
-    }
-    return onAuthStateChanged(auth, (user) => {
-      if (user) {
-        setAuthMode('firebase');
-        setAuthIdentity(user.uid);
-        setAuthEmail(user.email ?? user.uid);
-      } else {
-        setAuthMode('dev');
-        setAuthIdentity('demo-user');
-        setAuthEmail(null);
-      }
-      setAuthReady(true);
-    });
-  }, []);
 
   const client = useMemo(
     () =>
       createMobileApiClient(async () => {
-        if (authMode === 'firebase') {
-          const auth = getMobileFirebaseAuth();
-          const currentUser = auth?.currentUser;
-          if (!currentUser || currentUser.uid !== authIdentity) {
-            throw Object.assign(new Error('Sessão Firebase indisponível.'), {
-              code: 'auth/no-current-user',
-            });
-          }
-          return currentUser.getIdToken();
+        if (authMode !== 'firebase') {
+          return null;
         }
-        return `dev:${authIdentity}`;
+        return getAuthToken();
       }),
-    [authIdentity, authMode],
+    [authMode, getAuthToken],
   );
 
   const setQueryState = useCallback(
@@ -581,13 +610,13 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   }, []);
 
   useEffect(() => {
-    if (!authReady) return;
+    if (authMode === 'unauthenticated') {
+      return;
+    }
+
     const seq = ++sessionSeqRef.current;
     let active = true;
     setHydrated(false);
-    setConnectivity('checking');
-    setAuthState('checking');
-    setQueries(createInitialQueriesState());
     setBooksSummary(null);
     setBooksNextCursor(null);
     setBooksHasMore(false);
@@ -597,14 +626,14 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
     setMediaError(null);
 
     async function hydrateSession() {
-      const fallback = authMode === 'dev' ? createInitialMobileState() : EMPTY_MOBILE_STATE;
+      const fallback = authMode === 'demo' ? createInitialMobileState() : EMPTY_MOBILE_STATE;
       const [libResult, persistedQueue] = await Promise.all([
         mobilePersistence.readLibrary<BiblePlan, BibleActivity, BookItem, MediaItem>(
           libraryKey,
           fallback,
           (plan) => ({ ...plan, translation: plan.translation ?? 'ARC' }),
         ),
-        mobilePersistence.readQueue(queueKey),
+        authMode === 'demo' ? Promise.resolve([]) : mobilePersistence.readQueue(queueKey),
       ]);
       if (!active || seq !== sessionSeqRef.current) return;
 
@@ -619,17 +648,17 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
     return () => {
       active = false;
     };
-  }, [authMode, authReady, libraryKey, queueKey]);
+  }, [authMode, libraryKey, queueKey]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || authMode === 'unauthenticated') return;
     void mobilePersistence.writeLibrary(libraryKey, state);
-  }, [hydrated, libraryKey, state]);
+  }, [authMode, hydrated, libraryKey, state]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || authMode !== 'firebase') return;
     void mobilePersistence.writeQueue(queueKey, queue);
-  }, [hydrated, queue, queueKey]);
+  }, [authMode, hydrated, queue, queueKey]);
 
   const executeRemoteOperation = useCallback(
     async (
@@ -781,7 +810,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   );
 
   const refreshBooksSummary = useCallback(async () => {
-    if (connectivityRef.current !== 'online') return;
+    if (syncMode === 'demo' || connectivityRef.current !== 'online') return;
     try {
       const res = await client.GET('/v1/dashboard/summary');
       if (res.error || !res.response.ok) {
@@ -894,7 +923,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   );
 
   const syncFromApi = useCallback(async () => {
-    if (!hydrated || !authReady) return;
+    if (!hydrated || authMode !== 'firebase') return;
     if (syncInFlightRef.current) {
       return syncInFlightRef.current;
     }
@@ -1160,15 +1189,27 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
 
     syncInFlightRef.current = run;
     return run;
-  }, [authReady, client, flushQueueInternal, hydrated, setQueryState]);
+  }, [authMode, client, flushQueueInternal, hydrated, setQueryState]);
 
   useEffect(() => {
     void syncFromApi();
   }, [syncFromApi]);
 
   const syncNow = useCallback(async () => {
+    if (authMode !== 'firebase') return;
+    if (authStateRef.current === 'expired') {
+      try {
+        await getAuthToken(true);
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Sessão expirada.');
+        if (classified.kind === 'auth') {
+          setAuthState('expired');
+          return;
+        }
+      }
+    }
     await syncFromApi();
-  }, [syncFromApi]);
+  }, [authMode, getAuthToken, syncFromApi]);
 
   const retryPlans = useCallback(async () => {
     await syncFromApi();
@@ -1215,7 +1256,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
 
   const fetchBooksPage = useCallback(
     async (filter: MobileBooksFilter, cursor: string | null, append: boolean) => {
-      if (connectivityRef.current !== 'online') return;
+      if (syncMode === 'demo' || connectivityRef.current !== 'online') return;
       const seq = ++booksSeqRef.current;
       if (append) {
         setBooksLoadingMore(true);
@@ -1297,7 +1338,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
 
   const fetchMediaPage = useCallback(
     async (filter: MobileMediaFilter, cursor: string | null, append: boolean) => {
-      if (connectivityRef.current !== 'online') return;
+      if (syncMode === 'demo' || connectivityRef.current !== 'online') return;
       const seq = ++mediaSeqRef.current;
       if (append) {
         setMediaLoadingMore(true);
@@ -1520,6 +1561,14 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         throw new Error('Planos arquivados não podem ser definidos como ativos.');
       }
 
+      if (syncMode === 'demo') {
+        setState((prev) => ({
+          ...prev,
+          activePlanId: planId,
+        }));
+        return;
+      }
+
       requireRemoteOnline('definir o plano ativo');
       const idempotencyKey = generateIdempotencyKey('active-plan');
       const endSaving = beginSaving('bible_plan', planId);
@@ -1560,11 +1609,34 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         endSaving();
       }
     },
-    [beginSaving, client, requireRemoteOnline],
+    [beginSaving, client, requireRemoteOnline, syncMode],
   );
 
   const createPlan = useCallback(
     async (input: CreateBiblePlanInput): Promise<BiblePlan | null> => {
+      if (syncMode === 'demo') {
+        const now = new Date().toISOString();
+        const created: BiblePlan = {
+          id: `local-plan-${Date.now()}`,
+          name: input.name,
+          translation: 'ARC',
+          planType: input.planType,
+          status: 'active',
+          completedCount: 0,
+          completedChapters: {},
+          startedAt: now,
+          finishedAt: null,
+          updatedAt: now,
+        };
+        setState((prev) => ({
+          ...prev,
+          plans: [created, ...prev.plans],
+          activePlanId: created.id,
+          activity: null,
+        }));
+        return created;
+      }
+
       requireRemoteOnline('criar o plano de leitura');
       const idempotencyKey = generateIdempotencyKey('plan-create');
       try {
@@ -1598,11 +1670,31 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         throw classified;
       }
     },
-    [client, requireRemoteOnline],
+    [client, requireRemoteOnline, syncMode],
   );
 
   const archivePlan = useCallback(
     async (planId: string) => {
+      if (syncMode === 'demo') {
+        const now = new Date().toISOString();
+        setState((prev) => {
+          const nextPlans = prev.plans.map((p) =>
+            p.id === planId ? { ...p, status: 'archived' as const, updatedAt: now } : p,
+          );
+          const nextActiveId =
+            prev.activePlanId === planId
+              ? (selectFallbackActiveBiblePlan(nextPlans, planId)?.id ?? null)
+              : prev.activePlanId;
+          return {
+            ...prev,
+            plans: nextPlans,
+            activePlanId: nextActiveId,
+            activity: prev.activePlanId === planId ? null : prev.activity,
+          };
+        });
+        return;
+      }
+
       requireRemoteOnline('arquivar o plano de leitura');
       const wasActive = activePlan?.id === planId;
       const idempotencyKey = generateIdempotencyKey('plan-archive');
@@ -1671,11 +1763,31 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         };
       });
     },
-    [activePlan?.id, beginSaving, client, requireRemoteOnline],
+    [activePlan?.id, beginSaving, client, requireRemoteOnline, syncMode],
   );
 
   const unarchivePlan = useCallback(
     async (planId: string) => {
+      if (syncMode === 'demo') {
+        const now = new Date().toISOString();
+        setState((prev) => ({
+          ...prev,
+          plans: prev.plans.map((p) => {
+            if (p.id !== planId) return p;
+            const restoredStatus: BiblePlan['status'] =
+              p.completedCount >= TOTAL_BIBLE_CHAPTERS ? 'completed' : 'active';
+            return {
+              ...p,
+              status: restoredStatus,
+              finishedAt: restoredStatus === 'completed' ? (p.finishedAt ?? now) : null,
+              updatedAt: now,
+            };
+          }),
+          activePlanId: prev.activePlanId ?? planId,
+        }));
+        return;
+      }
+
       requireRemoteOnline('restaurar o plano de leitura');
       const willPromote = activePlan === null;
       const idempotencyKey = generateIdempotencyKey('plan-restore');
@@ -1730,11 +1842,28 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         activity: prev.activePlanId === null ? promotedActivity : prev.activity,
       }));
     },
-    [activePlan, beginSaving, client, requireRemoteOnline],
+    [activePlan, beginSaving, client, requireRemoteOnline, syncMode],
   );
 
   const deletePlan = useCallback(
     async (planId: string) => {
+      if (syncMode === 'demo') {
+        setState((prev) => {
+          const remaining = prev.plans.filter((p) => p.id !== planId);
+          const nextActive =
+            prev.activePlanId === planId
+              ? (selectFallbackActiveBiblePlan(remaining)?.id ?? null)
+              : prev.activePlanId;
+          return {
+            ...prev,
+            plans: remaining,
+            activePlanId: nextActive,
+            activity: prev.activePlanId === planId ? null : prev.activity,
+          };
+        });
+        return;
+      }
+
       requireRemoteOnline('excluir o plano de leitura');
       const wasActive = activePlan?.id === planId;
       const idempotencyKey = generateIdempotencyKey('plan-delete');
@@ -1803,12 +1932,21 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         };
       });
     },
-    [activePlan?.id, beginSaving, client, requireRemoteOnline],
+    [activePlan?.id, beginSaving, client, requireRemoteOnline, syncMode],
   );
 
   const applyLocalChapterToggle = useCallback(
-    (targetPlanId: string, bookCode: string, chapters: number[], completed: boolean) => {
+    (
+      targetPlanId: string,
+      bookCode: string,
+      chapters: number[],
+      completed: boolean,
+      isEditingActive: boolean,
+      trackDemoActivity: boolean,
+    ) => {
+      const today = new Date().toISOString().slice(0, 10);
       setState((prev) => {
+        let addedCount = 0;
         const nextPlans = prev.plans.map((plan) => {
           if (plan.id !== targetPlanId) return plan;
 
@@ -1816,7 +1954,10 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           const set = new Set(nextMap[bookCode] ?? []);
           for (const ch of chapters) {
             if (completed) {
-              set.add(ch);
+              if (!set.has(ch)) {
+                set.add(ch);
+                addedCount += 1;
+              }
             } else {
               set.delete(ch);
             }
@@ -1847,7 +1988,16 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
           };
         });
 
-        return { ...prev, plans: nextPlans };
+        const days = prev.activity?.planId === targetPlanId ? prev.activity.days : {};
+        const activity =
+          trackDemoActivity && isEditingActive && addedCount > 0
+            ? localBibleActivity(targetPlanId, today, {
+                ...days,
+                [today]: (days[today] ?? 0) + addedCount,
+              })
+            : prev.activity;
+
+        return { ...prev, plans: nextPlans, activity };
       });
     },
     [],
@@ -1863,7 +2013,20 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       const targetPlan =
         (planId ? stateRef.current.plans.find((p) => p.id === planId) : activePlan) ?? null;
       if (!targetPlan || chapters.length === 0) {
-        return { status: 'saved' };
+        return { status: syncMode === 'demo' ? 'local' : 'saved' };
+      }
+
+      const isEditingActive = targetPlan.id === activePlan?.id && targetPlan.status !== 'archived';
+      if (syncMode === 'demo') {
+        applyLocalChapterToggle(
+          targetPlan.id,
+          bookCode,
+          chapters,
+          completed,
+          isEditingActive,
+          true,
+        );
+        return { status: 'local' };
       }
 
       if (authStateRef.current === 'expired') {
@@ -1873,7 +2036,6 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         );
       }
 
-      const isEditingActive = targetPlan.id === activePlan?.id && targetPlan.status !== 'archived';
       const idempotencyKey = generateIdempotencyKey('bible-ch');
       const payload: OfflineOperationPayload = {
         type: 'bible:toggle_chapters',
@@ -1895,7 +2057,14 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         });
         queueRef.current = enq.queue;
         setQueue(enq.queue);
-        applyLocalChapterToggle(targetPlan.id, bookCode, chapters, completed);
+        applyLocalChapterToggle(
+          targetPlan.id,
+          bookCode,
+          chapters,
+          completed,
+          isEditingActive,
+          false,
+        );
         return {
           status: 'queued' as const,
           ...(enq.operation ? { operationId: enq.operation.id } : {}),
@@ -1946,21 +2115,31 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         endSaving();
       }
     },
-    [activePlan, applyLocalChapterToggle, beginSaving, client, executeRemoteOperation],
+    [activePlan, applyLocalChapterToggle, beginSaving, client, executeRemoteOperation, syncMode],
   );
 
   const toggleWholeBook = useCallback(
     async (bookCode: string, completed: boolean, planId?: string): Promise<MutationOutcome> => {
       const total = bookChapterMap.get(bookCode);
-      if (!total) return { status: 'saved' };
+      if (!total) return { status: syncMode === 'demo' ? 'local' : 'saved' };
       const chapters = Array.from({ length: total }, (_, idx) => idx + 1);
       return toggleChapters(bookCode, chapters, completed, planId);
     },
-    [toggleChapters],
+    [syncMode, toggleChapters],
   );
 
   const addBook = useCallback(
     async (input: CreateBookInput): Promise<MutationOutcome<BookItem>> => {
+      const now = new Date().toISOString();
+      if (syncMode === 'demo') {
+        const localBook = buildLocalBook(`local-book-${Date.now()}`, input, now);
+        setState((prev) => ({
+          ...prev,
+          books: [localBook, ...prev.books],
+        }));
+        return { status: 'local', data: localBook };
+      }
+
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError('Sessão expirada. Entre novamente para salvar o livro.', {
           kind: 'auth',
@@ -1969,7 +2148,6 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         });
       }
 
-      const now = new Date().toISOString();
       const idempotencyKey = generateIdempotencyKey('book-create');
       const tempId = createPendingEntityId('book');
       const payload: OfflineOperationPayload = {
@@ -2038,11 +2216,25 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         endSaving();
       }
     },
-    [beginSaving, booksFilter, executeRemoteOperation, refreshBooksSummary],
+    [beginSaving, booksFilter, executeRemoteOperation, refreshBooksSummary, syncMode],
   );
 
   const updateBookPatch = useCallback(
     async (bookId: string, patch: UpdateBookInput): Promise<MutationOutcome<BookItem>> => {
+      const now = new Date().toISOString();
+      if (syncMode === 'demo') {
+        let updatedLocal: BookItem | undefined;
+        setState((prev) => ({
+          ...prev,
+          books: prev.books.map((book) => {
+            if (book.id !== bookId) return book;
+            updatedLocal = applyBookPatchLocally(book, patch, now);
+            return updatedLocal;
+          }),
+        }));
+        return { status: 'local', ...(updatedLocal ? { data: updatedLocal } : {}) };
+      }
+
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError(
           'Sessão expirada. Entre novamente para salvar as alterações do livro.',
@@ -2050,7 +2242,6 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         );
       }
 
-      const now = new Date().toISOString();
       const existing = stateRef.current.books.find((b) => b.id === bookId);
       const idempotencyKey = generateIdempotencyKey('book-patch');
       const payload: OfflineOperationPayload = {
@@ -2121,13 +2312,13 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         endSaving();
       }
     },
-    [beginSaving, booksFilter, executeRemoteOperation, refreshBooksSummary],
+    [beginSaving, booksFilter, executeRemoteOperation, refreshBooksSummary, syncMode],
   );
 
   const advancePages = useCallback(
     async (bookId: string, delta: number): Promise<MutationOutcome<BookItem>> => {
       const target = stateRef.current.books.find((b) => b.id === bookId);
-      if (!target) return { status: 'saved' };
+      if (!target) return { status: syncMode === 'demo' ? 'local' : 'saved' };
 
       const nextPage = Math.max(
         0,
@@ -2138,23 +2329,31 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
 
       return updateBookPatch(bookId, { currentPage: nextPage, status: nextStatus });
     },
-    [updateBookPatch],
+    [syncMode, updateBookPatch],
   );
 
   const markCompleted = useCallback(
     async (bookId: string): Promise<MutationOutcome<BookItem>> => {
       const target = stateRef.current.books.find((b) => b.id === bookId);
-      if (!target) return { status: 'saved' };
+      if (!target) return { status: syncMode === 'demo' ? 'local' : 'saved' };
       return updateBookPatch(bookId, {
         currentPage: target.details.totalPages,
         status: 'completed',
       });
     },
-    [updateBookPatch],
+    [syncMode, updateBookPatch],
   );
 
   const deleteBook = useCallback(
     async (bookId: string): Promise<MutationOutcome> => {
+      if (syncMode === 'demo') {
+        setState((prev) => ({
+          ...prev,
+          books: prev.books.filter((book) => book.id !== bookId),
+        }));
+        return { status: 'local' };
+      }
+
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError('Sessão expirada. Entre novamente para excluir este livro.', {
           kind: 'auth',
@@ -2219,7 +2418,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         endSaving();
       }
     },
-    [beginSaving, executeRemoteOperation, refreshBooksSummary],
+    [beginSaving, executeRemoteOperation, refreshBooksSummary, syncMode],
   );
 
   const searchExternalBooks = useCallback(
@@ -2240,6 +2439,16 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
 
   const addMediaItem = useCallback(
     async (input: CreateMediaItemInput): Promise<MutationOutcome<MediaItem>> => {
+      const now = new Date().toISOString();
+      if (syncMode === 'demo') {
+        const localItem = buildLocalMediaItem(`local-media-${Date.now()}`, input, now);
+        setState((prev) => ({
+          ...prev,
+          mediaItems: [localItem, ...prev.mediaItems],
+        }));
+        return { status: 'local', data: localItem };
+      }
+
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError('Sessão expirada. Entre novamente para salvar a mídia.', {
           kind: 'auth',
@@ -2248,7 +2457,6 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         });
       }
 
-      const now = new Date().toISOString();
       const idempotencyKey = generateIdempotencyKey('media-create');
       const tempId = createPendingEntityId('media');
       const payload: OfflineOperationPayload = {
@@ -2316,11 +2524,25 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         endSaving();
       }
     },
-    [beginSaving, executeRemoteOperation, mediaFilter],
+    [beginSaving, executeRemoteOperation, mediaFilter, syncMode],
   );
 
   const updateMediaPatch = useCallback(
     async (itemId: string, patch: UpdateMediaItemInput): Promise<MutationOutcome<MediaItem>> => {
+      const now = new Date().toISOString();
+      if (syncMode === 'demo') {
+        let updatedLocal: MediaItem | undefined;
+        setState((prev) => ({
+          ...prev,
+          mediaItems: prev.mediaItems.map((m) => {
+            if (m.id !== itemId) return m;
+            updatedLocal = applyMediaPatchLocally(m, patch, now);
+            return updatedLocal;
+          }),
+        }));
+        return { status: 'local', ...(updatedLocal ? { data: updatedLocal } : {}) };
+      }
+
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError('Sessão expirada. Entre novamente para atualizar esta mídia.', {
           kind: 'auth',
@@ -2329,7 +2551,6 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         });
       }
 
-      const now = new Date().toISOString();
       const existing = stateRef.current.mediaItems.find((m) => m.id === itemId);
       const idempotencyKey = generateIdempotencyKey('media-patch');
       const payload: OfflineOperationPayload = {
@@ -2399,13 +2620,13 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         endSaving();
       }
     },
-    [beginSaving, executeRemoteOperation, mediaFilter],
+    [beginSaving, executeRemoteOperation, mediaFilter, syncMode],
   );
 
   const advanceEpisode = useCallback(
     async (itemId: string): Promise<MutationOutcome<MediaItem>> => {
       const target = stateRef.current.mediaItems.find((m) => m.id === itemId);
-      if (!target) return { status: 'saved' };
+      if (!target) return { status: syncMode === 'demo' ? 'local' : 'saved' };
 
       const totalEp = target.details.totalEpisodes ?? 0;
       const currEp = target.details.currentEpisode ?? 0;
@@ -2415,24 +2636,32 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
 
       return updateMediaPatch(itemId, { currentEpisode: nextEp, status: nextStatus });
     },
-    [updateMediaPatch],
+    [syncMode, updateMediaPatch],
   );
 
   const markMediaCompleted = useCallback(
     async (itemId: string): Promise<MutationOutcome<MediaItem>> => {
       const target = stateRef.current.mediaItems.find((m) => m.id === itemId);
-      if (!target) return { status: 'saved' };
+      if (!target) return { status: syncMode === 'demo' ? 'local' : 'saved' };
       const totalEp = target.details.totalEpisodes ?? null;
       return updateMediaPatch(itemId, {
         status: 'completed',
         ...(totalEp !== null ? { currentEpisode: totalEp } : {}),
       });
     },
-    [updateMediaPatch],
+    [syncMode, updateMediaPatch],
   );
 
   const deleteMediaItem = useCallback(
     async (itemId: string): Promise<MutationOutcome> => {
+      if (syncMode === 'demo') {
+        setState((prev) => ({
+          ...prev,
+          mediaItems: prev.mediaItems.filter((m) => m.id !== itemId),
+        }));
+        return { status: 'local' };
+      }
+
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError('Sessão expirada. Entre novamente para remover esta mídia.', {
           kind: 'auth',
@@ -2496,7 +2725,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         endSaving();
       }
     },
-    [beginSaving, executeRemoteOperation],
+    [beginSaving, executeRemoteOperation, syncMode],
   );
 
   const localBooksPage = useMemo(() => {
@@ -2582,7 +2811,9 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       retryPlans,
       getItemSyncState,
       authMode,
+      authUid,
       authEmail,
+      isDemoMode,
       plans: state.plans,
       activePlan,
       activePlanId: activePlan?.id ?? null,
@@ -2636,6 +2867,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       authEmail,
       authMode,
       authState,
+      authUid,
       booksError,
       booksFilter,
       booksLoading,
@@ -2651,6 +2883,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       effectiveBooksSummary,
       effectiveMediaHasMore,
       getItemSyncState,
+      isDemoMode,
       loadMoreBooks,
       loadMoreMedia,
       markCompleted,

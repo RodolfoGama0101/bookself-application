@@ -148,4 +148,58 @@ describe('Mobile AsyncStorage persistence', () => {
     assert.deepEqual(lib.snapshot, fallback);
     assert.deepEqual(queue, []);
   });
+
+  it('clears signed-out Firebase session data without affecting other accounts or local demo', async () => {
+    const backingStore = new Map<string, string>();
+    const keysA = getMobileStorageKeys('firebase', 'mobile-uid-1');
+    const keysB = getMobileStorageKeys('firebase', 'mobile-uid-2');
+    const keysDemo = getMobileStorageKeys('demo', 'local-demo');
+    const persistence = createMobilePersistence(createMemoryAsyncStorage(backingStore));
+
+    const emptyFallback = {
+      plans: [] as Array<BiblePlanLike & { translation?: string }>,
+      activePlanId: null as string | null,
+      activity: null,
+      books: [] as Array<{ id: string; title: string }>,
+      mediaItems: [] as unknown[],
+    };
+
+    await persistence.writeLibrary(keysA.libraryKey, {
+      ...emptyFallback,
+      books: [{ id: 'b-1', title: 'Conta A' }],
+    });
+    await persistence.writeQueue(
+      keysA.queueKey,
+      enqueueOfflineOperation([], {
+        entityKind: 'book',
+        entityId: 'b-1',
+        label: 'Atualizar Conta A',
+        payload: { type: 'book:update', bookId: 'b-1', patch: { currentPage: 10 } },
+      }).queue,
+    );
+
+    await persistence.writeLibrary(keysB.libraryKey, {
+      ...emptyFallback,
+      books: [{ id: 'b-2', title: 'Conta B' }],
+    });
+    await persistence.writeLibrary(keysDemo.libraryKey, {
+      ...emptyFallback,
+      books: [{ id: 'demo-1', title: 'Demonstração' }],
+    });
+
+    await persistence.clearSession(keysA.libraryKey, keysA.queueKey);
+
+    const afterA = await persistence.readLibrary(keysA.libraryKey, emptyFallback, (p) => p);
+    const afterQueueA = await persistence.readQueue(keysA.queueKey);
+    assert.equal(afterA.hadPersistedData, false);
+    assert.equal(afterA.snapshot.books.length, 0);
+    assert.deepEqual(afterQueueA, []);
+
+    const afterB = await persistence.readLibrary(keysB.libraryKey, emptyFallback, (p) => p);
+    const afterDemo = await persistence.readLibrary(keysDemo.libraryKey, emptyFallback, (p) => p);
+    assert.equal(afterB.hadPersistedData, true);
+    assert.equal(afterB.snapshot.books[0]?.title, 'Conta B');
+    assert.equal(afterDemo.hadPersistedData, true);
+    assert.equal(afterDemo.snapshot.books[0]?.title, 'Demonstração');
+  });
 });

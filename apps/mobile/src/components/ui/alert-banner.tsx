@@ -1,0 +1,113 @@
+import { Ionicons } from '@expo/vector-icons';
+import type { ComponentProps } from 'react';
+import { Text, View } from 'react-native';
+import { Button } from './button';
+import { useMobileTheme } from '../../lib/theme-provider';
+
+export type AlertBannerTone = 'info' | 'success' | 'warning' | 'error';
+
+export interface AlertBannerProps {
+  tone: AlertBannerTone;
+  title?: string;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  actionDisabled?: boolean;
+}
+
+export function AlertBanner({
+  tone,
+  title,
+  message,
+  actionLabel,
+  onAction,
+  actionDisabled = false,
+}: AlertBannerProps) {
+  const { colors } = useMobileTheme();
+
+  const palette: Record<
+    AlertBannerTone,
+    {
+      bg: string;
+      border: string;
+      text: string;
+      icon: ComponentProps<typeof Ionicons>['name'];
+      iconColor: string;
+    }
+  > = {
+    info: {
+      bg: colors.infoSubtle,
+      border: colors.border,
+      text: colors.infoForeground,
+      icon: 'information-circle-outline',
+      iconColor: colors.info,
+    },
+    success: {
+      bg: colors.successSubtle,
+      border: colors.border,
+      text: colors.successForeground,
+      icon: 'checkmark-circle-outline',
+      iconColor: colors.success,
+    },
+    warning: {
+      bg: colors.warningSubtle,
+      border: colors.warning,
+      text: colors.warningForeground,
+      icon: 'warning-outline',
+      iconColor: colors.warning,
+    },
+    error: {
+      bg: colors.destructiveSubtle,
+      border: colors.destructive,
+      text: colors.destructiveForeground,
+      icon: 'alert-circle-outline',
+      iconColor: colors.destructive,
+    },
+  };
+
+  const selected = palette[tone];
+  const isAlert = tone === 'error' || tone === 'warning';
+
+  return (
+    <View
+      accessible
+      accessibilityRole={isAlert ? 'alert' : 'text'}
+      accessibilityLiveRegion={isAlert ? 'assertive' : 'polite'}
+      style={{
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: selected.border,
+        backgroundColor: selected.bg,
+        padding: 12,
+        gap: 8,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+        <Ionicons
+          name={selected.icon}
+          size={18}
+          color={selected.iconColor}
+          style={{ marginTop: 1 }}
+        />
+        <View style={{ flex: 1, gap: 2 }}>
+          {title ? (
+            <Text style={{ fontSize: 13, fontWeight: '700', color: selected.text }}>{title}</Text>
+          ) : null}
+          <Text style={{ fontSize: 12, lineHeight: 17, color: selected.text }}>{message}</Text>
+        </View>
+      </View>
+
+      {actionLabel && onAction ? (
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-start' }}>
+          <Button
+            label={actionLabel}
+            variant="outline"
+            size="sm"
+            disabled={actionDisabled}
+            onPress={onAction}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}

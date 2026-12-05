@@ -1,11 +1,61 @@
 import '../global.css';
-import { Stack } from 'expo-router';
+import { type Href, Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { MobileAuthProvider, useMobileAuth } from '../src/lib/auth-context';
+import { resolveMobileAuthRouteDecision } from '../src/lib/auth-helpers';
 import { BookselfProvider } from '../src/lib/bookself-context';
 import { MobileThemeProvider, useMobileTheme } from '../src/lib/theme-provider';
 
-function ThemedRoot() {
+function AuthNavigationGate() {
+  const { authReady, user, demoActive } = useMobileAuth();
   const { resolvedTheme, colors } = useMobileTheme();
+  const segments = useSegments();
+  const router = useRouter();
+
+  const currentSegment = segments[0];
+  const decision = resolveMobileAuthRouteDecision({
+    authReady,
+    userUid: user?.uid ?? null,
+    demoActive,
+    currentSegment,
+  });
+
+  useEffect(() => {
+    if (decision === 'redirect_to_auth') {
+      router.replace('/auth' as unknown as Href);
+    } else if (decision === 'redirect_to_tabs') {
+      router.replace('/(tabs)' as unknown as Href);
+    }
+  }, [decision, router]);
+
+  if (decision === 'loading') {
+    return (
+      <View
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel="Verificando sessão salva"
+        style={{
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: colors.background,
+          padding: 24,
+          gap: 12,
+        }}
+      >
+        <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={{ fontSize: 15, fontWeight: '600', color: colors.foreground }}>
+          Verificando sessão salva…
+        </Text>
+        <Text style={{ fontSize: 12, textAlign: 'center', color: colors.mutedForeground }}>
+          Restaurando sua conta e preferências no aparelho.
+        </Text>
+      </View>
+    );
+  }
 
   return (
     <>
@@ -23,9 +73,11 @@ function ThemedRoot() {
 export default function RootLayout() {
   return (
     <MobileThemeProvider>
-      <BookselfProvider>
-        <ThemedRoot />
-      </BookselfProvider>
+      <MobileAuthProvider>
+        <BookselfProvider>
+          <AuthNavigationGate />
+        </BookselfProvider>
+      </MobileAuthProvider>
     </MobileThemeProvider>
   );
 }

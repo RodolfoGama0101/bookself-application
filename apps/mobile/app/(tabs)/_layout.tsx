@@ -77,6 +77,15 @@ export default function TabsLayout() {
           ),
         }}
       />
+      <Tabs.Screen
+        name="account"
+        options={{
+          title: 'Conta',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'person' : 'person-outline'} size={size - 2} color={color} />
+          ),
+        }}
+      />
     </Tabs>
   );
 }
