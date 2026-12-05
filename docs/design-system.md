@@ -100,8 +100,23 @@ A identidade parte do **Azul Cobalto (`#2563EB`)** combinado com **neutros Slate
 | `PageHeader`       | `ui/page-header.tsx`                         | Cabeçalhos das abas                       | Título, descrição, contagem e ações primárias                                       |
 | `EmptyState`       | `ui/empty-state.tsx`                         | `empty-state.tsx`                         | Estado vazio amigável com ícone e orientação clara                                  |
 | `Alert`            | `ui/alert.tsx`                               | Banner inline semântico                   | Feedback de erro, sucesso ou informação                                             |
-| `BookCover`        | `book-cover.tsx`                             | `MobileBookCover` em `books.tsx`          | Capa de livro 2:3 com efeito de lombada e fallback tipográfico                      |
+| Capas e pôsteres   | `book-cover.tsx`, `media-cover.tsx`          | `../mobile-cover.tsx`                     | Capas de livros, pôsteres e capas quadradas com alternativa tipográfica             |
 | `ThemeToggle`      | `theme-toggle.tsx`                           | `theme-toggle.tsx`                        | Alternância instantânea Claro / Escuro / Sistema                                    |
+
+### Carregamento de capas
+
+As capas reservam suas dimensões desde a primeira renderização. Na Web, as imagens são solicitadas quando chegam a 160 px da área visível e o navegador escolhe a variante para a densidade da tela. No Mobile, as listas montam os itens próximos à área visível, e o Expo Image guarda as imagens em memória e em disco.
+
+A política compartilhada em `packages/shared/src/cover-images.ts` aceita as origens HTTPS de capas do Google Livros, Open Library, TMDB, TVmaze, Cinemeta, IMDb, iTunes e Deezer. Links HTTP antigos desses provedores são carregados via HTTPS. Se uma variante menor falhar, o cliente tenta a URL original. URLs ausentes, indisponíveis ou de origens fora da lista exibem a capa tipográfica e o título salvo. A URL cadastrada permanece no item.
+
+Na [issue #24](https://github.com/RodolfoGama0101/bookself-application/issues/24), os componentes anteriores (`e3afe25`) e atuais foram comparados em Chromium a 390 × 844 px com DPR 2 e cache frio. Cada lista tinha 50 itens, com JPEGs sintéticos nas dimensões das variantes dos provedores. O servidor simulou 150 ms de latência mais 1,6 Mbit/s por resposta. Os valores abaixo são medianas de três execuções sem rolagem. O tempo começa na montagem da lista e termina quando as capas disponíveis na primeira tela ficam visíveis.
+
+| Lista    | Requisições de capa | Bytes de JPEG      | Capas na primeira tela | CLS atribuído às capas |
+| :------- | :------------------ | :----------------- | :--------------------- | :--------------------- |
+| Estante  | 11 → 5              | 1,65 MB → 104,8 kB | 1.099 → 383 ms         | 0 → 0                  |
+| Catálogo | 11 → 5              | 1,08 MB → 33,3 kB  | 780 → 252 ms           | 0 → 0                  |
+
+A rolagem acionou a busca dos itens distantes. Os testes também cobriram a tentativa com a URL original após uma variante falhar, a exibição do título sem imagem e a ausência de requisições a origens fora da lista.
 
 ---
 

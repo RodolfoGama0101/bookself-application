@@ -7,9 +7,9 @@ import {
   type GoogleBookSuggestion,
   type MediaStatus,
 } from '@bookself/shared';
-import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, FlatList, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, FlatList, Pressable, ScrollView, Text, View } from 'react-native';
+import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   Badge,
@@ -31,66 +31,6 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
   paused: 'Pausado',
   dropped: 'Abandonado',
 };
-
-function MobileBookCover({
-  title,
-  coverUrl,
-  width = 54,
-  height = 80,
-}: {
-  title: string;
-  coverUrl?: string | null;
-  width?: number;
-  height?: number;
-}) {
-  const { colors } = useMobileTheme();
-  const [failed, setFailed] = useState(false);
-
-  if (coverUrl && !failed) {
-    return (
-      <Image
-        source={{ uri: coverUrl }}
-        onError={() => setFailed(true)}
-        style={{
-          width,
-          height,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: colors.border,
-          backgroundColor: colors.surfaceSubtle,
-        }}
-        resizeMode="cover"
-      />
-    );
-  }
-
-  return (
-    <View
-      style={{
-        width,
-        height,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.secondary,
-        padding: 6,
-        justifyContent: 'space-between',
-      }}
-    >
-      <Text
-        numberOfLines={3}
-        style={{
-          fontSize: 10,
-          fontWeight: '700',
-          color: colors.secondaryForeground,
-        }}
-      >
-        {title}
-      </Text>
-      <Ionicons name="book-outline" size={13} color={colors.primary} />
-    </View>
-  );
-}
 
 export default function BooksTabScreen() {
   const {
@@ -317,7 +257,7 @@ export default function BooksTabScreen() {
           }}
         >
           <View style={{ flexDirection: 'row', flex: 1, gap: 12 }}>
-            <MobileBookCover title={item.title} coverUrl={item.coverUrl} />
+            <MobileCover type="book" title={item.title} coverUrl={item.coverUrl} />
 
             <View style={{ flex: 1 }}>
               <Text
@@ -525,7 +465,8 @@ export default function BooksTabScreen() {
                           padding: 8,
                         }}
                       >
-                        <MobileBookCover
+                        <MobileCover
+                          type="book"
                           title={item.title}
                           coverUrl={item.coverUrl}
                           width={38}
@@ -579,6 +520,7 @@ export default function BooksTabScreen() {
             <InputField
               label="URL da capa (opcional)"
               placeholder="https://books.google.com/..."
+              helperText="Use um link de imagem do Google Livros ou do Open Library."
               value={coverUrl}
               onChangeText={setCoverUrl}
             />
@@ -640,6 +582,8 @@ export default function BooksTabScreen() {
 
       <FlatList
         data={books}
+        initialNumToRender={6}
+        windowSize={5}
         keyExtractor={(item) => item.id}
         renderItem={renderBook}
         showsVerticalScrollIndicator={false}

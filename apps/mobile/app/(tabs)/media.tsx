@@ -9,7 +9,8 @@ import {
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, ScrollView, Text, View } from 'react-native';
+import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   Badge,
@@ -51,79 +52,6 @@ const TYPE_ICON: Record<CatalogMediaType, ComponentProps<typeof Ionicons>['name'
   music: 'musical-notes-outline',
   series: 'tv-outline',
 };
-
-function MobileMediaCover({
-  type,
-  title,
-  coverUrl,
-  size = 'md',
-}: {
-  type: CatalogMediaType;
-  title: string;
-  coverUrl?: string | null;
-  size?: 'sm' | 'md';
-}) {
-  const { colors } = useMobileTheme();
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setFailed(false);
-  }, [coverUrl]);
-
-  const width = type === 'music' ? (size === 'sm' ? 46 : 62) : size === 'sm' ? 38 : 54;
-  const height = type === 'music' ? width : size === 'sm' ? 56 : 80;
-
-  const iconPalette = {
-    movie: { bg: colors.secondary, fg: colors.primary },
-    series: { bg: colors.infoSubtle, fg: colors.info },
-    music: { bg: colors.successSubtle, fg: colors.success },
-  }[type];
-
-  if (coverUrl && !failed) {
-    return (
-      <Image
-        source={{ uri: coverUrl }}
-        onError={() => setFailed(true)}
-        style={{
-          width,
-          height,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: colors.border,
-          backgroundColor: colors.surfaceSubtle,
-        }}
-        resizeMode="cover"
-      />
-    );
-  }
-
-  return (
-    <View
-      style={{
-        width,
-        height,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: iconPalette.bg,
-        padding: 6,
-        justifyContent: 'space-between',
-      }}
-    >
-      <Text
-        numberOfLines={2}
-        style={{
-          fontSize: 9,
-          fontWeight: '700',
-          color: colors.foreground,
-        }}
-      >
-        {title}
-      </Text>
-      <Ionicons name={TYPE_ICON[type]} size={14} color={iconPalette.fg} />
-    </View>
-  );
-}
 
 export default function MediaTabScreen() {
   const {
@@ -348,7 +276,7 @@ export default function MediaTabScreen() {
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, flex: 1 }}>
-            <MobileMediaCover type={item.type} title={item.title} coverUrl={item.coverUrl} />
+            <MobileCover type={item.type} title={item.title} coverUrl={item.coverUrl} />
 
             <View style={{ flex: 1 }}>
               <Text
@@ -497,7 +425,7 @@ export default function MediaTabScreen() {
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, flex: 1 }}>
-            <MobileMediaCover type={item.type} title={item.title} coverUrl={item.coverUrl} />
+            <MobileCover type={item.type} title={item.title} coverUrl={item.coverUrl} />
 
             <View style={{ flex: 1 }}>
               <Text
@@ -760,6 +688,8 @@ export default function MediaTabScreen() {
         ) : (
           <FlatList
             data={liveItems}
+            initialNumToRender={6}
+            windowSize={5}
             keyExtractor={(item) => item.id}
             renderItem={renderLiveItem}
             showsVerticalScrollIndicator={false}
@@ -788,6 +718,8 @@ export default function MediaTabScreen() {
           ) : null}
           <FlatList
             data={mediaItems}
+            initialNumToRender={6}
+            windowSize={5}
             keyExtractor={(item) => item.id}
             renderItem={renderSavedMedia}
             showsVerticalScrollIndicator={false}

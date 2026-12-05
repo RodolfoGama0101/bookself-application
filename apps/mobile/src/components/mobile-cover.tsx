@@ -1,0 +1,109 @@
+import { Ionicons } from '@expo/vector-icons';
+import { getCoverImageUrl, type CatalogMediaType } from '@bookself/shared';
+import { Image } from 'expo-image';
+import { type ComponentProps, useState } from 'react';
+import { PixelRatio, StyleSheet, Text, View } from 'react-native';
+import { useMobileTheme } from '../lib/theme-provider';
+
+type CoverType = CatalogMediaType | 'book';
+
+const COVER_ICONS: Record<CoverType, ComponentProps<typeof Ionicons>['name']> = {
+  book: 'book-outline',
+  movie: 'film-outline',
+  music: 'musical-notes-outline',
+  series: 'tv-outline',
+};
+
+interface MobileCoverProps {
+  type: CoverType;
+  title: string;
+  coverUrl?: string | null;
+  width?: number;
+  height?: number;
+}
+
+export function MobileCover({
+  coverUrl,
+  width: explicitWidth,
+  height: explicitHeight,
+  ...props
+}: MobileCoverProps) {
+  const width = explicitWidth ?? (props.type === 'music' ? 62 : 54);
+  const height = explicitHeight ?? (props.type === 'music' ? width : 80);
+  const original = getCoverImageUrl(coverUrl);
+  const source = getCoverImageUrl(original, PixelRatio.getPixelSizeForLayoutSize(width));
+
+  return (
+    <CoverContent
+      key={`${original}:${source}`}
+      original={original}
+      source={source}
+      width={width}
+      height={height}
+      {...props}
+    />
+  );
+}
+
+function CoverContent({
+  type,
+  title,
+  original,
+  source,
+  width,
+  height,
+}: Pick<MobileCoverProps, 'type' | 'title'> & {
+  original: string | null;
+  source: string | null;
+  width: number;
+  height: number;
+}) {
+  const { colors } = useMobileTheme();
+  const [attempt, setAttempt] = useState<'sized' | 'original' | 'failed'>('sized');
+  const uri = attempt === 'sized' ? source : attempt === 'original' ? original : null;
+  const palette = {
+    book: { background: colors.secondary, icon: colors.primary, text: colors.secondaryForeground },
+    movie: { background: colors.secondary, icon: colors.primary, text: colors.foreground },
+    series: { background: colors.infoSubtle, icon: colors.info, text: colors.foreground },
+    music: { background: colors.successSubtle, icon: colors.success, text: colors.foreground },
+  }[type];
+  const name = title || 'Sem título';
+
+  return (
+    <View
+      style={{
+        width,
+        height,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: uri ? colors.surfaceSubtle : palette.background,
+        overflow: 'hidden',
+        flexShrink: 0,
+      }}
+    >
+      {uri ? (
+        <Image
+          key={uri}
+          source={uri}
+          cachePolicy="memory-disk"
+          contentFit="cover"
+          accessibilityLabel={`Capa de ${name}`}
+          accessible
+          onError={() => setAttempt(uri !== original ? 'original' : 'failed')}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : (
+        <View style={{ flex: 1, justifyContent: 'space-between', padding: 6 }}>
+          <Text
+            numberOfLines={type === 'book' && height >= 64 ? 3 : 2}
+            style={{ fontSize: 10, fontWeight: '700', color: palette.text }}
+          >
+            {name}
+          </Text>
+          <Ionicons name={COVER_ICONS[type]} size={13} color={palette.icon} accessible={false} />
+        </View>
+      )}
+    </View>
+  );
+}

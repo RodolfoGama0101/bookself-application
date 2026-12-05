@@ -7,7 +7,8 @@ import {
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo } from 'react';
-import { Image, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { MobileCover } from '../../src/components/mobile-cover';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   AlertBanner,
@@ -520,19 +521,13 @@ export default function HomeTabScreen() {
                     gap: 10,
                   }}
                 >
-                  {book.coverUrl ? (
-                    <Image
-                      source={{ uri: book.coverUrl }}
-                      style={{
-                        width: 40,
-                        height: 58,
-                        borderRadius: 6,
-                        borderWidth: 1,
-                        borderColor: colors.border,
-                      }}
-                      resizeMode="cover"
-                    />
-                  ) : null}
+                  <MobileCover
+                    type="book"
+                    title={book.title}
+                    coverUrl={book.coverUrl}
+                    width={40}
+                    height={58}
+                  />
                   <View style={{ flex: 1 }}>
                     <Text
                       numberOfLines={1}

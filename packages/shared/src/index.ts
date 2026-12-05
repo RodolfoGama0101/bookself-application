@@ -35,6 +35,7 @@ export {
   resolveViewingBiblePlanId,
   selectFallbackActiveBiblePlan,
 } from './bible-plans.ts';
+export { getCoverImageUrl } from './cover-images.ts';
 export {
   type BookSummaryInput,
   calculateBibleSummaryMetrics,

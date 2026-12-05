@@ -795,11 +795,15 @@ export default function BooksPage() {
                   <Label htmlFor="book-cover-url">URL da capa</Label>
                   <Input
                     id="book-cover-url"
+                    aria-describedby="book-cover-url-hint"
                     type="url"
                     placeholder="https://books.google.com/..."
                     value={coverUrl}
                     onChange={(e) => setCoverUrl(e.target.value)}
                   />
+                  <p id="book-cover-url-hint" className="text-xs text-muted-foreground">
+                    Use um link de imagem do Google Livros ou do Open Library.
+                  </p>
                 </div>
 
                 <div className="space-y-1.5 sm:col-span-2">
@@ -1060,7 +1064,11 @@ export default function BooksPage() {
                       type="url"
                       value={editCoverUrl}
                       onChange={(e) => setEditCoverUrl(e.target.value)}
+                      aria-describedby="edit-cover-url-hint"
                     />
+                    <p id="edit-cover-url-hint" className="text-xs text-muted-foreground">
+                      Use um link de imagem do Google Livros ou do Open Library.
+                    </p>
                   </div>
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor="edit-tags">Tags</Label>

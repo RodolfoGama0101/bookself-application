@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { CoverArtwork } from '@/components/cover-artwork';
 import { cn } from '@/lib/utils';
 
 export type BookCoverSize = 'xs' | 'sm' | 'md' | 'lg';
@@ -13,11 +13,11 @@ export interface BookCoverProps {
   className?: string;
 }
 
-const SIZE_CLASSES: Record<BookCoverSize, string> = {
-  xs: 'h-16 w-11 rounded-md',
-  sm: 'h-[78px] w-[52px] rounded-lg',
-  md: 'h-[114px] w-[76px] rounded-lg',
-  lg: 'h-[144px] w-[96px] rounded-xl',
+const COVER_SIZES = {
+  xs: { width: 44, height: 64, radius: 'rounded-md' },
+  sm: { width: 52, height: 78, radius: 'rounded-lg' },
+  md: { width: 76, height: 114, radius: 'rounded-lg' },
+  lg: { width: 96, height: 144, radius: 'rounded-xl' },
 };
 
 const FALLBACK_PALETTES = [
@@ -37,53 +37,44 @@ function pickPalette(title: string): string {
 }
 
 export function BookCover({ title, author, coverUrl, size = 'md', className }: BookCoverProps) {
-  const [imageFailed, setImageFailed] = useState(false);
-
-  useEffect(() => {
-    setImageFailed(false);
-  }, [coverUrl]);
-
-  const trimmedUrl = coverUrl?.trim() ?? '';
-  const showImage = trimmedUrl.length > 0 && !imageFailed;
+  const { width, height, radius } = COVER_SIZES[size];
   const palette = pickPalette(title || 'Livro');
 
   return (
     <div
       className={cn(
         'relative shrink-0 overflow-hidden border border-border/80 bg-surface-subtle shadow-sm',
-        SIZE_CLASSES[size],
+        radius,
         className,
       )}
+      style={{ width, height }}
     >
-      {showImage ? (
-        <img
-          src={trimmedUrl}
-          alt={`Capa de ${title}`}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={() => setImageFailed(true)}
-          className="h-full w-full object-cover"
-        />
-      ) : (
-        <div
-          className={cn(
-            'flex h-full w-full flex-col justify-between bg-gradient-to-br p-2 select-none',
-            palette,
-          )}
-        >
-          <span
+      <CoverArtwork
+        coverUrl={coverUrl}
+        title={title}
+        width={width}
+        height={height}
+        fallback={
+          <div
             className={cn(
-              'font-serif font-semibold leading-tight tracking-tight line-clamp-3',
-              size === 'xs' ? 'text-[8px]' : size === 'sm' ? 'text-[10px]' : 'text-[11px]',
+              'flex h-full w-full flex-col justify-between bg-gradient-to-br p-2 select-none',
+              palette,
             )}
           >
-            {title || 'Sem título'}
-          </span>
-          {author && size !== 'xs' ? (
-            <span className="truncate text-[9px] font-medium opacity-75">{author}</span>
-          ) : null}
-        </div>
-      )}
+            <span
+              className={cn(
+                'font-serif font-semibold leading-tight tracking-tight line-clamp-3',
+                size === 'xs' ? 'text-[8px]' : size === 'sm' ? 'text-[10px]' : 'text-[11px]',
+              )}
+            >
+              {title || 'Sem título'}
+            </span>
+            {author && size !== 'xs' ? (
+              <span className="truncate text-[9px] font-medium opacity-75">{author}</span>
+            ) : null}
+          </div>
+        }
+      />
 
       <span
         aria-hidden="true"
