@@ -40,7 +40,7 @@ func TestFirestoreBibleAtomicToggleAndConcurrency(t *testing.T) {
 	ctx := context.Background()
 	uid := uniqueBibleUID("concurrency")
 
-	plan, err := repo.CreatePlan(ctx, uid, "Plano Anual", PlanTypeSequential)
+	plan, err := repo.CreatePlan(ctx, uid, "Plano Anual", PlanTypeSequential, nil)
 	if err != nil {
 		t.Fatalf("CreatePlan failed: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestFirestoreBibleAtomicToggleAndConcurrency(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		renamed := "Plano Renomeado"
-		_, err := repo.UpdatePlan(ctx, uid, plan.ID, &renamed, nil)
+		_, err := repo.UpdatePlan(ctx, uid, plan.ID, &renamed, nil, nil)
 		errs <- err
 	}()
 	wg.Wait()
@@ -119,7 +119,7 @@ func TestFirestoreBibleRetriesIdempotencyAndRollback(t *testing.T) {
 	ctx := context.Background()
 	uid := uniqueBibleUID("idemp")
 
-	plan, err := repo.CreatePlan(ctx, uid, "Plano 2026", PlanTypeFree)
+	plan, err := repo.CreatePlan(ctx, uid, "Plano 2026", PlanTypeFree, nil)
 	if err != nil {
 		t.Fatalf("CreatePlan failed: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestFirestoreBibleLegacySummaryFallbackAndReconcile(t *testing.T) {
 	ctx := context.Background()
 	uid := uniqueBibleUID("reconcile")
 
-	plan, err := repo.CreatePlan(ctx, uid, "Plano Legado", PlanTypeSequential)
+	plan, err := repo.CreatePlan(ctx, uid, "Plano Legado", PlanTypeSequential, nil)
 	if err != nil {
 		t.Fatalf("CreatePlan failed: %v", err)
 	}
@@ -277,11 +277,11 @@ func TestFirestoreBibleActivePlanLifecycleAndActivityCleanup(t *testing.T) {
 	ctx := context.Background()
 	uid := uniqueBibleUID("active-lifecycle")
 
-	planA, err := repo.CreatePlan(ctx, uid, "Plano A", PlanTypeSequential)
+	planA, err := repo.CreatePlan(ctx, uid, "Plano A", PlanTypeSequential, nil)
 	if err != nil {
 		t.Fatalf("CreatePlan A failed: %v", err)
 	}
-	planB, err := repo.CreatePlan(ctx, uid, "Plano B", PlanTypeChronological)
+	planB, err := repo.CreatePlan(ctx, uid, "Plano B", PlanTypeChronological, nil)
 	if err != nil {
 		t.Fatalf("CreatePlan B failed: %v", err)
 	}
@@ -318,7 +318,7 @@ func TestFirestoreBibleActivePlanLifecycleAndActivityCleanup(t *testing.T) {
 
 	// Archive active planA -> fallback to planB with planB's 3 chapters and streak=1
 	archivedStatus := PlanStatusArchived
-	if _, err := repo.UpdatePlan(ctx, uid, planA.ID, nil, &archivedStatus); err != nil {
+	if _, err := repo.UpdatePlan(ctx, uid, planA.ID, nil, &archivedStatus, nil); err != nil {
 		t.Fatalf("archive planA failed: %v", err)
 	}
 	sum, err = repo.ActiveSummary(ctx, uid)
@@ -337,7 +337,7 @@ func TestFirestoreBibleActivePlanLifecycleAndActivityCleanup(t *testing.T) {
 
 	// Restoring planA while planB is active must NOT steal activePlanId
 	activeStatus := PlanStatusActive
-	if _, err := repo.UpdatePlan(ctx, uid, planA.ID, nil, &activeStatus); err != nil {
+	if _, err := repo.UpdatePlan(ctx, uid, planA.ID, nil, &activeStatus, nil); err != nil {
 		t.Fatalf("restore planA failed: %v", err)
 	}
 	if curID, err := repo.GetActivePlanID(ctx, uid); err != nil || curID == nil || *curID != planB.ID {

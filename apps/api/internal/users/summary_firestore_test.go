@@ -101,7 +101,7 @@ func TestFirestoreDashboardSummarySingleReadOver50Items(t *testing.T) {
 		}
 	}
 
-	plan, err := bibleRepo.CreatePlan(ctx, uid, "Plano Anual 2026", bible.PlanTypeSequential)
+	plan, err := bibleRepo.CreatePlan(ctx, uid, "Plano Anual 2026", bible.PlanTypeSequential, nil)
 	if err != nil {
 		t.Fatalf("create plan: %v", err)
 	}

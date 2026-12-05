@@ -305,4 +305,102 @@ describe('createBookselfClient', () => {
       { method: 'PATCH', key: 'media-patch-1' },
     ]);
   });
+
+  it('sends PUT /v1/bible/plans/{planId}/chapters/batch and PATCH schedule with Idempotency-Key', async () => {
+    const captured: Array<{ method: string; url: string; key: string | null; body: unknown }> = [];
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      captured.push({
+        method: req.method,
+        url: req.url,
+        key: req.headers.get('Idempotency-Key'),
+        body: JSON.parse(await req.text()),
+      });
+      return new Response(
+        JSON.stringify({
+          id: 'plan-1',
+          name: 'Cronológico 2026',
+          translation: 'ARC',
+          planType: 'chronological',
+          status: 'active',
+          completedCount: 3,
+          completedChapters: { GEN: [11], JOB: [1, 2] },
+          lastRead: { bookCode: 'JOB', chapter: 2, readAt: '2026-12-05T12:00:00Z' },
+          schedule: {
+            startDate: '2026-12-01',
+            chaptersPerDay: 3,
+            frequency: 'weekdays',
+            catchUpPolicy: 'recalculate',
+            pausedAt: null,
+          },
+          startedAt: '2026-12-01T00:00:00Z',
+          finishedAt: null,
+          updatedAt: '2026-12-05T12:00:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const client = createBookselfClient({
+      baseUrl: 'http://localhost:8080',
+      fetch: mockFetch,
+    });
+
+    const batchRes = await client.PUT('/v1/bible/plans/{planId}/chapters/batch', {
+      params: { path: { planId: 'plan-1' }, header: { 'Idempotency-Key': 'batch-1' } },
+      body: {
+        items: [
+          { bookCode: 'GEN', chapters: [11] },
+          { bookCode: 'JOB', chapters: [1, 2] },
+        ],
+        completed: true,
+      },
+    });
+    assert.equal(batchRes.error, undefined);
+    assert.equal(batchRes.data?.lastRead?.bookCode, 'JOB');
+
+    const patchRes = await client.PATCH('/v1/bible/plans/{planId}', {
+      params: { path: { planId: 'plan-1' }, header: { 'Idempotency-Key': 'sched-1' } },
+      body: {
+        schedule: {
+          startDate: '2026-12-01',
+          chaptersPerDay: 4,
+          frequency: 'custom',
+          daysOfWeek: [1, 3, 5],
+          catchUpPolicy: 'keep_schedule',
+          pausedAt: '2026-12-05',
+        },
+      },
+    });
+    assert.equal(patchRes.error, undefined);
+    assert.deepEqual(captured, [
+      {
+        method: 'PUT',
+        url: 'http://localhost:8080/v1/bible/plans/plan-1/chapters/batch',
+        key: 'batch-1',
+        body: {
+          items: [
+            { bookCode: 'GEN', chapters: [11] },
+            { bookCode: 'JOB', chapters: [1, 2] },
+          ],
+          completed: true,
+        },
+      },
+      {
+        method: 'PATCH',
+        url: 'http://localhost:8080/v1/bible/plans/plan-1',
+        key: 'sched-1',
+        body: {
+          schedule: {
+            startDate: '2026-12-01',
+            chaptersPerDay: 4,
+            frequency: 'custom',
+            daysOfWeek: [1, 3, 5],
+            catchUpPolicy: 'keep_schedule',
+            pausedAt: '2026-12-05',
+          },
+        },
+      },
+    ]);
+  });
 });

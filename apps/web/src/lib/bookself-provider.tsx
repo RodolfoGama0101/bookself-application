@@ -8,6 +8,7 @@ import {
 } from '@bookself/api-client';
 import {
   BIBLE_BOOKS,
+  type BiblePlanSchedule,
   type BookFormat,
   calculateBooksSummaryFromItems,
   calculateMediaSummaryFromItems,
@@ -215,6 +216,18 @@ function createDemoLibrary(): PersistedState {
           GEN: [1, 2, 3, 4, 5],
           PSA: [1, 23, 91, 119],
           JHN: [1, 2, 3],
+        },
+        lastRead: {
+          bookCode: 'GEN',
+          chapter: 5,
+          readAt: now,
+        },
+        schedule: {
+          startDate: today,
+          chaptersPerDay: 3,
+          frequency: 'daily',
+          catchUpPolicy: 'recalculate',
+          pausedAt: null,
         },
         startedAt: now,
         finishedAt: null,
@@ -488,12 +501,18 @@ interface BookselfContextValue {
   retryMedia: () => void;
   setActivePlan: (planId: string) => Promise<void>;
   createPlan: (input: CreateBiblePlanInput) => Promise<BiblePlan | null>;
+  updatePlanSchedule: (planId: string, schedule: BiblePlanSchedule) => Promise<BiblePlan | null>;
   archivePlan: (planId: string) => Promise<void>;
   unarchivePlan: (planId: string) => Promise<void>;
   deletePlan: (planId: string) => Promise<void>;
   toggleChapters: (
     bookCode: string,
     chapters: number[],
+    completed: boolean,
+    planId?: string,
+  ) => Promise<MutationOutcome>;
+  toggleChaptersBatch: (
+    items: Array<{ bookCode: string; chapters: number[] }>,
     completed: boolean,
     planId?: string,
   ) => Promise<MutationOutcome>;
@@ -893,6 +912,29 @@ function SessionLibrary({
               error: res.error,
               responseHeaders: res.response.headers,
               fallbackMessage: 'Não foi possível atualizar os capítulos na API.',
+              isUpdateOrDelete: true,
+            });
+          }
+          return { plan: res.data };
+        }
+        case 'bible:toggle_chapters_batch': {
+          const res = await client.PUT('/v1/bible/plans/{planId}/chapters/batch', {
+            params: {
+              path: { planId: payload.planId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            body: {
+              items: payload.items,
+              completed: payload.completed,
+            },
+            signal,
+          });
+          if (res.error || !res.response.ok || !res.data) {
+            throw classifyHttpError({
+              status: res.response.status,
+              error: res.error,
+              responseHeaders: res.response.headers,
+              fallbackMessage: 'Não foi possível atualizar os capítulos em lote na API.',
               isUpdateOrDelete: true,
             });
           }
@@ -2221,6 +2263,17 @@ function SessionLibrary({
       }
 
       const now = new Date().toISOString();
+      const defaultSchedule: BiblePlanSchedule | undefined =
+        input.schedule ??
+        (input.planType !== 'free'
+          ? {
+              startDate: now.slice(0, 10),
+              chaptersPerDay: 3,
+              frequency: 'daily',
+              catchUpPolicy: 'recalculate',
+              pausedAt: null,
+            }
+          : undefined);
       const newPlan: BiblePlan = {
         id: `local-plan-${Date.now()}`,
         name: input.name,
@@ -2229,6 +2282,7 @@ function SessionLibrary({
         status: 'active',
         completedCount: 0,
         completedChapters: {},
+        ...(defaultSchedule ? { schedule: defaultSchedule } : {}),
         startedAt: now,
         finishedAt: null,
         updatedAt: now,
@@ -2242,6 +2296,71 @@ function SessionLibrary({
       return newPlan;
     },
     [client, invalidateDomains, requestForSession, requireRemoteOnline, syncMode],
+  );
+
+  const updatePlanSchedule = useCallback(
+    async (planId: string, schedule: BiblePlanSchedule): Promise<BiblePlan | null> => {
+      if (syncMode === 'demo') {
+        const now = new Date().toISOString();
+        let updated: BiblePlan | null = null;
+        setState((prev) => {
+          const nextPlans = prev.plans.map((p) => {
+            if (p.id !== planId) return p;
+            updated = { ...p, schedule, updatedAt: now };
+            return updated;
+          });
+          return { ...prev, plans: nextPlans };
+        });
+        return updated;
+      }
+
+      requireRemoteOnline('atualizar o calendário do plano');
+      const idempotencyKey = generateIdempotencyKey('plan-schedule');
+      const endSaving = beginSaving('bible_plan', planId);
+      try {
+        const result = await requestForSession((signal) =>
+          client.PATCH('/v1/bible/plans/{planId}', {
+            params: {
+              path: { planId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            body: { schedule },
+            signal,
+          }),
+        );
+        if (!result) return null;
+        if (result.error || !result.response.ok || !result.data) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível atualizar o calendário do plano.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
+        }
+        const updatedPlan = result.data;
+        setAuthState('authenticated');
+        setState((prev) => ({
+          ...prev,
+          plans: prev.plans.map((p) => (p.id === updatedPlan.id ? updatedPlan : p)),
+        }));
+        void invalidateDomains('bible:plan_change');
+        return updatedPlan;
+      } catch (err) {
+        const classified = classifyThrownError(
+          err,
+          'Não foi possível atualizar o calendário do plano.',
+        );
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      } finally {
+        endSaving();
+      }
+    },
+    [beginSaving, client, invalidateDomains, requestForSession, requireRemoteOnline, syncMode],
   );
 
   const archivePlan = useCallback(
@@ -2540,11 +2659,10 @@ function SessionLibrary({
     ],
   );
 
-  const applyLocalChapterToggle = useCallback(
+  const applyLocalChapterItems = useCallback(
     (
       targetPlanId: string,
-      bookCode: string,
-      chapters: number[],
+      items: ReadonlyArray<{ bookCode: string; chapters: readonly number[] }>,
       completed: boolean,
       isEditingActive: boolean,
       trackDemoActivity: boolean,
@@ -2556,36 +2674,50 @@ function SessionLibrary({
           if (plan.id !== targetPlanId) return plan;
 
           const nextMap: Record<string, number[]> = { ...plan.completedChapters };
-          const set = new Set(nextMap[bookCode] ?? []);
-          let lastAdded = 0;
+          const modifiedBooks = new Set<string>();
+          let lastAddedBook = '';
+          let lastAddedChapter = 0;
 
-          for (const chapter of chapters) {
-            if (completed) {
-              if (!set.has(chapter)) {
-                set.add(chapter);
-                addedCount += 1;
-                lastAdded = Math.max(lastAdded, chapter);
+          for (const item of items) {
+            modifiedBooks.add(item.bookCode);
+            const set = new Set(nextMap[item.bookCode] ?? []);
+            let bookMaxAdded = 0;
+
+            for (const chapter of item.chapters) {
+              if (completed) {
+                if (!set.has(chapter)) {
+                  set.add(chapter);
+                  addedCount += 1;
+                  bookMaxAdded = Math.max(bookMaxAdded, chapter);
+                }
+              } else {
+                set.delete(chapter);
               }
-            } else {
-              set.delete(chapter);
             }
-          }
 
-          if (set.size === 0) {
-            delete nextMap[bookCode];
-          } else {
-            nextMap[bookCode] = Array.from(set).sort((a, b) => a - b);
+            if (bookMaxAdded > 0) {
+              lastAddedBook = item.bookCode;
+              lastAddedChapter = bookMaxAdded;
+            }
+
+            if (set.size === 0) {
+              delete nextMap[item.bookCode];
+            } else {
+              nextMap[item.bookCode] = Array.from(set).sort((a, b) => a - b);
+            }
           }
 
           const completedCount = recountPlan(nextMap);
           const now = new Date().toISOString();
           const { lastRead, ...otherFields } = plan;
-          const position =
-            lastAdded > 0
-              ? { bookCode, chapter: lastAdded, readAt: now }
-              : lastRead?.bookCode === bookCode && !set.has(lastRead.chapter)
-                ? undefined
-                : lastRead;
+          let position = lastRead;
+          if (lastAddedBook) {
+            position = { bookCode: lastAddedBook, chapter: lastAddedChapter, readAt: now };
+          } else if (lastRead && modifiedBooks.has(lastRead.bookCode)) {
+            if (!(nextMap[lastRead.bookCode] ?? []).includes(lastRead.chapter)) {
+              position = undefined;
+            }
+          }
           const nextStatus: BiblePlan['status'] =
             plan.status === 'archived'
               ? 'archived'
@@ -2619,30 +2751,19 @@ function SessionLibrary({
     [],
   );
 
-  const toggleChapters = useCallback(
+  const executeChapterMutation = useCallback(
     async (
-      bookCode: string,
-      chapters: number[],
+      targetPlan: BiblePlan,
+      items: Array<{ bookCode: string; chapters: number[] }>,
       completed: boolean,
-      planId?: string,
+      payload: OfflineOperationPayload,
+      opLabel: string,
+      idempotencyKey: string,
     ): Promise<MutationOutcome> => {
-      const targetPlan =
-        (planId ? stateRef.current.plans.find((p) => p.id === planId) : activePlan) ?? null;
-      if (!targetPlan || chapters.length === 0) {
-        return { status: syncMode === 'demo' ? 'local' : 'saved' };
-      }
-
       const isEditingActive = targetPlan.id === activePlan?.id && targetPlan.status !== 'archived';
 
       if (syncMode === 'demo') {
-        applyLocalChapterToggle(
-          targetPlan.id,
-          bookCode,
-          chapters,
-          completed,
-          isEditingActive,
-          true,
-        );
+        applyLocalChapterItems(targetPlan.id, items, completed, isEditingActive, true);
         return { status: 'local' };
       }
 
@@ -2652,17 +2773,6 @@ function SessionLibrary({
           { kind: 'auth', status: 401, recoverable: true },
         );
       }
-
-      const idempotencyKey = generateIdempotencyKey('bible-ch');
-      const payload: OfflineOperationPayload = {
-        type: 'bible:toggle_chapters',
-        planId: targetPlan.id,
-        bookCode,
-        chapters: [...chapters],
-        completed,
-      };
-      const bookLabel = BIBLE_BOOKS.find((b) => b.code === bookCode)?.namePt ?? bookCode;
-      const opLabel = `${completed ? 'Marcar' : 'Desmarcar'} ${chapters.length} cap. em ${bookLabel}`;
 
       const queueOffline = () => {
         const enq = enqueueOfflineOperation(queueRef.current, {
@@ -2674,14 +2784,7 @@ function SessionLibrary({
         });
         queueRef.current = enq.queue;
         setQueue(enq.queue);
-        applyLocalChapterToggle(
-          targetPlan.id,
-          bookCode,
-          chapters,
-          completed,
-          isEditingActive,
-          false,
-        );
+        applyLocalChapterItems(targetPlan.id, items, completed, isEditingActive, false);
         return {
           status: 'queued' as const,
           ...(enq.operation ? { operationId: enq.operation.id } : {}),
@@ -2742,8 +2845,8 @@ function SessionLibrary({
       }
     },
     [
-      activePlan,
-      applyLocalChapterToggle,
+      activePlan?.id,
+      applyLocalChapterItems,
       beginSaving,
       client,
       executeRemoteOperation,
@@ -2751,6 +2854,72 @@ function SessionLibrary({
       requestForSession,
       syncMode,
     ],
+  );
+
+  const toggleChapters = useCallback(
+    async (
+      bookCode: string,
+      chapters: number[],
+      completed: boolean,
+      planId?: string,
+    ): Promise<MutationOutcome> => {
+      const targetPlan =
+        (planId ? stateRef.current.plans.find((p) => p.id === planId) : activePlan) ?? null;
+      if (!targetPlan || chapters.length === 0) {
+        return { status: syncMode === 'demo' ? 'local' : 'saved' };
+      }
+      const bookLabel = BIBLE_BOOKS.find((b) => b.code === bookCode)?.namePt ?? bookCode;
+      const opLabel = `${completed ? 'Marcar' : 'Desmarcar'} ${chapters.length} cap. em ${bookLabel}`;
+      return executeChapterMutation(
+        targetPlan,
+        [{ bookCode, chapters }],
+        completed,
+        {
+          type: 'bible:toggle_chapters',
+          planId: targetPlan.id,
+          bookCode,
+          chapters: [...chapters],
+          completed,
+        },
+        opLabel,
+        generateIdempotencyKey('bible-ch'),
+      );
+    },
+    [activePlan, executeChapterMutation, syncMode],
+  );
+
+  const toggleChaptersBatch = useCallback(
+    async (
+      items: Array<{ bookCode: string; chapters: number[] }>,
+      completed: boolean,
+      planId?: string,
+    ): Promise<MutationOutcome> => {
+      const targetPlan =
+        (planId ? stateRef.current.plans.find((p) => p.id === planId) : activePlan) ?? null;
+      const validItems = items.filter((item) => item.chapters.length > 0);
+      if (!targetPlan || validItems.length === 0) {
+        return { status: syncMode === 'demo' ? 'local' : 'saved' };
+      }
+      const totalChapters = validItems.reduce((sum, item) => sum + item.chapters.length, 0);
+      const opLabel = `${completed ? 'Concluir' : 'Desmarcar'} leitura em lote (${totalChapters} cap.)`;
+      return executeChapterMutation(
+        targetPlan,
+        validItems.map((item) => ({ bookCode: item.bookCode, chapters: [...item.chapters] })),
+        completed,
+        {
+          type: 'bible:toggle_chapters_batch',
+          planId: targetPlan.id,
+          items: validItems.map((item) => ({
+            bookCode: item.bookCode,
+            chapters: [...item.chapters],
+          })),
+          completed,
+        },
+        opLabel,
+        generateIdempotencyKey('bible-batch'),
+      );
+    },
+    [activePlan, executeChapterMutation, syncMode],
   );
 
   const toggleWholeBook = useCallback(
@@ -3605,10 +3774,12 @@ function SessionLibrary({
       retryMedia,
       setActivePlan,
       createPlan,
+      updatePlanSchedule,
       archivePlan,
       unarchivePlan,
       deletePlan,
       toggleChapters,
+      toggleChaptersBatch,
       toggleWholeBook,
       addBook,
       updateBook,
@@ -3680,10 +3851,12 @@ function SessionLibrary({
       syncSummary,
       syncingQueue,
       toggleChapters,
+      toggleChaptersBatch,
       toggleWholeBook,
       unarchivePlan,
       updateBook,
       updateMediaItem,
+      updatePlanSchedule,
       visibleBooks,
       visibleMedia,
     ],

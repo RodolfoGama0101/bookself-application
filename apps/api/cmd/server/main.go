@@ -191,6 +191,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.Handle("PATCH /v1/bible/plans/{planId}", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.UpdatePlan))
 	protectedMux.Handle("DELETE /v1/bible/plans/{planId}", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.DeletePlan))
 	protectedMux.Handle("PUT /v1/bible/plans/{planId}/chapters", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.ToggleChapters))
+	protectedMux.Handle("PUT /v1/bible/plans/{planId}/chapters/batch", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.ToggleChaptersBatch))
 	protectedMux.Handle("GET /v1/bible/plans/{planId}/activity", withPolicy(readPolicy, 0, bibleHandler.GetActivity))
 	protectedMux.Handle("GET /v1/books", withPolicy(readPolicy, 0, booksHandler.List))
 	protectedMux.Handle("POST /v1/books", withPolicy(writePolicy, limits.MaxBodyBytes, booksHandler.Create))

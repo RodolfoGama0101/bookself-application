@@ -1,7 +1,8 @@
 import {
   BIBLE_BOOKS,
+  buildBibleReadingGuidance,
   calculateBookProgress,
-  findNextUnreadChapter,
+  findNextUnreadChapterForPlan,
   sortLibraryItemsDesc,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
@@ -29,6 +30,7 @@ export function getDashboardResume(
   books: BookItem[],
   plan: BiblePlan | null,
   series: MediaItem | null,
+  todayIso = new Date().toISOString().slice(0, 10),
 ) {
   const activities: ResumeActivity[] = books
     .filter((book) => book.status === 'in_progress')
@@ -47,7 +49,8 @@ export function getDashboardResume(
     });
 
   if (plan?.status === 'active') {
-    const next = findNextUnreadChapter(plan.completedChapters, plan.lastRead);
+    const next = findNextUnreadChapterForPlan(plan.completedChapters, plan.planType, plan.lastRead);
+    const guidance = buildBibleReadingGuidance(plan, todayIso);
     const lastBook = BIBLE_BOOKS.find((book) => book.code === plan.lastRead?.bookCode);
     if (next) {
       const params = new URLSearchParams({
@@ -55,6 +58,13 @@ export function getDashboardResume(
         book: next.book.code,
         chapter: String(next.chapter),
       });
+      const nextHint =
+        guidance.status === 'paused'
+          ? `Plano pausado · Próximo: ${next.book.namePt} ${next.chapter}`
+          : guidance.todaySummaryLabel && guidance.todayTargetCount > 1 && plan.planType !== 'free'
+            ? `Leitura de hoje: ${guidance.todaySummaryLabel}`
+            : `Próximo capítulo: ${next.book.namePt} ${next.chapter}`;
+
       activities.push({
         kind: 'bible',
         id: plan.id,
@@ -65,7 +75,7 @@ export function getDashboardResume(
           plan.lastRead && lastBook
             ? `Última leitura em ${lastBook.namePt} ${plan.lastRead.chapter} · ${plan.completedCount}/${TOTAL_BIBLE_CHAPTERS} capítulos`
             : `${plan.completedCount} de ${TOTAL_BIBLE_CHAPTERS} capítulos lidos`,
-        next: `Próximo capítulo: ${next.book.namePt} ${next.chapter}`,
+        next: nextHint,
         percentage: Number(((plan.completedCount / TOTAL_BIBLE_CHAPTERS) * 100).toFixed(1)),
         href: `/bible?${params}`,
       });

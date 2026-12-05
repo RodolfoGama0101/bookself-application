@@ -106,7 +106,7 @@ export interface paths {
         delete: operations["deleteBiblePlan"];
         options?: never;
         head?: never;
-        /** Atualiza nome ou status de um plano bíblico */
+        /** Atualiza nome, status ou calendário de um plano bíblico */
         patch: operations["updateBiblePlan"];
         trace?: never;
     };
@@ -120,6 +120,23 @@ export interface paths {
         get?: never;
         /** Marca ou desmarca capítulos lidos em um plano bíblico */
         put: operations["toggleBibleChapters"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bible/plans/{planId}/chapters/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Marca ou desmarca capítulos em lote em múltiplos livros de um plano bíblico */
+        put: operations["toggleBibleChaptersBatch"];
         post?: never;
         delete?: never;
         options?: never;
@@ -376,6 +393,20 @@ export interface components {
         BiblePlanType: "free" | "sequential" | "chronological";
         /** @enum {string} */
         BiblePlanStatus: "active" | "completed" | "archived";
+        /** @enum {string} */
+        BibleReadingFrequency: "daily" | "weekdays" | "weekends" | "custom";
+        /** @enum {string} */
+        BibleCatchUpPolicy: "recalculate" | "keep_schedule";
+        BiblePlanSchedule: {
+            /** Format: date */
+            startDate: string;
+            chaptersPerDay: number;
+            frequency: components["schemas"]["BibleReadingFrequency"];
+            daysOfWeek?: number[];
+            catchUpPolicy: components["schemas"]["BibleCatchUpPolicy"];
+            /** Format: date */
+            pausedAt?: string | null;
+        };
         BiblePlan: {
             id: string;
             name: string;
@@ -401,6 +432,7 @@ export interface components {
             startedAt: string;
             /** Format: date-time */
             finishedAt?: string | null;
+            schedule?: components["schemas"]["BiblePlanSchedule"];
             /** Format: date-time */
             updatedAt: string;
         };
@@ -414,15 +446,25 @@ export interface components {
         CreateBiblePlanRequest: {
             name: string;
             planType: components["schemas"]["BiblePlanType"];
+            schedule?: components["schemas"]["BiblePlanSchedule"];
         };
         UpdateBiblePlanRequest: {
             name?: string;
             /** @enum {string} */
             status?: "active" | "archived";
+            schedule?: components["schemas"]["BiblePlanSchedule"];
         };
         ToggleBibleChaptersRequest: {
             bookCode: string;
             chapters: number[];
+            completed: boolean;
+        };
+        BibleChapterBatchItem: {
+            bookCode: string;
+            chapters: number[];
+        };
+        ToggleBibleChaptersBatchRequest: {
+            items: components["schemas"]["BibleChapterBatchItem"][];
             completed: boolean;
         };
         BibleActivityResponse: {
@@ -1003,6 +1045,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ToggleBibleChaptersRequest"];
+            };
+        };
+        responses: {
+            /** @description Plano atualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiblePlan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    toggleBibleChaptersBatch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToggleBibleChaptersBatchRequest"];
             };
         };
         responses: {

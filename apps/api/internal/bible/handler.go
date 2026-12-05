@@ -32,19 +32,26 @@ type setActivePlanRequest struct {
 }
 
 type createPlanRequest struct {
-	Name     string   `json:"name"`
-	PlanType PlanType `json:"planType"`
+	Name     string        `json:"name"`
+	PlanType PlanType      `json:"planType"`
+	Schedule *PlanSchedule `json:"schedule"`
 }
 
 type updatePlanRequest struct {
-	Name   *string     `json:"name"`
-	Status *PlanStatus `json:"status"`
+	Name     *string       `json:"name"`
+	Status   *PlanStatus   `json:"status"`
+	Schedule *PlanSchedule `json:"schedule"`
 }
 
 type toggleChaptersRequest struct {
 	BookCode  string `json:"bookCode"`
 	Chapters  []int  `json:"chapters"`
 	Completed bool   `json:"completed"`
+}
+
+type toggleChaptersBatchRequest struct {
+	Items     []ChapterBatchItem `json:"items"`
+	Completed bool               `json:"completed"`
 }
 
 func (h *Handler) ListPlans(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +163,13 @@ func (h *Handler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plan, err := h.repo.CreatePlan(r.Context(), uid, req.Name, req.PlanType)
+	normalizedSchedule, err := ValidateAndNormalizeSchedule(req.Schedule)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+
+	plan, err := h.repo.CreatePlan(r.Context(), uid, req.Name, req.PlanType, normalizedSchedule)
 	if err != nil {
 		if errors.Is(err, idempotency.ErrConflict) {
 			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
@@ -187,7 +200,7 @@ func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == nil && req.Status == nil {
+	if req.Name == nil && req.Status == nil && req.Schedule == nil {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "provide at least one field to update")
 		return
 	}
@@ -207,7 +220,13 @@ func (h *Handler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plan, err := h.repo.UpdatePlan(r.Context(), uid, planID, trimmedName, req.Status)
+	normalizedSchedule, err := ValidateAndNormalizeSchedule(req.Schedule)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+
+	plan, err := h.repo.UpdatePlan(r.Context(), uid, planID, trimmedName, req.Status, normalizedSchedule)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrPlanNotFound):
@@ -291,6 +310,71 @@ func (h *Handler) ToggleChapters(w http.ResponseWriter, r *http.Request) {
 			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
 		default:
 			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to update chapters")
+		}
+		return
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, plan)
+}
+
+func (h *Handler) ToggleChaptersBatch(w http.ResponseWriter, r *http.Request) {
+	uid, ok := httpapi.UserIDFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	planID := strings.TrimSpace(r.PathValue("planId"))
+	if !httpapi.ValidateResourceID(planID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid planId")
+		return
+	}
+
+	var req toggleChaptersBatchRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if len(req.Items) == 0 || len(req.Items) > maxBatchItems {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "items must contain between 1 and 66 entries")
+		return
+	}
+
+	totalChapters := 0
+	normalized := make([]ChapterBatchItem, 0, len(req.Items))
+	for _, item := range req.Items {
+		code := strings.TrimSpace(item.BookCode)
+		codeLen := utf8.RuneCountInString(code)
+		if codeLen < 2 || codeLen > 5 {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "bookCode must be between 2 and 5 characters")
+			return
+		}
+		if len(item.Chapters) == 0 {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "each batch item must contain at least 1 chapter")
+			return
+		}
+		totalChapters += len(item.Chapters)
+		if totalChapters > maxToggleChaptersBatch {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "total chapters in batch must not exceed 150")
+			return
+		}
+		normalized = append(normalized, ChapterBatchItem{
+			BookCode: code,
+			Chapters: item.Chapters,
+		})
+	}
+
+	plan, err := h.repo.ToggleChaptersBatch(r.Context(), uid, planID, normalized, req.Completed)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidChapter):
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
+		case errors.Is(err, ErrPlanNotFound):
+			httpapi.WriteError(w, http.StatusNotFound, "not_found", "bible plan not found")
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+		default:
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to update chapters batch")
 		}
 		return
 	}

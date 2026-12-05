@@ -50,6 +50,12 @@ export type OfflineOperationPayload =
       chapters: number[];
       completed: boolean;
     }
+  | {
+      type: 'bible:toggle_chapters_batch';
+      planId: string;
+      items: Array<{ bookCode: string; chapters: number[] }>;
+      completed: boolean;
+    }
   | { type: 'media:create'; tempId: string; input: CreateMediaItemInput }
   | { type: 'media:update'; itemId: string; patch: UpdateMediaItemInput }
   | { type: 'media:delete'; itemId: string };

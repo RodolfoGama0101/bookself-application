@@ -27,10 +27,11 @@ type Repository interface {
 	GetPlan(ctx context.Context, uid, planID string) (Plan, error)
 	GetActivePlanID(ctx context.Context, uid string) (*string, error)
 	SetActivePlan(ctx context.Context, uid, planID string) (Summary, error)
-	CreatePlan(ctx context.Context, uid, name string, planType PlanType) (Plan, error)
-	UpdatePlan(ctx context.Context, uid, planID string, name *string, status *PlanStatus) (Plan, error)
+	CreatePlan(ctx context.Context, uid, name string, planType PlanType, schedule *PlanSchedule) (Plan, error)
+	UpdatePlan(ctx context.Context, uid, planID string, name *string, status *PlanStatus, schedule *PlanSchedule) (Plan, error)
 	DeletePlan(ctx context.Context, uid, planID string) error
 	ToggleChapters(ctx context.Context, uid, planID, bookCode string, chapters []int, completed bool) (Plan, error)
+	ToggleChaptersBatch(ctx context.Context, uid, planID string, items []ChapterBatchItem, completed bool) (Plan, error)
 	GetActivity(ctx context.Context, uid, planID, month string) (ActivityResponse, error)
 	ActiveSummary(ctx context.Context, uid string) (Summary, error)
 	UserTimezone(ctx context.Context, uid string) (string, error)
@@ -261,11 +262,12 @@ func (r *MemoryRepository) SetActivePlan(ctx context.Context, uid, planID string
 	return summary, nil
 }
 
-func (r *MemoryRepository) CreatePlan(ctx context.Context, uid, name string, planType PlanType) (Plan, error) {
+func (r *MemoryRepository) CreatePlan(ctx context.Context, uid, name string, planType PlanType, schedule *PlanSchedule) (Plan, error) {
 	payload := struct {
-		Name     string   `json:"name"`
-		PlanType PlanType `json:"planType"`
-	}{Name: name, PlanType: planType}
+		Name     string        `json:"name"`
+		PlanType PlanType      `json:"planType"`
+		Schedule *PlanSchedule `json:"schedule,omitempty"`
+	}{Name: name, PlanType: planType, Schedule: schedule}
 
 	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
 	var reqHash string
@@ -301,6 +303,10 @@ func (r *MemoryRepository) CreatePlan(ctx context.Context, uid, name string, pla
 	}
 
 	now := time.Now().UTC()
+	resolvedSchedule := cloneSchedule(schedule)
+	if resolvedSchedule == nil {
+		resolvedSchedule = DefaultSchedule(planType, activityTime(now, r.timezones[uid]))
+	}
 	id := fmt.Sprintf("plan-%d", r.seq.Add(1))
 	plan := Plan{
 		ID:                id,
@@ -310,6 +316,7 @@ func (r *MemoryRepository) CreatePlan(ctx context.Context, uid, name string, pla
 		Status:            PlanStatusActive,
 		CompletedCount:    0,
 		CompletedChapters: make(map[string][]int),
+		Schedule:          resolvedSchedule,
 		StartedAt:         now,
 		FinishedAt:        nil,
 		UpdatedAt:         now,
@@ -335,12 +342,14 @@ func (r *MemoryRepository) UpdatePlan(
 	uid, planID string,
 	name *string,
 	status *PlanStatus,
+	schedule *PlanSchedule,
 ) (Plan, error) {
 	op := "bible.updatePlan:" + planID
 	payload := struct {
-		Name   *string     `json:"name"`
-		Status *PlanStatus `json:"status"`
-	}{Name: name, Status: status}
+		Name     *string       `json:"name"`
+		Status   *PlanStatus   `json:"status"`
+		Schedule *PlanSchedule `json:"schedule,omitempty"`
+	}{Name: name, Status: status, Schedule: schedule}
 
 	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
 	var reqHash string
@@ -381,6 +390,9 @@ func (r *MemoryRepository) UpdatePlan(
 	now := time.Now().UTC()
 	if name != nil {
 		plan.Name = *name
+	}
+	if schedule != nil {
+		plan.Schedule = cloneSchedule(schedule)
 	}
 	if status != nil {
 		switch *status {
@@ -500,19 +512,41 @@ func (r *MemoryRepository) ToggleChapters(
 	chapters []int,
 	completed bool,
 ) (Plan, error) {
-	for _, chapter := range chapters {
-		if !IsValidChapter(bookCode, chapter) {
-			return Plan{}, fmt.Errorf("%w: %s %d", ErrInvalidChapter, bookCode, chapter)
-		}
+	items := []ChapterBatchItem{{BookCode: bookCode, Chapters: chapters}}
+	if err := validateChapterBatchItems(items); err != nil {
+		return Plan{}, err
 	}
-
-	op := "bible.toggle:" + planID
 	payload := struct {
 		BookCode  string `json:"bookCode"`
 		Chapters  []int  `json:"chapters"`
 		Completed bool   `json:"completed"`
 	}{BookCode: bookCode, Chapters: chapters, Completed: completed}
+	return r.toggleItems(ctx, uid, planID, "bible.toggle:"+planID, payload, items, completed)
+}
 
+func (r *MemoryRepository) ToggleChaptersBatch(
+	ctx context.Context,
+	uid, planID string,
+	items []ChapterBatchItem,
+	completed bool,
+) (Plan, error) {
+	if err := validateChapterBatchItems(items); err != nil {
+		return Plan{}, err
+	}
+	payload := struct {
+		Items     []ChapterBatchItem `json:"items"`
+		Completed bool               `json:"completed"`
+	}{Items: items, Completed: completed}
+	return r.toggleItems(ctx, uid, planID, "bible.toggleBatch:"+planID, payload, items, completed)
+}
+
+func (r *MemoryRepository) toggleItems(
+	ctx context.Context,
+	uid, planID, op string,
+	payload any,
+	items []ChapterBatchItem,
+	completed bool,
+) (Plan, error) {
 	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
 	var reqHash string
 	if hasKey && r.idemp != nil {
@@ -549,45 +583,10 @@ func (r *MemoryRepository) ToggleChapters(
 		return Plan{}, ErrPlanNotFound
 	}
 
-	chapterSet := make(map[int]struct{}, len(plan.CompletedChapters[bookCode])+len(chapters))
-	for _, existing := range plan.CompletedChapters[bookCode] {
-		chapterSet[existing] = struct{}{}
-	}
-
-	addedDelta := 0
-	lastAdded := 0
-	for _, ch := range chapters {
-		_, existed := chapterSet[ch]
-		if completed {
-			if !existed {
-				chapterSet[ch] = struct{}{}
-				addedDelta++
-				lastAdded = max(lastAdded, ch)
-			}
-		} else if existed {
-			delete(chapterSet, ch)
-		}
-	}
-
-	if len(chapterSet) == 0 {
-		delete(plan.CompletedChapters, bookCode)
-	} else {
-		updatedList := make([]int, 0, len(chapterSet))
-		for ch := range chapterSet {
-			updatedList = append(updatedList, ch)
-		}
-		slices.Sort(updatedList)
-		plan.CompletedChapters[bookCode] = updatedList
-	}
-
-	totalCount := 0
-	for _, list := range plan.CompletedChapters {
-		totalCount += len(list)
-	}
-	plan.CompletedCount = totalCount
-
 	now := time.Now().UTC()
-	plan.LastRead = updateChapterPosition(plan.LastRead, bookCode, chapterSet, lastAdded, now)
+	totalCount, addedDelta, nextLastRead := applyChapterBatch(plan.CompletedChapters, plan.LastRead, items, completed, now)
+	plan.CompletedCount = totalCount
+	plan.LastRead = nextLastRead
 	plan.UpdatedAt = now
 	if totalCount >= TotalBibleChapters {
 		if plan.Status != PlanStatusArchived {
@@ -707,5 +706,6 @@ func clonePlan(plan Plan) Plan {
 		position := *plan.LastRead
 		plan.LastRead = &position
 	}
+	plan.Schedule = cloneSchedule(plan.Schedule)
 	return plan
 }

@@ -39,7 +39,7 @@ func TestFirestoreActivityAcrossMonths(t *testing.T) {
 	uid := uniqueBibleUID("timezone")
 	now := time.Date(2026, 12, 31, 2, 59, 0, 0, time.UTC)
 	repo.now = func() time.Time { return now }
-	plan, err := repo.CreatePlan(ctx, uid, "Plano anual", PlanTypeSequential)
+	plan, err := repo.CreatePlan(ctx, uid, "Plano anual", PlanTypeSequential, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

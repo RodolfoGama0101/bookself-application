@@ -354,7 +354,7 @@ func TestBibleHandlersInputAndBodyLimits(t *testing.T) {
 	repo := NewMemoryRepository()
 	handler := NewHandler(repo)
 
-	plan, err := repo.CreatePlan(t.Context(), "user-1", "Plano", PlanTypeSequential)
+	plan, err := repo.CreatePlan(t.Context(), "user-1", "Plano", PlanTypeSequential, nil)
 	if err != nil {
 		t.Fatalf("create plan: %v", err)
 	}
@@ -563,5 +563,130 @@ func TestBibleActivePlanSelectionArchiveRestoreAndDelete(t *testing.T) {
 	_ = json.NewDecoder(listEmpty.Body).Decode(&emptyResp)
 	if len(emptyResp.Items) != 0 || emptyResp.ActivePlanID != nil {
 		t.Fatalf("expected empty plans and nil activePlanId, got %+v", emptyResp)
+	}
+}
+
+func TestBiblePlanScheduleAndBatchToggle(t *testing.T) {
+	repo := NewMemoryRepository()
+	handler := NewHandler(repo)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/bible/plans", handler.CreatePlan)
+	mux.HandleFunc("PATCH /v1/bible/plans/{planId}", handler.UpdatePlan)
+	mux.HandleFunc("PUT /v1/bible/plans/{planId}/chapters/batch", handler.ToggleChaptersBatch)
+	mux.HandleFunc("GET /v1/bible/plans/{planId}/activity", handler.GetActivity)
+
+	router := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(
+		httpapi.IdempotencyKey()(mux),
+	)
+
+	doReq := func(method, target, body, idempKey string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer dev:user-1")
+		if idempKey != "" {
+			req.Header.Set("Idempotency-Key", idempKey)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Sequential plan without explicit schedule receives default 3 ch/day schedule
+	recSeq := doReq(http.MethodPost, "/v1/bible/plans", `{"name":"Sequencial","planType":"sequential"}`, "")
+	if recSeq.Code != http.StatusCreated {
+		t.Fatalf("create sequential = %d (%s)", recSeq.Code, recSeq.Body.String())
+	}
+	var seqPlan Plan
+	if err := json.NewDecoder(recSeq.Body).Decode(&seqPlan); err != nil {
+		t.Fatalf("decode seqPlan: %v", err)
+	}
+	if seqPlan.Schedule == nil || seqPlan.Schedule.ChaptersPerDay != DefaultChaptersPerDay || seqPlan.Schedule.Frequency != FrequencyDaily {
+		t.Fatalf("expected default schedule, got %+v", seqPlan.Schedule)
+	}
+
+	// Free plan without explicit schedule has nil schedule
+	recFree := doReq(http.MethodPost, "/v1/bible/plans", `{"name":"Livre","planType":"free"}`, "")
+	if recFree.Code != http.StatusCreated {
+		t.Fatalf("create free = %d", recFree.Code)
+	}
+	var freePlan Plan
+	_ = json.NewDecoder(recFree.Body).Decode(&freePlan)
+	if freePlan.Schedule != nil {
+		t.Fatalf("expected nil schedule for free plan, got %+v", freePlan.Schedule)
+	}
+
+	// Reject invalid custom schedule (missing daysOfWeek)
+	badSched := doReq(http.MethodPost, "/v1/bible/plans", `{"name":"Invalido","planType":"chronological","schedule":{"startDate":"2026-12-01","chaptersPerDay":3,"frequency":"custom","catchUpPolicy":"recalculate"}}`, "")
+	if badSched.Code != http.StatusBadRequest {
+		t.Fatalf("invalid custom schedule = %d, want 400", badSched.Code)
+	}
+
+	// Create chronological plan with custom schedule
+	recChron := doReq(http.MethodPost, "/v1/bible/plans", `{"name":"Cronológico","planType":"chronological","schedule":{"startDate":"2026-12-01","chaptersPerDay":4,"frequency":"custom","daysOfWeek":[5,1,3,1],"catchUpPolicy":"keep_schedule"}}`, "")
+	if recChron.Code != http.StatusCreated {
+		t.Fatalf("create chron = %d (%s)", recChron.Code, recChron.Body.String())
+	}
+	var chronPlan Plan
+	_ = json.NewDecoder(recChron.Body).Decode(&chronPlan)
+	if chronPlan.Schedule == nil || len(chronPlan.Schedule.DaysOfWeek) != 3 || chronPlan.Schedule.DaysOfWeek[0] != 1 {
+		t.Fatalf("expected normalized sorted daysOfWeek [1 3 5], got %+v", chronPlan.Schedule)
+	}
+
+	// Update schedule to pause and adjust pace
+	recPause := doReq(http.MethodPatch, "/v1/bible/plans/"+chronPlan.ID, `{"schedule":{"startDate":"2026-12-01","chaptersPerDay":5,"frequency":"weekdays","catchUpPolicy":"recalculate","pausedAt":"2026-12-05"}}`, "")
+	if recPause.Code != http.StatusOK {
+		t.Fatalf("pause schedule = %d (%s)", recPause.Code, recPause.Body.String())
+	}
+	var pausedPlan Plan
+	_ = json.NewDecoder(recPause.Body).Decode(&pausedPlan)
+	if pausedPlan.Schedule == nil || pausedPlan.Schedule.PausedAt == nil || *pausedPlan.Schedule.PausedAt != "2026-12-05" || pausedPlan.Schedule.Frequency != FrequencyWeekdays {
+		t.Fatalf("unexpected paused schedule: %+v", pausedPlan.Schedule)
+	}
+
+	// Batch toggle across GEN 11 and JOB 1..2 with Idempotency-Key
+	batchBody := `{"items":[{"bookCode":"GEN","chapters":[11]},{"bookCode":"JOB","chapters":[1,2]}],"completed":true}`
+	recBatch := doReq(http.MethodPut, "/v1/bible/plans/"+chronPlan.ID+"/chapters/batch", batchBody, "batch-key-1")
+	if recBatch.Code != http.StatusOK {
+		t.Fatalf("batch toggle = %d (%s)", recBatch.Code, recBatch.Body.String())
+	}
+	var batchedPlan Plan
+	_ = json.NewDecoder(recBatch.Body).Decode(&batchedPlan)
+	if batchedPlan.CompletedCount != 3 || batchedPlan.LastRead == nil || batchedPlan.LastRead.BookCode != "JOB" || batchedPlan.LastRead.Chapter != 2 {
+		t.Fatalf("unexpected batched plan: count=%d lastRead=%+v", batchedPlan.CompletedCount, batchedPlan.LastRead)
+	}
+
+	// Replay with same Idempotency-Key does not duplicate activity
+	recReplay := doReq(http.MethodPut, "/v1/bible/plans/"+chronPlan.ID+"/chapters/batch", batchBody, "batch-key-1")
+	if recReplay.Code != http.StatusOK {
+		t.Fatalf("batch replay = %d", recReplay.Code)
+	}
+	recConflict := doReq(http.MethodPut, "/v1/bible/plans/"+chronPlan.ID+"/chapters/batch", `{"items":[{"bookCode":"GEN","chapters":[1]}],"completed":true}`, "batch-key-1")
+	if recConflict.Code != http.StatusConflict {
+		t.Fatalf("batch conflict = %d, want 409", recConflict.Code)
+	}
+
+	// Activity reflects 3 chapters once
+	actRec := doReq(http.MethodGet, "/v1/bible/plans/"+chronPlan.ID+"/activity", "", "")
+	var act ActivityResponse
+	_ = json.NewDecoder(actRec.Body).Decode(&act)
+	if act.TotalChaptersInMonth != 3 {
+		t.Fatalf("expected 3 chapters in activity, got %d", act.TotalChaptersInMonth)
+	}
+
+	// Unmarking JOB 2 clears LastRead
+	recUndo := doReq(http.MethodPut, "/v1/bible/plans/"+chronPlan.ID+"/chapters/batch", `{"items":[{"bookCode":"JOB","chapters":[2]}],"completed":false}`, "")
+	if recUndo.Code != http.StatusOK {
+		t.Fatalf("batch undo = %d", recUndo.Code)
+	}
+	var undonePlan Plan
+	_ = json.NewDecoder(recUndo.Body).Decode(&undonePlan)
+	if undonePlan.CompletedCount != 2 || undonePlan.LastRead != nil {
+		t.Fatalf("expected count=2 and nil LastRead after unmark, got count=%d lastRead=%+v", undonePlan.CompletedCount, undonePlan.LastRead)
+	}
+
+	// Reject invalid book in batch
+	badBatch := doReq(http.MethodPut, "/v1/bible/plans/"+chronPlan.ID+"/chapters/batch", `{"items":[{"bookCode":"JOL","chapters":[4]}],"completed":true}`, "")
+	if badBatch.Code != http.StatusBadRequest {
+		t.Fatalf("invalid batch chapter = %d, want 400", badBatch.Code)
 	}
 }

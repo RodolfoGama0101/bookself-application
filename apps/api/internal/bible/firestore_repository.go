@@ -35,6 +35,7 @@ type fsPlanDoc struct {
 	CompletedCount    int              `firestore:"completedCount"`
 	CompletedChapters map[string][]int `firestore:"completedChapters"`
 	LastRead          *ChapterPosition `firestore:"lastRead,omitempty"`
+	Schedule          *PlanSchedule    `firestore:"schedule,omitempty"`
 	StartedAt         time.Time        `firestore:"startedAt"`
 	FinishedAt        *time.Time       `firestore:"finishedAt"`
 	UpdatedAt         time.Time        `firestore:"updatedAt"`
@@ -177,6 +178,7 @@ func docToPlan(id string, d fsPlanDoc) Plan {
 		CompletedCount:    d.CompletedCount,
 		CompletedChapters: chapters,
 		LastRead:          d.LastRead,
+		Schedule:          cloneSchedule(d.Schedule),
 		StartedAt:         d.StartedAt,
 		FinishedAt:        d.FinishedAt,
 		UpdatedAt:         d.UpdatedAt,
@@ -222,29 +224,20 @@ func (r *FirestoreRepository) GetPlan(ctx context.Context, uid, planID string) (
 	return docToPlan(planID, d), nil
 }
 
-func (r *FirestoreRepository) CreatePlan(ctx context.Context, uid, name string, planType PlanType) (Plan, error) {
+func (r *FirestoreRepository) CreatePlan(ctx context.Context, uid, name string, planType PlanType, schedule *PlanSchedule) (Plan, error) {
 	now := time.Now().UTC()
+	if r.now != nil {
+		now = r.now().UTC()
+	}
 	docRef := r.plansCollection(uid).NewDoc()
 	userRef := r.userDoc(uid)
 	summaryRef := r.summaryDoc(uid)
 
-	d := fsPlanDoc{
-		Name:              name,
-		Translation:       TranslationCode,
-		PlanType:          string(planType),
-		Status:            string(PlanStatusActive),
-		CompletedCount:    0,
-		CompletedChapters: map[string][]int{},
-		ReadingHistory:    newReadingHistory(nil),
-		StartedAt:         now,
-		FinishedAt:        nil,
-		UpdatedAt:         now,
-	}
-	plan := docToPlan(docRef.ID, d)
 	payload := struct {
-		Name     string   `json:"name"`
-		PlanType PlanType `json:"planType"`
-	}{Name: name, PlanType: planType}
+		Name     string        `json:"name"`
+		PlanType PlanType      `json:"planType"`
+		Schedule *PlanSchedule `json:"schedule,omitempty"`
+	}{Name: name, PlanType: planType, Schedule: schedule}
 
 	var created Plan
 	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
@@ -275,6 +268,30 @@ func (r *FirestoreRepository) CreatePlan(ctx context.Context, uid, name string, 
 				return nil
 			}
 		}
+
+		resolvedSchedule := cloneSchedule(schedule)
+		if resolvedSchedule == nil && planType != PlanTypeFree {
+			settings, err := r.readUserSettingsInTx(tx, userRef)
+			if err != nil {
+				return err
+			}
+			resolvedSchedule = DefaultSchedule(planType, activityTime(now, settings.timezone))
+		}
+
+		d := fsPlanDoc{
+			Name:              name,
+			Translation:       TranslationCode,
+			PlanType:          string(planType),
+			Status:            string(PlanStatusActive),
+			CompletedCount:    0,
+			CompletedChapters: map[string][]int{},
+			Schedule:          resolvedSchedule,
+			ReadingHistory:    newReadingHistory(nil),
+			StartedAt:         now,
+			FinishedAt:        nil,
+			UpdatedAt:         now,
+		}
+		plan := docToPlan(docRef.ID, d)
 
 		activeID := docRef.ID
 		activeName := name
@@ -457,15 +474,17 @@ func (r *FirestoreRepository) UpdatePlan(
 	uid, planID string,
 	name *string,
 	planStatus *PlanStatus,
+	schedule *PlanSchedule,
 ) (Plan, error) {
 	docRef := r.plansCollection(uid).Doc(planID)
 	userRef := r.userDoc(uid)
 	summaryRef := r.summaryDoc(uid)
 	op := "bible.updatePlan:" + planID
 	payload := struct {
-		Name   *string     `json:"name"`
-		Status *PlanStatus `json:"status"`
-	}{Name: name, Status: planStatus}
+		Name     *string       `json:"name"`
+		Status   *PlanStatus   `json:"status"`
+		Schedule *PlanSchedule `json:"schedule,omitempty"`
+	}{Name: name, Status: planStatus, Schedule: schedule}
 
 	var updated Plan
 	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
@@ -514,6 +533,9 @@ func (r *FirestoreRepository) UpdatePlan(
 
 		if name != nil {
 			d.Name = *name
+		}
+		if schedule != nil {
+			d.Schedule = cloneSchedule(schedule)
 		}
 
 		var (
@@ -832,21 +854,44 @@ func (r *FirestoreRepository) ToggleChapters(
 	chapters []int,
 	completed bool,
 ) (Plan, error) {
-	for _, chapter := range chapters {
-		if !IsValidChapter(bookCode, chapter) {
-			return Plan{}, fmt.Errorf("%w: %s %d", ErrInvalidChapter, bookCode, chapter)
-		}
+	items := []ChapterBatchItem{{BookCode: bookCode, Chapters: chapters}}
+	if err := validateChapterBatchItems(items); err != nil {
+		return Plan{}, err
 	}
-
-	planRef := r.plansCollection(uid).Doc(planID)
-	userRef := r.userDoc(uid)
-	summaryRef := r.summaryDoc(uid)
-	op := "bible.toggle:" + planID
 	payload := struct {
 		BookCode  string `json:"bookCode"`
 		Chapters  []int  `json:"chapters"`
 		Completed bool   `json:"completed"`
 	}{BookCode: bookCode, Chapters: chapters, Completed: completed}
+	return r.toggleItems(ctx, uid, planID, "bible.toggle:"+planID, payload, items, completed)
+}
+
+func (r *FirestoreRepository) ToggleChaptersBatch(
+	ctx context.Context,
+	uid, planID string,
+	items []ChapterBatchItem,
+	completed bool,
+) (Plan, error) {
+	if err := validateChapterBatchItems(items); err != nil {
+		return Plan{}, err
+	}
+	payload := struct {
+		Items     []ChapterBatchItem `json:"items"`
+		Completed bool               `json:"completed"`
+	}{Items: items, Completed: completed}
+	return r.toggleItems(ctx, uid, planID, "bible.toggleBatch:"+planID, payload, items, completed)
+}
+
+func (r *FirestoreRepository) toggleItems(
+	ctx context.Context,
+	uid, planID, op string,
+	payload any,
+	items []ChapterBatchItem,
+	completed bool,
+) (Plan, error) {
+	planRef := r.plansCollection(uid).Doc(planID)
+	userRef := r.userDoc(uid)
+	summaryRef := r.summaryDoc(uid)
 
 	now := r.now().UTC()
 	var updatedPlan Plan
@@ -896,43 +941,9 @@ func (r *FirestoreRepository) ToggleChapters(
 			d.CompletedChapters = make(map[string][]int)
 		}
 
-		chapterSet := make(map[int]struct{}, len(d.CompletedChapters[bookCode])+len(chapters))
-		for _, existing := range d.CompletedChapters[bookCode] {
-			chapterSet[existing] = struct{}{}
-		}
-
-		addedDelta := 0
-		lastAdded := 0
-		for _, ch := range chapters {
-			_, existed := chapterSet[ch]
-			if completed {
-				if !existed {
-					chapterSet[ch] = struct{}{}
-					addedDelta++
-					lastAdded = max(lastAdded, ch)
-				}
-			} else if existed {
-				delete(chapterSet, ch)
-			}
-		}
-
-		if len(chapterSet) == 0 {
-			delete(d.CompletedChapters, bookCode)
-		} else {
-			updatedList := make([]int, 0, len(chapterSet))
-			for ch := range chapterSet {
-				updatedList = append(updatedList, ch)
-			}
-			slices.Sort(updatedList)
-			d.CompletedChapters[bookCode] = updatedList
-		}
-
-		totalCount := 0
-		for _, list := range d.CompletedChapters {
-			totalCount += len(list)
-		}
+		totalCount, addedDelta, nextLastRead := applyChapterBatch(d.CompletedChapters, d.LastRead, items, completed, now)
 		d.CompletedCount = totalCount
-		d.LastRead = updateChapterPosition(d.LastRead, bookCode, chapterSet, lastAdded, now)
+		d.LastRead = nextLastRead
 		d.UpdatedAt = now
 		if totalCount >= TotalBibleChapters {
 			if PlanStatus(d.Status) != PlanStatusArchived {

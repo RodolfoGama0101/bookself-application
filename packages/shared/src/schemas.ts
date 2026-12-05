@@ -17,19 +17,72 @@ export const catalogMediaTypeSchema = z.enum(['movie', 'series', 'music']);
 
 export const biblePlanTypeSchema = z.enum(['free', 'sequential', 'chronological']);
 
+export const bibleReadingFrequencySchema = z.enum(['daily', 'weekdays', 'weekends', 'custom']);
+
+export const bibleCatchUpPolicySchema = z.enum(['recalculate', 'keep_schedule']);
+
+const civilDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data deve estar no formato YYYY-MM-DD')
+  .refine((value) => {
+    const [yearStr, monthStr, dayStr] = value.split('-');
+    const year = Number(yearStr);
+    const month = Number(monthStr);
+    const day = Number(dayStr);
+    if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+      return false;
+    }
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    return (
+      dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day
+    );
+  }, 'Data inválida');
+
+export const biblePlanScheduleSchema = z
+  .object({
+    startDate: civilDateSchema,
+    chaptersPerDay: z
+      .number()
+      .int()
+      .min(1, 'Mínimo de 1 capítulo por dia')
+      .max(30, 'Máximo de 30 capítulos por dia'),
+    frequency: bibleReadingFrequencySchema,
+    daysOfWeek: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
+    catchUpPolicy: bibleCatchUpPolicySchema,
+    pausedAt: civilDateSchema.nullable().optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.frequency === 'custom') {
+      if (!data.daysOfWeek || data.daysOfWeek.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['daysOfWeek'],
+          message: 'Selecione ao menos um dia da semana',
+        });
+      }
+    }
+  });
+
 export const createBiblePlanSchema = z.object({
   name: z.string().trim().min(1, 'Nome do plano é obrigatório').max(100),
   planType: biblePlanTypeSchema,
+  schedule: biblePlanScheduleSchema.optional(),
 });
 
 export const updateBiblePlanSchema = z
   .object({
     name: z.string().trim().min(1, 'Nome do plano é obrigatório').max(100).optional(),
     status: z.enum(['active', 'archived']).optional(),
+    schedule: biblePlanScheduleSchema.optional(),
   })
-  .refine((data) => data.name !== undefined || data.status !== undefined, {
-    message: 'Informe ao menos um campo para atualização',
-  });
+  .refine(
+    (data) => data.name !== undefined || data.status !== undefined || data.schedule !== undefined,
+    {
+      message: 'Informe ao menos um campo para atualização',
+    },
+  );
 
 export const setActiveBiblePlanSchema = z
   .object({
@@ -66,6 +119,58 @@ export const toggleBibleChaptersSchema = z
         });
         break;
       }
+    }
+  });
+
+export const bibleChapterBatchItemSchema = z
+  .object({
+    bookCode: z.string().trim().min(2).max(5),
+    chapters: z
+      .array(z.number().int().positive())
+      .min(1, 'Informe ao menos 1 capítulo')
+      .max(150, 'Máximo de 150 capítulos por livro'),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const book = bookMap.get(data.bookCode);
+    if (!book) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['bookCode'],
+        message: `Código de livro bíblico inválido: ${data.bookCode}`,
+      });
+      return;
+    }
+
+    for (const chapter of data.chapters) {
+      if (chapter > book.chapters) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['chapters'],
+          message: `${book.namePt} possui no máximo ${book.chapters} capítulos`,
+        });
+        break;
+      }
+    }
+  });
+
+export const toggleBibleChaptersBatchSchema = z
+  .object({
+    items: z
+      .array(bibleChapterBatchItemSchema)
+      .min(1, 'Informe ao menos um livro')
+      .max(66, 'Máximo de 66 livros por lote'),
+    completed: z.boolean(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const total = data.items.reduce((sum, item) => sum + item.chapters.length, 0);
+    if (total > 150) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['items'],
+        message: 'Máximo de 150 capítulos por operação em lote',
+      });
     }
   });
 
@@ -194,10 +299,15 @@ export const createCollectionSchema = z.object({
 });
 
 export type CatalogMediaType = z.infer<typeof catalogMediaTypeSchema>;
+export type BiblePlanType = z.infer<typeof biblePlanTypeSchema>;
+export type BibleReadingFrequency = z.infer<typeof bibleReadingFrequencySchema>;
+export type BibleCatchUpPolicy = z.infer<typeof bibleCatchUpPolicySchema>;
+export type BiblePlanSchedule = z.infer<typeof biblePlanScheduleSchema>;
 export type CreateBiblePlanInput = z.infer<typeof createBiblePlanSchema>;
 export type UpdateBiblePlanInput = z.infer<typeof updateBiblePlanSchema>;
 export type SetActiveBiblePlanInput = z.infer<typeof setActiveBiblePlanSchema>;
 export type ToggleBibleChaptersInput = z.infer<typeof toggleBibleChaptersSchema>;
+export type ToggleBibleChaptersBatchInput = z.infer<typeof toggleBibleChaptersBatchSchema>;
 export type CreateBookInput = z.infer<typeof createBookSchema>;
 export type UpdateBookInput = z.infer<typeof updateBookSchema>;
 export type CreateMediaItemInput = z.infer<typeof createMediaItemSchema>;

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  biblePlanScheduleSchema,
   createBiblePlanSchema,
   createBookSchema,
   createMediaItemSchema,
   setActiveBiblePlanSchema,
+  toggleBibleChaptersBatchSchema,
   toggleBibleChaptersSchema,
+  updateBiblePlanSchema,
   updateBookSchema,
   updateMediaItemSchema,
 } from './schemas.ts';
@@ -66,6 +69,66 @@ describe('shared zod schemas', () => {
       completed: true,
     });
     assert.equal(invalidChapter.success, false);
+  });
+
+  it('validates biblePlanScheduleSchema, updateBiblePlanSchema and toggleBibleChaptersBatchSchema', () => {
+    assert.equal(
+      biblePlanScheduleSchema.safeParse({
+        startDate: '2026-12-05',
+        chaptersPerDay: 3,
+        frequency: 'daily',
+        catchUpPolicy: 'recalculate',
+        pausedAt: null,
+      }).success,
+      true,
+    );
+    assert.equal(
+      biblePlanScheduleSchema.safeParse({
+        startDate: '2026-02-30',
+        chaptersPerDay: 3,
+        frequency: 'daily',
+        catchUpPolicy: 'recalculate',
+      }).success,
+      false,
+    );
+    assert.equal(
+      biblePlanScheduleSchema.safeParse({
+        startDate: '2026-12-05',
+        chaptersPerDay: 3,
+        frequency: 'custom',
+        catchUpPolicy: 'recalculate',
+      }).success,
+      false,
+    );
+    assert.equal(
+      updateBiblePlanSchema.safeParse({
+        schedule: {
+          startDate: '2026-12-05',
+          chaptersPerDay: 4,
+          frequency: 'custom',
+          daysOfWeek: [1, 3, 5],
+          catchUpPolicy: 'keep_schedule',
+        },
+      }).success,
+      true,
+    );
+    assert.equal(
+      toggleBibleChaptersBatchSchema.safeParse({
+        items: [
+          { bookCode: 'GEN', chapters: [11] },
+          { bookCode: 'JOB', chapters: [1, 2] },
+        ],
+        completed: true,
+      }).success,
+      true,
+    );
+    assert.equal(
+      toggleBibleChaptersBatchSchema.safeParse({
+        items: [{ bookCode: 'JOL', chapters: [4] }],
+        completed: true,
+      }).success,
+      false,
+    );
   });
 
   it('validates createMediaItemSchema for movies, series and music', () => {

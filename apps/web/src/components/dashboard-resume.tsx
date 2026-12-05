@@ -12,12 +12,18 @@ import { createWebApiClient } from '@/lib/api';
 import { useAuth } from '@/lib/auth-provider';
 import { type BiblePlan, type MediaItem, useBookself } from '@/lib/bookself-provider';
 import { getDashboardResume } from '@/lib/dashboard-resume';
+import { cn } from '@/lib/utils';
 
 const RESUME_LABEL = {
   book: 'Continuar livro',
   bible: 'Abrir próximo capítulo',
   series: 'Retomar série',
 };
+
+const FEATURE_ACTION =
+  'bg-feature-accent text-feature hover:bg-feature-foreground focus-visible:ring-feature-accent focus-visible:ring-offset-feature';
+const FEATURE_OUTLINE =
+  'border-feature-accent/50 bg-transparent text-feature-foreground hover:border-feature-accent hover:bg-feature-accent/15 focus-visible:ring-feature-accent focus-visible:ring-offset-feature';
 
 const RESUME_TYPE = { book: 'Livro', bible: 'Bíblia', series: 'Série' };
 
@@ -107,6 +113,7 @@ export function DashboardResume() {
       : current?.series === undefined
         ? cachedSeries
         : current.series,
+    bible?.today,
   );
   const loading =
     remote &&
@@ -124,9 +131,12 @@ export function DashboardResume() {
   return (
     <section
       aria-labelledby="dashboard-resume-heading"
-      className="min-w-0 space-y-4 rounded-2xl border border-border bg-card p-4 sm:px-7 sm:py-6"
+      className="reading-feature min-w-0 space-y-5 rounded-2xl bg-feature p-5 text-feature-foreground sm:px-8 sm:py-7"
     >
-      <h2 id="dashboard-resume-heading" className="font-serif text-lg font-semibold">
+      <h2
+        id="dashboard-resume-heading"
+        className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl"
+      >
         {loading || activity
           ? 'Continue de onde parou'
           : firstVisit
@@ -135,8 +145,8 @@ export function DashboardResume() {
       </h2>
       {loading && !activity ? (
         <div role="status" aria-label="Carregando atividades" className="space-y-3">
-          <Skeleton className="h-7 w-3/4" />
-          <Skeleton className="h-12 w-full max-w-md" />
+          <Skeleton className="h-7 w-3/4 bg-feature-accent/20" />
+          <Skeleton className="h-12 w-full max-w-md bg-feature-accent/20" />
         </div>
       ) : activity ? (
         <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-4 sm:gap-x-5 md:grid-cols-[auto_minmax(0,1fr)_auto]">
@@ -151,24 +161,23 @@ export function DashboardResume() {
                 size="sm"
               />
             ) : (
-              <span className="grid h-[78px] w-[52px] place-items-center rounded-lg bg-secondary text-secondary-foreground">
+              <span className="grid h-[78px] w-[52px] place-items-center rounded-lg bg-feature-accent/15 text-feature-accent">
                 <BookOpen className="h-6 w-6" />
               </span>
             )}
           </div>
           <div className="min-w-0 space-y-1">
-            <p className="text-xs font-semibold text-muted-foreground">
-              {RESUME_TYPE[activity.kind]}
-            </p>
+            <p className="text-xs font-semibold text-feature-muted">{RESUME_TYPE[activity.kind]}</p>
             <h3 className="break-words font-serif text-xl font-semibold sm:text-2xl">
               {activity.title}
             </h3>
-            <p className="text-sm tabular-nums text-muted-foreground">{activity.position}</p>
+            <p className="text-sm tabular-nums text-feature-muted">{activity.position}</p>
             {activity.next ? <p className="text-sm font-medium">{activity.next}</p> : null}
             {activity.percentage !== null ? (
               <Progress
                 className="max-w-md"
                 size="sm"
+                tone="feature"
                 value={activity.percentage}
                 label={`Progresso de ${activity.title}`}
                 valueText={activity.position}
@@ -177,29 +186,31 @@ export function DashboardResume() {
           </div>
           <Link
             href={activity.href}
-            className={buttonVariants({
-              className: 'col-span-2 min-h-11 w-full md:col-span-1 md:w-auto',
-            })}
+            className={cn(
+              buttonVariants(),
+              FEATURE_ACTION,
+              'col-span-2 w-full md:col-span-1 md:w-auto',
+            )}
           >
             {RESUME_LABEL[activity.kind]}
           </Link>
         </div>
       ) : (
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          <Link href="/bible?new=1" className={buttonVariants({ className: 'min-h-11' })}>
+          <Link href="/bible?new=1" className={cn(buttonVariants(), FEATURE_ACTION)}>
             <BookOpen aria-hidden="true" className="h-4 w-4" />
             Começar um plano
           </Link>
           <Link
             href="/books?new=1"
-            className={buttonVariants({ variant: 'outline', className: 'min-h-11' })}
+            className={cn(buttonVariants({ variant: 'outline' }), FEATURE_OUTLINE)}
           >
             <Library aria-hidden="true" className="h-4 w-4" />
             Adicionar um livro
           </Link>
           <Link
             href="/media"
-            className={buttonVariants({ variant: 'outline', className: 'min-h-11' })}
+            className={cn(buttonVariants({ variant: 'outline' }), FEATURE_OUTLINE)}
           >
             <Tv aria-hidden="true" className="h-4 w-4" />
             Explorar mídias
@@ -207,12 +218,15 @@ export function DashboardResume() {
         </div>
       )}
       {current?.failed ? (
-        <div
-          className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
-          role="status"
-        >
+        <div className="flex flex-wrap items-center gap-2 text-sm text-feature-muted" role="status">
           <span>Parte das atividades está indisponível.</span>
-          <Button variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={FEATURE_OUTLINE}
+            onClick={() => setRetry((value) => value + 1)}
+          >
             Tentar novamente
           </Button>
         </div>
