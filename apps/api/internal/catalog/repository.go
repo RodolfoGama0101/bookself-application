@@ -69,6 +69,7 @@ type UpdateMediaInput struct {
 
 type Repository interface {
 	List(ctx context.Context, uid string, params ListParams) (ListResult, error)
+	GetByID(ctx context.Context, uid, itemID string) (MediaItem, error)
 	Create(ctx context.Context, uid string, input CreateMediaInput) (MediaItem, error)
 	Update(ctx context.Context, uid, itemID string, input UpdateMediaInput) (MediaItem, error)
 	Delete(ctx context.Context, uid, itemID string) error
@@ -140,6 +141,16 @@ func (r *MemoryRepository) Import(s Snapshot) {
 			r.items[uid][id] = cloneMediaItem(item)
 		}
 	}
+}
+
+func (r *MemoryRepository) GetByID(_ context.Context, uid, itemID string) (MediaItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	item, ok := r.items[uid][itemID]
+	if !ok || !IsValidCatalogMediaType(item.Type) {
+		return MediaItem{}, ErrMediaNotFound
+	}
+	return cloneMediaItem(item), nil
 }
 
 func mediaFilterHash(params ListParams) string {

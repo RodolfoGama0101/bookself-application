@@ -26,8 +26,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -40,7 +43,7 @@ import { MediaCover, type MediaCoverProps } from '@/components/media-cover';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -51,6 +54,7 @@ import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 import { type MediaItem, useBookself } from '@/lib/bookself-provider';
+import { readResumeMedia, useResumeTarget } from '@/lib/use-resume-target';
 import { cn } from '@/lib/utils';
 
 type ViewMode = 'explore' | 'saved';
@@ -160,14 +164,29 @@ function MediaGridSkeleton({ label, type }: { label: string; type: 'all' | Catal
 }
 
 export default function MediaPage() {
+  return (
+    <Suspense fallback={<p role="status">Carregando mídias…</p>}>
+      <MediaRoute />
+    </Suspense>
+  );
+}
+
+function MediaRoute() {
+  const params = useSearchParams();
+  const itemId = params.get('item');
+  const saved = Boolean(itemId) || params.has('saved');
+  return <MediaLibrary key={JSON.stringify([itemId, saved])} itemId={itemId} saved={saved} />;
+}
+
+function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean }) {
   const {
-    mediaItems,
+    mediaItems: libraryItems,
     mediaSummary,
     mediaFilter,
-    mediaHasMore,
-    mediaLoading,
+    mediaHasMore: libraryHasMore,
+    mediaLoading: libraryLoading,
     mediaLoadingMore,
-    mediaError,
+    mediaError: libraryError,
     ensureMediaLoaded,
     setMediaFilter,
     loadMoreMedia,
@@ -178,13 +197,29 @@ export default function MediaPage() {
     getItemSyncState,
     discoverExternalMedia,
     searchExternalMedia,
+    findCachedMedia,
   } = useBookself();
 
-  useEffect(() => {
-    void ensureMediaLoaded();
-  }, [ensureMediaLoaded]);
+  const [viewMode, setViewMode] = useState<ViewMode>(saved ? 'saved' : 'explore');
+  const [removedTarget, setRemovedTarget] = useState(false);
+  const focusedItem = viewMode === 'saved' ? itemId : null;
+  const resume = useResumeTarget(focusedItem, readResumeMedia, findCachedMedia);
+  const mediaItems = useMemo(
+    () => (focusedItem ? (resume.target ? [resume.target] : []) : libraryItems),
+    [focusedItem, libraryItems, resume.target],
+  );
+  const mediaHasMore = !focusedItem && libraryHasMore;
+  const mediaLoading = focusedItem ? resume.target === undefined : libraryLoading;
+  const mediaError = focusedItem
+    ? resume.target === null && !removedTarget
+      ? 'Não foi possível abrir a mídia a partir deste link.'
+      : null
+    : libraryError;
 
-  const [viewMode, setViewMode] = useState<ViewMode>('explore');
+  useEffect(() => {
+    if (!focusedItem) void ensureMediaLoaded();
+  }, [ensureMediaLoaded, focusedItem]);
+
   const [exploreType, setExploreType] = useState<CatalogMediaType>('movie');
   const [exploreQuery, setExploreQuery] = useState('');
   const [liveResult, setLiveResult] = useState<CatalogResult | null>(null);
@@ -221,7 +256,17 @@ export default function MediaPage() {
   }, [mediaFilter.query, savedSearchInput, setMediaFilter]);
 
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
+  const resumeEpisodeRef = useRef<HTMLButtonElement | null>(null);
+  const focusedResumeRef = useRef(false);
   const deleteDialog = useConfirmDialog<MediaItem>();
+
+  useEffect(() => {
+    const button = resumeEpisodeRef.current;
+    if (!button || focusedResumeRef.current) return;
+    focusedResumeRef.current = true;
+    button.scrollIntoView({ block: 'center' });
+    button.focus({ preventScroll: true });
+  }, [focusedItem, resume.target]);
 
   const deleteCopy = useMemo(() => {
     const item = deleteDialog.target;
@@ -240,6 +285,10 @@ export default function MediaPage() {
   async function handleConfirmDeleteMedia() {
     await deleteDialog.confirm(async (item) => {
       const outcome = await deleteMediaItem(item.id);
+      if (item.id === focusedItem) {
+        setRemovedTarget(true);
+        resume.setTarget(null);
+      }
       setFeedback({
         tone: outcome.status === 'queued' ? 'warning' : 'success',
         message:
@@ -472,6 +521,22 @@ export default function MediaPage() {
   ) {
     try {
       const outcome = await updateMediaItem(item.id, patch);
+      if (item.id === focusedItem) {
+        resume.setTarget(
+          outcome.data ?? {
+            ...item,
+            status: patch.status ?? item.status,
+            rating: patch.rating === undefined ? item.rating : patch.rating,
+            details: {
+              ...item.details,
+              currentEpisode:
+                patch.currentEpisode === undefined
+                  ? item.details.currentEpisode
+                  : patch.currentEpisode,
+            },
+          },
+        );
+      }
       setFeedback({
         tone: outcome.status === 'queued' ? 'warning' : 'success',
         message:
@@ -848,62 +913,75 @@ export default function MediaPage() {
         </section>
       ) : (
         <section aria-labelledby="saved-media-heading" className={MEDIA_PANEL}>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <h2 id="saved-media-heading" className="sr-only">
-              Minha lista de mídias
-            </h2>
-            <div className="relative w-full sm:max-w-md">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                type="search"
-                aria-label="Buscar na minha lista"
-                placeholder="Buscar na minha lista"
-                value={savedSearchInput}
-                onChange={(e) => setSavedSearchInput(e.target.value)}
-                className="h-11 pl-9"
-              />
-            </div>
+          <h2 id="saved-media-heading" className="sr-only">
+            Minha lista de mídias
+          </h2>
+          {focusedItem ? (
+            <Link
+              href="/media?saved=1"
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              Ver lista completa
+            </Link>
+          ) : (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative w-full sm:max-w-md">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  type="search"
+                  aria-label="Buscar na minha lista"
+                  placeholder="Buscar na minha lista"
+                  value={savedSearchInput}
+                  onChange={(e) => setSavedSearchInput(e.target.value)}
+                  className="h-11 pl-9"
+                />
+              </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:w-auto">
-              <Select
-                aria-label="Filtrar minha lista por tipo"
-                value={mediaFilter.type}
-                onChange={(event) =>
-                  setMediaFilter({ type: event.target.value as typeof mediaFilter.type })
-                }
-              >
-                {(['all', 'movie', 'music', 'series'] as const).map((type) => (
-                  <option key={type} value={type}>
-                    {type === 'all' ? 'Todos os tipos' : TYPE_PLURAL_LABELS[type]}
-                    {savedTypeCounts[type] !== null ? ` (${savedTypeCounts[type]})` : ''}
-                  </option>
-                ))}
-              </Select>
-              <Select
-                aria-label="Filtrar minha lista por status"
-                value={mediaFilter.status}
-                onChange={(event) =>
-                  setMediaFilter({ status: event.target.value as typeof mediaFilter.status })
-                }
-              >
-                <option value="all">Todos os status</option>
-                {Object.entries(STATUS_LABELS).map(([status, label]) => (
-                  <option key={status} value={status}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
+              <div className="grid grid-cols-2 gap-2 sm:w-auto">
+                <Select
+                  aria-label="Filtrar minha lista por tipo"
+                  value={mediaFilter.type}
+                  onChange={(event) =>
+                    setMediaFilter({ type: event.target.value as typeof mediaFilter.type })
+                  }
+                >
+                  {(['all', 'movie', 'music', 'series'] as const).map((type) => (
+                    <option key={type} value={type}>
+                      {type === 'all' ? 'Todos os tipos' : TYPE_PLURAL_LABELS[type]}
+                      {savedTypeCounts[type] !== null ? ` (${savedTypeCounts[type]})` : ''}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  aria-label="Filtrar minha lista por status"
+                  value={mediaFilter.status}
+                  onChange={(event) =>
+                    setMediaFilter({ status: event.target.value as typeof mediaFilter.status })
+                  }
+                >
+                  <option value="all">Todos os status</option>
+                  {Object.entries(STATUS_LABELS).map(([status, label]) => (
+                    <option key={status} value={status}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
             </div>
-          </div>
+          )}
 
           {mediaError ? (
             <Alert tone="error">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>{mediaError}</span>
-                <Button type="button" variant="outline" onClick={retryMedia}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={focusedItem ? resume.retry : retryMedia}
+                >
                   Tentar novamente
                 </Button>
               </div>
@@ -911,7 +989,8 @@ export default function MediaPage() {
           ) : null}
 
           <div className={MEDIA_GRID}>
-            {mediaError && mediaItems.length === 0 ? null : mediaLoading &&
+            {(focusedItem && removedTarget) ||
+            (mediaError && mediaItems.length === 0) ? null : mediaLoading &&
               mediaItems.length === 0 ? (
               <MediaGridSkeleton label="Carregando minha lista" type={mediaFilter.type} />
             ) : mediaItems.length === 0 ? (
@@ -985,6 +1064,7 @@ export default function MediaPage() {
               mediaItems.map((item) => {
                 const totalEp = item.details.totalEpisodes ?? 0;
                 const currEp = item.details.currentEpisode ?? 0;
+                const nextEp = totalEp > 0 ? Math.min(totalEp, currEp + 1) : currEp + 1;
                 const seriesPct =
                   totalEp > 0 ? Math.min(100, Math.round((currEp / totalEp) * 100)) : 0;
                 const tone = getStatusTone(item.status);
@@ -1082,11 +1162,10 @@ export default function MediaPage() {
                         <div className="flex flex-wrap items-center gap-1.5">
                           {item.type === 'series' && item.status !== 'completed' ? (
                             <Button
+                              ref={focusedItem ? resumeEpisodeRef : undefined}
                               size="sm"
                               variant="outline"
                               onClick={() => {
-                                const nextEp =
-                                  totalEp > 0 ? Math.min(totalEp, currEp + 1) : currEp + 1;
                                 void runQuickMediaUpdate(
                                   item,
                                   {
@@ -1100,7 +1179,9 @@ export default function MediaPage() {
                                 );
                               }}
                             >
-                              +1 episódio
+                              {focusedItem && (totalEp === 0 || currEp < totalEp)
+                                ? `Marcar episódio ${nextEp} como assistido`
+                                : '+1 episódio'}
                             </Button>
                           ) : null}
 
@@ -1143,7 +1224,7 @@ export default function MediaPage() {
             )}
           </div>
 
-          {mediaItems.length > 0 ? (
+          {!focusedItem && mediaItems.length > 0 ? (
             <div className="flex flex-col items-center gap-2 pt-1">
               {mediaHasMore ? (
                 <Button

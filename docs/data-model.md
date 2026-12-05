@@ -102,6 +102,7 @@ Cada plano/ciclo de leitura bíblica (ex.: _"Leitura Anual 2026"_, _"Novo Testam
 - `finishedAt`: `timestamp | null`
 - `completedCount`: `number` (total de capítulos marcados neste plano, `0..1189`)
 - `completedChapters`: `Record<string, number[]>` (mapa código do livro → lista ordenada de capítulos lidos, ex.: `{ "GEN": [1, 2, 3], "MAT": [1] }`).
+- `lastRead` (opcional): `{ bookCode, chapter, readAt }`. A gravação de progresso atualiza esse campo com o maior capítulo recém-marcado no lote. Desmarcar esse capítulo limpa a posição. Para planos sem posição registrada, o painel sugere o primeiro capítulo pendente na ordem da Bíblia ARC.
   - **Por que armazenar no documento do plano?** A Bíblia possui 66 livros e 1.189 capítulos. Mesmo com todos os capítulos lidos, o mapa inteiro ocupa ~8 KB (menos de 1% do limite de 1 MiB por documento do Firestore) e permite carregar toda a tela de progresso em **1 único read**.
 - `readingHistory.months`: mapa `YYYY-MM` → máscara de dias com atividade. Cada mês usa até 31 bits. A API inicializa o agregado de planos legados na primeira consulta de atividade ou atualização de capítulos, usando as datas registradas.
 - `updatedAt`: `timestamp`

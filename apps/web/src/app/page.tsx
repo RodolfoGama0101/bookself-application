@@ -12,6 +12,7 @@ import { BookOpen, Film, Flame, Library, Music, Tv } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo } from 'react';
 import { BookCover } from '@/components/book-cover';
+import { DashboardResume } from '@/components/dashboard-resume';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -21,6 +22,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useBookself } from '@/lib/bookself-provider';
+import { bookResumeHref } from '@/lib/dashboard-resume';
 import { cn } from '@/lib/utils';
 
 const WEEKDAY_INITIALS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'] as const;
@@ -119,18 +121,11 @@ export default function DashboardPage() {
     <div className="space-y-8">
       <PageHeader
         title="Visão geral"
-        description="Acompanhe seus livros, planos de leitura bíblica e constância diária em um só lugar."
-        actions={
-          <>
-            <Link href="/bible" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-              Continuar Bíblia
-            </Link>
-            <Link href="/books" className={buttonVariants({ size: 'sm' })}>
-              Abrir estante
-            </Link>
-          </>
-        }
+        className="border-0 pb-0"
+        badge={syncMode === 'demo' ? <Badge variant="secondary">Modo demonstração</Badge> : null}
       />
+
+      <DashboardResume />
 
       {summaryError ? (
         <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
@@ -144,7 +139,7 @@ export default function DashboardPage() {
         </Alert>
       ) : null}
 
-      <section className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         {summaryLoading ? (
           <>
             <Card
@@ -153,9 +148,9 @@ export default function DashboardPage() {
               aria-label="Carregando resumo bíblico"
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="space-y-2">
-                  <Skeleton className="h-4 w-40" />
-                  <Skeleton className="h-6 w-64" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <Skeleton className="h-4 w-40 max-w-full" />
+                  <Skeleton className="h-6 w-64 max-w-full" />
                 </div>
                 <Skeleton className="h-8 w-24" />
               </div>
@@ -413,9 +408,9 @@ export default function DashboardPage() {
         )}
       </section>
 
-      <section className="grid gap-6 lg:grid-cols-[1.35fr_0.65fr]">
-        <Card>
-          <CardHeader className="flex-row items-center justify-between gap-3">
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)]">
+        <Card className="min-w-0">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle>Lendo agora</CardTitle>
               <CardDescription>Livros em andamento na sua estante</CardDescription>
@@ -470,7 +465,7 @@ export default function DashboardPage() {
                 return (
                   <Link
                     key={book.id}
-                    href="/books"
+                    href={bookResumeHref(book.id)}
                     className="flex items-start gap-4 rounded-xl border border-border/80 bg-surface-subtle/50 p-3.5 transition-colors hover:border-primary/40"
                   >
                     <BookCover
@@ -516,8 +511,8 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="flex flex-col justify-between">
-          <CardHeader className="flex-row items-center justify-between gap-3">
+        <Card className="flex min-w-0 flex-col justify-between">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle>Catálogo de mídias</CardTitle>
               <CardDescription>Filmes, séries e álbuns</CardDescription>

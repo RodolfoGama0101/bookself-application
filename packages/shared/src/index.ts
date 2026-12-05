@@ -22,6 +22,7 @@ export {
   type BibleDivisionGroup,
   type BibleProgressSummary,
   calculateBibleProgress,
+  findNextUnreadChapter,
   groupBibleBooksByDivision,
   searchBibleBooks,
   TOTAL_BIBLE_BOOKS,

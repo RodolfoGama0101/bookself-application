@@ -51,6 +51,7 @@ import {
   type SyncEntityKind,
   type SyncMode,
   SyncMutationError,
+  sortLibraryItemsDesc,
   tokenizeSearchQuery,
   TOTAL_BIBLE_CHAPTERS,
   type UpdateBookInput,
@@ -459,6 +460,9 @@ interface BookselfContextValue {
   books: BookItem[];
   recentBooks: BookItem[];
   booksSummary: BooksSummary | null;
+  cachedSeries: MediaItem | null;
+  findCachedBook: (id: string) => BookItem | undefined;
+  findCachedMedia: (id: string) => MediaItem | undefined;
   mediaSummary: MediaSummary | null;
   bibleSummary: BibleSummary | null;
   booksFilter: BooksFilter;
@@ -2549,12 +2553,14 @@ function SessionLibrary({
 
           const nextMap: Record<string, number[]> = { ...plan.completedChapters };
           const set = new Set(nextMap[bookCode] ?? []);
+          let lastAdded = 0;
 
           for (const chapter of chapters) {
             if (completed) {
               if (!set.has(chapter)) {
                 set.add(chapter);
                 addedCount += 1;
+                lastAdded = Math.max(lastAdded, chapter);
               }
             } else {
               set.delete(chapter);
@@ -2569,6 +2575,13 @@ function SessionLibrary({
 
           const completedCount = recountPlan(nextMap);
           const now = new Date().toISOString();
+          const { lastRead, ...otherFields } = plan;
+          const position =
+            lastAdded > 0
+              ? { bookCode, chapter: lastAdded, readAt: now }
+              : lastRead?.bookCode === bookCode && !set.has(lastRead.chapter)
+                ? undefined
+                : lastRead;
           const nextStatus: BiblePlan['status'] =
             plan.status === 'archived'
               ? 'archived'
@@ -2577,7 +2590,8 @@ function SessionLibrary({
                 : 'active';
 
           return {
-            ...plan,
+            ...otherFields,
+            ...(position ? { lastRead: position } : {}),
             completedChapters: nextMap,
             completedCount,
             status: nextStatus,
@@ -3457,17 +3471,39 @@ function SessionLibrary({
   }, [activePlan, state.activity, state.dashboardSummary, syncMode]);
 
   const effectiveRecentBooks = useMemo<BookItem[]>(() => {
-    if (syncMode === 'remote') {
-      if (state.recentBooks.length > 0 || !hasPendingBookQueue) {
-        return state.recentBooks
-          .filter((book) => book.status === 'in_progress')
-          .slice(0, DASHBOARD_RECENT_BOOKS_LIMIT);
-      }
-    }
-    return state.books
-      .filter((book) => book.status === 'in_progress')
-      .slice(0, DASHBOARD_RECENT_BOOKS_LIMIT);
-  }, [hasPendingBookQueue, state.books, state.recentBooks, syncMode]);
+    const pendingIds = new Set(
+      queue.filter((op) => op.entityKind === 'book').map((op) => op.entityId),
+    );
+    const candidates =
+      syncMode === 'demo' || connectivity === 'offline'
+        ? mergeUniqueById(state.books, state.recentBooks)
+        : mergeUniqueById(
+            state.books.filter((book) => pendingIds.has(book.id)),
+            state.recentBooks,
+          );
+    return sortLibraryItemsDesc(candidates.filter((book) => book.status === 'in_progress')).slice(
+      0,
+      DASHBOARD_RECENT_BOOKS_LIMIT,
+    );
+  }, [connectivity, queue, state.books, state.recentBooks, syncMode]);
+
+  const cachedSeries = useMemo(
+    () =>
+      sortLibraryItemsDesc(
+        state.mediaItems.filter((item) => item.type === 'series' && item.status === 'in_progress'),
+      )[0] ?? null,
+    [state.mediaItems],
+  );
+  const findCachedBook = useCallback(
+    (id: string) =>
+      stateRef.current.books.find((book) => book.id === id) ??
+      stateRef.current.recentBooks.find((book) => book.id === id),
+    [],
+  );
+  const findCachedMedia = useCallback(
+    (id: string) => stateRef.current.mediaItems.find((item) => item.id === id),
+    [],
+  );
 
   const effectiveDashboardSummary = useMemo<DashboardSummary | null>(() => {
     if (syncMode === 'remote') {
@@ -3549,6 +3585,9 @@ function SessionLibrary({
       dashboardSummary: effectiveDashboardSummary,
       books: visibleBooks,
       recentBooks: effectiveRecentBooks,
+      cachedSeries,
+      findCachedBook,
+      findCachedMedia,
       booksSummary: effectiveBooksSummary,
       mediaSummary: effectiveMediaSummary,
       bibleSummary: effectiveBibleSummary,
@@ -3597,6 +3636,7 @@ function SessionLibrary({
       booksFilter,
       booksLoading,
       booksLoadingMore,
+      cachedSeries,
       connectivity,
       createPlan,
       deleteBook,
@@ -3616,6 +3656,8 @@ function SessionLibrary({
       ensureDashboardLoaded,
       ensureMediaLoaded,
       ensurePlansLoaded,
+      findCachedBook,
+      findCachedMedia,
       getItemSyncState,
       loadMoreBooks,
       loadMoreMedia,

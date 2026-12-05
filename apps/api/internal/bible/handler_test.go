@@ -67,6 +67,7 @@ func TestBibleHandlers(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/bible/plans", handler.ListPlans)
 	mux.HandleFunc("POST /v1/bible/plans", handler.CreatePlan)
+	mux.HandleFunc("GET /v1/bible/plans/{planId}", handler.GetPlan)
 	mux.HandleFunc("PATCH /v1/bible/plans/{planId}", handler.UpdatePlan)
 	mux.HandleFunc("DELETE /v1/bible/plans/{planId}", handler.DeletePlan)
 	mux.HandleFunc("PUT /v1/bible/plans/{planId}/chapters", handler.ToggleChapters)
@@ -100,6 +101,7 @@ func TestBibleHandlers(t *testing.T) {
 		body       string
 		wantStatus int
 		wantCount  int
+		lastRead   int
 	}{
 		{
 			name:       "marks valid chapters as completed",
@@ -109,6 +111,7 @@ func TestBibleHandlers(t *testing.T) {
 			body:       `{"bookCode":"GEN","chapters":[3,1,2,2],"completed":true}`,
 			wantStatus: http.StatusOK,
 			wantCount:  3,
+			lastRead:   3,
 		},
 		{
 			name:       "unmarks chapter 2",
@@ -118,6 +121,7 @@ func TestBibleHandlers(t *testing.T) {
 			body:       `{"bookCode":"GEN","chapters":[2],"completed":false}`,
 			wantStatus: http.StatusOK,
 			wantCount:  2,
+			lastRead:   3,
 		},
 		{
 			name:       "renames plan",
@@ -127,6 +131,32 @@ func TestBibleHandlers(t *testing.T) {
 			body:       `{"name":"Plano Cronológico 2026"}`,
 			wantStatus: http.StatusOK,
 			wantCount:  2,
+			lastRead:   3,
+		},
+		{
+			name:       "reads the recorded chapter after a rename",
+			token:      "dev:user-1",
+			method:     http.MethodGet,
+			target:     "/v1/bible/plans/" + created.ID,
+			wantStatus: http.StatusOK,
+			wantCount:  2,
+			lastRead:   3,
+		},
+		{
+			name:       "rejects reading a plan owned by another user",
+			token:      "dev:other-user",
+			method:     http.MethodGet,
+			target:     "/v1/bible/plans/" + created.ID,
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "clears the recorded chapter when unmarked",
+			token:      "dev:user-1",
+			method:     http.MethodPut,
+			target:     "/v1/bible/plans/" + created.ID + "/chapters",
+			body:       `{"bookCode":"GEN","chapters":[3],"completed":false}`,
+			wantStatus: http.StatusOK,
+			wantCount:  1,
 		},
 		{
 			name:       "rejects invalid book code",
@@ -143,7 +173,8 @@ func TestBibleHandlers(t *testing.T) {
 			target:     "/v1/bible/plans/" + created.ID + "/chapters",
 			body:       `{"bookCode":"JOL","chapters":[3],"completed":true}`,
 			wantStatus: http.StatusOK,
-			wantCount:  3,
+			wantCount:  2,
+			lastRead:   3,
 		},
 		{
 			name:       "rejects ARC Joel chapter 4",
@@ -160,7 +191,8 @@ func TestBibleHandlers(t *testing.T) {
 			target:     "/v1/bible/plans/" + created.ID + "/chapters",
 			body:       `{"bookCode":"MAL","chapters":[4],"completed":true}`,
 			wantStatus: http.StatusOK,
-			wantCount:  4,
+			wantCount:  3,
+			lastRead:   4,
 		},
 		{
 			name:       "rejects ARC Malachi chapter 5",
@@ -211,6 +243,10 @@ func TestBibleHandlers(t *testing.T) {
 				}
 				if updated.CompletedCount != tc.wantCount {
 					t.Fatalf("CompletedCount = %d, want %d", updated.CompletedCount, tc.wantCount)
+				}
+				if tc.lastRead == 0 && updated.LastRead != nil ||
+					tc.lastRead != 0 && (updated.LastRead == nil || updated.LastRead.Chapter != tc.lastRead || updated.LastRead.ReadAt.IsZero()) {
+					t.Fatalf("LastRead = %+v, want chapter %d (0 = absent)", updated.LastRead, tc.lastRead)
 				}
 			}
 		})

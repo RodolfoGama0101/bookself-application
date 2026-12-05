@@ -1,5 +1,26 @@
 export type Testament = 'OT' | 'NT';
 
+export function findNextUnreadChapter(
+  completed: Readonly<Record<string, readonly number[]>>,
+  lastRead?: { bookCode: string; chapter: number },
+) {
+  const startBook = BIBLE_BOOKS.findIndex((book) => book.code === lastRead?.bookCode);
+  const position = lastRead?.chapter ?? 0;
+  let firstUnread: { book: BibleBook; chapter: number } | null = null;
+
+  for (const [index, book] of BIBLE_BOOKS.entries()) {
+    const read = new Set(completed[book.code]);
+    for (let chapter = 1; chapter <= book.chapters; chapter += 1) {
+      if (read.has(chapter)) continue;
+      const entry = { book, chapter };
+      firstUnread ??= entry;
+      if (index > startBook || (index === startBook && chapter > position)) return entry;
+    }
+  }
+
+  return firstUnread;
+}
+
 export type BibleDivision =
   | 'Pentateuco'
   | 'Históricos'

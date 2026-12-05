@@ -20,6 +20,7 @@ func TestMediaHandlers(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/media", handler.List)
 	mux.HandleFunc("POST /v1/media", handler.Create)
+	mux.HandleFunc("GET /v1/media/{itemId}", handler.GetByID)
 	mux.HandleFunc("PATCH /v1/media/{itemId}", handler.Update)
 	mux.HandleFunc("DELETE /v1/media/{itemId}", handler.Delete)
 
@@ -104,6 +105,33 @@ func TestMediaHandlers(t *testing.T) {
 	}
 	if listed.Items[0].CoverURL == nil || *listed.Items[0].CoverURL != "https://is1-ssl.mzstatic.com/image/thumb/poster/600x600bb.jpg" {
 		t.Fatalf("expected movie coverUrl to be persisted, got %v", listed.Items[0].CoverURL)
+	}
+
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{
+		{token: "dev:user-1", want: http.StatusOK},
+		{token: "dev:user-2", want: http.StatusNotFound},
+	} {
+		t.Run("read saved series as "+tc.token, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/v1/media/"+lastSeries.ID, nil)
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+			rec := httptest.NewRecorder()
+			authRouter.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("read status = %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
+			}
+			if tc.want == http.StatusOK {
+				var item MediaItem
+				if err := json.NewDecoder(rec.Body).Decode(&item); err != nil {
+					t.Fatalf("decode saved series: %v", err)
+				}
+				if item.ID != lastSeries.ID || item.Details.CurrentEpisode == nil || *item.Details.CurrentEpisode != 10 {
+					t.Fatalf("unexpected saved series: %+v", item)
+				}
+			}
+		})
 	}
 
 	// Cross-user update blocked with 404

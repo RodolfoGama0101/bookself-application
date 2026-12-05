@@ -5,11 +5,42 @@ import {
   BIBLE_DIVISIONS_BY_TESTAMENT,
   BIBLE_TRANSLATION,
   calculateBibleProgress,
+  findNextUnreadChapter,
   groupBibleBooksByDivision,
   searchBibleBooks,
   TOTAL_BIBLE_BOOKS,
   TOTAL_BIBLE_CHAPTERS,
 } from './bible-books.ts';
+
+describe('findNextUnreadChapter', () => {
+  it('continues after the recorded chapter and skips completed chapters', () => {
+    const result = findNextUnreadChapter({ JHN: [3, 4] }, { bookCode: 'JHN', chapter: 3 });
+    assert.equal(result?.book.code, 'JHN');
+    assert.equal(result?.chapter, 5);
+  });
+
+  it('starts with the first pending chapter for plans without a recorded position', () => {
+    const result = findNextUnreadChapter({ GEN: [1, 3] });
+    assert.equal(result?.book.code, 'GEN');
+    assert.equal(result?.chapter, 2);
+  });
+
+  it('returns to earlier unread chapters after reaching the end', () => {
+    const result = findNextUnreadChapter({ REV: [22] }, { bookCode: 'REV', chapter: 22 });
+    assert.equal(result?.book.code, 'GEN');
+    assert.equal(result?.chapter, 1);
+  });
+
+  it('returns no chapter after completing the whole Bible', () => {
+    const completed = Object.fromEntries(
+      BIBLE_BOOKS.map((book) => [
+        book.code,
+        Array.from({ length: book.chapters }, (_, idx) => idx + 1),
+      ]),
+    );
+    assert.equal(findNextUnreadChapter(completed), null);
+  });
+});
 
 describe('BIBLE_BOOKS catalog (ARC)', () => {
   it('declares ARC translation metadata from SBB 2009', () => {

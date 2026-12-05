@@ -25,7 +25,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
@@ -44,6 +45,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 import { Textarea } from '@/components/ui/textarea';
 import { type BookItem, useBookself } from '@/lib/bookself-provider';
+import { readResumeBook, useResumeTarget } from '@/lib/use-resume-target';
 import { cn } from '@/lib/utils';
 
 const STATUS_LABELS: Record<MediaStatus, string> = {
@@ -80,6 +82,23 @@ function parseTagsInput(raw: string): string[] {
 }
 
 export default function BooksPage() {
+  return (
+    <Suspense fallback={<p role="status">Carregando estante…</p>}>
+      <BooksRoute />
+    </Suspense>
+  );
+}
+
+function BooksRoute() {
+  const params = useSearchParams();
+  const targetId = params.get('book');
+  const create = params.has('new') && !targetId;
+  return (
+    <BooksShelf key={JSON.stringify([targetId, create])} targetId={targetId} create={create} />
+  );
+}
+
+function BooksShelf({ targetId, create }: { targetId: string | null; create: boolean }) {
   const {
     books,
     booksSummary,
@@ -97,6 +116,7 @@ export default function BooksPage() {
     deleteBook,
     getItemSyncState,
     searchExternalBooks,
+    findCachedBook,
   } = useBookself();
 
   useEffect(() => {
@@ -104,7 +124,8 @@ export default function BooksPage() {
   }, [ensureBooksLoaded]);
 
   const [searchInput, setSearchInput] = useState(booksFilter.query);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(create);
+  const resume = useResumeTarget(targetId, readResumeBook, findCachedBook);
 
   useEffect(() => {
     setSearchInput(booksFilter.query);
@@ -166,6 +187,7 @@ export default function BooksPage() {
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
   const editTriggerRef = useRef<HTMLElement | null>(null);
   const editRegionRef = useRef<HTMLElement | null>(null);
+  const openedResumeRef = useRef(false);
   const deleteDialog = useConfirmDialog<BookItem>();
 
   const closeEditing = useCallback(() => {
@@ -392,7 +414,7 @@ export default function BooksPage() {
     }
   }
 
-  function startEditing(book: BookItem, triggerEl?: HTMLElement | null) {
+  const startEditing = useCallback((book: BookItem, triggerEl?: HTMLElement | null) => {
     editTriggerRef.current = triggerEl ?? null;
     setEditingBook(book);
     setEditTitle(book.title);
@@ -410,7 +432,13 @@ export default function BooksPage() {
     setEditError(null);
     setCoverLookupResults([]);
     setCoverLookupError(null);
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!resume.target || openedResumeRef.current) return;
+    openedResumeRef.current = true;
+    startEditing(resume.target);
+  }, [resume.target, startEditing]);
 
   async function handleFindCoverForEditingBook() {
     if (!editingBook) return;
@@ -534,6 +562,22 @@ export default function BooksPage() {
           </Button>
         }
       />
+
+      {targetId && resume.target === undefined && !openedResumeRef.current ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Carregando livro…
+        </p>
+      ) : null}
+      {targetId && resume.target === null && !openedResumeRef.current ? (
+        <Alert tone="error">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>Não foi possível abrir o livro a partir deste link.</span>
+            <Button size="sm" variant="outline" onClick={resume.retry}>
+              Tentar novamente
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
 
       {feedback ? (
         <ActionFeedbackBanner
@@ -858,7 +902,7 @@ export default function BooksPage() {
           ref={editRegionRef}
           tabIndex={-1}
           aria-labelledby="edit-book-heading"
-          className="focus:outline-none"
+          className="scroll-mt-20 focus:outline-none"
           onKeyDown={(event) => {
             if (event.key === 'Escape' && !editPending) {
               event.stopPropagation();
@@ -870,10 +914,12 @@ export default function BooksPage() {
             <CardHeader className="flex-row items-start justify-between gap-4">
               <div>
                 <CardTitle id="edit-book-heading" className="font-serif">
-                  Editar livro
+                  {editingBook.id === targetId ? editingBook.title : 'Editar livro'}
                 </CardTitle>
                 <CardDescription>
-                  Atualize página atual, status, metadados ou busque a capa oficial no Google Books.
+                  {editingBook.id === targetId
+                    ? `Página ${editingBook.details.currentPage} de ${editingBook.details.totalPages}`
+                    : 'Atualize página atual, status, metadados ou busque a capa oficial no Google Books.'}
                 </CardDescription>
               </div>
               <Button

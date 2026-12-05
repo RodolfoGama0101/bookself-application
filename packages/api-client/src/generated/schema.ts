@@ -98,7 +98,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Retorna um plano bíblico e seu progresso */
+        get: operations["getBiblePlan"];
         put?: never;
         post?: never;
         /** Remove um plano de leitura bíblica */
@@ -297,7 +298,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Retorna um filme, série ou álbum da lista pessoal */
+        get: operations["getMediaItem"];
         put?: never;
         post?: never;
         /** Remove um item de mídia do catálogo */
@@ -387,6 +389,13 @@ export interface components {
             completedCount: number;
             completedChapters: {
                 [key: string]: number[];
+            };
+            /** @description Última posição registrada. Pode estar ausente em planos antigos ou após desmarcar o capítulo. */
+            lastRead?: {
+                bookCode: string;
+                chapter: number;
+                /** Format: date-time */
+                readAt: string;
             };
             /** Format: date-time */
             startedAt: string;
@@ -887,6 +896,32 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getBiblePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plano bíblico */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiblePlan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
         };
     };
@@ -1391,6 +1426,32 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["TooManyRequests"];
             502: components["responses"]["BadGateway"];
+        };
+    };
+    getMediaItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Item da lista pessoal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaItem"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     deleteMediaItem: {

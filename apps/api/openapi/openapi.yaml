@@ -189,6 +189,34 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
 
   /v1/bible/plans/{planId}:
+    get:
+      operationId: getBiblePlan
+      summary: Retorna um plano bíblico e seu progresso
+      tags:
+        - bible
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Plano bíblico
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BiblePlan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     patch:
       operationId: updateBiblePlan
       summary: Atualiza nome ou status de um plano bíblico
@@ -821,6 +849,34 @@ paths:
           $ref: '#/components/responses/BadGateway'
 
   /v1/media/{itemId}:
+    get:
+      operationId: getMediaItem
+      summary: Retorna um filme, série ou álbum da lista pessoal
+      tags:
+        - catalog
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Item da lista pessoal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     patch:
       operationId: updateMediaItem
       summary: Atualiza dados, status ou progresso de episódios de uma mídia
@@ -1170,6 +1226,23 @@ components:
             type: array
             items:
               type: integer
+        lastRead:
+          type: object
+          description: Última posição registrada. Pode estar ausente em planos antigos ou após desmarcar o capítulo.
+          additionalProperties: false
+          required:
+            - bookCode
+            - chapter
+            - readAt
+          properties:
+            bookCode:
+              type: string
+            chapter:
+              type: integer
+              minimum: 1
+            readAt:
+              type: string
+              format: date-time
         startedAt:
           type: string
           format: date-time

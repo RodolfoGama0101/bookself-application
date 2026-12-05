@@ -107,7 +107,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               )}
             >
               <UserCheck aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
-              <span className="hidden max-w-[130px] truncate sm:inline">
+              <span className="hidden max-w-[130px] truncate sm:inline md:hidden lg:inline">
                 {authMode === 'firebase'
                   ? (user?.email ?? user?.uid)
                   : authMode === 'dev'

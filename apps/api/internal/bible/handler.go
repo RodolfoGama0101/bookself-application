@@ -2,6 +2,7 @@ package bible
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -70,6 +71,31 @@ func (h *Handler) ListPlans(w http.ResponseWriter, r *http.Request) {
 		Items:        plans,
 		ActivePlanID: activePlanID,
 	})
+}
+
+func (h *Handler) GetPlan(w http.ResponseWriter, r *http.Request) {
+	uid, ok := httpapi.UserIDFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	planID := strings.TrimSpace(r.PathValue("planId"))
+	if !httpapi.ValidateResourceID(planID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid planId")
+		return
+	}
+	plan, err := h.repo.GetPlan(r.Context(), uid, planID)
+	if errors.Is(err, ErrPlanNotFound) {
+		httpapi.WriteError(w, http.StatusNotFound, "not_found", "bible plan not found")
+		return
+	}
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to fetch bible plan")
+		return
+	}
+	if err := httpapi.WriteJSON(w, http.StatusOK, plan); err != nil {
+		slog.ErrorContext(r.Context(), "write bible plan response", "error", err)
+	}
 }
 
 func (h *Handler) SetActivePlan(w http.ResponseWriter, r *http.Request) {

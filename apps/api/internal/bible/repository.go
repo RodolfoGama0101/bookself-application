@@ -24,6 +24,7 @@ var (
 
 type Repository interface {
 	ListPlans(ctx context.Context, uid string) ([]Plan, error)
+	GetPlan(ctx context.Context, uid, planID string) (Plan, error)
 	GetActivePlanID(ctx context.Context, uid string) (*string, error)
 	SetActivePlan(ctx context.Context, uid, planID string) (Summary, error)
 	CreatePlan(ctx context.Context, uid, name string, planType PlanType) (Plan, error)
@@ -180,6 +181,16 @@ func (r *MemoryRepository) ListPlans(_ context.Context, uid string) ([]Plan, err
 	defer r.mu.RUnlock()
 
 	return r.userPlansSliceLocked(uid), nil
+}
+
+func (r *MemoryRepository) GetPlan(_ context.Context, uid, planID string) (Plan, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	plan, ok := r.plans[uid][planID]
+	if !ok {
+		return Plan{}, ErrPlanNotFound
+	}
+	return clonePlan(plan), nil
 }
 
 func (r *MemoryRepository) GetActivePlanID(_ context.Context, uid string) (*string, error) {
@@ -544,12 +555,14 @@ func (r *MemoryRepository) ToggleChapters(
 	}
 
 	addedDelta := 0
+	lastAdded := 0
 	for _, ch := range chapters {
 		_, existed := chapterSet[ch]
 		if completed {
 			if !existed {
 				chapterSet[ch] = struct{}{}
 				addedDelta++
+				lastAdded = max(lastAdded, ch)
 			}
 		} else if existed {
 			delete(chapterSet, ch)
@@ -574,6 +587,7 @@ func (r *MemoryRepository) ToggleChapters(
 	plan.CompletedCount = totalCount
 
 	now := time.Now().UTC()
+	plan.LastRead = updateChapterPosition(plan.LastRead, bookCode, chapterSet, lastAdded, now)
 	plan.UpdatedAt = now
 	if totalCount >= TotalBibleChapters {
 		if plan.Status != PlanStatusArchived {
@@ -689,5 +703,9 @@ func clonePlan(plan Plan) Plan {
 		clonedChapters[k] = slices.Clone(v)
 	}
 	plan.CompletedChapters = clonedChapters
+	if plan.LastRead != nil {
+		position := *plan.LastRead
+		plan.LastRead = &position
+	}
 	return plan
 }

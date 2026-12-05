@@ -187,6 +187,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.Handle("GET /v1/bible/plans", withPolicy(readPolicy, 0, bibleHandler.ListPlans))
 	protectedMux.Handle("PUT /v1/bible/active-plan", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.SetActivePlan))
 	protectedMux.Handle("POST /v1/bible/plans", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.CreatePlan))
+	protectedMux.Handle("GET /v1/bible/plans/{planId}", withPolicy(readPolicy, 0, bibleHandler.GetPlan))
 	protectedMux.Handle("PATCH /v1/bible/plans/{planId}", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.UpdatePlan))
 	protectedMux.Handle("DELETE /v1/bible/plans/{planId}", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.DeletePlan))
 	protectedMux.Handle("PUT /v1/bible/plans/{planId}/chapters", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.ToggleChapters))
@@ -204,6 +205,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.Handle("POST /v1/media", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Create))
 	protectedMux.Handle("GET /v1/media/discover", withPolicy(searchPolicy, 0, catalogHandler.Discover))
 	protectedMux.Handle("GET /v1/media/search", withPolicy(searchPolicy, 0, catalogHandler.Search))
+	protectedMux.Handle("GET /v1/media/{itemId}", withPolicy(readPolicy, 0, catalogHandler.GetByID))
 	protectedMux.Handle("PATCH /v1/media/{itemId}", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Update))
 	protectedMux.Handle("DELETE /v1/media/{itemId}", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Delete))
 
@@ -319,6 +321,7 @@ func main() {
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

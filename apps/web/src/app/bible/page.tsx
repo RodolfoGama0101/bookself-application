@@ -36,7 +36,8 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
@@ -82,6 +83,43 @@ interface BibleFeedbackState {
 }
 
 export default function BiblePage() {
+  return (
+    <Suspense fallback={<p role="status">Carregando leitura bíblica…</p>}>
+      <BibleRoute />
+    </Suspense>
+  );
+}
+
+function BibleRoute() {
+  const params = useSearchParams();
+  const book = BIBLE_BOOKS.find((entry) => entry.code === params.get('book')?.toUpperCase());
+  const chapter = Number(params.get('chapter'));
+  const target =
+    book && Number.isInteger(chapter) && chapter > 0 && chapter <= book.chapters ? chapter : null;
+  const planId = params.get('plan');
+  const create = params.has('new');
+  return (
+    <BibleReader
+      key={JSON.stringify([book?.code, target, planId, create])}
+      bookCode={book?.code ?? 'GEN'}
+      chapter={target}
+      planId={planId}
+      create={create}
+    />
+  );
+}
+
+function BibleReader({
+  bookCode,
+  chapter: resumeChapter,
+  planId,
+  create,
+}: {
+  bookCode: string;
+  chapter: number | null;
+  planId: string | null;
+  create: boolean;
+}) {
   const {
     syncMode,
     plans,
@@ -109,9 +147,9 @@ export default function BiblePage() {
 
   const [filter, setFilter] = useState<TestamentFilter>('ALL');
   const [search, setSearch] = useState('');
-  const [selectedBookCode, setSelectedBookCode] = useState('GEN');
-  const [viewingPlanId, setViewingPlanId] = useState<string | null>(null);
-  const [showPlanForm, setShowPlanForm] = useState(false);
+  const [selectedBookCode, setSelectedBookCode] = useState(bookCode);
+  const [viewingPlanId, setViewingPlanId] = useState<string | null>(planId);
+  const [showPlanForm, setShowPlanForm] = useState(create);
   const [newPlanName, setNewPlanName] = useState('');
   const [newPlanType, setNewPlanType] = useState<'free' | 'sequential' | 'chronological'>(
     'sequential',
@@ -125,15 +163,10 @@ export default function BiblePage() {
   const [pendingChapter, setPendingChapter] = useState<number | null>(null);
 
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
+  const targetChapterRef = useRef<HTMLButtonElement | null>(null);
+  const focusedResumeRef = useRef(false);
   const actionLockRef = useRef(createPendingKeyLock());
   const confirmDialog = useConfirmDialog<BibleConfirmTarget>();
-
-  useEffect(() => {
-    const param = new URLSearchParams(window.location.search).get('book')?.toUpperCase();
-    if (param && BIBLE_BOOKS.some((b) => b.code === param)) {
-      setSelectedBookCode(param);
-    }
-  }, []);
 
   const effectiveViewingPlanId = useMemo(
     () => resolveViewingBiblePlanId(plans, viewingPlanId, activePlanId),
@@ -144,6 +177,14 @@ export default function BiblePage() {
     () => plans.find((plan) => plan.id === effectiveViewingPlanId) ?? null,
     [effectiveViewingPlanId, plans],
   );
+
+  useEffect(() => {
+    const button = targetChapterRef.current;
+    if (!button || focusedResumeRef.current) return;
+    focusedResumeRef.current = true;
+    button.scrollIntoView({ block: 'center' });
+    button.focus({ preventScroll: true });
+  }, [selectedBookCode, viewingPlan?.id]);
 
   const completedMap = useMemo(() => viewingPlan?.completedChapters ?? {}, [viewingPlan]);
 
@@ -518,6 +559,12 @@ export default function BiblePage() {
           </Button>
         }
       />
+
+      {planId &&
+      (syncMode === 'demo' || queries.plans.status === 'ready') &&
+      !plans.some((plan) => plan.id === planId) ? (
+        <Alert tone="info">O plano indicado neste link não está disponível.</Alert>
+      ) : null}
 
       {showPlanForm ? (
         <Card>
@@ -1058,16 +1105,23 @@ export default function BiblePage() {
                       {Array.from({ length: selectedBook.chapters }, (_, idx) => idx + 1).map(
                         (chapter) => {
                           const isRead = selectedBookReadList.includes(chapter);
+                          const isResumeChapter =
+                            selectedBook.code === bookCode &&
+                            chapter === resumeChapter &&
+                            (!planId || viewingPlan?.id === planId);
                           return (
                             <button
                               key={chapter}
                               type="button"
+                              ref={isResumeChapter ? targetChapterRef : undefined}
                               aria-pressed={isRead}
                               aria-label={getChapterButtonLabel(selectedBook.namePt, chapter)}
                               disabled={batchPending || pendingChapter === chapter}
                               onClick={() => void runSingleChapterToggle(chapter, !isRead)}
                               className={cn(
                                 'group relative flex h-11 items-center justify-center rounded-lg text-sm font-medium tabular-nums transition-colors active:scale-95',
+                                isResumeChapter &&
+                                  'ring-2 ring-ring ring-offset-2 ring-offset-background',
                                 isRead
                                   ? 'bg-primary text-primary-foreground shadow-sm hover:bg-primary/90'
                                   : 'border border-border bg-surface-subtle/50 text-foreground hover:border-primary/40 hover:bg-secondary/70',

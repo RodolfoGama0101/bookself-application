@@ -34,6 +34,7 @@ type fsPlanDoc struct {
 	Status            string           `firestore:"status"`
 	CompletedCount    int              `firestore:"completedCount"`
 	CompletedChapters map[string][]int `firestore:"completedChapters"`
+	LastRead          *ChapterPosition `firestore:"lastRead,omitempty"`
 	StartedAt         time.Time        `firestore:"startedAt"`
 	FinishedAt        *time.Time       `firestore:"finishedAt"`
 	UpdatedAt         time.Time        `firestore:"updatedAt"`
@@ -175,6 +176,7 @@ func docToPlan(id string, d fsPlanDoc) Plan {
 		Status:            PlanStatus(d.Status),
 		CompletedCount:    d.CompletedCount,
 		CompletedChapters: chapters,
+		LastRead:          d.LastRead,
 		StartedAt:         d.StartedAt,
 		FinishedAt:        d.FinishedAt,
 		UpdatedAt:         d.UpdatedAt,
@@ -202,6 +204,22 @@ func (r *FirestoreRepository) ListPlans(ctx context.Context, uid string) ([]Plan
 	}
 
 	return plans, nil
+}
+
+func (r *FirestoreRepository) GetPlan(ctx context.Context, uid, planID string) (Plan, error) {
+	r.readCount.Add(1)
+	snap, err := r.plansCollection(uid).Doc(planID).Get(ctx)
+	if status.Code(err) == codes.NotFound {
+		return Plan{}, ErrPlanNotFound
+	}
+	if err != nil {
+		return Plan{}, fmt.Errorf("read bible plan %s: %w", planID, err)
+	}
+	var d fsPlanDoc
+	if err := snap.DataTo(&d); err != nil {
+		return Plan{}, fmt.Errorf("decode bible plan %s: %w", planID, err)
+	}
+	return docToPlan(planID, d), nil
 }
 
 func (r *FirestoreRepository) CreatePlan(ctx context.Context, uid, name string, planType PlanType) (Plan, error) {
@@ -884,12 +902,14 @@ func (r *FirestoreRepository) ToggleChapters(
 		}
 
 		addedDelta := 0
+		lastAdded := 0
 		for _, ch := range chapters {
 			_, existed := chapterSet[ch]
 			if completed {
 				if !existed {
 					chapterSet[ch] = struct{}{}
 					addedDelta++
+					lastAdded = max(lastAdded, ch)
 				}
 			} else if existed {
 				delete(chapterSet, ch)
@@ -912,6 +932,7 @@ func (r *FirestoreRepository) ToggleChapters(
 			totalCount += len(list)
 		}
 		d.CompletedCount = totalCount
+		d.LastRead = updateChapterPosition(d.LastRead, bookCode, chapterSet, lastAdded, now)
 		d.UpdatedAt = now
 		if totalCount >= TotalBibleChapters {
 			if PlanStatus(d.Status) != PlanStatusArchived {

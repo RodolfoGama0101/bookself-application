@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -78,6 +79,31 @@ type updateMediaRequest struct {
 	TotalTracks    httpapi.Optional[int]         `json:"totalTracks"`
 	Tags           httpapi.Optional[[]string]    `json:"tags"`
 	Notes          httpapi.Optional[string]      `json:"notes"`
+}
+
+func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
+	uid, ok := httpapi.UserIDFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+	itemID := strings.TrimSpace(r.PathValue("itemId"))
+	if !httpapi.ValidateResourceID(itemID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid itemId")
+		return
+	}
+	item, err := h.repo.GetByID(r.Context(), uid, itemID)
+	if errors.Is(err, ErrMediaNotFound) {
+		httpapi.WriteError(w, http.StatusNotFound, "not_found", "media item not found")
+		return
+	}
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to fetch media item")
+		return
+	}
+	if err := httpapi.WriteJSON(w, http.StatusOK, item); err != nil {
+		slog.ErrorContext(r.Context(), "write media item response", "error", err)
+	}
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {

@@ -122,6 +122,25 @@ func docToMediaItem(id string, d fsMediaDoc) MediaItem {
 	}
 }
 
+func (r *FirestoreRepository) GetByID(ctx context.Context, uid, itemID string) (MediaItem, error) {
+	r.readCount.Add(1)
+	snap, err := r.mediaCollection(uid).Doc(itemID).Get(ctx)
+	if status.Code(err) == codes.NotFound {
+		return MediaItem{}, ErrMediaNotFound
+	}
+	if err != nil {
+		return MediaItem{}, fmt.Errorf("read media item %s: %w", itemID, err)
+	}
+	var d fsMediaDoc
+	if err := snap.DataTo(&d); err != nil {
+		return MediaItem{}, fmt.Errorf("decode media item %s: %w", itemID, err)
+	}
+	if !IsValidCatalogMediaType(MediaType(d.Type)) {
+		return MediaItem{}, ErrMediaNotFound
+	}
+	return docToMediaItem(itemID, d), nil
+}
+
 func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListParams) (ListResult, error) {
 	limit := params.Limit
 	if limit <= 0 {

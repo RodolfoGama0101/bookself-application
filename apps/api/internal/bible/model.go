@@ -35,9 +35,28 @@ type Plan struct {
 	Status            PlanStatus       `json:"status"`
 	CompletedCount    int              `json:"completedCount"`
 	CompletedChapters map[string][]int `json:"completedChapters"`
+	LastRead          *ChapterPosition `json:"lastRead,omitempty"`
 	StartedAt         time.Time        `json:"startedAt"`
 	FinishedAt        *time.Time       `json:"finishedAt"`
 	UpdatedAt         time.Time        `json:"updatedAt"`
+}
+
+type ChapterPosition struct {
+	BookCode string    `json:"bookCode" firestore:"bookCode"`
+	Chapter  int       `json:"chapter" firestore:"chapter"`
+	ReadAt   time.Time `json:"readAt" firestore:"readAt"`
+}
+
+func updateChapterPosition(previous *ChapterPosition, bookCode string, chapters map[int]struct{}, lastAdded int, now time.Time) *ChapterPosition {
+	if lastAdded > 0 {
+		return &ChapterPosition{BookCode: bookCode, Chapter: lastAdded, ReadAt: now}
+	}
+	if previous != nil && previous.BookCode == bookCode {
+		if _, stillRead := chapters[previous.Chapter]; !stillRead {
+			return nil
+		}
+	}
+	return previous
 }
 
 type Summary struct {
