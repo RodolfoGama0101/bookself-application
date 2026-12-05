@@ -240,4 +240,69 @@ describe('createBookselfClient', () => {
     assert.deepEqual(JSON.parse(lastBody), { planId: 'plan-42' });
     assert.equal(putRes.data?.activePlanId, 'plan-42');
   });
+
+  it('forwards Idempotency-Key header on book, bible and media mutations', async () => {
+    const capturedHeaders: Array<{ method: string; key: string | null }> = [];
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      capturedHeaders.push({
+        method: req.method,
+        key: req.headers.get('Idempotency-Key'),
+      });
+      return new Response(
+        JSON.stringify({
+          id: 'res-1',
+          type: 'book',
+          title: 'Confissões',
+          coverUrl: null,
+          status: 'in_progress',
+          rating: null,
+          tags: [],
+          collectionIds: [],
+          notes: '',
+          details: {
+            author: 'Agostinho',
+            isbn: null,
+            publisher: null,
+            totalPages: 400,
+            currentPage: 10,
+            format: 'physical',
+          },
+          startedAt: null,
+          finishedAt: null,
+          createdAt: '2026-12-04T00:00:00Z',
+          updatedAt: '2026-12-04T00:00:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const client = createBookselfClient({
+      baseUrl: 'http://localhost:8080',
+      fetch: mockFetch,
+    });
+
+    await client.POST('/v1/books', {
+      params: { header: { 'Idempotency-Key': 'book-create-1' } },
+      body: {
+        title: 'Confissões',
+        author: 'Agostinho',
+        totalPages: 400,
+      },
+    });
+    await client.PUT('/v1/bible/plans/{planId}/chapters', {
+      params: { path: { planId: 'plan-1' }, header: { 'Idempotency-Key': 'bible-ch-1' } },
+      body: { bookCode: 'GEN', chapters: [1], completed: true },
+    });
+    await client.PATCH('/v1/media/{itemId}', {
+      params: { path: { itemId: 'media-1' }, header: { 'Idempotency-Key': 'media-patch-1' } },
+      body: { status: 'completed' },
+    });
+
+    assert.deepEqual(capturedHeaders, [
+      { method: 'POST', key: 'book-create-1' },
+      { method: 'PUT', key: 'bible-ch-1' },
+      { method: 'PATCH', key: 'media-patch-1' },
+    ]);
+  });
 });
