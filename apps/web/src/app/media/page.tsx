@@ -18,21 +18,25 @@ import {
   Clapperboard,
   Compass,
   Disc3,
-  Film,
-  Music,
   Pause,
   Play,
   RefreshCw,
   Search,
-  Sparkles,
   Star,
   Trash2,
-  Tv,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
-import { MediaCover } from '@/components/media-cover';
+import { MediaCover, type MediaCoverProps } from '@/components/media-cover';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
@@ -43,6 +47,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 import { type MediaItem, useBookself } from '@/lib/bookself-provider';
@@ -71,12 +76,12 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
 };
 
 const SOURCE_LABELS: Record<MediaSearchSource, string> = {
-  tmdb: 'TMDB ao vivo',
-  cinemeta: 'Cinemeta / IMDb ao vivo',
-  imdb: 'IMDb ao vivo',
-  deezer: 'Deezer ao vivo',
-  itunes: 'Apple / iTunes ao vivo',
-  tvmaze: 'TVMaze ao vivo',
+  tmdb: 'TMDB',
+  cinemeta: 'Cinemeta',
+  imdb: 'IMDb',
+  deezer: 'Deezer',
+  itunes: 'Apple / iTunes',
+  tvmaze: 'TVMaze',
 };
 
 const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
@@ -88,10 +93,71 @@ const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
 };
 
 const SEARCH_PLACEHOLDER_BY_TYPE: Record<CatalogMediaType, string> = {
-  movie: 'Buscar filme por título, diretor ou gênero...',
-  music: 'Buscar música, álbum ou artista...',
-  series: 'Buscar série por nome...',
+  movie: 'Buscar filmes',
+  music: 'Buscar músicas',
+  series: 'Buscar séries',
 };
+
+type CatalogResult = {
+  key: string;
+  items: MediaSearchSuggestion[];
+  failed: boolean;
+};
+
+const MEDIA_GRID = 'grid gap-3 md:grid-cols-2 md:gap-4';
+const MEDIA_CARD = 'flex min-w-0 flex-col justify-between';
+const MEDIA_PANEL = 'space-y-3 [&_:is(button,input,select)]:scroll-my-32';
+
+function MediaCardHeader({
+  children,
+  ...cover
+}: Pick<MediaCoverProps, 'type' | 'title' | 'creator' | 'coverUrl'> & { children: ReactNode }) {
+  return (
+    <CardHeader className="p-3 sm:p-5">
+      <div className="flex items-start gap-3">
+        <MediaCover {...cover} size="sm" />
+        <div className="min-w-0 flex-1 space-y-1">
+          <CardTitle className="break-words">{cover.title}</CardTitle>
+          {cover.creator ? (
+            <CardDescription className="break-words">{cover.creator}</CardDescription>
+          ) : null}
+          {children}
+        </div>
+      </div>
+    </CardHeader>
+  );
+}
+
+function MediaGridSkeleton({ label, type }: { label: string; type: 'all' | CatalogMediaType }) {
+  return (
+    <>
+      <p role="status" className="sr-only">
+        {label}
+      </p>
+      {[0, 1].map((slot) => (
+        <Card key={slot} aria-hidden="true">
+          <CardHeader className="p-3 sm:p-5">
+            <div className="flex items-start gap-3">
+              <Skeleton
+                className={cn(
+                  'shrink-0 motion-reduce:animate-none',
+                  type === 'music' ? 'h-16 w-16' : 'h-[78px] w-[52px]',
+                )}
+              />
+              <div className="flex-1 space-y-2 pt-1">
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-3 w-2/5" />
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="px-3 pb-3 sm:px-5 sm:pb-5">
+            <Skeleton className="h-9 w-1/2" />
+          </CardContent>
+        </Card>
+      ))}
+    </>
+  );
+}
 
 export default function MediaPage() {
   const {
@@ -121,11 +187,15 @@ export default function MediaPage() {
   const [viewMode, setViewMode] = useState<ViewMode>('explore');
   const [exploreType, setExploreType] = useState<CatalogMediaType>('movie');
   const [exploreQuery, setExploreQuery] = useState('');
-  const [liveItems, setLiveItems] = useState<MediaSearchSuggestion[]>([]);
-  const [liveLoading, setLiveLoading] = useState(true);
-  const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveResult, setLiveResult] = useState<CatalogResult | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const requestAbortRef = useRef<AbortController | null>(null);
+  const query = exploreQuery.trim();
+  const catalogKey = JSON.stringify([exploreType, query, reloadNonce]);
+  const currentResult = liveResult?.key === catalogKey ? liveResult : null;
+  const viewPositions = useRef<Record<ViewMode, number>>({ explore: 0, saved: 0 });
+  const scrollOnSwitch = useRef(false);
+  const exploreButtonRef = useRef<HTMLButtonElement>(null);
+  const exploreSearchRef = useRef<HTMLInputElement>(null);
 
   const [playingId, setPlayingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -192,13 +262,31 @@ export default function MediaPage() {
 
   useEffect(() => {
     return () => {
-      requestAbortRef.current?.abort();
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current.src = '';
       }
     };
   }, []);
+
+  function switchView(nextView: ViewMode) {
+    if (nextView === viewMode) return;
+    viewPositions.current[viewMode] = window.scrollY;
+    scrollOnSwitch.current = true;
+    stopPreview();
+    setViewMode(nextView);
+  }
+
+  function reloadCatalog() {
+    stopPreview();
+    setReloadNonce((value) => value + 1);
+  }
+
+  useLayoutEffect(() => {
+    if (!scrollOnSwitch.current) return;
+    scrollOnSwitch.current = false;
+    window.scrollTo({ top: viewPositions.current[viewMode], behavior: 'instant' });
+  }, [viewMode]);
 
   const togglePreview = useCallback(
     (item: MediaSearchSuggestion) => {
@@ -222,68 +310,34 @@ export default function MediaPage() {
   );
 
   useEffect(() => {
-    if (viewMode !== 'explore') {
-      stopPreview();
-      return;
-    }
-
-    const trimmed = exploreQuery.trim();
-    if (trimmed.length === 1) {
-      return;
-    }
-
-    const delay = trimmed.length >= 2 ? 380 : 0;
-    const timer = window.setTimeout(() => {
-      requestAbortRef.current?.abort();
-      const controller = new AbortController();
-      requestAbortRef.current = controller;
-
-      setLiveLoading(true);
-      setLiveError(null);
-
-      const promise =
-        trimmed.length >= 2
-          ? searchExternalMedia(exploreType, trimmed, { limit: 12, signal: controller.signal })
-          : discoverExternalMedia(exploreType, { limit: 12, signal: controller.signal });
-
-      promise
-        .then((items) => {
-          if (requestAbortRef.current !== controller) return;
-          setLiveItems(items);
-          if (items.length === 0) {
-            setLiveError(
-              trimmed.length >= 2
-                ? `Nenhum resultado encontrado para "${trimmed}".`
-                : 'Nenhum item disponível no momento.',
-            );
-          }
-        })
-        .catch((err) => {
-          if (err instanceof DOMException && err.name === 'AbortError') return;
-          if (requestAbortRef.current !== controller) return;
-          setLiveError(
-            err instanceof Error ? err.message : 'Não foi possível consultar a API externa.',
-          );
-        })
-        .finally(() => {
-          if (requestAbortRef.current === controller) {
-            setLiveLoading(false);
-          }
-        });
-    }, delay);
+    if (query.length === 1) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(
+      () => {
+        const options = { limit: 12, signal: controller.signal };
+        const promise =
+          query.length >= 2
+            ? searchExternalMedia(exploreType, query, options)
+            : discoverExternalMedia(exploreType, options);
+        void promise.then(
+          (items) => {
+            if (!controller.signal.aborted)
+              setLiveResult({ key: catalogKey, items, failed: false });
+          },
+          () => {
+            if (!controller.signal.aborted)
+              setLiveResult({ key: catalogKey, items: [], failed: true });
+          },
+        );
+      },
+      query.length >= 2 ? 380 : 0,
+    );
 
     return () => {
       window.clearTimeout(timer);
+      controller.abort();
     };
-  }, [
-    discoverExternalMedia,
-    exploreQuery,
-    exploreType,
-    reloadNonce,
-    searchExternalMedia,
-    stopPreview,
-    viewMode,
-  ]);
+  }, [catalogKey, discoverExternalMedia, exploreType, query, searchExternalMedia]);
 
   const savedLookup = useMemo(() => {
     const map = new Map<string, MediaItem>();
@@ -341,12 +395,6 @@ export default function MediaPage() {
     mediaFilter.type !== 'all' ||
     mediaFilter.status !== 'all' ||
     mediaFilter.query.trim().length > 0;
-
-  const activeSourceLabel = useMemo(() => {
-    const first = liveItems[0];
-    if (!first) return 'Consulta sob demanda';
-    return SOURCE_LABELS[first.source];
-  }, [liveItems]);
 
   async function saveOrUpdateFromLive(
     suggestion: MediaSearchSuggestion,
@@ -446,53 +494,33 @@ export default function MediaPage() {
   }
 
   return (
-    <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-6 focus:outline-none">
-      <PageHeader
-        title="Filmes, músicas e séries"
-        description="Catálogo carregado ao vivo direto da API conforme você navega — salve na sua lista apenas o que quiser marcar."
-        badge={
-          <Badge variant="secondary" className="gap-1.5">
-            <Sparkles className="h-3 w-3 text-primary" />
-            {activeSourceLabel}
-          </Badge>
-        }
-        actions={
-          <div
-            role="group"
-            aria-label="Modo de visualização"
-            className="inline-flex rounded-xl border border-border bg-muted/50 p-1"
-          >
-            <button
-              type="button"
-              aria-pressed={viewMode === 'explore'}
-              onClick={() => setViewMode('explore')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-                viewMode === 'explore'
-                  ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <Compass aria-hidden="true" className="h-3.5 w-3.5" />
-              <span>Explorar (ao vivo)</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === 'saved'}
-              onClick={() => setViewMode('saved')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums transition-colors',
-                viewMode === 'saved'
-                  ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <Bookmark aria-hidden="true" className="h-3.5 w-3.5" />
-              <span>Minha lista ({mediaItems.length})</span>
-            </button>
-          </div>
-        }
-      />
+    <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-3 focus:outline-none">
+      <PageHeader title="Mídias" className="border-0 pb-0" />
+      <div
+        role="group"
+        aria-label="Modo de visualização"
+        className="sticky top-16 z-20 flex gap-1 border-b border-border bg-background py-1.5"
+      >
+        <Button
+          ref={exploreButtonRef}
+          type="button"
+          variant={viewMode === 'explore' ? 'secondary' : 'ghost'}
+          aria-pressed={viewMode === 'explore'}
+          onClick={() => switchView('explore')}
+        >
+          <Compass aria-hidden="true" className="h-4 w-4" />
+          Explorar
+        </Button>
+        <Button
+          type="button"
+          variant={viewMode === 'saved' ? 'secondary' : 'ghost'}
+          aria-pressed={viewMode === 'saved'}
+          onClick={() => switchView('saved')}
+        >
+          <Bookmark aria-hidden="true" className="h-4 w-4" />
+          Minha lista
+        </Button>
+      </div>
 
       {feedback ? (
         <ActionFeedbackBanner
@@ -518,184 +546,184 @@ export default function MediaPage() {
       ) : null}
 
       {viewMode === 'explore' ? (
-        <div className="space-y-5">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div
-              role="group"
-              aria-label="Tipo de mídia do catálogo"
-              className="inline-flex w-fit rounded-xl border border-border bg-muted/50 p-1"
-            >
-              {(['movie', 'music', 'series'] as const).map((mediaType) => {
-                const active = exploreType === mediaType;
-                const Icon = mediaType === 'movie' ? Film : mediaType === 'music' ? Music : Tv;
-                return (
-                  <button
-                    key={mediaType}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      stopPreview();
-                      setExploreType(mediaType);
-                    }}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors',
-                      active
-                        ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    <Icon aria-hidden="true" className="h-3.5 w-3.5" />
-                    <span>{TYPE_PLURAL_LABELS[mediaType]}</span>
-                  </button>
-                );
-              })}
+        <section aria-labelledby="catalog-heading" className={MEDIA_PANEL}>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <h2 id="catalog-heading" className="sr-only">
+              Catálogo de mídias
+            </h2>
+            <div className="relative w-full sm:max-w-md">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                ref={exploreSearchRef}
+                type="search"
+                autoComplete="off"
+                aria-label={SEARCH_PLACEHOLDER_BY_TYPE[exploreType]}
+                placeholder={SEARCH_PLACEHOLDER_BY_TYPE[exploreType]}
+                value={exploreQuery}
+                onChange={(event) => {
+                  stopPreview();
+                  setExploreQuery(event.target.value);
+                }}
+                className="h-11 pl-9 pr-12 [&::-webkit-search-cancel-button]:appearance-none"
+              />
+              {exploreQuery ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Limpar busca"
+                  onClick={() => {
+                    exploreSearchRef.current?.focus();
+                    stopPreview();
+                    setExploreQuery('');
+                  }}
+                  className="absolute right-0.5 top-0.5 h-10 w-10"
+                >
+                  <X aria-hidden="true" className="h-4 w-4" />
+                </Button>
+              ) : null}
             </div>
-
-            <div className="flex flex-1 items-center gap-2 lg:max-w-md">
-              <div className="relative flex-1">
-                <Search
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                />
-                <Input
-                  type="search"
-                  aria-label={SEARCH_PLACEHOLDER_BY_TYPE[exploreType]}
-                  placeholder={SEARCH_PLACEHOLDER_BY_TYPE[exploreType]}
-                  value={exploreQuery}
-                  onChange={(e) => setExploreQuery(e.target.value)}
-                  className="pl-9 pr-9"
-                />
-                {exploreQuery ? (
-                  <button
-                    type="button"
-                    aria-label="Limpar busca"
-                    onClick={() => setExploreQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                ) : null}
+            <div className="flex gap-1">
+              <div
+                role="group"
+                aria-label="Tipo de mídia do catálogo"
+                className="flex flex-1 gap-1"
+              >
+                {(['movie', 'music', 'series'] as const).map((mediaType) => {
+                  const active = exploreType === mediaType;
+                  return (
+                    <Button
+                      key={mediaType}
+                      type="button"
+                      variant={active ? 'secondary' : 'ghost'}
+                      aria-pressed={active}
+                      onClick={() => {
+                        stopPreview();
+                        setExploreType(mediaType);
+                      }}
+                      className="flex-1 px-2.5 sm:flex-none sm:px-4"
+                    >
+                      {TYPE_PLURAL_LABELS[mediaType]}
+                    </Button>
+                  );
+                })}
               </div>
-
               <Button
                 type="button"
+                variant="ghost"
                 size="icon"
-                variant="outline"
-                aria-label="Atualizar catálogo ao vivo"
-                disabled={liveLoading}
-                onClick={() => setReloadNonce((n) => n + 1)}
+                className="h-10 w-10 shrink-0 aria-disabled:opacity-50"
+                aria-label="Atualizar catálogo"
+                aria-disabled={query.length === 1 || !currentResult || currentResult.failed}
+                onClick={() => {
+                  if (query.length !== 1 && currentResult && !currentResult.failed) reloadCatalog();
+                }}
               >
-                <RefreshCw className={cn('h-4 w-4', liveLoading && 'animate-spin')} />
+                <RefreshCw aria-hidden="true" className="h-4 w-4" />
               </Button>
             </div>
           </div>
 
-          <p className="text-xs text-muted-foreground">
-            {exploreQuery.trim().length >= 2
-              ? `Resultados ao vivo para "${exploreQuery.trim()}" em ${TYPE_PLURAL_LABELS[exploreType].toLowerCase()}.`
-              : `Em alta agora em ${TYPE_PLURAL_LABELS[exploreType].toLowerCase()} — carregado automaticamente sem armazenar no banco.`}
-          </p>
-
-          {liveError ? <Alert tone="error">{liveError}</Alert> : null}
-
-          {liveLoading ? (
-            <div className="grid gap-4 md:grid-cols-2">
-              {[1, 2, 3, 4, 5, 6].map((slot) => (
-                <Card key={slot} className="animate-pulse p-5">
-                  <div className="flex items-start gap-4">
-                    <div
-                      className={cn(
-                        'shrink-0 rounded-lg bg-muted',
-                        exploreType === 'music' ? 'h-20 w-20' : 'h-[108px] w-[72px]',
-                      )}
-                    />
-                    <div className="flex-1 space-y-2.5">
-                      <div className="h-4 w-3/4 rounded bg-muted" />
-                      <div className="h-3 w-1/2 rounded bg-muted" />
-                      <div className="h-3 w-1/3 rounded bg-muted" />
-                      <div className="h-8 w-full rounded bg-muted" />
-                    </div>
-                  </div>
-                </Card>
-              ))}
+          {query.length === 1 ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Digite pelo menos 2 caracteres para buscar.
+            </p>
+          ) : !currentResult ? (
+            <div className={MEDIA_GRID}>
+              <MediaGridSkeleton label="Carregando catálogo" type={exploreType} />
             </div>
-          ) : liveItems.length === 0 ? (
-            <EmptyState
-              icon={Clapperboard}
-              title="Nada para mostrar agora"
-              description="Tente outro termo de busca ou atualize o feed ao vivo."
-              action={
+          ) : currentResult.failed ? (
+            <Alert tone="error">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>O catálogo está indisponível no momento.</span>
                 <Button
-                  size="sm"
+                  type="button"
                   variant="outline"
                   onClick={() => {
-                    setExploreQuery('');
-                    setReloadNonce((n) => n + 1);
+                    exploreSearchRef.current?.focus({ preventScroll: true });
+                    reloadCatalog();
                   }}
                 >
-                  Recarregar catálogo
+                  <RefreshCw aria-hidden="true" className="h-4 w-4" />
+                  Tentar novamente
                 </Button>
+              </div>
+            </Alert>
+          ) : currentResult.items.length === 0 ? (
+            <EmptyState
+              icon={Clapperboard}
+              title={query ? 'Nenhum resultado' : 'Nenhum título disponível'}
+              description={
+                query
+                  ? 'Tente outro termo ou tipo de mídia.'
+                  : 'Busque por um título ou escolha outro tipo de mídia.'
+              }
+              action={
+                query ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      exploreSearchRef.current?.focus();
+                      setExploreQuery('');
+                    }}
+                  >
+                    Ver catálogo
+                  </Button>
+                ) : undefined
               }
             />
           ) : (
-            <section className="grid gap-4 md:grid-cols-2">
-              {liveItems.map((item) => {
+            <div className={MEDIA_GRID}>
+              {currentResult.items.map((item) => {
                 const saved = savedLookup.get(`${item.type}|${item.title.trim().toLowerCase()}`);
                 const isPlaying = playingId === item.id;
                 const tone = saved ? getStatusTone(saved.status) : null;
 
                 return (
-                  <Card key={item.id} interactive className="flex flex-col justify-between">
-                    <CardHeader className="pb-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-start gap-3.5">
-                          <MediaCover
-                            type={item.type}
-                            title={item.title}
-                            creator={item.creator}
-                            coverUrl={item.coverUrl}
-                            size="md"
-                          />
-                          <div className="min-w-0 space-y-1">
-                            <CardTitle className="line-clamp-2">{item.title}</CardTitle>
-                            {item.creator ? (
-                              <CardDescription className="truncate">{item.creator}</CardDescription>
-                            ) : null}
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] tabular-nums text-muted-foreground">
-                              {item.kind === 'album' ? (
-                                <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                                  Álbum
-                                </Badge>
-                              ) : item.kind === 'song' ? (
-                                <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-                                  Faixa
-                                </Badge>
-                              ) : null}
-                              {item.releaseYear ? <span>{item.releaseYear}</span> : null}
-                              {item.runtimeMinutes ? <span>{item.runtimeMinutes} min</span> : null}
-                              {item.totalTracks ? <span>{item.totalTracks} faixas</span> : null}
-                              {item.externalRating ? (
-                                <span className="inline-flex items-center gap-0.5 font-semibold text-warning">
-                                  <Star className="h-3 w-3 fill-warning text-warning" />
-                                  {item.externalRating.toFixed(1)}
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-                        </div>
-
-                        {saved && tone ? (
-                          <div className="flex flex-col items-end gap-1 shrink-0">
-                            <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
-                              {STATUS_LABELS[saved.status]}
-                            </Badge>
-                            <ItemSyncBadge state={getItemSyncState('media', saved.id)} />
-                          </div>
+                  <Card key={item.id} interactive className={MEDIA_CARD}>
+                    <MediaCardHeader
+                      type={item.type}
+                      title={item.title}
+                      creator={item.creator}
+                      coverUrl={item.coverUrl}
+                    >
+                      <p className="text-xs text-muted-foreground">
+                        Fonte: {SOURCE_LABELS[item.source]}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] tabular-nums text-muted-foreground">
+                        {item.kind === 'album' ? (
+                          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                            Álbum
+                          </Badge>
+                        ) : item.kind === 'song' ? (
+                          <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                            Faixa
+                          </Badge>
+                        ) : null}
+                        {item.releaseYear ? <span>{item.releaseYear}</span> : null}
+                        {item.runtimeMinutes ? <span>{item.runtimeMinutes} min</span> : null}
+                        {item.totalTracks ? <span>{item.totalTracks} faixas</span> : null}
+                        {item.externalRating ? (
+                          <span className="inline-flex items-center gap-0.5 font-semibold text-warning">
+                            <Star className="h-3 w-3 fill-warning text-warning" />
+                            {item.externalRating.toFixed(1)}
+                          </span>
                         ) : null}
                       </div>
-                    </CardHeader>
+                      {saved && tone ? (
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
+                            {STATUS_LABELS[saved.status]}
+                          </Badge>
+                          <ItemSyncBadge state={getItemSyncState('media', saved.id)} />
+                        </div>
+                      ) : null}
+                    </MediaCardHeader>
 
-                    <CardContent className="space-y-3">
+                    <CardContent className="space-y-2 px-3 pb-3 sm:px-5 sm:pb-5">
                       {item.genres.length > 0 ? (
                         <div className="flex flex-wrap gap-1.5">
                           {item.genres.map((genre) => (
@@ -718,41 +746,45 @@ export default function MediaPage() {
                       ) : null}
 
                       {item.description ? (
-                        <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-                          {item.description}
-                        </p>
+                        <div className="space-y-0.5 text-xs text-muted-foreground">
+                          {item.source !== 'tmdb' ? (
+                            <p className="font-medium">Sinopse no idioma da fonte</p>
+                          ) : null}
+                          <p className="line-clamp-2 break-words leading-relaxed sm:line-clamp-3">
+                            {item.description}
+                          </p>
+                        </div>
                       ) : null}
 
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {item.previewUrl ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={isPlaying ? 'default' : 'outline'}
-                              onClick={() => togglePreview(item)}
-                            >
-                              {isPlaying ? (
-                                <>
-                                  <Pause className="h-3.5 w-3.5" />
-                                  Pausar prévia
-                                </>
-                              ) : (
-                                <>
-                                  <Play className="h-3.5 w-3.5" />
-                                  Ouvir 30s
-                                </>
-                              )}
-                            </Button>
-                          ) : null}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        {item.previewUrl ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="min-h-10"
+                            variant={isPlaying ? 'default' : 'outline'}
+                            onClick={() => togglePreview(item)}
+                          >
+                            {isPlaying ? (
+                              <>
+                                <Pause className="h-3.5 w-3.5" />
+                                Pausar prévia
+                              </>
+                            ) : (
+                              <>
+                                <Play className="h-3.5 w-3.5" />
+                                Ouvir 30s
+                              </>
+                            )}
+                          </Button>
+                        ) : null}
+                        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
                           {!saved ? (
                             <>
                               <Button
                                 type="button"
                                 size="sm"
+                                className="min-h-10"
                                 variant="outline"
                                 onClick={() => void saveOrUpdateFromLive(item, 'planned')}
                               >
@@ -762,6 +794,7 @@ export default function MediaPage() {
                               <Button
                                 type="button"
                                 size="sm"
+                                className="min-h-10"
                                 variant="soft"
                                 onClick={() => void saveOrUpdateFromLive(item, 'completed')}
                               >
@@ -775,6 +808,7 @@ export default function MediaPage() {
                                 <Button
                                   type="button"
                                   size="sm"
+                                  className="min-h-10"
                                   variant="soft"
                                   onClick={() =>
                                     void runQuickMediaUpdate(
@@ -792,7 +826,7 @@ export default function MediaPage() {
                                 type="button"
                                 size="icon"
                                 variant="ghost"
-                                className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
+                                className="h-10 w-10 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
                                 aria-label={`Remover ${item.title} da minha lista`}
                                 disabled={
                                   deleteDialog.pending && deleteDialog.target?.id === saved.id
@@ -809,114 +843,77 @@ export default function MediaPage() {
                   </Card>
                 );
               })}
-            </section>
+            </div>
           )}
-        </div>
+        </section>
       ) : (
-        <div className="space-y-5">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="relative w-full sm:w-64">
-                <Search
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                />
-                <Input
-                  type="search"
-                  aria-label="Buscar na minha lista"
-                  placeholder="Buscar por título, criador ou álbum"
-                  value={savedSearchInput}
-                  onChange={(e) => setSavedSearchInput(e.target.value)}
-                  className="pl-9"
-                />
-              </div>
-
-              <div
-                role="group"
-                aria-label="Filtrar minha lista por tipo"
-                className="inline-flex flex-wrap rounded-xl border border-border bg-muted/50 p-1"
-              >
-                {(['all', 'movie', 'music', 'series'] as const).map((t) => {
-                  const active = mediaFilter.type === t;
-                  const count = savedTypeCounts[t];
-                  return (
-                    <button
-                      key={t}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setMediaFilter({ type: t })}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums transition-colors',
-                        active
-                          ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-                          : 'text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      <span>{t === 'all' ? 'Todos' : TYPE_PLURAL_LABELS[t]}</span>
-                      {count !== null ? (
-                        <span className="text-[11px] text-muted-foreground">{count}</span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
+        <section aria-labelledby="saved-media-heading" className={MEDIA_PANEL}>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <h2 id="saved-media-heading" className="sr-only">
+              Minha lista de mídias
+            </h2>
+            <div className="relative w-full sm:max-w-md">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                type="search"
+                aria-label="Buscar na minha lista"
+                placeholder="Buscar na minha lista"
+                value={savedSearchInput}
+                onChange={(e) => setSavedSearchInput(e.target.value)}
+                className="h-11 pl-9"
+              />
             </div>
 
-            <div
-              role="group"
-              aria-label="Filtrar minha lista por status"
-              className="flex flex-wrap gap-1.5"
-            >
-              {(['all', 'in_progress', 'planned', 'completed'] as const).map((st) => {
-                const active = mediaFilter.status === st;
-                return (
-                  <Button
-                    key={st}
-                    size="sm"
-                    variant={active ? 'secondary' : 'outline'}
-                    aria-pressed={active}
-                    onClick={() => setMediaFilter({ status: st })}
-                  >
-                    {st === 'all' ? 'Todos os status' : STATUS_LABELS[st]}
-                  </Button>
-                );
-              })}
+            <div className="grid grid-cols-2 gap-2 sm:w-auto">
+              <Select
+                aria-label="Filtrar minha lista por tipo"
+                value={mediaFilter.type}
+                onChange={(event) =>
+                  setMediaFilter({ type: event.target.value as typeof mediaFilter.type })
+                }
+              >
+                {(['all', 'movie', 'music', 'series'] as const).map((type) => (
+                  <option key={type} value={type}>
+                    {type === 'all' ? 'Todos os tipos' : TYPE_PLURAL_LABELS[type]}
+                    {savedTypeCounts[type] !== null ? ` (${savedTypeCounts[type]})` : ''}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                aria-label="Filtrar minha lista por status"
+                value={mediaFilter.status}
+                onChange={(event) =>
+                  setMediaFilter({ status: event.target.value as typeof mediaFilter.status })
+                }
+              >
+                <option value="all">Todos os status</option>
+                {Object.entries(STATUS_LABELS).map(([status, label]) => (
+                  <option key={status} value={status}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
             </div>
           </div>
 
           {mediaError ? (
-            <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
-              <span>{mediaError}</span>
-              <Button type="button" size="sm" variant="outline" onClick={retryMedia}>
-                Tentar novamente
-              </Button>
+            <Alert tone="error">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>{mediaError}</span>
+                <Button type="button" variant="outline" onClick={retryMedia}>
+                  Tentar novamente
+                </Button>
+              </div>
             </Alert>
           ) : null}
 
-          <section className="grid gap-4 md:grid-cols-2">
-            {mediaLoading && mediaItems.length === 0 ? (
-              <>
-                <Card className="space-y-3 p-5" aria-busy="true">
-                  <Skeleton className="h-24 w-full rounded-lg" />
-                  <Skeleton className="h-8 w-full" />
-                </Card>
-                <Card className="space-y-3 p-5" aria-busy="true">
-                  <Skeleton className="h-24 w-full rounded-lg" />
-                  <Skeleton className="h-8 w-full" />
-                </Card>
-              </>
-            ) : mediaError && mediaItems.length === 0 ? (
-              <EmptyState
-                icon={Clapperboard}
-                title="Não foi possível carregar sua lista pessoal"
-                description={mediaError}
-                className="md:col-span-2"
-                action={
-                  <Button type="button" size="sm" variant="outline" onClick={retryMedia}>
-                    Tentar novamente
-                  </Button>
-                }
-              />
+          <div className={MEDIA_GRID}>
+            {mediaError && mediaItems.length === 0 ? null : mediaLoading &&
+              mediaItems.length === 0 ? (
+              <MediaGridSkeleton label="Carregando minha lista" type={mediaFilter.type} />
             ) : mediaItems.length === 0 ? (
               mediaHasMore ? (
                 <EmptyState
@@ -950,12 +947,17 @@ export default function MediaPage() {
                 <EmptyState
                   icon={Compass}
                   title="Sua lista pessoal está vazia"
-                  description="Explore o catálogo ao vivo e marque com 1 clique apenas os filmes, músicas e séries que desejar guardar."
+                  description="Salve filmes, músicas e séries enquanto explora o catálogo."
                   className="md:col-span-2"
                   action={
-                    <Button size="sm" onClick={() => setViewMode('explore')}>
-                      <Compass className="h-4 w-4" />
-                      Explorar catálogo ao vivo
+                    <Button
+                      onClick={() => {
+                        exploreButtonRef.current?.focus({ preventScroll: true });
+                        switchView('explore');
+                      }}
+                    >
+                      <Compass aria-hidden="true" className="h-4 w-4" />
+                      Explorar catálogo
                     </Button>
                   }
                 />
@@ -988,50 +990,37 @@ export default function MediaPage() {
                 const tone = getStatusTone(item.status);
 
                 return (
-                  <Card key={item.id} interactive className="flex flex-col justify-between">
-                    <CardHeader className="pb-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-start gap-3.5">
-                          <MediaCover
-                            type={item.type}
-                            title={item.title}
-                            creator={item.details.creator}
-                            coverUrl={item.coverUrl}
-                            size="md"
-                          />
-                          <div className="min-w-0 space-y-1">
-                            <CardTitle className="line-clamp-2">{item.title}</CardTitle>
-                            <CardDescription className="truncate">
-                              {item.details.creator ?? TYPE_LABELS[item.type]}
-                            </CardDescription>
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                              <Badge variant="outline" className="text-[11px]">
-                                {TYPE_LABELS[item.type]}
-                              </Badge>
-                              {item.details.releaseYear ? (
-                                <span className="text-[11px] tabular-nums text-muted-foreground">
-                                  {item.details.releaseYear}
-                                </span>
-                              ) : null}
-                              {item.type === 'movie' && item.details.runtimeMinutes ? (
-                                <span className="text-[11px] tabular-nums text-muted-foreground">
-                                  {item.details.runtimeMinutes} min
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col items-end gap-1 shrink-0">
-                          <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
-                            {STATUS_LABELS[item.status]}
-                          </Badge>
-                          <ItemSyncBadge state={getItemSyncState('media', item.id)} />
-                        </div>
+                  <Card key={item.id} interactive className={MEDIA_CARD}>
+                    <MediaCardHeader
+                      type={item.type}
+                      title={item.title}
+                      creator={item.details.creator}
+                      coverUrl={item.coverUrl}
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <Badge variant="outline" className="text-[11px]">
+                          {TYPE_LABELS[item.type]}
+                        </Badge>
+                        {item.details.releaseYear ? (
+                          <span className="text-[11px] tabular-nums text-muted-foreground">
+                            {item.details.releaseYear}
+                          </span>
+                        ) : null}
+                        {item.type === 'movie' && item.details.runtimeMinutes ? (
+                          <span className="text-[11px] tabular-nums text-muted-foreground">
+                            {item.details.runtimeMinutes} min
+                          </span>
+                        ) : null}
                       </div>
-                    </CardHeader>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
+                          {STATUS_LABELS[item.status]}
+                        </Badge>
+                        <ItemSyncBadge state={getItemSyncState('media', item.id)} />
+                      </div>
+                    </MediaCardHeader>
 
-                    <CardContent className="space-y-4">
+                    <CardContent className="space-y-3 px-3 pb-3 sm:px-5 sm:pb-5">
                       {item.type === 'series' && totalEp > 0 ? (
                         <div className="space-y-1.5">
                           <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
@@ -1152,7 +1141,7 @@ export default function MediaPage() {
                 );
               })
             )}
-          </section>
+          </div>
 
           {mediaItems.length > 0 ? (
             <div className="flex flex-col items-center gap-2 pt-1">
@@ -1173,7 +1162,7 @@ export default function MediaPage() {
               )}
             </div>
           ) : null}
-        </div>
+        </section>
       )}
 
       <ConfirmDialog

@@ -49,6 +49,7 @@ export function MediaCover({
 
   return (
     <div
+      aria-hidden="true"
       className={cn(
         'relative shrink-0 overflow-hidden border border-border/80 bg-surface-subtle shadow-sm',
         radius,
@@ -78,7 +79,7 @@ export function MediaCover({
             </span>
             <div className="flex items-center justify-between gap-1">
               {creator && size !== 'xs' ? (
-                <span className="truncate text-[9px] font-medium opacity-75">{creator}</span>
+                <span className="truncate text-[9px] font-medium">{creator}</span>
               ) : (
                 <span />
               )}
