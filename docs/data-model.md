@@ -24,7 +24,7 @@ Perfil e preferências básicas do usuário.
 
 - `displayName`: `string`
 - `email`: `string`
-- `timezone`: `string` (ex.: `"America/Sao_Paulo"` — essencial para cálculo correto de _streak_ diário)
+- `timezone`: identificador IANA editável em `PATCH /v1/me`. Contas sem preferência usam `America/Sao_Paulo`.
 - `activeBiblePlanId`: `string | null` (plano bíblico ativo autoritativo da conta, mantido em sincronia transacional com `stats/summary.bible.activePlanId`)
 - `createdAt`, `updatedAt`: `timestamp`
 
@@ -34,6 +34,7 @@ Documento único de contadores agregados para carregar o Dashboard em **1 read**
 
 - `books`: `{ total: number, planned: number, inProgress: number, completed: number, pagesReadTotal: number }`
 - `bible`: `{ activePlanId: string | null, chaptersRead: number, totalChapters: 1189, currentStreakDays: number, longestStreakDays: number, lastReadDate: string | null }`
+- `timezone`: cópia transacional da preferência da conta. A API usa esse fuso e `lastReadDate` para expirar a sequência no calendário local sem uma leitura adicional. Em disco, `currentStreakDays` guarda o comprimento da sequência até `lastReadDate`.
 - `updatedAt`: `timestamp`
 
 > **Consistência atômica e custo constante (O(1))**: mutações em `mediaItems` (livros) e `biblePlans` executam dentro de transações do Firestore (`RunTransaction`) aplicando deltas incrementais em `stats/summary` e `bibleActivity` na mesma transação, sem re-varrer a estante. Para reconstrução idempotente de agregados legados ou divergentes, execute o comando `reconcile-summaries --uid <uid>` ou `reconcile-summaries --all` no binário da API.
@@ -100,6 +101,7 @@ Cada plano/ciclo de leitura bíblica (ex.: _"Leitura Anual 2026"_, _"Novo Testam
 - `completedCount`: `number` (total de capítulos marcados neste plano, `0..1189`)
 - `completedChapters`: `Record<string, number[]>` (mapa código do livro → lista ordenada de capítulos lidos, ex.: `{ "GEN": [1, 2, 3], "MAT": [1] }`).
   - **Por que armazenar no documento do plano?** A Bíblia possui 66 livros e 1.189 capítulos. Mesmo com todos os capítulos lidos, o mapa inteiro ocupa ~8 KB (menos de 1% do limite de 1 MiB por documento do Firestore) e permite carregar toda a tela de progresso em **1 único read**.
+- `readingHistory.months`: mapa `YYYY-MM` → máscara de dias com atividade. Cada mês usa até 31 bits. A API inicializa o agregado de planos legados na primeira consulta de atividade ou atualização de capítulos, usando as datas registradas.
 - `updatedAt`: `timestamp`
 
 #### Ciclo de vida do plano bíblico ativo
@@ -112,13 +114,17 @@ Cada plano/ciclo de leitura bíblica (ex.: _"Leitura Anual 2026"_, _"Novo Testam
 
 ### `users/{uid}/bibleActivity/{planId}_{yyyy-mm}`
 
-Documento mensal de atividade bíblica por plano para alimentar calendário/heatmap e cálculo rápido de _streak_ sem ler centenas de logs.
+Documento mensal de atividade bíblica por plano. A consulta acessa diretamente o mês, o plano e o perfil. Quando o mês é omitido, também retorna os últimos sete dias e lê o mês anterior durante os seis primeiros dias do mês.
 
 - `planId`: `string`
 - `month`: `string` (`YYYY-MM`)
 - `days`: `Record<string, number>` (ex.: `{ "2026-12-03": 4 }` indicando 4 capítulos lidos na data)
 - `totalChaptersInMonth`: `number`
 - `updatedAt`: `timestamp`
+
+Leituras novas pertencem à data civil da conta no instante em que chegam à API. A virada acontece à meia-noite local, mesmo em fusos com horário de verão. Mudanças de fuso valem para novas leituras e para a data atual da conta. As chaves antigas, inclusive as gravadas em UTC antes dessa alteração, preservam suas datas. A sequência permanece ativa se a última leitura estiver em hoje, ontem ou numa data ainda futura após mudar de fuso.
+
+O histórico conta cada nova transição de capítulo para concluído. Desmarcar corrige o progresso do plano e preserva o histórico. Marcar novamente após desmarcar registra uma nova leitura. Repetir uma marcação de capítulo já concluído ou reenviar a mesma chave de idempotência mantém a contagem.
 
 ### `users/{uid}/idempotencyKeys/{opHash}`
 

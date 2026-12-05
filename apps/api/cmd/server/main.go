@@ -176,6 +176,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 
 	protectedMux := http.NewServeMux()
 	protectedMux.Handle("GET /v1/me", withPolicy(readPolicy, 0, usersHandler.Me))
+	protectedMux.Handle("PATCH /v1/me", withPolicy(writePolicy, limits.SmallBodyBytes, usersHandler.UpdateTimezone))
 	protectedMux.Handle("GET /v1/dashboard/summary", withPolicy(readPolicy, 0, usersHandler.DashboardSummary))
 	protectedMux.Handle("GET /v1/bible/plans", withPolicy(readPolicy, 0, bibleHandler.ListPlans))
 	protectedMux.Handle("PUT /v1/bible/active-plan", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.SetActivePlan))

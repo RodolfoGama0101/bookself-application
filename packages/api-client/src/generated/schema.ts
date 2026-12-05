@@ -35,7 +35,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Atualiza o fuso horário das próximas leituras da conta */
+        patch: operations["updateMeTimezone"];
         trace?: never;
     };
     "/v1/dashboard/summary": {
@@ -390,11 +391,22 @@ export interface components {
         BibleActivityResponse: {
             planId: string;
             month: string;
+            /**
+             * Format: date
+             * @description Data atual no fuso da conta.
+             */
+            today: string;
             days: {
                 [key: string]: number;
             };
+            /** @description Últimos sete dias no fuso da conta, inclusive hoje. Presente quando o mês não é informado. */
+            recentDays?: {
+                [key: string]: number;
+            };
             totalChaptersInMonth: number;
+            /** @description Sequência atual do plano, considerando datas fora do mês consultado. */
             currentStreakDays: number;
+            /** @description Maior sequência registrada no plano. */
             longestStreakDays: number;
         };
         /** @enum {string} */
@@ -710,6 +722,37 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
         };
     };
+    updateMeTimezone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Identificador IANA de fuso horário, como America/Sao_Paulo. */
+                    timezone: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Perfil com o fuso horário atualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserProfile"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     getDashboardSummary: {
         parameters: {
             query?: never;
@@ -920,7 +963,7 @@ export interface operations {
     getBibleActivity: {
         parameters: {
             query?: {
-                /** @description Mês no formato YYYY-MM (padrão mês atual UTC) */
+                /** @description Mês no formato YYYY-MM. Por padrão, usa o mês atual no fuso da conta e inclui os últimos sete dias. */
                 month?: string;
             };
             header?: never;

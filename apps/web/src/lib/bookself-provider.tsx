@@ -10,6 +10,7 @@ import {
   type CreateMediaItemInput,
   extractApiErrorMessage,
   type GoogleBookSuggestion,
+  localBibleActivity,
   type MediaSearchSuggestion,
   type MediaStatus,
   resolveActiveBiblePlanId,
@@ -31,6 +32,8 @@ import { type AuthMode, useAuth } from '@/lib/auth-provider';
 import { searchGoogleBooks } from '@/lib/google-books';
 import { discoverExternalMedia, searchExternalMedia } from '@/lib/media-search';
 
+type BibleActivity = components['schemas']['BibleActivityResponse'];
+
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
 export type MediaItem = components['schemas']['MediaItem'];
@@ -38,7 +41,7 @@ export type MediaItem = components['schemas']['MediaItem'];
 interface PersistedState {
   plans: BiblePlan[];
   activePlanId: string | null;
-  activityDays: Record<string, number>;
+  activity: BibleActivity | null;
   books: BookItem[];
   mediaItems: MediaItem[];
 }
@@ -46,7 +49,7 @@ interface PersistedState {
 const EMPTY_LIBRARY: PersistedState = {
   plans: [],
   activePlanId: null,
-  activityDays: {},
+  activity: null,
   books: [],
   mediaItems: [],
 };
@@ -79,9 +82,7 @@ function createDemoLibrary(): PersistedState {
       },
     ],
     activePlanId: 'local-plan-1',
-    activityDays: {
-      [today]: 3,
-    },
+    activity: localBibleActivity('local-plan-1', today, { [today]: 3 }),
     books: [
       {
         id: 'local-book-1',
@@ -139,7 +140,7 @@ interface BookselfContextValue {
   plans: BiblePlan[];
   activePlan: BiblePlan | null;
   activePlanId: string | null;
-  activityDays: Record<string, number>;
+  activity: BibleActivity | null;
   books: BookItem[];
   mediaItems: MediaItem[];
   setActivePlan: (planId: string) => Promise<void>;
@@ -297,16 +298,22 @@ function SessionLibrary({
     try {
       const raw = window.localStorage.getItem(storageKey);
       if (raw) {
-        const parsed = JSON.parse(raw) as Partial<PersistedState> | null;
+        const parsed = JSON.parse(raw) as
+          (Partial<PersistedState> & { activityDays?: Record<string, number> }) | null;
         if (parsed && Array.isArray(parsed.plans) && Array.isArray(parsed.books)) {
           const normalizedPlans = parsed.plans.map((plan) => ({
             ...plan,
             translation: plan.translation ?? 'ARC',
           }));
+          const activePlanId = resolveActiveBiblePlanId(normalizedPlans, parsed.activePlanId);
           nextState = {
             plans: normalizedPlans,
-            activePlanId: resolveActiveBiblePlanId(normalizedPlans, parsed.activePlanId),
-            activityDays: parsed.activityDays ?? {},
+            activePlanId,
+            activity:
+              parsed.activity ??
+              (authMode === 'demo' && activePlanId && parsed.activityDays
+                ? localBibleActivity(activePlanId, todayIso(), parsed.activityDays)
+                : null),
             books: parsed.books,
             mediaItems: Array.isArray(parsed.mediaItems) ? parsed.mediaItems : initial.mediaItems,
           };
@@ -355,15 +362,13 @@ function SessionLibrary({
           ? resolveActiveBiblePlanId(loadedPlans, plansRes.data?.activePlanId)
           : null;
 
-        let loadedActivity: Record<string, number> | undefined;
+        let loadedActivity: BibleActivity | undefined;
         if (resolvedActivePlanId) {
           const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
             params: { path: { planId: resolvedActivePlanId } },
             signal: requestSignal,
           });
-          loadedActivity = actRes.data?.days;
-        } else if (loadedPlans) {
-          loadedActivity = {};
+          loadedActivity = actRes.data;
         }
 
         if (requestSignal.aborted) return;
@@ -371,10 +376,10 @@ function SessionLibrary({
         setState((prev) => ({
           plans: loadedPlans ?? prev.plans,
           activePlanId: loadedPlans ? resolvedActivePlanId : prev.activePlanId,
-          activityDays: loadedPlans
+          activity: loadedPlans
             ? (loadedActivity ??
-              (resolvedActivePlanId === prev.activePlanId ? prev.activityDays : {}))
-            : prev.activityDays,
+              (resolvedActivePlanId === prev.activePlanId ? prev.activity : null))
+            : prev.activity,
           books: booksRes.data?.items ?? prev.books,
           mediaItems: mediaRes.data?.items ?? prev.mediaItems,
         }));
@@ -424,7 +429,7 @@ function SessionLibrary({
         setState((prev) => ({
           ...prev,
           activePlanId: planId,
-          activityDays: actRes.data?.days ?? {},
+          activity: actRes.data ?? null,
         }));
         return;
       }
@@ -454,7 +459,7 @@ function SessionLibrary({
           ...prev,
           plans: [created, ...prev.plans],
           activePlanId: created.id,
-          activityDays: {},
+          activity: null,
         }));
         return created;
       }
@@ -476,7 +481,7 @@ function SessionLibrary({
         ...prev,
         plans: [newPlan, ...prev.plans],
         activePlanId: newPlan.id,
-        activityDays: {},
+        activity: null,
       }));
       return newPlan;
     },
@@ -512,20 +517,16 @@ function SessionLibrary({
           )
         : null;
 
-      let fallbackActivity: Record<string, number> | undefined;
-      if (apiOnline && wasActive) {
-        if (fallback) {
-          const actRes = await requestForSession((signal) =>
-            client.GET('/v1/bible/plans/{planId}/activity', {
-              params: { path: { planId: fallback.id } },
-              signal,
-            }),
-          );
-          if (!actRes) return;
-          fallbackActivity = actRes.data?.days ?? {};
-        } else {
-          fallbackActivity = {};
-        }
+      let fallbackActivity: BibleActivity | null = null;
+      if (apiOnline && fallback) {
+        const actRes = await requestForSession((signal) =>
+          client.GET('/v1/bible/plans/{planId}/activity', {
+            params: { path: { planId: fallback.id } },
+            signal,
+          }),
+        );
+        if (!actRes) return;
+        fallbackActivity = actRes.data ?? null;
       }
 
       const now = new Date().toISOString();
@@ -543,10 +544,7 @@ function SessionLibrary({
           ...prev,
           plans: nextPlans,
           activePlanId: nextActiveId,
-          activityDays:
-            prev.activePlanId === planId
-              ? (fallbackActivity ?? (nextActiveId ? prev.activityDays : {}))
-              : prev.activityDays,
+          activity: prev.activePlanId === planId ? fallbackActivity : prev.activity,
         };
       });
     },
@@ -575,7 +573,7 @@ function SessionLibrary({
         updatedPlan = result.data;
       }
 
-      let promotedActivity: Record<string, number> | undefined;
+      let promotedActivity: BibleActivity | null = null;
       if (apiOnline && willPromote) {
         const actRes = await requestForSession((signal) =>
           client.GET('/v1/bible/plans/{planId}/activity', {
@@ -584,7 +582,7 @@ function SessionLibrary({
           }),
         );
         if (!actRes) return;
-        promotedActivity = actRes.data?.days ?? {};
+        promotedActivity = actRes.data ?? null;
       }
 
       const now = new Date().toISOString();
@@ -606,7 +604,7 @@ function SessionLibrary({
           ...prev,
           plans: nextPlans,
           activePlanId: nextActiveId,
-          activityDays: prev.activePlanId === null ? (promotedActivity ?? {}) : prev.activityDays,
+          activity: prev.activePlanId === null ? promotedActivity : prev.activity,
         };
       });
     },
@@ -636,20 +634,16 @@ function SessionLibrary({
           )
         : null;
 
-      let fallbackActivity: Record<string, number> | undefined;
-      if (apiOnline && wasActive) {
-        if (fallback) {
-          const actRes = await requestForSession((signal) =>
-            client.GET('/v1/bible/plans/{planId}/activity', {
-              params: { path: { planId: fallback.id } },
-              signal,
-            }),
-          );
-          if (!actRes) return;
-          fallbackActivity = actRes.data?.days ?? {};
-        } else {
-          fallbackActivity = {};
-        }
+      let fallbackActivity: BibleActivity | null = null;
+      if (apiOnline && fallback) {
+        const actRes = await requestForSession((signal) =>
+          client.GET('/v1/bible/plans/{planId}/activity', {
+            params: { path: { planId: fallback.id } },
+            signal,
+          }),
+        );
+        if (!actRes) return;
+        fallbackActivity = actRes.data ?? null;
       }
 
       setState((prev) => {
@@ -662,10 +656,7 @@ function SessionLibrary({
           ...prev,
           plans: remaining,
           activePlanId: nextActive,
-          activityDays:
-            prev.activePlanId === planId
-              ? (fallbackActivity ?? (nextActive ? prev.activityDays : {}))
-              : prev.activityDays,
+          activity: prev.activePlanId === planId ? fallbackActivity : prev.activity,
         };
       });
     },
@@ -694,7 +685,7 @@ function SessionLibrary({
           );
         }
         const { data } = result;
-        let nextActivity: Record<string, number> | undefined;
+        let nextActivity: BibleActivity | undefined;
         if (isEditingActive) {
           const actRes = await requestForSession((signal) =>
             client.GET('/v1/bible/plans/{planId}/activity', {
@@ -703,12 +694,13 @@ function SessionLibrary({
             }),
           );
           if (!actRes) return;
-          nextActivity = actRes.data?.days;
+          nextActivity = actRes.data;
         }
         setState((prev) => ({
           ...prev,
           plans: prev.plans.map((p) => (p.id === data.id ? data : p)),
-          activityDays: nextActivity ?? prev.activityDays,
+          activity:
+            prev.activePlanId === targetPlan.id ? (nextActivity ?? prev.activity) : prev.activity,
         }));
         return;
       }
@@ -758,22 +750,19 @@ function SessionLibrary({
           };
         });
 
-        const nextActivity =
-          isEditingActive && addedCount > 0
-            ? {
-                ...prev.activityDays,
-                [today]: (prev.activityDays[today] ?? 0) + addedCount,
-              }
-            : prev.activityDays;
+        const days = prev.activity?.planId === targetPlan.id ? prev.activity.days : {};
+        const activity =
+          authMode === 'demo' && isEditingActive && addedCount > 0
+            ? localBibleActivity(targetPlan.id, today, {
+                ...days,
+                [today]: (days[today] ?? 0) + addedCount,
+              })
+            : prev.activity;
 
-        return {
-          ...prev,
-          plans: nextPlans,
-          activityDays: nextActivity,
-        };
+        return { ...prev, plans: nextPlans, activity };
       });
     },
-    [activePlan, apiOnline, client, requestForSession, state.plans],
+    [activePlan, apiOnline, authMode, client, requestForSession, state.plans],
   );
 
   const toggleWholeBook = useCallback(
@@ -1107,7 +1096,7 @@ function SessionLibrary({
       plans: state.plans,
       activePlan,
       activePlanId: activePlan?.id ?? null,
-      activityDays: state.activityDays,
+      activity: state.activity?.planId === activePlan?.id ? state.activity : null,
       books: state.books,
       mediaItems: state.mediaItems,
       setActivePlan,
@@ -1141,7 +1130,7 @@ function SessionLibrary({
       discoverExternalMediaItems,
       searchExternalMediaItems,
       setActivePlan,
-      state.activityDays,
+      state.activity,
       state.books,
       state.mediaItems,
       state.plans,

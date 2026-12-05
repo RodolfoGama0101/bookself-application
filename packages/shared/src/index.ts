@@ -78,6 +78,7 @@ export {
   type BookProgress,
   calculateBookProgress,
   calculateReadingStreak,
+  localBibleActivity,
   type ReadingStreakSummary,
 } from './progress.ts';
 export {

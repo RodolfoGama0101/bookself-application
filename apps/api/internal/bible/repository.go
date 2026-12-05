@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -31,6 +32,8 @@ type Repository interface {
 	ToggleChapters(ctx context.Context, uid, planID, bookCode string, chapters []int, completed bool) (Plan, error)
 	GetActivity(ctx context.Context, uid, planID, month string) (ActivityResponse, error)
 	ActiveSummary(ctx context.Context, uid string) (Summary, error)
+	UserTimezone(ctx context.Context, uid string) (string, error)
+	SetUserTimezone(ctx context.Context, uid, timezone string) error
 }
 
 type Snapshot struct {
@@ -38,6 +41,7 @@ type Snapshot struct {
 	Plans        map[string]map[string]Plan           `json:"plans"`
 	ActivePlanID map[string]string                    `json:"activePlanId,omitempty"`
 	Activity     map[string]map[string]map[string]int `json:"activity"`
+	Timezones    map[string]string                    `json:"timezones,omitempty"`
 }
 
 type MemoryRepository struct {
@@ -46,6 +50,7 @@ type MemoryRepository struct {
 	plans        map[string]map[string]Plan
 	activePlanID map[string]string
 	activity     map[string]map[string]map[string]int
+	timezones    map[string]string
 	idemp        *idempotency.MemoryStore
 	onChange     func()
 }
@@ -55,6 +60,7 @@ func NewMemoryRepository() *MemoryRepository {
 		plans:        make(map[string]map[string]Plan),
 		activePlanID: make(map[string]string),
 		activity:     make(map[string]map[string]map[string]int),
+		timezones:    make(map[string]string),
 		idemp:        idempotency.NewMemoryStore(),
 	}
 }
@@ -107,6 +113,7 @@ func (r *MemoryRepository) Export() Snapshot {
 		Plans:        copiedPlans,
 		ActivePlanID: copiedActive,
 		Activity:     copiedActivity,
+		Timezones:    maps.Clone(r.timezones),
 	}
 }
 
@@ -115,6 +122,10 @@ func (r *MemoryRepository) Import(s Snapshot) {
 	defer r.mu.Unlock()
 
 	r.seq.Store(s.Seq)
+	r.timezones = maps.Clone(s.Timezones)
+	if r.timezones == nil {
+		r.timezones = make(map[string]string)
+	}
 	r.plans = make(map[string]map[string]Plan, len(s.Plans))
 	for uid, userPlans := range s.Plans {
 		r.plans[uid] = make(map[string]Plan, len(userPlans))
@@ -225,7 +236,7 @@ func (r *MemoryRepository) SetActivePlan(ctx context.Context, uid, planID string
 
 	r.activePlanID[uid] = planID
 	now := time.Now().UTC()
-	current, longest := CalculateStreak(r.activity[uid][planID], now)
+	current, longest := CalculateStreak(r.activity[uid][planID], activityTime(now, r.timezones[uid]))
 	id := plan.ID
 	summary := Summary{
 		ActivePlanID:      &id,
@@ -591,7 +602,7 @@ func (r *MemoryRepository) ToggleChapters(
 		if r.activity[uid][planID] == nil {
 			r.activity[uid][planID] = make(map[string]int)
 		}
-		dayKey := now.Format("2006-01-02")
+		dayKey := activityTime(now, r.timezones[uid]).Format(activityDate)
 		r.activity[uid][planID][dayKey] += addedDelta
 	}
 
@@ -617,31 +628,23 @@ func (r *MemoryRepository) GetActivity(_ context.Context, uid, planID, month str
 		return ActivityResponse{}, ErrPlanNotFound
 	}
 
-	now := time.Now().UTC()
+	now := activityTime(time.Now(), r.timezones[uid])
+	allDays := r.activity[uid][planID]
+	var recent map[string]int
 	if month == "" {
-		month = now.Format("2006-01")
+		month = now.Format(activityMonth)
+		recent = recentActivityDays(now, allDays, nil)
 	}
 
-	allDays := r.activity[uid][planID]
 	monthDays := make(map[string]int)
-	totalInMonth := 0
 	prefix := month + "-"
 	for dayKey, count := range allDays {
 		if strings.HasPrefix(dayKey, prefix) && count > 0 {
 			monthDays[dayKey] = count
-			totalInMonth += count
 		}
 	}
 
-	currentStreak, longestStreak := CalculateStreak(allDays, now)
-	return ActivityResponse{
-		PlanID:               planID,
-		Month:                month,
-		Days:                 monthDays,
-		TotalChaptersInMonth: totalInMonth,
-		CurrentStreakDays:    currentStreak,
-		LongestStreakDays:    longestStreak,
-	}, nil
+	return newActivityResponse(planID, month, now, monthDays, recent, newReadingHistory(allDays).streak()), nil
 }
 
 func (r *MemoryRepository) ActiveSummary(_ context.Context, uid string) (Summary, error) {
@@ -668,7 +671,7 @@ func (r *MemoryRepository) ActiveSummary(_ context.Context, uid string) (Summary
 	id := plan.ID
 	summary.ActivePlanID = &id
 	summary.ChaptersRead = plan.CompletedCount
-	current, longest := CalculateStreak(r.activity[uid][id], time.Now().UTC())
+	current, longest := CalculateStreak(r.activity[uid][id], activityTime(time.Now(), r.timezones[uid]))
 	summary.CurrentStreakDays = current
 	summary.LongestStreakDays = longest
 
