@@ -5,67 +5,10 @@
 @layer base {
   :root {
     color-scheme: light;
-    --background: 220 20% 97.5%;
-    --foreground: 221 43% 11%;
-    --card: 0 0% 100%;
-    --card-foreground: 221 43% 11%;
-    --surface-subtle: 218 33% 96%;
-    --primary: 224 76% 48%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 220 100% 96.5%;
-    --secondary-foreground: 224 64% 33%;
-    --muted: 214 29% 95%;
-    --muted-foreground: 215 16% 43%;
-    --accent: 204 94% 94%;
-    --accent-foreground: 201 96% 32%;
-    --border: 217 29% 91%;
-    --input: 215 27% 84%;
-    --ring: 224 76% 48%;
-    --success: 175 77% 26%;
-    --success-subtle: 167 85% 89%;
-    --success-foreground: 175 68% 22%;
-    --warning: 32 91% 37%;
-    --warning-subtle: 48 96% 89%;
-    --warning-foreground: 23 82% 31%;
-    --destructive: 0 72% 51%;
-    --destructive-subtle: 0 93% 94%;
-    --destructive-foreground: 0 70% 35%;
-    --info: 201 96% 32%;
-    --info-subtle: 204 94% 94%;
-    --info-foreground: 201 90% 27%;
-    --radius: 0.75rem;
   }
 
   .dark {
     color-scheme: dark;
-    --background: 223 47% 7.5%;
-    --foreground: 214 32% 96%;
-    --card: 221 39% 11%;
-    --card-foreground: 214 32% 96%;
-    --surface-subtle: 219 40% 14%;
-    --primary: 217 91% 60%;
-    --primary-foreground: 223 47% 7.5%;
-    --secondary: 224 57% 21%;
-    --secondary-foreground: 212 96% 78%;
-    --muted: 217 33% 17%;
-    --muted-foreground: 215 20% 65%;
-    --accent: 202 80% 24%;
-    --accent-foreground: 199 95% 74%;
-    --border: 217 33% 17%;
-    --input: 215 25% 27%;
-    --ring: 213 94% 68%;
-    --success: 172 66% 50%;
-    --success-subtle: 176 61% 19%;
-    --success-foreground: 170 77% 64%;
-    --warning: 38 92% 50%;
-    --warning-subtle: 26 90% 14%;
-    --warning-foreground: 46 97% 65%;
-    --destructive: 0 91% 71%;
-    --destructive-subtle: 0 75% 15%;
-    --destructive-foreground: 0 94% 82%;
-    --info: 199 89% 60%;
-    --info-subtle: 202 80% 24%;
-    --info-foreground: 199 95% 74%;
   }
 
   * {
@@ -78,15 +21,23 @@
   }
 
   :where(a, button, summary, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible {
-    outline: 2px solid hsl(var(--ring));
+    outline: 2px solid rgb(var(--ring));
     outline-offset: 2px;
   }
 }
 
 @layer utilities {
+  .reading-feature {
+    background-image: radial-gradient(
+      ellipse at top right,
+      rgb(var(--feature-accent) / 0.13),
+      transparent 64%
+    );
+  }
+
   .scrollbar-thin {
     scrollbar-width: thin;
-    scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
+    scrollbar-color: rgb(var(--muted-foreground) / 0.35) transparent;
   }
 
   .scrollbar-thin::-webkit-scrollbar {
@@ -99,12 +50,12 @@
   }
 
   .scrollbar-thin::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--border));
+    background-color: rgb(var(--border));
     border-radius: 9999px;
   }
 
   .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--muted-foreground) / 0.35);
+    background-color: rgb(var(--muted-foreground) / 0.35);
   }
 }
 

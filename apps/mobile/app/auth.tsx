@@ -2,7 +2,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AlertBanner, Badge, Button, Card, InputField, ThemeToggle } from '../src/components/ui';
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  Card,
+  InputField,
+  PageHeader,
+  ThemeToggle,
+} from '../src/components/ui';
 import { useMobileAuth } from '../src/lib/auth-context';
 import {
   type AuthValidationErrors,
@@ -94,45 +102,29 @@ export default function AuthScreen() {
               justifyContent: 'space-between',
             }}
           >
-            <View
-              style={{
-                backgroundColor: colors.secondary,
-                paddingHorizontal: 12,
-                paddingVertical: 6,
-                borderRadius: 9999,
-              }}
-            >
-              <Text
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View
                 style={{
-                  fontSize: 11,
-                  fontWeight: '700',
-                  letterSpacing: 0.8,
-                  color: colors.secondaryForeground,
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: colors.feature,
                 }}
               >
-                BOOKSELF
+                <Ionicons name="library-outline" size={20} color={colors.featureAccent} />
+              </View>
+              <Text style={{ fontSize: 19, fontWeight: '700', color: colors.foreground }}>
+                Bookself
               </Text>
             </View>
             <ThemeToggle />
           </View>
-
-          <View style={{ gap: 6 }}>
-            <Text
-              accessibilityRole="header"
-              style={{
-                fontSize: 26,
-                fontWeight: '700',
-                letterSpacing: -0.5,
-                color: colors.foreground,
-              }}
-            >
-              {mode === 'sign_in' ? 'Entrar na sua estante' : 'Criar conta Bookself'}
-            </Text>
-            <Text style={{ fontSize: 14, lineHeight: 20, color: colors.mutedForeground }}>
-              Use a mesma conta da Web para sincronizar seus livros, mídias e planos de leitura da
-              Bíblia.
-            </Text>
-          </View>
+          <PageHeader
+            title={mode === 'sign_in' ? 'Entrar na sua estante' : 'Criar conta'}
+            description="Use a mesma conta da Web para sincronizar livros, mídias e planos de leitura."
+          />
 
           {sessionNotice ? (
             <AlertBanner

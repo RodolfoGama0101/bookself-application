@@ -21,6 +21,7 @@ import {
   EmptyState,
   FilterChip,
   InputField,
+  PageHeader,
   ProgressBar,
   SkeletonBox,
 } from '../../src/components/ui';
@@ -560,18 +561,10 @@ export default function MediaTabScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingHorizontal: 20 }}>
       <View style={{ paddingTop: 16, gap: 12, marginBottom: 12 }}>
-        <View
-          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-        >
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 18, fontWeight: '700', color: colors.foreground }}>
-              Catálogo ao vivo
-            </Text>
-            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-              Filmes, músicas e séries carregados direto da API
-            </Text>
-          </View>
-        </View>
+        <PageHeader
+          title={viewMode === 'explore' ? 'Explorar mídias' : 'Minha lista'}
+          description={viewMode === 'explore' ? 'Encontre filmes, séries e músicas.' : undefined}
+        />
 
         {actionBanner ? (
           <Card style={{ gap: 6 }}>
@@ -604,7 +597,18 @@ export default function MediaTabScreen() {
 
         <SyncStatusCard compact />
 
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8,
+            backgroundColor: colors.card,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: colors.border,
+            padding: 6,
+          }}
+        >
           <FilterChip
             label="Explorar"
             icon="compass-outline"

@@ -103,9 +103,7 @@ export function ApiStatusBadge() {
       >
         <Badge variant={BADGE_VARIANT_BY_TONE[syncSummary.tone]} className="h-9 px-3">
           <span className={cn('h-1.5 w-1.5 rounded-full', DOT_BY_TONE[syncSummary.tone])} />
-          <span className={cn(syncSummary.code === 'checking' && 'hidden sm:inline')}>
-            {syncSummary.label}
-          </span>
+          <span className="hidden sm:inline">{syncSummary.label}</span>
         </Badge>
       </button>
 
@@ -113,7 +111,7 @@ export function ApiStatusBadge() {
         <div
           role="dialog"
           aria-label="Detalhes de sincronização"
-          className="absolute right-0 top-11 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-lg"
+          className="absolute -right-12 top-11 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-lg"
         >
           <div className="flex items-start justify-between gap-2">
             <div>

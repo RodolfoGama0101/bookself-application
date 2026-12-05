@@ -10,7 +10,7 @@ Este documento descreve os padrões de acessibilidade adotados no Bookself com r
 
 - **Skip link**: [AppShell](../apps/web/src/components/app-shell.tsx) inclui o link `Pular para o conteúdo` apontando para `#conteudo-principal` no `<main tabIndex={-1}>`.
 - **Foco visível global**: [globals.css](../apps/web/src/app/globals.css) aplica contorno padrão `2px solid hsl(var(--ring))` com `outline-offset: 2px` em `:where(a, button, summary, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible`.
-- **Link da conta nomeado em qualquer largura**: o link `/login` no cabeçalho recebe `aria-label` e `title` gerados por `getAccountLinkLabel` (`packages/shared/src/accessibility.ts`), evitando link sem nome acessível em viewports estreitos (como `390px`) onde o rótulo visual fica oculto.
+- **Link de conta nomeado em qualquer largura**. A navegação apresenta o rótulo visual `Conta` e descreve a sessão com `getAccountLinkLabel` em desktop e viewports compactas.
 - **Ícones decorativos**: ícones de navegação e botões com texto usam `aria-hidden="true"`.
 
 ### Formulários, Filtros e Avaliações
@@ -35,7 +35,7 @@ Este documento descreve os padrões de acessibilidade adotados no Bookself com r
 ## 2. Contraste de Cores (Temas Claro e Escuro)
 
 - Todos os pares semânticos de texto (`>= 4.5:1`) e anel de foco não-textual (`>= 3.0:1`) definidos em `DESIGN_TOKENS` (`packages/shared/src/design-tokens.ts`) são verificados automaticamente para os temas `light` e `dark`.
-- No tema escuro, `primaryForeground` foi ajustado de `#FFFFFF` (`3.68:1` sobre `#3B82F6`) para `#0A0F1C` (`5.20:1`), atendendo ao critério WCAG AA.
+- No tema escuro, o texto `#081327` sobre a ação principal `#78AAFF` atinge contraste de `7,94:1`. Foco, bordas dos campos e pares do painel de destaque são verificados nos dois temas.
 
 ---
 

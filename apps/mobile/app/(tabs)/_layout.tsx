@@ -1,10 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemeToggle } from '../../src/components/ui';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
 export default function TabsLayout() {
   const { colors } = useMobileTheme();
+  const { bottom } = useSafeAreaInsets();
 
   return (
     <Tabs
@@ -16,24 +18,30 @@ export default function TabsLayout() {
         },
         headerShadowVisible: false,
         headerTintColor: colors.foreground,
+        headerTitle: 'Bookself',
         headerTitleStyle: {
           fontWeight: '700',
-          fontSize: 17,
+          fontSize: 19,
+          letterSpacing: -0.4,
         },
         headerRight: () => <ThemeToggle />,
         tabBarStyle: {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          height: 62,
-          paddingTop: 6,
-          paddingBottom: 8,
+          height: 66 + bottom,
+          paddingTop: 4,
+          paddingBottom: 6 + bottom,
         },
+        tabBarLabelPosition: 'below-icon',
+        tabBarActiveBackgroundColor: colors.secondary,
+        tabBarItemStyle: { borderRadius: 12 },
         tabBarLabelStyle: {
           fontSize: 11,
+          lineHeight: 14,
           fontWeight: '600',
         },
-        tabBarActiveTintColor: colors.primary,
+        tabBarActiveTintColor: colors.secondaryForeground,
         tabBarInactiveTintColor: colors.mutedForeground,
       }}
     >
@@ -41,6 +49,7 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Início',
+          tabBarAccessibilityLabel: 'Início',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'home' : 'home-outline'} size={size - 2} color={color} />
           ),
@@ -50,6 +59,7 @@ export default function TabsLayout() {
         name="bible"
         options={{
           title: 'Bíblia',
+          tabBarAccessibilityLabel: 'Bíblia',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'book' : 'book-outline'} size={size - 2} color={color} />
           ),
@@ -59,6 +69,7 @@ export default function TabsLayout() {
         name="books"
         options={{
           title: 'Livros',
+          tabBarAccessibilityLabel: 'Livros',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'library' : 'library-outline'}
@@ -72,6 +83,7 @@ export default function TabsLayout() {
         name="media"
         options={{
           title: 'Mídias',
+          tabBarAccessibilityLabel: 'Mídias',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'film' : 'film-outline'} size={size - 2} color={color} />
           ),
@@ -81,6 +93,7 @@ export default function TabsLayout() {
         name="account"
         options={{
           title: 'Conta',
+          tabBarAccessibilityLabel: 'Conta',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'person' : 'person-outline'} size={size - 2} color={color} />
           ),

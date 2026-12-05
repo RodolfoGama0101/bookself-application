@@ -96,6 +96,7 @@ describe('DESIGN_TOKENS WCAG 2.2 AA contrast', () => {
       ['mutedForeground', 'muted'],
       ['mutedForeground', 'surfaceSubtle'],
       ['primaryForeground', 'primary'],
+      ['primaryForeground', 'primaryHover'],
       ['primary', 'background'],
       ['primary', 'card'],
       ['secondaryForeground', 'secondary'],
@@ -104,6 +105,9 @@ describe('DESIGN_TOKENS WCAG 2.2 AA contrast', () => {
       ['warningForeground', 'warningSubtle'],
       ['destructiveForeground', 'destructiveSubtle'],
       ['infoForeground', 'infoSubtle'],
+      ['featureForeground', 'feature'],
+      ['featureMuted', 'feature'],
+      ['featureAccent', 'feature'],
     ] as const;
 
     it(`${theme} theme meets WCAG AA text contrast (>= ${WCAG_AA_TEXT_CONTRAST}:1)`, () => {
@@ -119,6 +123,8 @@ describe('DESIGN_TOKENS WCAG 2.2 AA contrast', () => {
     const nonTextPairs = [
       ['ring', 'background'],
       ['ring', 'card'],
+      ['input', 'background'],
+      ['input', 'card'],
     ] as const;
 
     it(`${theme} theme meets WCAG AA non-text focus contrast (>= ${WCAG_AA_NON_TEXT_CONTRAST}:1)`, () => {

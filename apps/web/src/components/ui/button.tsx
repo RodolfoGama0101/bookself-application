@@ -7,17 +7,17 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground shadow-sm hover:bg-primary/90',
+        default: 'bg-primary text-primary-foreground hover:bg-primary-hover',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         soft: 'border border-primary/15 bg-secondary text-secondary-foreground hover:bg-secondary/80',
         outline:
           'border border-border bg-card text-foreground hover:bg-muted/70 hover:border-input',
         ghost: 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
         destructive:
-          'bg-destructive-subtle text-destructive-foreground hover:bg-destructive hover:text-primary-foreground',
+          'bg-destructive-subtle text-destructive-foreground hover:ring-1 hover:ring-inset hover:ring-destructive',
       },
       size: {
-        default: 'h-10 px-4 py-2',
+        default: 'h-11 px-4 py-2',
         sm: 'h-9 rounded-lg px-3 py-1.5 text-xs',
         lg: 'h-11 rounded-lg px-6',
         icon: 'h-9 w-9 p-0',

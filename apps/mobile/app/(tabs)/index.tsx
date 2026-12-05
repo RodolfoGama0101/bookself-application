@@ -6,6 +6,7 @@ import {
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { useEffect, useMemo } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
@@ -16,6 +17,7 @@ import {
   Button,
   Card,
   EmptyState,
+  PageHeader,
   ProgressBar,
   SkeletonBox,
 } from '../../src/components/ui';
@@ -24,12 +26,11 @@ import { useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
 export default function HomeTabScreen() {
+  const router = useRouter();
   const { exitDemoMode } = useMobileAuth();
   const {
     syncMode,
     syncSummary,
-    authMode,
-    authEmail,
     isDemoMode,
     activePlan,
     bibleSummary,
@@ -98,53 +99,51 @@ export default function HomeTabScreen() {
       contentContainerStyle={{ padding: 20, paddingBottom: 36, gap: 16 }}
       showsVerticalScrollIndicator={false}
     >
-      <Card>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
+      <PageHeader
+        title="Sua biblioteca"
+        action={<Badge label={syncSummary.label} tone={syncSummary.tone} />}
+      />
+      <Card style={{ backgroundColor: colors.feature, borderColor: colors.feature, gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View
             style={{
-              backgroundColor: colors.secondary,
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-              borderRadius: 9999,
+              width: 44,
+              height: 44,
+              borderRadius: 12,
+              backgroundColor: colors.featureAccent,
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
+            <Ionicons
+              name={activePlanLabel ? 'book-outline' : 'library-outline'}
+              size={22}
+              color={colors.feature}
+            />
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
             <Text
-              style={{
-                fontSize: 11,
-                fontWeight: '700',
-                letterSpacing: 0.6,
-                color: colors.secondaryForeground,
-              }}
+              accessibilityRole="header"
+              style={{ fontSize: 20, fontWeight: '700', color: colors.featureForeground }}
             >
-              BOOKSELF
+              {activePlanLabel ?? 'Sua próxima leitura'}
+            </Text>
+            <Text style={{ fontSize: 13, color: colors.featureMuted }}>
+              {activePlanLabel
+                ? bibleProgress.completedChapters +
+                  ' de ' +
+                  TOTAL_BIBLE_CHAPTERS +
+                  ' capítulos lidos'
+                : 'Abra a estante para encontrar ou adicionar um livro.'}
             </Text>
           </View>
-          <Badge label={syncSummary.label} tone={syncSummary.tone} />
         </View>
-
-        <Text
-          style={{
-            marginTop: 12,
-            fontSize: 22,
-            fontWeight: '700',
-            color: colors.foreground,
-            letterSpacing: -0.4,
-          }}
-        >
-          Sua biblioteca pessoal
-        </Text>
-        <Text style={{ marginTop: 4, fontSize: 12, color: colors.mutedForeground }}>
-          {authMode === 'firebase'
-            ? `Conta conectada: ${authEmail ?? 'Firebase Auth'}`
-            : 'Modo demonstração local (dados apenas neste aparelho)'}
-        </Text>
+        <Button
+          label={activePlanLabel ? 'Abrir Bíblia' : 'Abrir estante'}
+          variant="outline"
+          icon="arrow-forward"
+          onPress={() => router.navigate(activePlanLabel ? '/bible' : '/books')}
+        />
       </Card>
 
       {isDemoMode ? (
@@ -316,7 +315,7 @@ export default function HomeTabScreen() {
                 }}
               >
                 <Text style={{ fontSize: 12, fontWeight: '500', color: colors.mutedForeground }}>
-                  Streak
+                  Constância
                 </Text>
                 <View
                   style={{
@@ -339,10 +338,10 @@ export default function HomeTabScreen() {
                   fontVariant: ['tabular-nums'],
                 }}
               >
-                {currentStreak}d
+                {currentStreak} {currentStreak === 1 ? 'dia' : 'dias'}
               </Text>
               <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
-                Recorde: {longestStreak} dias
+                Recorde: {longestStreak} {longestStreak === 1 ? 'dia' : 'dias'}
               </Text>
             </Card>
           </View>

@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 
-export type ProgressTone = 'primary' | 'success' | 'info' | 'warning';
+export type ProgressTone = 'primary' | 'success' | 'info' | 'warning' | 'feature';
 export type ProgressSize = 'sm' | 'md';
 
 export interface ProgressProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -17,6 +17,7 @@ const TONE_CLASS: Record<ProgressTone, string> = {
   success: 'bg-success',
   info: 'bg-info',
   warning: 'bg-warning',
+  feature: 'bg-feature-accent',
 };
 
 const SIZE_CLASS: Record<ProgressSize, string> = {
@@ -43,7 +44,8 @@ export function Progress({
       aria-valuenow={Math.round(clamped)}
       aria-valuetext={valueText ?? `${Math.round(clamped)}%`}
       className={cn(
-        'relative w-full overflow-hidden rounded-full bg-muted',
+        'relative w-full overflow-hidden rounded-full',
+        tone === 'feature' ? 'bg-feature-accent/25' : 'bg-muted',
         SIZE_CLASS[size],
         className,
       )}

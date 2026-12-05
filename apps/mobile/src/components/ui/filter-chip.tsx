@@ -27,8 +27,8 @@ export function FilterChip({ label, active, onPress, icon }: FilterChipProps) {
         borderRadius: 9999,
         paddingHorizontal: 14,
         paddingVertical: 8,
-        minHeight: 36,
-        backgroundColor: active ? colors.primary : colors.card,
+        minHeight: 44,
+        backgroundColor: active ? colors.secondary : colors.card,
         borderWidth: 1,
         borderColor: active ? colors.primary : colors.border,
         opacity: pressed ? 0.85 : 1,
@@ -38,14 +38,14 @@ export function FilterChip({ label, active, onPress, icon }: FilterChipProps) {
         <Ionicons
           name={icon}
           size={13}
-          color={active ? colors.primaryForeground : colors.mutedForeground}
+          color={active ? colors.secondaryForeground : colors.mutedForeground}
         />
       ) : null}
       <Text
         style={{
           fontSize: 12,
           fontWeight: '600',
-          color: active ? colors.primaryForeground : colors.foreground,
+          color: active ? colors.secondaryForeground : colors.foreground,
         }}
       >
         {label}

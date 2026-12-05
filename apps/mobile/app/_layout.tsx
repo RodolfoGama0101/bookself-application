@@ -40,17 +40,17 @@ function AuthNavigationGate() {
           flex: 1,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: colors.background,
+          backgroundColor: colors.feature,
           padding: 24,
           gap: 12,
         }}
       >
-        <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={{ fontSize: 15, fontWeight: '600', color: colors.foreground }}>
+        <StatusBar style="light" />
+        <ActivityIndicator size="large" color={colors.featureAccent} />
+        <Text style={{ fontSize: 15, fontWeight: '600', color: colors.featureForeground }}>
           Verificando sessão salva…
         </Text>
-        <Text style={{ fontSize: 12, textAlign: 'center', color: colors.mutedForeground }}>
+        <Text style={{ fontSize: 12, textAlign: 'center', color: colors.featureMuted }}>
           Restaurando sua conta e preferências no aparelho.
         </Text>
       </View>

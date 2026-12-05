@@ -120,7 +120,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Visão geral"
+        title="Sua biblioteca"
         className="border-0 pb-0"
         badge={syncMode === 'demo' ? <Badge variant="secondary">Modo demonstração</Badge> : null}
       />
@@ -139,7 +139,7 @@ export default function DashboardPage() {
         </Alert>
       ) : null}
 
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         {summaryLoading ? (
           <>
             <Card
@@ -194,7 +194,7 @@ export default function DashboardPage() {
           </>
         ) : (
           <>
-            <Card className="flex flex-col justify-between p-6 sm:p-7">
+            <Card className="flex flex-col justify-between border-primary/20 p-5 sm:p-7">
               <div className="space-y-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
@@ -326,7 +326,7 @@ export default function DashboardPage() {
               </div>
             </Card>
 
-            <Card className="flex flex-col justify-between p-6 sm:p-7">
+            <Card className="flex flex-col justify-between border-primary/20 p-5 sm:p-7">
               <div className="grid grid-cols-2 gap-5">
                 <div className="space-y-2">
                   <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
@@ -373,7 +373,7 @@ export default function DashboardPage() {
                     </p>
                   </div>
                   <Badge variant="outline" className="tabular-nums">
-                    Recorde: {longestStreak} dias
+                    Recorde: {longestStreak} {longestStreak === 1 ? 'dia' : 'dias'}
                   </Badge>
                 </div>
 

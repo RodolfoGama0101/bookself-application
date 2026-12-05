@@ -541,7 +541,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
     <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-6 focus:outline-none">
       <PageHeader
         title="Estante de livros"
-        description="Busque títulos no Google Books com capas oficiais e acompanhe seu progresso por páginas."
+        description="Organize suas próximas leituras e acompanhe o progresso de cada livro."
         badge={
           <Badge variant="secondary" className="tabular-nums">
             {totalBooksCount} {totalBooksCount === 1 ? 'livro' : 'livros'}
@@ -602,20 +602,20 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         />
       ) : null}
 
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
+      <section className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-4">
+        <div className="bg-card px-4 py-4 sm:px-5">
           <p className="text-xs font-medium text-muted-foreground">Na estante</p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-foreground">{totalBooksCount}</p>
         </div>
-        <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
+        <div className="bg-card px-4 py-4 sm:px-5">
           <p className="text-xs font-medium text-muted-foreground">Lendo agora</p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-primary">{readingBooksCount}</p>
         </div>
-        <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
+        <div className="bg-card px-4 py-4 sm:px-5">
           <p className="text-xs font-medium text-muted-foreground">Concluídos</p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-success">{completedBooksCount}</p>
         </div>
-        <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
+        <div className="bg-card px-4 py-4 sm:px-5">
           <p className="text-xs font-medium text-muted-foreground">Páginas lidas</p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-foreground">{totalPagesRead}</p>
         </div>
@@ -624,7 +624,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
       {showForm ? (
         <Card>
           <CardHeader>
-            <CardTitle className="font-serif">Adicionar livro</CardTitle>
+            <CardTitle className="font-serif text-xl">Adicionar livro</CardTitle>
             <CardDescription>
               Pesquise pelo título, autor ou ISBN no Google Books para preencher capa e metadados
               automaticamente.
@@ -1163,7 +1163,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         </section>
       ) : null}
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between">
         <div className="relative w-full sm:max-w-xs">
           <Search
             aria-hidden="true"
@@ -1188,7 +1188,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                 <Button
                   key={st}
                   size="sm"
-                  variant={active ? 'default' : 'outline'}
+                  variant={active ? 'soft' : 'ghost'}
                   aria-pressed={active}
                   onClick={() => setBooksFilter({ status: st })}
                   className="tabular-nums"
@@ -1198,7 +1198,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     <span
                       className={cn(
                         'text-[11px]',
-                        active ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                        active ? 'text-secondary-foreground' : 'text-muted-foreground',
                       )}
                     >
                       {count}
@@ -1332,10 +1332,10 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
             const tone = getStatusTone(book.status);
 
             return (
-              <Card key={book.id} interactive className="flex flex-col justify-between">
+              <Card key={book.id} interactive className="flex min-w-0 flex-col justify-between">
                 <CardHeader className="pb-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-start gap-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 basis-44 items-start gap-4">
                       <BookCover
                         title={book.title}
                         author={book.details.author}
@@ -1344,7 +1344,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                       />
 
                       <div className="min-w-0 space-y-1.5">
-                        <CardTitle className="font-serif line-clamp-2">{book.title}</CardTitle>
+                        <CardTitle className="font-serif line-clamp-2 text-lg">
+                          {book.title}
+                        </CardTitle>
                         <CardDescription className="truncate">
                           {book.details.author}
                         </CardDescription>

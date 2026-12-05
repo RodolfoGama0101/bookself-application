@@ -2,7 +2,7 @@ import type { ThemeMode } from '@bookself/shared';
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
-import { AlertBanner, Badge, Button, Card } from '../../src/components/ui';
+import { AlertBanner, Badge, Button, Card, PageHeader } from '../../src/components/ui';
 import { useMobileAuth } from '../../src/lib/auth-context';
 import { MobileAuthError } from '../../src/lib/auth-helpers';
 import { useBookselfMobile } from '../../src/lib/bookself-context';
@@ -59,12 +59,17 @@ export default function AccountTabScreen() {
       contentContainerStyle={{ padding: 20, paddingBottom: 36, gap: 16 }}
       showsVerticalScrollIndicator={false}
     >
+      <PageHeader
+        title="Conta e preferências"
+        description="Sua sessão, sincronização e aparência."
+      />
       {authMode === 'firebase' && user ? (
         <>
-          <Card style={{ gap: 12 }}>
+          <Card subtle style={{ gap: 12 }}>
             <View
               style={{
                 flexDirection: 'row',
+                flexWrap: 'wrap',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 8,
@@ -74,7 +79,7 @@ export default function AccountTabScreen() {
                 accessibilityRole="header"
                 style={{ fontSize: 17, fontWeight: '700', color: colors.foreground }}
               >
-                Conta autenticada
+                Sua conta
               </Text>
               <View style={{ flexDirection: 'row', gap: 6 }}>
                 {emulatorMode ? <Badge label="Emulator" tone="info" /> : null}
@@ -239,6 +244,7 @@ export default function AccountTabScreen() {
               <Pressable
                 key={option.value}
                 accessibilityRole="radio"
+                aria-checked={selected}
                 accessibilityState={{ checked: selected }}
                 onPress={() => setMode(option.value)}
                 style={{

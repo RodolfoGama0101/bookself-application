@@ -149,7 +149,7 @@ export function ConfirmDialog({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
         aria-hidden="true"
-        className="fixed inset-0 bg-background/80 backdrop-blur-sm"
+        className="fixed inset-0 bg-[var(--overlay)] backdrop-blur-sm"
         onClick={() => {
           if (!pending && !submittingRef.current) {
             onCancel();
@@ -164,7 +164,7 @@ export function ConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         aria-busy={pending || undefined}
-        className="relative z-10 w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-lg"
+        className="relative z-10 max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-lg"
       >
         <div className="flex items-start gap-3.5">
           <div

@@ -84,7 +84,8 @@ cd apps/api && go test -race ./...
 ## Documentação
 
 - [AGENTS.md](./AGENTS.md) — Padrões de projeto, regras de arquitetura, Conventional Commits e checklist de qualidade.
-- [docs/design-system.md](./docs/design-system.md) — Design System ("Cerulean Minimal"), paleta Azul Cobalto + complementares, temas claro/escuro e componentes Web/Mobile.
+- [Design System do Bookself](./docs/design-system.md) documenta a paleta azul, os temas e os componentes Web e Mobile.
+- [Plano de redesenho](./docs/redesign-plan.md) reúne o diagnóstico e a proposta por tela.
 - [docs/architecture.md](./docs/architecture.md) — Arquitetura do sistema, estratégia de Free Tier e roadmap.
 - [docs/data-model.md](./docs/data-model.md) — Modelagem do Cloud Firestore e regras de acesso.
 - [docs/deployment-gcp.md](./docs/deployment-gcp.md) — Guia de provisionamento e deploy gratuito no Google Cloud / Firebase / Vercel / Expo.

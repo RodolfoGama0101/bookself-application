@@ -1,3 +1,4 @@
+import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import { Pressable, type StyleProp, Text, type ViewStyle } from 'react-native';
@@ -62,10 +63,10 @@ export function Button({
           backgroundColor: palette.bg,
           borderColor: palette.border,
           borderWidth: variant === 'outline' ? 1 : 0,
-          borderRadius: 10,
+          borderRadius: DESIGN_TOKENS.radius.md,
           paddingHorizontal: size === 'sm' ? 12 : 16,
           paddingVertical: size === 'sm' ? 8 : 11,
-          minHeight: size === 'sm' ? 36 : 44,
+          minHeight: 44,
           opacity: disabled ? 0.5 : pressed ? 0.82 : 1,
           width: fullWidth ? '100%' : undefined,
         },

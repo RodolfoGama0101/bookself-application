@@ -100,7 +100,7 @@ type CatalogResult = {
   failed: boolean;
 };
 
-const MEDIA_GRID = 'grid gap-3 md:grid-cols-2 md:gap-4';
+const MEDIA_GRID = 'grid gap-4 md:grid-cols-2 xl:gap-5';
 const MEDIA_CARD = 'flex min-w-0 flex-col justify-between';
 const MEDIA_PANEL = 'space-y-3 [&_:is(button,input,select)]:scroll-my-32';
 
@@ -560,12 +560,16 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
   }
 
   return (
-    <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-3 focus:outline-none">
-      <PageHeader title="Mídias" className="border-0 pb-0" />
+    <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-5 focus:outline-none">
+      <PageHeader
+        title="Mídias"
+        description="Encontre filmes, séries e músicas para acompanhar."
+        className="border-0 pb-0"
+      />
       <div
         role="group"
         aria-label="Modo de visualização"
-        className="sticky top-16 z-20 flex gap-1 border-b border-border bg-background py-1.5"
+        className="sticky top-16 z-20 flex gap-2 rounded-xl border border-border bg-card p-1.5 shadow-card"
       >
         <Button
           ref={exploreButtonRef}

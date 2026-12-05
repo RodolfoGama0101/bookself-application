@@ -18,6 +18,7 @@ import {
   EmptyState,
   FilterChip,
   InputField,
+  PageHeader,
   ProgressBar,
   SkeletonBox,
 } from '../../src/components/ui';
@@ -362,224 +363,6 @@ export default function BooksTabScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingHorizontal: 20 }}>
-      <View style={{ paddingTop: 16, gap: 12, marginBottom: 12 }}>
-        <View
-          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-        >
-          <View>
-            <Text style={{ fontSize: 18, fontWeight: '700', color: colors.foreground }}>
-              Estante ({totalBooksCount})
-            </Text>
-            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-              Busca via Google Books e capas
-            </Text>
-          </View>
-          <Button
-            label={showForm ? 'Fechar' : 'Novo Livro'}
-            icon={showForm ? 'close' : 'add'}
-            variant={showForm ? 'outline' : 'primary'}
-            onPress={() => setShowForm((prev) => !prev)}
-          />
-        </View>
-
-        {actionBanner ? (
-          <Card style={{ gap: 6 }}>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <Text
-                style={{
-                  flex: 1,
-                  fontSize: 12,
-                  color:
-                    actionBanner.tone === 'destructive'
-                      ? colors.destructive
-                      : actionBanner.tone === 'warning'
-                        ? colors.warningForeground
-                        : colors.successForeground,
-                }}
-              >
-                {actionBanner.message}
-              </Text>
-              <Button label="Fechar" variant="ghost" onPress={() => setActionBanner(null)} />
-            </View>
-          </Card>
-        ) : null}
-
-        <SyncStatusCard compact />
-
-        {showForm ? (
-          <Card style={{ gap: 12 }}>
-            <View style={{ gap: 8 }}>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
-                Buscar no Google Books
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
-                <View style={{ flex: 1 }}>
-                  <InputField
-                    icon="search-outline"
-                    placeholder="Título, autor ou ISBN..."
-                    value={gbQuery}
-                    onChangeText={setGbQuery}
-                  />
-                </View>
-                <Button
-                  label={gbLoading ? '...' : 'Buscar'}
-                  variant="secondary"
-                  disabled={gbLoading}
-                  onPress={() => void handleSearchGoogleBooks()}
-                />
-              </View>
-
-              {gbError ? (
-                <Text style={{ fontSize: 12, color: colors.destructive }}>{gbError}</Text>
-              ) : null}
-
-              {gbResults.length > 0 ? (
-                <ScrollView
-                  style={{ maxHeight: 200 }}
-                  nestedScrollEnabled
-                  showsVerticalScrollIndicator={false}
-                >
-                  <View style={{ gap: 8 }}>
-                    {gbResults.map((item) => (
-                      <Pressable
-                        key={item.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${item.title}, ${item.author}`}
-                        accessibilityHint="Preenche o formulário com este livro"
-                        onPress={() => applySuggestion(item)}
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 10,
-                          borderRadius: 10,
-                          borderWidth: 1,
-                          borderColor: colors.border,
-                          backgroundColor: colors.surfaceSubtle,
-                          padding: 8,
-                        }}
-                      >
-                        <MobileCover
-                          type="book"
-                          title={item.title}
-                          coverUrl={item.coverUrl}
-                          width={38}
-                          height={56}
-                        />
-                        <View style={{ flex: 1 }}>
-                          <Text
-                            numberOfLines={1}
-                            style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}
-                          >
-                            {item.title}
-                          </Text>
-                          <Text
-                            numberOfLines={1}
-                            style={{ fontSize: 11, color: colors.mutedForeground }}
-                          >
-                            {item.author}
-                          </Text>
-                          {item.totalPages ? (
-                            <Text style={{ fontSize: 10, color: colors.primary, marginTop: 2 }}>
-                              {item.totalPages} páginas
-                            </Text>
-                          ) : null}
-                        </View>
-                      </Pressable>
-                    ))}
-                  </View>
-                </ScrollView>
-              ) : null}
-            </View>
-
-            <InputField
-              label="Título"
-              placeholder="Ex: O Peregrino"
-              value={title}
-              onChangeText={setTitle}
-            />
-            <InputField
-              label="Autor"
-              placeholder="Ex: John Bunyan"
-              value={author}
-              onChangeText={setAuthor}
-            />
-            <InputField
-              label="Total de páginas"
-              placeholder="250"
-              keyboardType="numeric"
-              value={totalPages}
-              onChangeText={setTotalPages}
-            />
-            <InputField
-              label="URL da capa (opcional)"
-              placeholder="https://books.google.com/..."
-              helperText="Use um link de imagem do Google Livros ou do Open Library."
-              value={coverUrl}
-              onChangeText={setCoverUrl}
-            />
-            {formError ? (
-              <View
-                style={{
-                  borderRadius: 10,
-                  backgroundColor: colors.destructiveSubtle,
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                }}
-              >
-                <Text style={{ fontSize: 12, color: colors.destructiveForeground }}>
-                  {formError}
-                </Text>
-              </View>
-            ) : null}
-            <Button
-              label={savingBook ? 'Salvando...' : 'Salvar Livro'}
-              size="md"
-              fullWidth
-              disabled={savingBook}
-              onPress={() => void handleAddBook()}
-            />
-          </Card>
-        ) : null}
-
-        <InputField
-          icon="search-outline"
-          placeholder="Buscar por título ou autor..."
-          value={searchInput}
-          onChangeText={setSearchInput}
-        />
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8 }}
-        >
-          {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
-            (status) => (
-              <FilterChip
-                key={status}
-                label={status === 'all' ? 'Todos' : STATUS_LABELS[status]}
-                active={booksFilter.status === status}
-                onPress={() => setBooksFilter({ status })}
-              />
-            ),
-          )}
-        </ScrollView>
-      </View>
-
-      {booksError ? (
-        <Card style={{ marginBottom: 12, gap: 10 }}>
-          <Text style={{ fontSize: 13, color: colors.destructive }}>{booksError}</Text>
-          <Button label="Tentar novamente" variant="outline" onPress={retryBooks} />
-        </Card>
-      ) : null}
-
       <FlatList
         data={books}
         initialNumToRender={6}
@@ -588,6 +371,228 @@ export default function BooksTabScreen() {
         renderItem={renderBook}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 24 }}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        ListHeaderComponent={
+          <View style={{ paddingTop: 16, gap: 12, marginBottom: 12 }}>
+            <PageHeader
+              title="Estante de livros"
+              description={
+                totalBooksCount === 1
+                  ? '1 livro na estante'
+                  : totalBooksCount + ' livros na estante'
+              }
+              action={
+                <Button
+                  label={showForm ? 'Fechar formulário' : 'Novo livro'}
+                  icon={showForm ? 'close' : 'add'}
+                  variant={showForm ? 'outline' : 'primary'}
+                  onPress={() => setShowForm((prev) => !prev)}
+                />
+              }
+            />
+            {actionBanner ? (
+              <Card style={{ gap: 6 }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: 12,
+                      color:
+                        actionBanner.tone === 'destructive'
+                          ? colors.destructive
+                          : actionBanner.tone === 'warning'
+                            ? colors.warningForeground
+                            : colors.successForeground,
+                    }}
+                  >
+                    {actionBanner.message}
+                  </Text>
+                  <Button label="Fechar" variant="ghost" onPress={() => setActionBanner(null)} />
+                </View>
+              </Card>
+            ) : null}
+
+            <SyncStatusCard compact />
+
+            {showForm ? (
+              <Card style={{ gap: 12 }}>
+                <View style={{ gap: 8 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
+                    Buscar no Google Books
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+                    <View style={{ flex: 1 }}>
+                      <InputField
+                        icon="search-outline"
+                        placeholder="Título, autor ou ISBN..."
+                        value={gbQuery}
+                        onChangeText={setGbQuery}
+                      />
+                    </View>
+                    <Button
+                      label={gbLoading ? '...' : 'Buscar'}
+                      variant="secondary"
+                      disabled={gbLoading}
+                      onPress={() => void handleSearchGoogleBooks()}
+                    />
+                  </View>
+
+                  {gbError ? (
+                    <Text style={{ fontSize: 12, color: colors.destructive }}>{gbError}</Text>
+                  ) : null}
+
+                  {gbResults.length > 0 ? (
+                    <ScrollView
+                      style={{ maxHeight: 200 }}
+                      nestedScrollEnabled
+                      showsVerticalScrollIndicator={false}
+                    >
+                      <View style={{ gap: 8 }}>
+                        {gbResults.map((item) => (
+                          <Pressable
+                            key={item.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${item.title}, ${item.author}`}
+                            accessibilityHint="Preenche o formulário com este livro"
+                            onPress={() => applySuggestion(item)}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 10,
+                              borderRadius: 10,
+                              borderWidth: 1,
+                              borderColor: colors.border,
+                              backgroundColor: colors.surfaceSubtle,
+                              padding: 8,
+                            }}
+                          >
+                            <MobileCover
+                              type="book"
+                              title={item.title}
+                              coverUrl={item.coverUrl}
+                              width={38}
+                              height={56}
+                            />
+                            <View style={{ flex: 1 }}>
+                              <Text
+                                numberOfLines={1}
+                                style={{
+                                  fontSize: 13,
+                                  fontWeight: '700',
+                                  color: colors.foreground,
+                                }}
+                              >
+                                {item.title}
+                              </Text>
+                              <Text
+                                numberOfLines={1}
+                                style={{ fontSize: 11, color: colors.mutedForeground }}
+                              >
+                                {item.author}
+                              </Text>
+                              {item.totalPages ? (
+                                <Text style={{ fontSize: 10, color: colors.primary, marginTop: 2 }}>
+                                  {item.totalPages} páginas
+                                </Text>
+                              ) : null}
+                            </View>
+                          </Pressable>
+                        ))}
+                      </View>
+                    </ScrollView>
+                  ) : null}
+                </View>
+
+                <InputField
+                  label="Título"
+                  placeholder="Ex: O Peregrino"
+                  value={title}
+                  onChangeText={setTitle}
+                />
+                <InputField
+                  label="Autor"
+                  placeholder="Ex: John Bunyan"
+                  value={author}
+                  onChangeText={setAuthor}
+                />
+                <InputField
+                  label="Total de páginas"
+                  placeholder="250"
+                  keyboardType="numeric"
+                  value={totalPages}
+                  onChangeText={setTotalPages}
+                />
+                <InputField
+                  label="URL da capa (opcional)"
+                  placeholder="https://books.google.com/..."
+                  helperText="Use um link de imagem do Google Livros ou do Open Library."
+                  value={coverUrl}
+                  onChangeText={setCoverUrl}
+                />
+                {formError ? (
+                  <View
+                    style={{
+                      borderRadius: 10,
+                      backgroundColor: colors.destructiveSubtle,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, color: colors.destructiveForeground }}>
+                      {formError}
+                    </Text>
+                  </View>
+                ) : null}
+                <Button
+                  label={savingBook ? 'Salvando...' : 'Salvar Livro'}
+                  size="md"
+                  fullWidth
+                  disabled={savingBook}
+                  onPress={() => void handleAddBook()}
+                />
+              </Card>
+            ) : null}
+
+            <InputField
+              icon="search-outline"
+              placeholder="Buscar por título ou autor..."
+              value={searchInput}
+              onChangeText={setSearchInput}
+            />
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8 }}
+            >
+              {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
+                (status) => (
+                  <FilterChip
+                    key={status}
+                    label={status === 'all' ? 'Todos' : STATUS_LABELS[status]}
+                    active={booksFilter.status === status}
+                    onPress={() => setBooksFilter({ status })}
+                  />
+                ),
+              )}
+            </ScrollView>
+
+            {booksError ? (
+              <Card style={{ marginBottom: 12, gap: 10 }}>
+                <Text style={{ fontSize: 13, color: colors.destructive }}>{booksError}</Text>
+                <Button label="Tentar novamente" variant="outline" onPress={retryBooks} />
+              </Card>
+            ) : null}
+          </View>
+        }
         ListEmptyComponent={
           booksLoading ? (
             <View style={{ gap: 12, paddingVertical: 8 }}>

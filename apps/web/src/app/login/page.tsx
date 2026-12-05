@@ -12,14 +12,6 @@ import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/lib/auth-provider';
 
-const SYSTEM_SWATCHES = [
-  { label: 'Fundo', className: 'bg-background border-border' },
-  { label: 'Superfície', className: 'bg-surface-subtle border-border' },
-  { label: 'Cobalto', className: 'bg-primary border-primary' },
-  { label: 'Sucesso', className: 'bg-success border-success' },
-  { label: 'Destaque', className: 'bg-warning border-warning' },
-] as const;
-
 export default function LoginPage() {
   const {
     user,
@@ -91,11 +83,11 @@ export default function LoginPage() {
     <div className="space-y-6">
       <PageHeader
         title="Conta e preferências"
-        description="Gerencie o tema da interface, autenticação Firebase ou o UID local enviado à API Go."
+        description="Gerencie sua sessão e escolha como o Bookself aparece neste dispositivo."
         badge={
           <Badge variant={authMode === 'firebase' ? 'success' : 'secondary'}>
             {authMode === 'firebase'
-              ? 'Firebase JWT'
+              ? 'Conectado'
               : authMode === 'dev'
                 ? 'Dev local'
                 : 'Demonstração'}
@@ -104,6 +96,107 @@ export default function LoginPage() {
       />
 
       <div className="grid items-start gap-6 lg:grid-cols-12">
+        <Card className="overflow-hidden lg:col-span-7">
+          <CardHeader className="reading-feature mb-5 bg-feature text-feature-foreground">
+            <div className="flex items-center justify-between gap-3">
+              <CardTitle className="font-serif text-xl text-feature-foreground">
+                {user ? 'Sua conta' : 'Entre na sua estante'}
+              </CardTitle>
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-secondary text-primary">
+                <ShieldCheck className="h-4 w-4" />
+              </span>
+            </div>
+            <CardDescription className="text-feature-muted">
+              {emulatorMode
+                ? 'Conectado ao Firebase Auth Emulator (127.0.0.1:9099).'
+                : firebaseConfigured
+                  ? 'Acesse seus livros, mídias e planos de leitura.'
+                  : 'O acesso com conta está indisponível neste ambiente.'}
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            {user ? (
+              <div className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/60 p-4 text-sm">
+                <p className="font-semibold text-foreground">
+                  {user.email ?? 'Usuário autenticado'}
+                </p>
+                <p className="text-xs text-muted-foreground">UID: {user.uid}</p>
+                <Button variant="outline" size="sm" onClick={() => void logout()}>
+                  <LogOut className="h-4 w-4" />
+                  Sair da conta Firebase
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="inline-flex rounded-xl border border-border bg-muted/50 p-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={mode === 'login' ? 'secondary' : 'ghost'}
+                    aria-pressed={mode === 'login'}
+                    onClick={() => setMode('login')}
+                  >
+                    Entrar
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={mode === 'register' ? 'secondary' : 'ghost'}
+                    aria-pressed={mode === 'register'}
+                    onClick={() => setMode('register')}
+                  >
+                    Criar conta
+                  </Button>
+                </div>
+
+                <form onSubmit={handleSubmit} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="auth-email">E-mail</Label>
+                    <Input
+                      id="auth-email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      placeholder="voce@exemplo.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="auth-password">Senha</Label>
+                    <Input
+                      id="auth-password"
+                      type="password"
+                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      required
+                      minLength={6}
+                      placeholder="Mínimo 6 caracteres"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </div>
+                  <Button type="submit" className="w-full" disabled={submitting}>
+                    <LogIn className="h-4 w-4" />
+                    {mode === 'login' ? 'Entrar com e-mail' : 'Criar conta'}
+                  </Button>
+                </form>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={submitting}
+                  onClick={() => void handleGoogleLogin()}
+                >
+                  Continuar com Google
+                </Button>
+              </>
+            )}
+            {error ? <Alert tone="error">{error}</Alert> : null}
+            {feedback ? <Alert tone="success">{feedback}</Alert> : null}
+          </CardContent>
+        </Card>
         <div className="space-y-6 lg:col-span-5">
           <Card>
             <CardHeader className="space-y-3">
@@ -118,27 +211,8 @@ export default function LoginPage() {
               </CardDescription>
             </CardHeader>
 
-            <CardContent className="space-y-5">
+            <CardContent>
               <ThemeSegmentedControl />
-
-              <div className="space-y-2 border-t border-border/80 pt-4">
-                <p className="text-xs font-medium text-muted-foreground">
-                  Paleta Cerulean Minimal ativa
-                </p>
-                <div className="grid grid-cols-5 gap-2">
-                  {SYSTEM_SWATCHES.map((swatch) => (
-                    <div key={swatch.label} className="space-y-1 text-center">
-                      <span
-                        className={`block h-6 w-full rounded-md border ${swatch.className}`}
-                        aria-hidden="true"
-                      />
-                      <span className="block text-[10px] text-muted-foreground">
-                        {swatch.label}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
             </CardContent>
           </Card>
 
@@ -184,104 +258,7 @@ export default function LoginPage() {
             </Card>
           ) : null}
         </div>
-
-        <Card className="lg:col-span-7">
-          <CardHeader>
-            <div className="flex items-center justify-between gap-3">
-              <CardTitle>Firebase Authentication</CardTitle>
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-secondary text-primary">
-                <ShieldCheck className="h-4 w-4" />
-              </span>
-            </div>
-            <CardDescription>
-              {emulatorMode
-                ? 'Conectado ao Firebase Auth Emulator (127.0.0.1:9099).'
-                : firebaseConfigured
-                  ? 'Projeto Firebase configurado via variáveis NEXT_PUBLIC_FIREBASE_*.'
-                  : 'Configure .env.local com credenciais Firebase ou ative o Emulator.'}
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent className="space-y-4">
-            {user ? (
-              <div className="space-y-3 rounded-xl border border-border/80 bg-surface-subtle/60 p-4 text-sm">
-                <p className="font-semibold text-foreground">
-                  {user.email ?? 'Usuário autenticado'}
-                </p>
-                <p className="text-xs text-muted-foreground">UID: {user.uid}</p>
-                <Button variant="outline" size="sm" onClick={() => void logout()}>
-                  <LogOut className="h-4 w-4" />
-                  Sair da conta Firebase
-                </Button>
-              </div>
-            ) : (
-              <>
-                <div className="inline-flex rounded-xl border border-border bg-muted/50 p-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={mode === 'login' ? 'default' : 'ghost'}
-                    onClick={() => setMode('login')}
-                  >
-                    Entrar
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={mode === 'register' ? 'default' : 'ghost'}
-                    onClick={() => setMode('register')}
-                  >
-                    Criar conta
-                  </Button>
-                </div>
-
-                <form onSubmit={handleSubmit} className="space-y-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="auth-email">E-mail</Label>
-                    <Input
-                      id="auth-email"
-                      type="email"
-                      required
-                      placeholder="voce@exemplo.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="auth-password">Senha</Label>
-                    <Input
-                      id="auth-password"
-                      type="password"
-                      required
-                      minLength={6}
-                      placeholder="Mínimo 6 caracteres"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                  </div>
-                  <Button type="submit" className="w-full" disabled={submitting}>
-                    <LogIn className="h-4 w-4" />
-                    {mode === 'login' ? 'Entrar com e-mail' : 'Criar conta'}
-                  </Button>
-                </form>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  disabled={submitting}
-                  onClick={() => void handleGoogleLogin()}
-                >
-                  Continuar com Google
-                </Button>
-              </>
-            )}
-          </CardContent>
-        </Card>
       </div>
-
-      {error ? <Alert tone="error">{error}</Alert> : null}
-      {feedback ? <Alert tone="success">{feedback}</Alert> : null}
     </div>
   );
 }
