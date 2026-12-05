@@ -27,7 +27,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { createWebApiClient } from '@/lib/api';
+import { createWebApiClient, isApiConfigured } from '@/lib/api';
 import { type AuthMode, useAuth } from '@/lib/auth-provider';
 import { searchGoogleBooks } from '@/lib/google-books';
 import { discoverExternalMedia, searchExternalMedia } from '@/lib/media-search';
@@ -263,9 +263,12 @@ function SessionLibrary({
   authMode: AuthMode;
   getToken: () => Promise<string | null>;
 }>) {
+  const apiConfigured = isApiConfigured();
   const [state, setState] = useState<PersistedState>(EMPTY_LIBRARY);
   const [hydrated, setHydrated] = useState(false);
-  const [apiOnline, setApiOnline] = useState<boolean | null>(authMode === 'demo' ? false : null);
+  const [apiOnline, setApiOnline] = useState<boolean | null>(
+    authMode === 'demo' || !apiConfigured ? false : null,
+  );
   const session = useRef<AbortController | null>(null);
 
   const client = useMemo(() => createWebApiClient(getToken), [getToken]);
@@ -337,7 +340,7 @@ function SessionLibrary({
 
   useEffect(() => {
     const signal = session.current?.signal;
-    if (authMode === 'demo' || !hydrated || !signal) return;
+    if (authMode === 'demo' || !apiConfigured || !hydrated || !signal) return;
     const requestSignal = signal;
 
     async function syncFromApi() {
@@ -390,7 +393,7 @@ function SessionLibrary({
     }
 
     void syncFromApi();
-  }, [authMode, client, hydrated]);
+  }, [apiConfigured, authMode, client, hydrated]);
 
   const activePlan = useMemo(
     () =>

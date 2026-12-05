@@ -1,7 +1,9 @@
 node_modules
 .next
 apps/web/.next
+apps/web/out
 apps/web/next-env.d.ts
+infra/firebase/public
 apps/mobile/.expo
 apps/mobile/nativewind-env.d.ts
 .turbo
