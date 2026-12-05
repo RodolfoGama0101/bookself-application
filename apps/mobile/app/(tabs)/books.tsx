@@ -372,6 +372,8 @@ export default function BooksTabScreen() {
           </View>
           <ProgressBar
             value={progress.percentage}
+            label={`Progresso de ${item.title}`}
+            valueText={`Página ${progress.currentPage} de ${progress.totalPages} (${progress.percentage}%)`}
             tone={item.status === 'completed' ? 'success' : 'primary'}
           />
         </View>
@@ -508,6 +510,9 @@ export default function BooksTabScreen() {
                     {gbResults.map((item) => (
                       <Pressable
                         key={item.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${item.title}, ${item.author}`}
+                        accessibilityHint="Preenche o formulário com este livro"
                         onPress={() => applySuggestion(item)}
                         style={{
                           flexDirection: 'row',

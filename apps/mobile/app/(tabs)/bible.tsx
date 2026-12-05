@@ -8,6 +8,7 @@ import {
   computeUnreadChapters,
   createBiblePlanSchema,
   extractApiErrorMessage,
+  getChapterButtonLabel,
   resolveViewingBiblePlanId,
   searchBibleBooks,
   selectFallbackActiveBiblePlan,
@@ -334,6 +335,9 @@ export default function BibleTabScreen() {
     return (
       <Pressable
         onPress={() => setSelectedBook(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.namePt}: ${readCount} de ${item.chapters} capítulos lidos`}
+        accessibilityHint="Abre os capítulos"
         style={({ pressed }) => ({
           marginBottom: 10,
           borderRadius: 14,
@@ -384,7 +388,13 @@ export default function BibleTabScreen() {
           <Badge label={`${readCount}/${item.chapters} cap.`} tone={tone} />
         </View>
 
-        <ProgressBar value={pct} tone={isDone ? 'success' : 'primary'} height={5} />
+        <ProgressBar
+          value={pct}
+          label={`Progresso em ${item.namePt}`}
+          valueText={`${readCount} de ${item.chapters} capítulos (${pct}%)`}
+          tone={isDone ? 'success' : 'primary'}
+          height={5}
+        />
       </Pressable>
     );
   }
@@ -552,7 +562,12 @@ export default function BibleTabScreen() {
                     ? 'Plano arquivado — alterações aqui ficam apenas neste histórico.'
                     : 'Em consulta — marcar capítulos não altera o plano ativo atual.'}
               </Text>
-              <ProgressBar value={summary.percentage} tone="primary" />
+              <ProgressBar
+                value={summary.percentage}
+                label={`Progresso do plano ${viewingPlan.name}`}
+                valueText={`${summary.completedChapters} de ${summary.totalChapters} capítulos (${summary.percentage}%)`}
+                tone="primary"
+              />
 
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 2 }}>
                 {viewingPlan.id !== activePlanId && viewingPlan.status !== 'archived' ? (
@@ -733,6 +748,7 @@ export default function BibleTabScreen() {
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}>
           {selectedBook ? (
             <View
+              accessibilityViewIsModal
               style={{
                 maxHeight: '82%',
                 borderTopLeftRadius: 24,
@@ -784,10 +800,11 @@ export default function BibleTabScreen() {
 
                 <Pressable
                   onPress={() => setSelectedBook(null)}
+                  accessibilityRole="button"
                   accessibilityLabel="Fechar capítulos"
                   style={{
-                    height: 36,
-                    width: 36,
+                    height: 44,
+                    width: 44,
                     borderRadius: 10,
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -800,6 +817,8 @@ export default function BibleTabScreen() {
 
               <ProgressBar
                 value={selectedPct}
+                label={`Progresso em ${selectedBook.namePt}`}
+                valueText={`${selectedReadCount} de ${selectedBook.chapters} capítulos (${selectedPct}%)`}
                 tone={selectedReadCount === selectedBook.chapters ? 'success' : 'primary'}
                 height={6}
               />
@@ -861,11 +880,14 @@ export default function BibleTabScreen() {
                         <Pressable
                           key={chapter}
                           disabled={batchBusy}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: isRead, disabled: batchBusy }}
+                          accessibilityLabel={getChapterButtonLabel(selectedBook.namePt, chapter)}
                           onPress={() =>
                             void handleSingleChapterToggle(selectedBook.code, chapter, !isRead)
                           }
                           style={({ pressed }) => ({
-                            height: 40,
+                            height: 44,
                             width: '14.6%',
                             minWidth: 44,
                             alignItems: 'center',

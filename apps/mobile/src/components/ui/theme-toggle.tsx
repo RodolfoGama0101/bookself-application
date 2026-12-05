@@ -9,7 +9,9 @@ export function ThemeToggle() {
   return (
     <Pressable
       onPress={toggleTheme}
+      accessibilityRole="button"
       accessibilityLabel={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'}
+      hitSlop={4}
       style={({ pressed }) => ({
         height: 36,
         width: 36,

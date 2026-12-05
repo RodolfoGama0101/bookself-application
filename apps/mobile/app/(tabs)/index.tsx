@@ -382,7 +382,12 @@ export default function HomeTabScreen() {
                   {bibleProgress.percentage}%
                 </Text>
               </View>
-              <ProgressBar value={bibleProgress.percentage} tone="primary" />
+              <ProgressBar
+                value={bibleProgress.percentage}
+                label="Progresso geral da Bíblia"
+                valueText={`${bibleProgress.percentage}%`}
+                tone="primary"
+              />
             </View>
 
             <View style={{ gap: 6 }}>
@@ -403,6 +408,8 @@ export default function HomeTabScreen() {
               </View>
               <ProgressBar
                 value={bibleProgress.oldTestament.percentage}
+                label="Progresso do Antigo Testamento"
+                valueText={`${bibleProgress.oldTestament.completed} de ${bibleProgress.oldTestament.total} capítulos (${bibleProgress.oldTestament.percentage}%)`}
                 tone="primary"
                 height={5}
               />
@@ -422,7 +429,13 @@ export default function HomeTabScreen() {
                   {bibleProgress.newTestament.percentage}%)
                 </Text>
               </View>
-              <ProgressBar value={bibleProgress.newTestament.percentage} tone="info" height={5} />
+              <ProgressBar
+                value={bibleProgress.newTestament.percentage}
+                label="Progresso do Novo Testamento"
+                valueText={`${bibleProgress.newTestament.completed} de ${bibleProgress.newTestament.total} capítulos (${bibleProgress.newTestament.percentage}%)`}
+                tone="info"
+                height={5}
+              />
             </View>
           </Card>
 
@@ -537,7 +550,13 @@ export default function HomeTabScreen() {
                   <Badge label={`${progress.percentage}%`} tone="secondary" />
                 </View>
 
-                <ProgressBar value={progress.percentage} tone="primary" height={5} />
+                <ProgressBar
+                  value={progress.percentage}
+                  label={`Progresso de leitura de ${book.title}`}
+                  valueText={`Página ${progress.currentPage} de ${progress.totalPages} (${progress.percentage}%)`}
+                  tone="primary"
+                  height={5}
+                />
 
                 <Text
                   style={{

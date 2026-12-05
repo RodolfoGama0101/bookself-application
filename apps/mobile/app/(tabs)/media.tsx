@@ -577,6 +577,8 @@ export default function MediaTabScreen() {
             </View>
             <ProgressBar
               value={seriesPct}
+              label={`Progresso em ${item.title}`}
+              valueText={`Episódio ${currEp} de ${totalEp} (${seriesPct}%)`}
               tone={item.status === 'completed' ? 'success' : 'info'}
             />
           </View>

@@ -5,13 +5,22 @@ export type ProgressTone = 'primary' | 'success' | 'info' | 'warning';
 
 export interface ProgressBarProps {
   value: number;
+  label: string;
+  valueText?: string;
   tone?: ProgressTone;
   height?: number;
 }
 
-export function ProgressBar({ value, tone = 'primary', height = 7 }: ProgressBarProps) {
+export function ProgressBar({
+  value,
+  label,
+  valueText,
+  tone = 'primary',
+  height = 7,
+}: ProgressBarProps) {
   const { colors } = useMobileTheme();
   const clamped = Math.max(0, Math.min(100, value));
+  const rounded = Math.round(clamped);
 
   const fillColor = {
     primary: colors.primary,
@@ -22,6 +31,15 @@ export function ProgressBar({ value, tone = 'primary', height = 7 }: ProgressBar
 
   return (
     <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      accessibilityValue={{
+        min: 0,
+        max: 100,
+        now: rounded,
+        text: valueText ?? `${rounded}%`,
+      }}
       style={{
         height,
         width: '100%',

@@ -16,6 +16,10 @@ export function FilterChip({ label, active, onPress, icon }: FilterChipProps) {
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active }}
+      hitSlop={6}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
