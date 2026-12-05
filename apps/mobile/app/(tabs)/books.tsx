@@ -19,6 +19,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   Badge,
   Button,
@@ -115,6 +116,7 @@ export default function BooksTabScreen() {
     advancePages,
     markCompleted,
     deleteBook,
+    getItemSyncState,
     searchExternalBooks,
   } = useBookselfMobile();
   const { colors } = useMobileTheme();
@@ -145,6 +147,11 @@ export default function BooksTabScreen() {
   const [gbLoading, setGbLoading] = useState(false);
   const [gbError, setGbError] = useState<string | null>(null);
   const [gbResults, setGbResults] = useState<GoogleBookSuggestion[]>([]);
+  const [savingBook, setSavingBook] = useState(false);
+  const [actionBanner, setActionBanner] = useState<{
+    tone: 'success' | 'warning' | 'destructive';
+    message: string;
+  } | null>(null);
   const [deletingBookId, setDeletingBookId] = useState<string | null>(null);
   const deletingBookRef = useRef<string | null>(null);
 
@@ -153,7 +160,14 @@ export default function BooksTabScreen() {
     deletingBookRef.current = bookId;
     setDeletingBookId(bookId);
     try {
-      await deleteBook(bookId);
+      const outcome = await deleteBook(bookId);
+      setActionBanner({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? 'Exclusão salva na fila pendente para envio ao reconectar.'
+            : 'Livro excluído da sua estante.',
+      });
     } catch (err) {
       Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível excluir o livro.'));
     } finally {
@@ -241,16 +255,54 @@ export default function BooksTabScreen() {
       return;
     }
 
-    await addBook(parsed.data);
-    setTitle('');
-    setAuthor('');
-    setTotalPages('250');
-    setPublisher('');
-    setIsbn('');
-    setCoverUrl('');
-    setGbQuery('');
-    setGbResults([]);
-    setShowForm(false);
+    setSavingBook(true);
+    try {
+      const outcome = await addBook(parsed.data);
+      const savedTitle = parsed.data.title;
+      setTitle('');
+      setAuthor('');
+      setTotalPages('250');
+      setPublisher('');
+      setIsbn('');
+      setCoverUrl('');
+      setGbQuery('');
+      setGbResults([]);
+      setShowForm(false);
+      setActionBanner({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `Livro "${savedTitle}" salvo como pendente (será sincronizado ao reconectar).`
+            : `Livro "${savedTitle}" salvo na estante.`,
+      });
+    } catch (err) {
+      setFormError(extractApiErrorMessage(err, 'Não foi possível salvar o livro.'));
+    } finally {
+      setSavingBook(false);
+    }
+  }
+
+  async function runBookAction(
+    label: string,
+    action: () => Promise<{ status: 'saved' | 'queued' | 'local' }>,
+  ) {
+    try {
+      const outcome = await action();
+      setActionBanner({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `${label} salvo na fila pendente (aguardando rede).`
+            : `${label} confirmado.`,
+      });
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, `Não foi possível concluir: ${label}.`);
+      setActionBanner({ tone: 'destructive', message: msg });
+      Alert.alert('Erro ao salvar', msg, [
+        { text: 'Fechar', style: 'cancel' },
+        { text: 'Tentar novamente', onPress: () => void runBookAction(label, action) },
+      ]);
+    }
   }
 
   function renderBook({ item }: { item: BookItem }) {
@@ -293,7 +345,10 @@ export default function BooksTabScreen() {
               ) : null}
             </View>
           </View>
-          <Badge label={STATUS_LABELS[item.status]} tone={tone} />
+          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+            <Badge label={STATUS_LABELS[item.status]} tone={tone} />
+            <MobileItemSyncBadge state={getItemSyncState('book', item.id)} />
+          </View>
         </View>
 
         <View style={{ gap: 6 }}>
@@ -339,13 +394,17 @@ export default function BooksTabScreen() {
               <Button
                 label="+10 pág."
                 variant="outline"
-                onPress={() => void advancePages(item.id, 10)}
+                onPress={() =>
+                  void runBookAction('Avanço de páginas', () => advancePages(item.id, 10))
+                }
               />
               <Button
                 label="Concluir"
                 variant="secondary"
                 icon="checkmark-circle-outline"
-                onPress={() => void markCompleted(item.id)}
+                onPress={() =>
+                  void runBookAction('Conclusão do livro', () => markCompleted(item.id))
+                }
               />
             </>
           ) : null}
@@ -383,6 +442,37 @@ export default function BooksTabScreen() {
             onPress={() => setShowForm((prev) => !prev)}
           />
         </View>
+
+        {actionBanner ? (
+          <Card style={{ gap: 6 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text
+                style={{
+                  flex: 1,
+                  fontSize: 12,
+                  color:
+                    actionBanner.tone === 'destructive'
+                      ? colors.destructive
+                      : actionBanner.tone === 'warning'
+                        ? colors.warningForeground
+                        : colors.successForeground,
+                }}
+              >
+                {actionBanner.message}
+              </Text>
+              <Button label="Fechar" variant="ghost" onPress={() => setActionBanner(null)} />
+            </View>
+          </Card>
+        ) : null}
+
+        <SyncStatusCard compact />
 
         {showForm ? (
           <Card style={{ gap: 12 }}>
@@ -504,7 +594,13 @@ export default function BooksTabScreen() {
                 </Text>
               </View>
             ) : null}
-            <Button label="Salvar Livro" size="md" fullWidth onPress={() => void handleAddBook()} />
+            <Button
+              label={savingBook ? 'Salvando...' : 'Salvar Livro'}
+              size="md"
+              fullWidth
+              disabled={savingBook}
+              onPress={() => void handleAddBook()}
+            />
           </Card>
         ) : null}
 

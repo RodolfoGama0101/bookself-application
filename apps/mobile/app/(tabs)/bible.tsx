@@ -17,6 +17,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   Badge,
   Button,
@@ -36,6 +37,9 @@ export default function BibleTabScreen() {
   const {
     plans,
     activePlanId,
+    queries,
+    retryPlans,
+    getItemSyncState,
     setActivePlan,
     createPlan,
     archivePlan,
@@ -202,13 +206,13 @@ export default function BibleTabScreen() {
     batchLockRef.current = true;
     setBatchBusy(true);
     try {
-      await toggleWholeBook(book.code, true, viewingPlan.id);
+      const outcome = await toggleWholeBook(book.code, true, viewingPlan.id);
       setUndoBar({
         planId: viewingPlan.id,
         bookCode: book.code,
         chapters: unread,
         completed: false,
-        message: `${unread.length} ${unread.length === 1 ? 'capítulo marcado' : 'capítulos marcados'} em ${book.namePt}.`,
+        message: `${unread.length} ${unread.length === 1 ? 'capítulo marcado' : 'capítulos marcados'} em ${book.namePt}${outcome.status === 'queued' ? ' (pendente de envio)' : ''}.`,
       });
     } catch (err) {
       Alert.alert('Erro', extractApiErrorMessage(err, `Não foi possível marcar ${book.namePt}.`));
@@ -224,13 +228,13 @@ export default function BibleTabScreen() {
     batchLockRef.current = true;
     setBatchBusy(true);
     try {
-      await toggleChapters(book.code, chaptersToClear, false, planId);
+      const outcome = await toggleChapters(book.code, chaptersToClear, false, planId);
       setUndoBar({
         planId,
         bookCode: book.code,
         chapters: chaptersToClear,
         completed: true,
-        message: `${chaptersToClear.length} ${chaptersToClear.length === 1 ? 'capítulo desmarcado' : 'capítulos desmarcados'} em ${book.namePt}.`,
+        message: `${chaptersToClear.length} ${chaptersToClear.length === 1 ? 'capítulo desmarcado' : 'capítulos desmarcados'} em ${book.namePt}${outcome.status === 'queued' ? ' (pendente de envio)' : ''}.`,
       });
     } catch (err) {
       Alert.alert(
@@ -289,9 +293,25 @@ export default function BibleTabScreen() {
   async function handleSingleChapterToggle(bookCode: string, chapter: number, completed: boolean) {
     if (batchLockRef.current || !viewingPlan) return;
     try {
-      await toggleChapters(bookCode, [chapter], completed, viewingPlan.id);
+      const outcome = await toggleChapters(bookCode, [chapter], completed, viewingPlan.id);
+      if (outcome.status === 'queued') {
+        setUndoBar({
+          planId: viewingPlan.id,
+          bookCode,
+          chapters: [chapter],
+          completed: !completed,
+          message: `Capítulo ${chapter} salvo na fila pendente (aguardando rede).`,
+        });
+      }
     } catch (err) {
-      Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível atualizar o capítulo.'));
+      const message = extractApiErrorMessage(err, 'Não foi possível atualizar o capítulo.');
+      Alert.alert('Erro ao salvar', message, [
+        { text: 'Fechar', style: 'cancel' },
+        {
+          text: 'Tentar novamente',
+          onPress: () => void handleSingleChapterToggle(bookCode, chapter, completed),
+        },
+      ]);
     }
   }
 
@@ -409,6 +429,17 @@ export default function BibleTabScreen() {
           />
         </View>
 
+        {queries.plans.status === 'error' ? (
+          <Card style={{ gap: 8 }}>
+            <Text style={{ fontSize: 12, color: colors.destructive }}>
+              {queries.plans.error ?? 'Não foi possível carregar os planos bíblicos da API.'}
+            </Text>
+            <Button label="Tentar novamente" variant="outline" onPress={() => void retryPlans()} />
+          </Card>
+        ) : null}
+
+        <SyncStatusCard compact />
+
         {showPlanForm ? (
           <Card style={{ gap: 10 }}>
             <Text style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}>
@@ -458,7 +489,15 @@ export default function BibleTabScreen() {
                   gap: 8,
                 }}
               >
-                <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
                   <Text
                     numberOfLines={1}
                     style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}
@@ -483,6 +522,7 @@ export default function BibleTabScreen() {
                           : 'info'
                     }
                   />
+                  <MobileItemSyncBadge state={getItemSyncState('bible_plan', viewingPlan.id)} />
                 </View>
                 <Text
                   style={{

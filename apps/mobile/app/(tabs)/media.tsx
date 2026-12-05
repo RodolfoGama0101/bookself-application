@@ -10,6 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Image, ScrollView, Text, View } from 'react-native';
+import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   Badge,
   Button,
@@ -138,6 +139,7 @@ export default function MediaTabScreen() {
     advanceEpisode,
     markMediaCompleted,
     deleteMediaItem,
+    getItemSyncState,
     discoverExternalMedia,
     searchExternalMedia,
   } = useBookselfMobile();
@@ -153,6 +155,10 @@ export default function MediaTabScreen() {
   const requestSeqRef = useRef(0);
 
   const [savedSearchInput, setSavedSearchInput] = useState(mediaFilter.query);
+  const [actionBanner, setActionBanner] = useState<{
+    tone: 'success' | 'warning' | 'destructive';
+    message: string;
+  } | null>(null);
   const [deletingMediaId, setDeletingMediaId] = useState<string | null>(null);
   const deletingMediaRef = useRef<string | null>(null);
 
@@ -173,7 +179,14 @@ export default function MediaTabScreen() {
     deletingMediaRef.current = itemId;
     setDeletingMediaId(itemId);
     try {
-      await deleteMediaItem(itemId);
+      const outcome = await deleteMediaItem(itemId);
+      setActionBanner({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? 'Remoção salva na fila pendente para envio ao reconectar.'
+            : 'Mídia removida da sua lista.',
+      });
     } catch (err) {
       Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível remover a mídia.'));
     } finally {
@@ -267,6 +280,29 @@ export default function MediaTabScreen() {
     mediaFilter.status !== 'all' ||
     mediaFilter.query.trim().length > 0;
 
+  async function runMediaAction(
+    label: string,
+    action: () => Promise<{ status: 'saved' | 'queued' | 'local' }>,
+  ) {
+    try {
+      const outcome = await action();
+      setActionBanner({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `${label} salvo na fila pendente (aguardando rede).`
+            : `${label} confirmado.`,
+      });
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, `Não foi possível concluir: ${label}.`);
+      setActionBanner({ tone: 'destructive', message: msg });
+      Alert.alert('Erro ao salvar', msg, [
+        { text: 'Fechar', style: 'cancel' },
+        { text: 'Tentar novamente', onPress: () => void runMediaAction(label, action) },
+      ]);
+    }
+  }
+
   async function handleSaveFromLive(item: MediaSearchSuggestion, status: MediaStatus) {
     const parsed = createMediaItemSchema.safeParse({
       title: item.title,
@@ -284,8 +320,11 @@ export default function MediaTabScreen() {
       notes: item.description ?? '',
     });
 
-    if (!parsed.success) return;
-    await addMediaItem(parsed.data);
+    if (!parsed.success) {
+      Alert.alert('Dados inválidos', parsed.error.issues[0]?.message ?? 'Dados inválidos.');
+      return;
+    }
+    await runMediaAction(`"${item.title}"`, () => addMediaItem(parsed.data));
   }
 
   function renderLiveItem({ item }: { item: MediaSearchSuggestion }) {
@@ -368,7 +407,12 @@ export default function MediaTabScreen() {
             </View>
           </View>
 
-          {saved && tone ? <Badge label={STATUS_LABELS[saved.status]} tone={tone} /> : null}
+          {saved && tone ? (
+            <View style={{ alignItems: 'flex-end', gap: 4 }}>
+              <Badge label={STATUS_LABELS[saved.status]} tone={tone} />
+              <MobileItemSyncBadge state={getItemSyncState('media', saved.id)} />
+            </View>
+          ) : null}
         </View>
 
         {item.description ? (
@@ -409,7 +453,11 @@ export default function MediaTabScreen() {
                   label="Concluir"
                   variant="secondary"
                   icon="checkmark-circle-outline"
-                  onPress={() => void markMediaCompleted(saved.id)}
+                  onPress={() =>
+                    void runMediaAction(`Conclusão de "${saved.title}"`, () =>
+                      markMediaCompleted(saved.id),
+                    )
+                  }
                 />
               ) : null}
               <Button
@@ -492,7 +540,10 @@ export default function MediaTabScreen() {
             </View>
           </View>
 
-          <Badge label={STATUS_LABELS[item.status]} tone={tone} />
+          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+            <Badge label={STATUS_LABELS[item.status]} tone={tone} />
+            <MobileItemSyncBadge state={getItemSyncState('media', item.id)} />
+          </View>
         </View>
 
         {item.type === 'series' && totalEp > 0 ? (
@@ -536,7 +587,13 @@ export default function MediaTabScreen() {
           }}
         >
           {item.type === 'series' && item.status !== 'completed' ? (
-            <Button label="+1 ep." variant="outline" onPress={() => void advanceEpisode(item.id)} />
+            <Button
+              label="+1 ep."
+              variant="outline"
+              onPress={() =>
+                void runMediaAction(`Episódio de "${item.title}"`, () => advanceEpisode(item.id))
+              }
+            />
           ) : null}
 
           {item.status !== 'completed' ? (
@@ -544,7 +601,11 @@ export default function MediaTabScreen() {
               label="Concluir"
               variant="secondary"
               icon="checkmark-circle-outline"
-              onPress={() => void markMediaCompleted(item.id)}
+              onPress={() =>
+                void runMediaAction(`Conclusão de "${item.title}"`, () =>
+                  markMediaCompleted(item.id),
+                )
+              }
             />
           ) : null}
 
@@ -575,6 +636,37 @@ export default function MediaTabScreen() {
             </Text>
           </View>
         </View>
+
+        {actionBanner ? (
+          <Card style={{ gap: 6 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text
+                style={{
+                  flex: 1,
+                  fontSize: 12,
+                  color:
+                    actionBanner.tone === 'destructive'
+                      ? colors.destructive
+                      : actionBanner.tone === 'warning'
+                        ? colors.warningForeground
+                        : colors.successForeground,
+                }}
+              >
+                {actionBanner.message}
+              </Text>
+              <Button label="Fechar" variant="ghost" onPress={() => setActionBanner(null)} />
+            </View>
+          </Card>
+        ) : null}
+
+        <SyncStatusCard compact />
 
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <FilterChip

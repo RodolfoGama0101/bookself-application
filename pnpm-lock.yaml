@@ -53,6 +53,9 @@ importers:
       '@expo/metro-runtime':
         specifier: ~5.0.5
         version: 5.0.5(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0))
+      '@react-native-async-storage/async-storage':
+        specifier: 2.1.2
+        version: 2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0))
       expo:
         specifier: ~53.0.0
         version: 53.0.27(@babel/core@7.29.17)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
@@ -70,7 +73,7 @@ importers:
         version: 2.2.3(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       firebase:
         specifier: ^11.6.0
-        version: 11.10.0
+        version: 11.10.0(@react-native-async-storage/async-storage@2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0)))
       nativewind:
         specifier: ^4.1.23
         version: 4.2.7(react-native-reanimated@3.17.5(@babel/core@7.29.17)(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0))(react-native-safe-area-context@5.4.0(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)(tailwindcss@3.4.19)
@@ -131,7 +134,7 @@ importers:
         version: 2.1.1
       firebase:
         specifier: ^11.6.0
-        version: 11.10.0
+        version: 11.10.0(@react-native-async-storage/async-storage@2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0)))
       lucide-react:
         specifier: ^0.511.0
         version: 0.511.0(react@19.0.0)
@@ -1476,6 +1479,11 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
+
+  '@react-native-async-storage/async-storage@2.1.2':
+    resolution: {integrity: sha512-dvlNq4AlGWC+ehtH12p65+17V0Dx7IecOWl6WanF2ja38O1Dcjjvn7jVzkUHJ5oWkQBlyASurTPlTHgKXyYiow==}
+    peerDependencies:
+      react-native: ^0.0.0-0 || >=0.65 <1.0
 
   '@react-native/assets-registry@0.79.2':
     resolution: {integrity: sha512-5h2Z7/+/HL/0h88s0JHOdRCW4CXMCJoROxqzHqxdrjGL6EBD1DdaB4ZqkCOEVSW4Vjhir5Qb97C8i/MPWEYPtg==}
@@ -2841,6 +2849,10 @@ packages:
     resolution: {integrity: sha512-drqDG3cbczxxEJRoOXcOjtdp1J/lyp1mNn0xaznRs8+muBhgQcrnbspox5X5fOw0HnMnbfDzvnEMEtqDEJEo8w==}
     engines: {node: '>=8'}
 
+  is-plain-obj@2.1.0:
+    resolution: {integrity: sha512-YWnfyRwxL/+SsrWYfOpUtz5b3YD+nyfkHvjbcanzk8zgyO4ASD67uVMRt8k5bM4lLMDnXfriRhOpemw+NfT1eA==}
+    engines: {node: '>=8'}
+
   is-text-path@2.0.0:
     resolution: {integrity: sha512-+oDTluR6WEjdXEJMnC2z6A4FRwFoYuvShVVEGsS7ewc0UTi2QtAKMDJuL4BDEVt+5T7MjFo12RP8ghOM75oKJw==}
     engines: {node: '>=8'}
@@ -3189,6 +3201,10 @@ packages:
   meow@12.1.1:
     resolution: {integrity: sha512-BhXM0Au22RwUneMPwSCnyhTOizdWoIEPU9sp0Aqa1PnDMR5Wv2FGXYDjuzJEIX+Eo2Rb8xuYe5jrnm5QowQFkw==}
     engines: {node: '>=16.10'}
+
+  merge-options@3.0.4:
+    resolution: {integrity: sha512-2Sug1+knBjkaMsMgf1ctR1Ujx+Ayku4EdJN4Z+C2+JzoeF7A3OZ9KM2GY0CpQS51NR61LTurMJrRKPhSs3ZRTQ==}
+    engines: {node: '>=10'}
 
   merge-stream@2.0.0:
     resolution: {integrity: sha512-abv/qOcuPfk3URPfDzmZU1LKmuw8kT+0nIHvKrKgFrwifol/doWcdA4ZqsWQ8ENrFKkd67Mfpo/LovbIUsbt3w==}
@@ -5572,10 +5588,10 @@ snapshots:
       idb: 7.1.1
       tslib: 2.9.1
 
-  '@firebase/auth-compat@0.5.28(@firebase/app-compat@0.4.2)(@firebase/app-types@0.9.3)(@firebase/app@0.13.2)':
+  '@firebase/auth-compat@0.5.28(@firebase/app-compat@0.4.2)(@firebase/app-types@0.9.3)(@firebase/app@0.13.2)(@react-native-async-storage/async-storage@2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0)))':
     dependencies:
       '@firebase/app-compat': 0.4.2
-      '@firebase/auth': 1.10.8(@firebase/app@0.13.2)
+      '@firebase/auth': 1.10.8(@firebase/app@0.13.2)(@react-native-async-storage/async-storage@2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0)))
       '@firebase/auth-types': 0.13.0(@firebase/app-types@0.9.3)(@firebase/util@1.12.1)
       '@firebase/component': 0.6.18
       '@firebase/util': 1.12.1
@@ -5592,13 +5608,15 @@ snapshots:
       '@firebase/app-types': 0.9.3
       '@firebase/util': 1.12.1
 
-  '@firebase/auth@1.10.8(@firebase/app@0.13.2)':
+  '@firebase/auth@1.10.8(@firebase/app@0.13.2)(@react-native-async-storage/async-storage@2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0)))':
     dependencies:
       '@firebase/app': 0.13.2
       '@firebase/component': 0.6.18
       '@firebase/logger': 0.4.4
       '@firebase/util': 1.12.1
       tslib: 2.9.1
+    optionalDependencies:
+      '@react-native-async-storage/async-storage': 2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0))
 
   '@firebase/component@0.6.18':
     dependencies:
@@ -6132,6 +6150,11 @@ snapshots:
       react: 19.0.0
     optionalDependencies:
       '@types/react': 19.3.3
+
+  '@react-native-async-storage/async-storage@2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0))':
+    dependencies:
+      merge-options: 3.0.4
+      react-native: 0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0)
 
   '@react-native/assets-registry@0.79.2': {}
 
@@ -7470,7 +7493,7 @@ snapshots:
       path-exists: 5.0.0
       unicorn-magic: 0.1.0
 
-  firebase@11.10.0:
+  firebase@11.10.0(@react-native-async-storage/async-storage@2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0))):
     dependencies:
       '@firebase/ai': 1.4.1(@firebase/app-types@0.9.3)(@firebase/app@0.13.2)
       '@firebase/analytics': 0.10.17(@firebase/app@0.13.2)
@@ -7480,8 +7503,8 @@ snapshots:
       '@firebase/app-check-compat': 0.3.26(@firebase/app-compat@0.4.2)(@firebase/app@0.13.2)
       '@firebase/app-compat': 0.4.2
       '@firebase/app-types': 0.9.3
-      '@firebase/auth': 1.10.8(@firebase/app@0.13.2)
-      '@firebase/auth-compat': 0.5.28(@firebase/app-compat@0.4.2)(@firebase/app-types@0.9.3)(@firebase/app@0.13.2)
+      '@firebase/auth': 1.10.8(@firebase/app@0.13.2)(@react-native-async-storage/async-storage@2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0)))
+      '@firebase/auth-compat': 0.5.28(@firebase/app-compat@0.4.2)(@firebase/app-types@0.9.3)(@firebase/app@0.13.2)(@react-native-async-storage/async-storage@2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0)))
       '@firebase/data-connect': 0.3.10(@firebase/app@0.13.2)
       '@firebase/database': 1.0.20
       '@firebase/database-compat': 2.0.11
@@ -7697,6 +7720,8 @@ snapshots:
   is-number@7.0.0: {}
 
   is-obj@2.0.0: {}
+
+  is-plain-obj@2.1.0: {}
 
   is-text-path@2.0.0:
     dependencies:
@@ -8016,6 +8041,10 @@ snapshots:
   memoize-one@6.0.0: {}
 
   meow@12.1.1: {}
+
+  merge-options@3.0.4:
+    dependencies:
+      is-plain-obj: 2.1.0
 
   merge-stream@2.0.0: {}
 

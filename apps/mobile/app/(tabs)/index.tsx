@@ -8,12 +8,13 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo } from 'react';
 import { Image, ScrollView, Text, View } from 'react-native';
+import { SyncStatusCard } from '../../src/components/sync-status-card';
 import { Badge, Card, EmptyState, ProgressBar } from '../../src/components/ui';
 import { useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
 export default function HomeTabScreen() {
-  const { apiOnline, authMode, authEmail, activePlan, activity, books, booksSummary } =
+  const { syncSummary, authMode, authEmail, activePlan, activity, books, booksSummary } =
     useBookselfMobile();
   const { colors } = useMobileTheme();
 
@@ -50,10 +51,6 @@ export default function HomeTabScreen() {
     [books],
   );
 
-  const apiLabel =
-    apiOnline === true ? 'API Online' : apiOnline === false ? 'Offline Local' : 'Sincronizando';
-  const apiTone = apiOnline === true ? 'success' : apiOnline === false ? 'muted' : 'info';
-
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
@@ -88,7 +85,7 @@ export default function HomeTabScreen() {
               BOOKSELF
             </Text>
           </View>
-          <Badge label={apiLabel} tone={apiTone} />
+          <Badge label={syncSummary.label} tone={syncSummary.tone} />
         </View>
 
         <Text
@@ -106,6 +103,8 @@ export default function HomeTabScreen() {
           Sessão: {authMode === 'firebase' ? (authEmail ?? 'Firebase Auth') : 'dev:demo-user'}
         </Text>
       </Card>
+
+      <SyncStatusCard compact />
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         <Card style={{ flexBasis: '47%', flexGrow: 1, gap: 6 }}>

@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  type BiblePlanLike,
+  createPendingEntityId,
+  enqueueOfflineOperation,
+  flushOfflineQueue,
+  type OfflineQueueOperation,
+} from '@bookself/shared';
+import {
+  createMemoryAsyncStorage,
+  createMobilePersistence,
+  getMobileStorageKeys,
+} from './storage.ts';
+
+describe('Mobile AsyncStorage persistence', () => {
+  it('persists offline books, bible chapters and queue across simulated app restarts and isolates identities', async () => {
+    const backingStore = new Map<string, string>();
+    const keysA = getMobileStorageKeys('firebase', 'mobile-uid-1');
+    const keysB = getMobileStorageKeys('firebase', 'mobile-uid-2');
+
+    const tempBookId = createPendingEntityId('book');
+    const persistenceBoot1 = createMobilePersistence(createMemoryAsyncStorage(backingStore));
+
+    await persistenceBoot1.writeLibrary(keysA.libraryKey, {
+      plans: [
+        {
+          id: 'plan-1',
+          status: 'active' as const,
+          translation: 'ARC',
+          startedAt: '2026-12-04T00:00:00Z',
+          updatedAt: '2026-12-04T00:00:00Z',
+        },
+      ],
+      activePlanId: 'plan-1',
+      activity: null,
+      books: [{ id: tempBookId, title: 'Peregrino' }],
+      mediaItems: [],
+    });
+
+    let queue: OfflineQueueOperation[] = [];
+    queue = enqueueOfflineOperation(queue, {
+      entityKind: 'book',
+      entityId: tempBookId,
+      label: 'Adicionar "Peregrino"',
+      payload: {
+        type: 'book:create',
+        tempId: tempBookId,
+        input: {
+          title: 'Peregrino',
+          author: 'John Bunyan',
+          totalPages: 300,
+          currentPage: 0,
+          status: 'in_progress',
+          format: 'physical',
+          tags: [],
+          notes: '',
+        },
+      },
+    }).queue;
+    queue = enqueueOfflineOperation(queue, {
+      entityKind: 'book',
+      entityId: tempBookId,
+      label: 'Avançar páginas',
+      payload: {
+        type: 'book:update',
+        bookId: tempBookId,
+        patch: { currentPage: 25 },
+      },
+    }).queue;
+
+    await persistenceBoot1.writeQueue(
+      keysA.queueKey,
+      queue.map((op, index) => (index === 0 ? { ...op, status: 'syncing' as const } : op)),
+    );
+
+    // Simulated cold restart using a fresh persistence instance over the same backing store
+    const persistenceBoot2 = createMobilePersistence(createMemoryAsyncStorage(backingStore));
+    const emptyFallback = {
+      plans: [] as Array<BiblePlanLike & { translation?: string }>,
+      activePlanId: null as string | null,
+      activity: null,
+      books: [] as Array<{ id: string; title: string }>,
+      mediaItems: [] as unknown[],
+    };
+
+    const loadedA = await persistenceBoot2.readLibrary(
+      keysA.libraryKey,
+      emptyFallback,
+      (plan) => plan,
+    );
+    const loadedQueueA = await persistenceBoot2.readQueue(keysA.queueKey);
+
+    assert.equal(loadedA.hadPersistedData, true);
+    assert.equal(loadedA.snapshot.books.length, 1);
+    assert.equal(loadedA.snapshot.books[0]?.id, tempBookId);
+    assert.equal(loadedQueueA.length, 2);
+    assert.equal(loadedQueueA[0]?.status, 'pending');
+
+    // Account B remains completely isolated
+    const loadedB = await persistenceBoot2.readLibrary(
+      keysB.libraryKey,
+      emptyFallback,
+      (plan) => plan,
+    );
+    const loadedQueueB = await persistenceBoot2.readQueue(keysB.queueKey);
+    assert.equal(loadedB.hadPersistedData, false);
+    assert.equal(loadedB.snapshot.books.length, 0);
+    assert.equal(loadedQueueB.length, 0);
+
+    // Flush restored queue and verify temp ID remapping + queue cleanup
+    const flushed = await flushOfflineQueue(loadedQueueA, async (op) => {
+      if (op.payload.type === 'book:create') {
+        return {
+          remappedId: { entityKind: 'book', tempId: op.payload.tempId, serverId: 'srv-book-1' },
+        };
+      }
+      if (op.payload.type === 'book:update') {
+        assert.equal(op.payload.bookId, 'srv-book-1');
+      }
+      return {};
+    });
+
+    assert.equal(flushed.syncedCount, 2);
+    assert.equal(flushed.queue.length, 0);
+    await persistenceBoot2.writeQueue(keysA.queueKey, flushed.queue);
+    assert.deepEqual(await persistenceBoot2.readQueue(keysA.queueKey), []);
+  });
+
+  it('recovers cleanly from corrupted persisted JSON', async () => {
+    const backingStore = new Map<string, string>();
+    const keys = getMobileStorageKeys('dev', 'demo-user');
+    backingStore.set(keys.libraryKey, 'not-json');
+    backingStore.set(keys.queueKey, 'not-json');
+
+    const persistence = createMobilePersistence(createMemoryAsyncStorage(backingStore));
+    const fallback = {
+      plans: [],
+      activePlanId: null,
+      activity: null,
+      books: [],
+      mediaItems: [],
+    };
+    const lib = await persistence.readLibrary(keys.libraryKey, fallback, (p) => p);
+    const queue = await persistence.readQueue(keys.queueKey);
+
+    assert.equal(lib.hadPersistedData, false);
+    assert.deepEqual(lib.snapshot, fallback);
+    assert.deepEqual(queue, []);
+  });
+});
