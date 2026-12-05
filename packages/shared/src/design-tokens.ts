@@ -96,7 +96,7 @@ export const DESIGN_TOKENS = {
       mutedForeground: '#94A3B8',
       primary: '#3B82F6',
       primaryHover: '#60A5FA',
-      primaryForeground: '#FFFFFF',
+      primaryForeground: '#0A0F1C',
       secondary: '#172554',
       secondaryForeground: '#93C5FD',
       accent: '#0C4A6E',

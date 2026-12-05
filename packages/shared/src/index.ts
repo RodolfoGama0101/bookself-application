@@ -1,4 +1,19 @@
 export {
+  type AccountLinkLabelInput,
+  describeRating,
+  findJsxOpeningTags,
+  getAccountLinkLabel,
+  getChapterButtonLabel,
+  getContrastRatio,
+  getRatingStarLabel,
+  getRelativeLuminance,
+  hasJsxAttribute,
+  hasJsxSpread,
+  type JsxOpeningTagMatch,
+  WCAG_AA_NON_TEXT_CONTRAST,
+  WCAG_AA_TEXT_CONTRAST,
+} from './accessibility.ts';
+export {
   BIBLE_BOOKS,
   BIBLE_DIVISIONS_BY_TESTAMENT,
   BIBLE_TRANSLATION,
