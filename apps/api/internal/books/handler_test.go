@@ -3,8 +3,10 @@ package books
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -472,5 +474,108 @@ func TestBooksPatchTriStateAndValidation(t *testing.T) {
 	recNullConflict := doReq(http.MethodPatch, "/v1/books/"+created.ID, `{"rating":null}`, "tristate-idemp-1")
 	if recNullConflict.Code != http.StatusConflict {
 		t.Fatalf("idemp conflict status = %d, want 409 (%s)", recNullConflict.Code, recNullConflict.Body.String())
+	}
+}
+
+func TestBooksPaginationValidationAndLargeLibrary(t *testing.T) {
+	repo := NewMemoryRepository()
+	handler := NewHandler(repo)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/books", handler.List)
+	mux.HandleFunc("POST /v1/books", handler.Create)
+	authRouter := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(mux)
+
+	const totalBooks = 120
+	for i := 0; i < totalBooks; i++ {
+		title := "Título Repetido"
+		author := fmt.Sprintf("Autor %03d", i)
+		status := "in_progress"
+		if i%3 == 0 {
+			status = "completed"
+		}
+		if i == 5 {
+			title = "As Confissões Únicas"
+			author = "Agostinho"
+		}
+		body := fmt.Sprintf(`{"title":%q,"author":%q,"totalPages":200,"status":%q}`, title, author, status)
+		req := httptest.NewRequest(http.MethodPost, "/v1/books", bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer dev:pager-user")
+		rec := httptest.NewRecorder()
+		authRouter.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("seed book %d status = %d: %s", i, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Traverse all 120 books (many with identical titles & microsecond-close/equal timestamps)
+	seen := make(map[string]int, totalBooks)
+	var orderedIDs []string
+	cursor := ""
+	pages := 0
+	for {
+		pages++
+		target := "/v1/books?limit=25"
+		if cursor != "" {
+			target += "&cursor=" + url.QueryEscape(cursor)
+		}
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Header.Set("Authorization", "Bearer dev:pager-user")
+		rec := httptest.NewRecorder()
+		authRouter.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("page %d status = %d: %s", pages, rec.Code, rec.Body.String())
+		}
+		var page listBooksResponse
+		if err := json.NewDecoder(rec.Body).Decode(&page); err != nil {
+			t.Fatalf("decode page %d: %v", pages, err)
+		}
+		for _, item := range page.Items {
+			seen[item.ID]++
+			orderedIDs = append(orderedIDs, item.ID)
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		if pages == 1 {
+			// Reusing a cursor with a changed filter must return 400 invalid_cursor
+			mismatchReq := httptest.NewRequest(http.MethodGet, "/v1/books?limit=25&status=completed&cursor="+url.QueryEscape(*page.NextCursor), nil)
+			mismatchReq.Header.Set("Authorization", "Bearer dev:pager-user")
+			mismatchRec := httptest.NewRecorder()
+			authRouter.ServeHTTP(mismatchRec, mismatchReq)
+			if mismatchRec.Code != http.StatusBadRequest || !strings.Contains(mismatchRec.Body.String(), `"invalid_cursor"`) {
+				t.Fatalf("expected 400 invalid_cursor on filter mismatch, got %d (%s)", mismatchRec.Code, mismatchRec.Body.String())
+			}
+		}
+		cursor = *page.NextCursor
+	}
+
+	if len(orderedIDs) != totalBooks || len(seen) != totalBooks {
+		t.Fatalf("visited %d total / %d unique books, want %d", len(orderedIDs), len(seen), totalBooks)
+	}
+
+	// Invalid cursor returns 400 invalid_cursor
+	badReq := httptest.NewRequest(http.MethodGet, "/v1/books?cursor=not-valid-base64", nil)
+	badReq.Header.Set("Authorization", "Bearer dev:pager-user")
+	badRec := httptest.NewRecorder()
+	authRouter.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), `"invalid_cursor"`) {
+		t.Fatalf("expected 400 invalid_cursor, got %d (%s)", badRec.Code, badRec.Body.String())
+	}
+
+	// Searching for item created early (outside page 1) finds it accent-insensitively on page 1
+	searchReq := httptest.NewRequest(http.MethodGet, "/v1/books?q="+url.QueryEscape("confissoes agost"), nil)
+	searchReq.Header.Set("Authorization", "Bearer dev:pager-user")
+	searchRec := httptest.NewRecorder()
+	authRouter.ServeHTTP(searchRec, searchReq)
+	if searchRec.Code != http.StatusOK {
+		t.Fatalf("search status = %d: %s", searchRec.Code, searchRec.Body.String())
+	}
+	var searchRes listBooksResponse
+	if err := json.NewDecoder(searchRec.Body).Decode(&searchRes); err != nil {
+		t.Fatalf("decode search: %v", err)
+	}
+	if len(searchRes.Items) != 1 || searchRes.Items[0].Title != "As Confissões Únicas" {
+		t.Fatalf("expected deep search hit on page 1, got %+v", searchRes.Items)
 	}
 }

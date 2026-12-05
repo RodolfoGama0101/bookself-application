@@ -12,6 +12,7 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/pagination"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -21,10 +22,37 @@ type FirestoreRepository struct {
 	client         *firestore.Client
 	beforeTxCommit func(op string) error
 	readCount      atomic.Int64
+	maxScan        int
 }
 
 func NewFirestoreRepository(client *firestore.Client) *FirestoreRepository {
-	return &FirestoreRepository{client: client}
+	return &FirestoreRepository{
+		client:  client,
+		maxScan: pagination.DefaultMaxPostFilterScan,
+	}
+}
+
+func (r *FirestoreRepository) ReadCount() int64 {
+	return r.readCount.Load()
+}
+
+func (r *FirestoreRepository) ResetReadCount() {
+	r.readCount.Store(0)
+}
+
+func (r *FirestoreRepository) SetMaxScan(n int) {
+	r.maxScan = n
+}
+
+func (r *FirestoreRepository) effectiveMaxScan(limit int) int {
+	scan := r.maxScan
+	if scan <= 0 {
+		scan = pagination.DefaultMaxPostFilterScan
+	}
+	if scan < limit+1 {
+		scan = limit + 1
+	}
+	return scan
 }
 
 type fsBookDetails struct {
@@ -40,6 +68,7 @@ type fsBookDoc struct {
 	Type          string        `firestore:"type"`
 	Title         string        `firestore:"title"`
 	TitleLower    string        `firestore:"titleLower"`
+	SearchTokens  []string      `firestore:"searchTokens,omitempty"`
 	CoverURL      *string       `firestore:"coverUrl"`
 	Status        string        `firestore:"status"`
 	Rating        *int          `firestore:"rating"`
@@ -115,27 +144,55 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 		limit = 50
 	}
 
+	filterHash := booksFilterHash(params)
+	var cur pagination.Cursor
+	hasCursor := false
+	if params.Cursor != "" {
+		var err error
+		cur, err = pagination.DecodeCursor(params.Cursor, filterHash)
+		if err != nil {
+			return ListResult{}, ErrInvalidCursor
+		}
+		hasCursor = true
+	}
+
+	qTokens := pagination.TokenizeQuery(params.Query)
+	tagFilter := strings.TrimSpace(params.Tag)
+
 	q := r.mediaCollection(uid).Where("type", "==", string(catalog.MediaTypeBook))
 	if params.Status != nil {
 		q = q.Where("status", "==", string(*params.Status))
 	}
-	q = q.OrderBy("updatedAt", firestore.Desc)
 
-	if params.Cursor != "" {
-		cursorSnap, err := r.mediaCollection(uid).Doc(params.Cursor).Get(ctx)
-		if err == nil {
-			q = q.StartAfter(cursorSnap)
-		}
+	needsPostFilter := false
+	if tagFilter != "" {
+		q = q.Where("tags", "array-contains", tagFilter)
+		needsPostFilter = len(qTokens) > 0
+	} else if len(qTokens) > 0 {
+		idxToken, exactSingle := pagination.PrimaryIndexToken(qTokens)
+		q = q.Where("searchTokens", "array-contains", idxToken)
+		needsPostFilter = !exactSingle
 	}
 
-	qLower := strings.ToLower(strings.TrimSpace(params.Query))
-	tagFilter := strings.TrimSpace(params.Tag)
+	q = q.OrderBy("updatedAt", firestore.Desc).OrderBy(firestore.DocumentID, firestore.Desc)
+	if hasCursor {
+		q = q.StartAfter(cur.Time(), cur.ID)
+	}
+
+	scanBudget := limit + 1
+	if needsPostFilter {
+		scanBudget = r.effectiveMaxScan(limit)
+	}
+	q = q.Limit(scanBudget)
 
 	iter := q.Documents(ctx)
 	defer iter.Stop()
 
 	items := make([]catalog.BookItem, 0, limit)
 	var nextCursor *string
+	scanned := 0
+	var lastScannedTime time.Time
+	var lastScannedID string
 
 	for {
 		doc, err := iter.Next()
@@ -145,31 +202,34 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 		if err != nil {
 			return ListResult{}, fmt.Errorf("iterate books in firestore: %w", err)
 		}
+		r.readCount.Add(1)
+		scanned++
 
 		var d fsBookDoc
 		if err := doc.DataTo(&d); err != nil {
 			return ListResult{}, fmt.Errorf("decode book %s: %w", doc.Ref.ID, err)
 		}
+		lastScannedTime = d.UpdatedAt
+		lastScannedID = doc.Ref.ID
 
 		book := docToBook(doc.Ref.ID, d)
-		if qLower != "" {
-			matchesTitle := strings.Contains(strings.ToLower(book.Title), qLower)
-			matchesAuthor := strings.Contains(strings.ToLower(book.Details.Author), qLower)
-			if !matchesTitle && !matchesAuthor {
-				continue
-			}
-		}
-		if tagFilter != "" && !slices.Contains(book.Tags, tagFilter) {
+		if needsPostFilter && !pagination.MatchesQuery(qTokens, book.Title, book.Details.Author) {
 			continue
 		}
 
 		if len(items) < limit {
 			items = append(items, book)
 		} else {
-			lastID := items[len(items)-1].ID
-			nextCursor = &lastID
+			last := items[len(items)-1]
+			encoded := pagination.EncodeCursor(last.UpdatedAt, last.ID, filterHash)
+			nextCursor = &encoded
 			break
 		}
+	}
+
+	if nextCursor == nil && needsPostFilter && scanned == scanBudget && lastScannedID != "" {
+		encoded := pagination.EncodeCursor(lastScannedTime, lastScannedID, filterHash)
+		nextCursor = &encoded
 	}
 
 	return ListResult{
@@ -202,7 +262,7 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		return catalog.BookItem{}, ErrInvalidProgress
 	}
 
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	docRef := r.mediaCollection(uid).NewDoc()
 
 	tags := slices.Clone(input.Tags)
@@ -232,6 +292,7 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		Type:          string(catalog.MediaTypeBook),
 		Title:         input.Title,
 		TitleLower:    strings.ToLower(input.Title),
+		SearchTokens:  pagination.BuildSearchTokens(input.Title, input.Author),
 		CoverURL:      normalizeOptionalString(input.CoverURL),
 		Status:        string(input.Status),
 		Rating:        nil,
@@ -421,7 +482,7 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, bookID string, in
 			d.Notes = *input.Notes
 		}
 
-		now := time.Now().UTC()
+		now := time.Now().UTC().Truncate(time.Microsecond)
 		if input.Status != nil {
 			d.Status = string(*input.Status)
 			if (*input.Status == catalog.StatusInProgress || *input.Status == catalog.StatusCompleted) && d.StartedAt == nil {
@@ -433,6 +494,7 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, bookID string, in
 				d.FinishedAt = nil
 			}
 		}
+		d.SearchTokens = pagination.BuildSearchTokens(d.Title, d.Details.Author)
 		d.UpdatedAt = now
 
 		delta := deltaForUpdate(oldStatus, oldPage, catalog.MediaStatus(d.Status), d.Details.CurrentPage)

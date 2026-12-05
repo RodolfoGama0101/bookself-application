@@ -8,8 +8,17 @@ import {
   type MediaStatus,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Image,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import {
   Badge,
   Button,
@@ -91,13 +100,39 @@ function MobileBookCover({
 }
 
 export default function BooksTabScreen() {
-  const { books, addBook, advancePages, markCompleted, deleteBook, searchExternalBooks } =
-    useBookselfMobile();
+  const {
+    books,
+    booksSummary,
+    booksFilter,
+    booksHasMore,
+    booksLoading,
+    booksLoadingMore,
+    booksError,
+    setBooksFilter,
+    loadMoreBooks,
+    retryBooks,
+    addBook,
+    advancePages,
+    markCompleted,
+    deleteBook,
+    searchExternalBooks,
+  } = useBookselfMobile();
   const { colors } = useMobileTheme();
 
-  const [statusFilter, setStatusFilter] = useState<'all' | MediaStatus>('all');
-  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState(booksFilter.query);
   const [showForm, setShowForm] = useState(false);
+
+  useEffect(() => {
+    setSearchInput(booksFilter.query);
+  }, [booksFilter.query]);
+
+  useEffect(() => {
+    if (searchInput === booksFilter.query) return;
+    const timer = setTimeout(() => {
+      setBooksFilter({ query: searchInput });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [booksFilter.query, searchInput, setBooksFilter]);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [totalPages, setTotalPages] = useState('250');
@@ -149,20 +184,11 @@ export default function BooksTabScreen() {
     ]);
   }
 
-  const filteredBooks = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return books.filter((book) => {
-      if (statusFilter !== 'all' && book.status !== statusFilter) return false;
-      if (
-        q &&
-        !book.title.toLowerCase().includes(q) &&
-        !book.details.author.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [books, search, statusFilter]);
+  const totalBooksCount = booksSummary?.total ?? books.length;
+  const hasActiveFilter =
+    booksFilter.status !== 'all' ||
+    booksFilter.query.trim().length > 0 ||
+    booksFilter.tag.trim().length > 0;
 
   async function handleSearchGoogleBooks() {
     setGbError(null);
@@ -344,7 +370,7 @@ export default function BooksTabScreen() {
         >
           <View>
             <Text style={{ fontSize: 18, fontWeight: '700', color: colors.foreground }}>
-              Estante ({books.length})
+              Estante ({totalBooksCount})
             </Text>
             <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
               Busca via Google Books e capas
@@ -485,8 +511,8 @@ export default function BooksTabScreen() {
         <InputField
           icon="search-outline"
           placeholder="Buscar por título ou autor..."
-          value={search}
-          onChangeText={setSearch}
+          value={searchInput}
+          onChangeText={setSearchInput}
         />
 
         <ScrollView
@@ -494,38 +520,89 @@ export default function BooksTabScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 8 }}
         >
-          {(['all', 'in_progress', 'planned', 'completed'] as const).map((status) => (
-            <FilterChip
-              key={status}
-              label={status === 'all' ? 'Todos' : STATUS_LABELS[status]}
-              active={statusFilter === status}
-              onPress={() => setStatusFilter(status)}
-            />
-          ))}
+          {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
+            (status) => (
+              <FilterChip
+                key={status}
+                label={status === 'all' ? 'Todos' : STATUS_LABELS[status]}
+                active={booksFilter.status === status}
+                onPress={() => setBooksFilter({ status })}
+              />
+            ),
+          )}
         </ScrollView>
       </View>
 
+      {booksError ? (
+        <Card style={{ marginBottom: 12, gap: 10 }}>
+          <Text style={{ fontSize: 13, color: colors.destructive }}>{booksError}</Text>
+          <Button label="Tentar novamente" variant="outline" onPress={retryBooks} />
+        </Card>
+      ) : null}
+
       <FlatList
-        data={filteredBooks}
+        data={books}
         keyExtractor={(item) => item.id}
         renderItem={renderBook}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 24 }}
         ListEmptyComponent={
-          <EmptyState
-            icon="library-outline"
-            title="Nenhum livro encontrado"
-            description="Ajuste os filtros ou adicione um novo livro usando o Google Books."
-            actionLabel={books.length === 0 ? 'Adicionar livro' : 'Limpar filtros'}
-            onAction={() => {
-              if (books.length === 0) {
-                setShowForm(true);
-              } else {
-                setSearch('');
-                setStatusFilter('all');
-              }
-            }}
-          />
+          booksLoading ? (
+            <View style={{ paddingVertical: 32, alignItems: 'center', gap: 10 }}>
+              <ActivityIndicator color={colors.primary} />
+              <Text style={{ fontSize: 13, color: colors.mutedForeground }}>
+                Carregando livros da biblioteca...
+              </Text>
+            </View>
+          ) : booksHasMore ? (
+            <EmptyState
+              icon="library-outline"
+              title="Nenhum livro nesta fatia"
+              description="Continue a busca para verificar os próximos registros da estante."
+              actionLabel={booksLoadingMore ? 'Buscando...' : 'Continuar busca'}
+              onAction={() => void loadMoreBooks()}
+            />
+          ) : (
+            <EmptyState
+              icon="library-outline"
+              title="Nenhum livro encontrado"
+              description="Ajuste os filtros ou adicione um novo livro usando o Google Books."
+              actionLabel={!hasActiveFilter ? 'Adicionar livro' : 'Limpar filtros'}
+              onAction={() => {
+                if (!hasActiveFilter) {
+                  setShowForm(true);
+                } else {
+                  setSearchInput('');
+                  setBooksFilter({ status: 'all', query: '', tag: '' });
+                }
+              }}
+            />
+          )
+        }
+        ListFooterComponent={
+          books.length > 0 ? (
+            <View style={{ paddingTop: 8, alignItems: 'center', gap: 8 }}>
+              {booksHasMore ? (
+                <Button
+                  label={booksLoadingMore ? 'Carregando...' : 'Carregar mais livros'}
+                  variant="outline"
+                  disabled={booksLoadingMore}
+                  onPress={() => void loadMoreBooks()}
+                />
+              ) : (
+                <Text
+                  style={{
+                    fontSize: 12,
+                    color: colors.mutedForeground,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  Fim da estante • {books.length}{' '}
+                  {books.length === 1 ? 'livro carregado' : 'livros carregados'}
+                </Text>
+              )}
+            </View>
+          ) : null
         }
       />
     </View>

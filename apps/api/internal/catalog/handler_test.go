@@ -3,8 +3,10 @@ package catalog
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -393,5 +395,103 @@ func TestMediaPatchTriStateAndValidation(t *testing.T) {
 	recNullConflict := doReq(http.MethodPatch, "/v1/media/"+created.ID, `{"rating":null}`, "media-tristate-idemp-1")
 	if recNullConflict.Code != http.StatusConflict {
 		t.Fatalf("idemp conflict status = %d, want 409 (%s)", recNullConflict.Code, recNullConflict.Body.String())
+	}
+}
+
+func TestMediaPaginationValidationAndLargeLibrary(t *testing.T) {
+	repo := NewMemoryRepository()
+	handler := NewHandler(repo)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/media", handler.List)
+	mux.HandleFunc("POST /v1/media", handler.Create)
+	authRouter := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(mux)
+
+	const totalMedia = 110
+	for i := 0; i < totalMedia; i++ {
+		title := "Série Homônima"
+		mediaType := "series"
+		creator := fmt.Sprintf("Diretor %03d", i)
+		if i%2 == 0 {
+			mediaType = "movie"
+		}
+		if i == 3 {
+			title = "A Paixão Segundo São Mateus"
+			creator = "Johann Sebastián Bach"
+			mediaType = "music"
+		}
+		body := fmt.Sprintf(`{"title":%q,"type":%q,"creator":%q,"status":"planned"}`, title, mediaType, creator)
+		req := httptest.NewRequest(http.MethodPost, "/v1/media", bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer dev:media-pager")
+		rec := httptest.NewRecorder()
+		authRouter.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("seed media %d status = %d: %s", i, rec.Code, rec.Body.String())
+		}
+	}
+
+	seen := make(map[string]int, totalMedia)
+	cursor := ""
+	pages := 0
+	for {
+		pages++
+		target := "/v1/media?limit=20"
+		if cursor != "" {
+			target += "&cursor=" + url.QueryEscape(cursor)
+		}
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Header.Set("Authorization", "Bearer dev:media-pager")
+		rec := httptest.NewRecorder()
+		authRouter.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("page %d status = %d: %s", pages, rec.Code, rec.Body.String())
+		}
+		var page listMediaResponse
+		if err := json.NewDecoder(rec.Body).Decode(&page); err != nil {
+			t.Fatalf("decode page %d: %v", pages, err)
+		}
+		for _, item := range page.Items {
+			seen[item.ID]++
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		if pages == 1 {
+			mismatchReq := httptest.NewRequest(http.MethodGet, "/v1/media?limit=20&type=movie&cursor="+url.QueryEscape(*page.NextCursor), nil)
+			mismatchReq.Header.Set("Authorization", "Bearer dev:media-pager")
+			mismatchRec := httptest.NewRecorder()
+			authRouter.ServeHTTP(mismatchRec, mismatchReq)
+			if mismatchRec.Code != http.StatusBadRequest || !strings.Contains(mismatchRec.Body.String(), `"invalid_cursor"`) {
+				t.Fatalf("expected 400 invalid_cursor on filter mismatch, got %d (%s)", mismatchRec.Code, mismatchRec.Body.String())
+			}
+		}
+		cursor = *page.NextCursor
+	}
+
+	if len(seen) != totalMedia {
+		t.Fatalf("visited %d unique media items, want %d", len(seen), totalMedia)
+	}
+
+	badReq := httptest.NewRequest(http.MethodGet, "/v1/media?cursor=invalid-token", nil)
+	badReq.Header.Set("Authorization", "Bearer dev:media-pager")
+	badRec := httptest.NewRecorder()
+	authRouter.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), `"invalid_cursor"`) {
+		t.Fatalf("expected 400 invalid_cursor, got %d (%s)", badRec.Code, badRec.Body.String())
+	}
+
+	searchReq := httptest.NewRequest(http.MethodGet, "/v1/media?q="+url.QueryEscape("paixao sebastian"), nil)
+	searchReq.Header.Set("Authorization", "Bearer dev:media-pager")
+	searchRec := httptest.NewRecorder()
+	authRouter.ServeHTTP(searchRec, searchReq)
+	if searchRec.Code != http.StatusOK {
+		t.Fatalf("search status = %d: %s", searchRec.Code, searchRec.Body.String())
+	}
+	var searchRes listMediaResponse
+	if err := json.NewDecoder(searchRec.Body).Decode(&searchRes); err != nil {
+		t.Fatalf("decode search: %v", err)
+	}
+	if len(searchRes.Items) != 1 || searchRes.Items[0].Title != "A Paixão Segundo São Mateus" {
+		t.Fatalf("expected deep search hit on page 1, got %+v", searchRes.Items)
 	}
 }

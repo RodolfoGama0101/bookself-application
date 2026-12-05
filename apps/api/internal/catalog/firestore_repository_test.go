@@ -12,6 +12,7 @@ import (
 	"cloud.google.com/go/firestore"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/pagination"
 )
 
 func TestFirestoreCatalogConcurrentUpdates(t *testing.T) {
@@ -221,5 +222,143 @@ func TestFirestoreCatalogPatchTriState(t *testing.T) {
 	}
 	if _, err := repo.Update(keyCtx, uid, created.ID, UpdateMediaInput{Rating: httpapi.Null[int]()}); !errors.Is(err, idempotency.ErrConflict) {
 		t.Fatalf("expected idempotency.ErrConflict for empty vs null rating, got %v", err)
+	}
+}
+
+func TestFirestoreCatalogPaginationIndexesAndBoundedReads(t *testing.T) {
+	if os.Getenv("FIRESTORE_EMULATOR_HOST") == "" {
+		t.Skip("FIRESTORE_EMULATOR_HOST not set")
+	}
+	ctx := context.Background()
+	client, err := firestore.NewClient(ctx, "bookself-local")
+	if err != nil {
+		t.Fatalf("create firestore client: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	repo := NewFirestoreRepository(client)
+	uid := fmt.Sprintf("test-catalog-pagination-%d", time.Now().UnixNano())
+
+	const totalMedia = 110
+	sharedTimestamp := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
+
+	batch := client.Batch()
+	batchCount := 0
+	commitBatch := func() {
+		if batchCount == 0 {
+			return
+		}
+		if _, err := batch.Commit(ctx); err != nil {
+			t.Fatalf("commit media seed batch: %v", err)
+		}
+		batch = client.Batch()
+		batchCount = 0
+	}
+
+	for i := 0; i < totalMedia; i++ {
+		title := "Obra Homônima"
+		mediaType := MediaTypeMovie
+		creator := fmt.Sprintf("Criador %03d", i)
+		status := StatusPlanned
+		if i%3 == 0 {
+			mediaType = MediaTypeSeries
+			status = StatusInProgress
+		} else if i%5 == 0 {
+			mediaType = MediaTypeMusic
+		}
+		if i == 7 {
+			title = "Sinfonia da Esperança"
+			creator = "Antônio Vivaldi"
+			mediaType = MediaTypeMusic
+		}
+
+		updatedAt := sharedTimestamp.Add(time.Duration(i) * time.Second)
+		if i < 12 {
+			updatedAt = sharedTimestamp
+		}
+
+		docID := fmt.Sprintf("media-%03d", i)
+		docRef := repo.mediaCollection(uid).Doc(docID)
+		batch.Set(docRef, fsMediaDoc{
+			Type:          string(mediaType),
+			Title:         title,
+			TitleLower:    title,
+			SearchTokens:  pagination.BuildSearchTokens(title, creator),
+			Status:        string(status),
+			Tags:          []string{},
+			CollectionIDs: []string{},
+			Details: fsMediaDetails{
+				Creator: &creator,
+			},
+			CreatedAt: updatedAt,
+			UpdatedAt: updatedAt,
+		})
+		batchCount++
+		if batchCount >= 50 {
+			commitBatch()
+		}
+	}
+	commitBatch()
+
+	// 1. Traverse all 110 media items across pages -> zero duplicates, zero omissions
+	seen := make(map[string]int, totalMedia)
+	cursor := ""
+	pages := 0
+	for {
+		pages++
+		repo.ResetReadCount()
+		res, err := repo.List(ctx, uid, ListParams{Limit: 20, Cursor: cursor})
+		if err != nil {
+			t.Fatalf("page %d failed: %v", pages, err)
+		}
+		if reads := repo.ReadCount(); reads > 21 {
+			t.Fatalf("page %d read %d docs, want <= 21", pages, reads)
+		}
+		for _, item := range res.Items {
+			seen[item.ID]++
+		}
+		if res.NextCursor == nil {
+			break
+		}
+		cursor = *res.NextCursor
+	}
+	if len(seen) != totalMedia {
+		t.Fatalf("visited %d unique media items, want %d", len(seen), totalMedia)
+	}
+	for id, count := range seen {
+		if count != 1 {
+			t.Fatalf("media %s visited %d times", id, count)
+		}
+	}
+
+	// 2. Deep search across all types and typed search find media-007 with minimal reads
+	repo.ResetReadCount()
+	allTypeSearch, err := repo.List(ctx, uid, ListParams{Limit: 20, Query: "sinfonia vivaldi"})
+	if err != nil {
+		t.Fatalf("all-type search failed: %v", err)
+	}
+	allTypeReads := repo.ReadCount()
+	if len(allTypeSearch.Items) != 1 || allTypeSearch.Items[0].ID != "media-007" || allTypeReads > 2 {
+		t.Fatalf("unexpected all-type search result: items=%d reads=%d", len(allTypeSearch.Items), allTypeReads)
+	}
+
+	musicType := MediaTypeMusic
+	repo.ResetReadCount()
+	typedSearch, err := repo.List(ctx, uid, ListParams{Limit: 20, Type: &musicType, Query: "sinfonia"})
+	if err != nil {
+		t.Fatalf("typed search failed: %v", err)
+	}
+	typedReads := repo.ReadCount()
+	if len(typedSearch.Items) != 1 || typedSearch.Items[0].ID != "media-007" || typedReads > 2 {
+		t.Fatalf("unexpected typed search result: items=%d reads=%d", len(typedSearch.Items), typedReads)
+	}
+
+	// 3. Invalid cursor returns ErrInvalidCursor with 0 reads
+	repo.ResetReadCount()
+	if _, err := repo.List(ctx, uid, ListParams{Cursor: "bad-cursor"}); !errors.Is(err, ErrInvalidCursor) {
+		t.Fatalf("expected ErrInvalidCursor, got %v", err)
+	}
+	if repo.ReadCount() != 0 {
+		t.Fatalf("invalid cursor triggered %d reads, want 0", repo.ReadCount())
 	}
 }

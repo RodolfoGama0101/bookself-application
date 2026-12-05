@@ -150,7 +150,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lista os livros do usuário com busca e paginação por cursor */
+        /**
+         * Lista os livros do usuário com busca e paginação por cursor
+         * @description Retorna os livros ordenados de forma determinística por `(updatedAt DESC, id DESC)`. A busca `q` realiza correspondência AND case-insensitive e sem acentos por prefixo de palavra em `title` e `author`. Quando há pós-filtragem (múltiplos termos de busca ou `tag` + `q`), cada página limita a varredura no Firestore e pode retornar `nextCursor` não nulo para continuar a busca na próxima fatia. Cursors inválidos ou usados com filtros divergentes retornam HTTP 400 (`invalid_cursor`).
+         */
         get: operations["listBooks"];
         put?: never;
         /** Adiciona um livro à estante do usuário */
@@ -239,7 +242,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lista filmes, séries e músicas do usuário com paginação por cursor */
+        /**
+         * Lista filmes, séries e músicas do usuário com paginação por cursor
+         * @description Retorna os itens ordenados de forma determinística por `(updatedAt DESC, id DESC)`. A busca `q` realiza correspondência AND case-insensitive e sem acentos por prefixo de palavra em `title`, `creator` e `album`. Quando há pós-filtragem (múltiplos termos ou busca sem `type` específico), a varredura por página é limitada e pode retornar `nextCursor` não nulo para continuar na próxima fatia. Cursors inválidos ou usados com filtros divergentes retornam HTTP 400 (`invalid_cursor`).
+         */
         get: operations["listMediaItems"];
         put?: never;
         /** Adiciona um filme, série ou música ao catálogo do usuário */
@@ -993,11 +999,12 @@ export interface operations {
         parameters: {
             query?: {
                 status?: components["schemas"]["MediaStatus"];
-                /** @description Busca case-insensitive por título ou autor */
+                /** @description Busca case-insensitive e sem acentos por prefixo de palavra em título ou autor */
                 q?: string;
                 /** @description Filtra por tag exata */
                 tag?: string;
                 limit?: number;
+                /** @description Cursor opaco versionado vinculado ao conjunto de filtros ativo */
                 cursor?: string;
             };
             header?: never;
@@ -1248,8 +1255,10 @@ export interface operations {
             query?: {
                 type?: components["schemas"]["CatalogMediaType"];
                 status?: components["schemas"]["MediaStatus"];
+                /** @description Busca case-insensitive e sem acentos por prefixo de palavra em título, criador ou álbum */
                 q?: string;
                 limit?: number;
+                /** @description Cursor opaco versionado vinculado ao conjunto de filtros ativo */
                 cursor?: string;
             };
             header?: never;

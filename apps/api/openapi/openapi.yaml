@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bookself API
-  version: 0.9.0
+  version: 0.10.0
   description: >
     Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
     Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
@@ -337,6 +337,13 @@ paths:
     get:
       operationId: listBooks
       summary: Lista os livros do usuário com busca e paginação por cursor
+      description: >
+        Retorna os livros ordenados de forma determinística por `(updatedAt DESC, id DESC)`.
+        A busca `q` realiza correspondência AND case-insensitive e sem acentos por prefixo de
+        palavra em `title` e `author`. Quando há pós-filtragem (múltiplos termos de busca ou
+        `tag` + `q`), cada página limita a varredura no Firestore e pode retornar `nextCursor`
+        não nulo para continuar a busca na próxima fatia. Cursors inválidos ou usados com
+        filtros divergentes retornam HTTP 400 (`invalid_cursor`).
       tags:
         - books
       security:
@@ -350,7 +357,7 @@ paths:
         - name: q
           in: query
           required: false
-          description: Busca case-insensitive por título ou autor
+          description: Busca case-insensitive e sem acentos por prefixo de palavra em título ou autor
           schema:
             type: string
             maxLength: 200
@@ -372,6 +379,7 @@ paths:
         - name: cursor
           in: query
           required: false
+          description: Cursor opaco versionado vinculado ao conjunto de filtros ativo
           schema:
             type: string
             maxLength: 256
@@ -636,6 +644,13 @@ paths:
     get:
       operationId: listMediaItems
       summary: Lista filmes, séries e músicas do usuário com paginação por cursor
+      description: >
+        Retorna os itens ordenados de forma determinística por `(updatedAt DESC, id DESC)`.
+        A busca `q` realiza correspondência AND case-insensitive e sem acentos por prefixo de
+        palavra em `title`, `creator` e `album`. Quando há pós-filtragem (múltiplos termos ou
+        busca sem `type` específico), a varredura por página é limitada e pode retornar
+        `nextCursor` não nulo para continuar na próxima fatia. Cursors inválidos ou usados
+        com filtros divergentes retornam HTTP 400 (`invalid_cursor`).
       tags:
         - catalog
       security:
@@ -654,6 +669,7 @@ paths:
         - name: q
           in: query
           required: false
+          description: Busca case-insensitive e sem acentos por prefixo de palavra em título, criador ou álbum
           schema:
             type: string
             maxLength: 200
@@ -668,6 +684,7 @@ paths:
         - name: cursor
           in: query
           required: false
+          description: Cursor opaco versionado vinculado ao conjunto de filtros ativo
           schema:
             type: string
             maxLength: 256

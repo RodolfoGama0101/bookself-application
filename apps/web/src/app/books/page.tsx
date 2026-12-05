@@ -24,7 +24,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
@@ -76,11 +76,37 @@ function parseTagsInput(raw: string): string[] {
 }
 
 export default function BooksPage() {
-  const { books, addBook, updateBook, deleteBook, searchExternalBooks } = useBookself();
+  const {
+    books,
+    booksSummary,
+    booksFilter,
+    booksHasMore,
+    booksLoading,
+    booksLoadingMore,
+    booksError,
+    setBooksFilter,
+    loadMoreBooks,
+    retryBooks,
+    addBook,
+    updateBook,
+    deleteBook,
+    searchExternalBooks,
+  } = useBookself();
 
-  const [statusFilter, setStatusFilter] = useState<'all' | MediaStatus>('all');
-  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState(booksFilter.query);
   const [showForm, setShowForm] = useState(false);
+
+  useEffect(() => {
+    setSearchInput(booksFilter.query);
+  }, [booksFilter.query]);
+
+  useEffect(() => {
+    if (searchInput === booksFilter.query) return;
+    const timer = window.setTimeout(() => {
+      setBooksFilter({ query: searchInput });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [booksFilter.query, searchInput, setBooksFilter]);
 
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -146,42 +172,65 @@ export default function BooksPage() {
     }, 'Não foi possível excluir o livro da estante.');
   }
 
-  const statusCounts = useMemo(() => {
-    const counts: Record<'all' | MediaStatus, number> = {
-      all: books.length,
-      in_progress: 0,
-      planned: 0,
-      completed: 0,
-      paused: 0,
-      dropped: 0,
-    };
-    for (const book of books) {
-      counts[book.status] += 1;
-    }
-    return counts;
-  }, [books]);
+  const statusCounts = useMemo<Record<'all' | MediaStatus, number | null>>(() => {
+    const allLoadedUnfiltered =
+      !booksHasMore &&
+      booksFilter.status === 'all' &&
+      booksFilter.query.trim() === '' &&
+      booksFilter.tag.trim() === '';
 
+    if (allLoadedUnfiltered) {
+      const counts: Record<'all' | MediaStatus, number> = {
+        all: books.length,
+        in_progress: 0,
+        planned: 0,
+        completed: 0,
+        paused: 0,
+        dropped: 0,
+      };
+      for (const book of books) {
+        counts[book.status] += 1;
+      }
+      return counts;
+    }
+
+    if (booksSummary) {
+      return {
+        all: booksSummary.total,
+        in_progress: booksSummary.inProgress,
+        planned: booksSummary.planned,
+        completed: booksSummary.completed,
+        paused: null,
+        dropped: null,
+      };
+    }
+
+    return {
+      all: null,
+      in_progress: null,
+      planned: null,
+      completed: null,
+      paused: null,
+      dropped: null,
+    };
+  }, [books, booksFilter.query, booksFilter.status, booksFilter.tag, booksHasMore, booksSummary]);
+
+  const totalBooksCount = booksSummary?.total ?? books.length;
+  const readingBooksCount =
+    booksSummary?.inProgress ?? books.filter((book) => book.status === 'in_progress').length;
+  const completedBooksCount =
+    booksSummary?.completed ?? books.filter((book) => book.status === 'completed').length;
   const totalPagesRead = useMemo(
-    () => books.reduce((sum, book) => sum + book.details.currentPage, 0),
-    [books],
+    () =>
+      booksSummary?.pagesReadTotal ??
+      books.reduce((sum, book) => sum + book.details.currentPage, 0),
+    [books, booksSummary],
   );
 
-  const filteredBooks = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return books.filter((book) => {
-      if (statusFilter !== 'all' && book.status !== statusFilter) return false;
-      if (
-        q &&
-        !book.title.toLowerCase().includes(q) &&
-        !book.details.author.toLowerCase().includes(q) &&
-        !(book.details.publisher ?? '').toLowerCase().includes(q) &&
-        !book.tags.some((t) => t.toLowerCase().includes(q))
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [books, search, statusFilter]);
+  const hasActiveFilter =
+    booksFilter.status !== 'all' ||
+    booksFilter.query.trim().length > 0 ||
+    booksFilter.tag.trim().length > 0;
 
   async function handleSearchGoogleBooks() {
     setGbError(null);
@@ -354,7 +403,7 @@ export default function BooksPage() {
         description="Busque títulos no Google Books com capas oficiais e acompanhe seu progresso por páginas."
         badge={
           <Badge variant="secondary" className="tabular-nums">
-            {books.length} {books.length === 1 ? 'livro' : 'livros'}
+            {totalBooksCount} {totalBooksCount === 1 ? 'livro' : 'livros'}
           </Badge>
         }
         actions={
@@ -383,19 +432,15 @@ export default function BooksPage() {
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
           <p className="text-xs font-medium text-muted-foreground">Na estante</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-foreground">{statusCounts.all}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-foreground">{totalBooksCount}</p>
         </div>
         <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
           <p className="text-xs font-medium text-muted-foreground">Lendo agora</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-primary">
-            {statusCounts.in_progress}
-          </p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-primary">{readingBooksCount}</p>
         </div>
         <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
           <p className="text-xs font-medium text-muted-foreground">Concluídos</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-success">
-            {statusCounts.completed}
-          </p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-success">{completedBooksCount}</p>
         </div>
         <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-card">
           <p className="text-xs font-medium text-muted-foreground">Páginas lidas</p>
@@ -951,9 +996,9 @@ export default function BooksPage() {
         <div className="relative w-full sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Filtrar por título, autor ou tag"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por título ou autor"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
             className="pl-9"
           />
         </div>
@@ -961,24 +1006,27 @@ export default function BooksPage() {
         <div className="flex flex-wrap gap-1.5">
           {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
             (st) => {
-              const active = statusFilter === st;
+              const active = booksFilter.status === st;
+              const count = statusCounts[st];
               return (
                 <Button
                   key={st}
                   size="sm"
                   variant={active ? 'default' : 'outline'}
-                  onClick={() => setStatusFilter(st)}
+                  onClick={() => setBooksFilter({ status: st })}
                   className="tabular-nums"
                 >
                   <span>{st === 'all' ? 'Todos' : STATUS_LABELS[st]}</span>
-                  <span
-                    className={cn(
-                      'text-[11px]',
-                      active ? 'text-primary-foreground/85' : 'text-muted-foreground',
-                    )}
-                  >
-                    {statusCounts[st]}
-                  </span>
+                  {count !== null ? (
+                    <span
+                      className={cn(
+                        'text-[11px]',
+                        active ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                      )}
+                    >
+                      {count}
+                    </span>
+                  ) : null}
                 </Button>
               );
             },
@@ -986,9 +1034,50 @@ export default function BooksPage() {
         </div>
       </div>
 
+      {booksError ? (
+        <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
+          <span>{booksError}</span>
+          <Button type="button" size="sm" variant="outline" onClick={retryBooks}>
+            Tentar novamente
+          </Button>
+        </Alert>
+      ) : null}
+
       <section className="grid gap-4 md:grid-cols-2">
-        {filteredBooks.length === 0 ? (
-          books.length === 0 ? (
+        {booksLoading && books.length === 0 ? (
+          <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground md:col-span-2">
+            Carregando livros da biblioteca…
+          </div>
+        ) : books.length === 0 ? (
+          booksHasMore ? (
+            <EmptyState
+              icon={BookOpen}
+              title="Nenhum livro nesta fatia da busca"
+              description="A busca limitou o número de leituras nesta página. Continue para varrer a próxima fatia da sua estante."
+              className="md:col-span-2"
+              action={
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    disabled={booksLoadingMore}
+                    onClick={() => void loadMoreBooks()}
+                  >
+                    {booksLoadingMore ? 'Buscando...' : 'Continuar busca'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setSearchInput('');
+                      setBooksFilter({ status: 'all', query: '', tag: '' });
+                    }}
+                  >
+                    Limpar filtros
+                  </Button>
+                </div>
+              }
+            />
+          ) : !hasActiveFilter ? (
             <EmptyState
               icon={Library}
               title="Sua estante está vazia"
@@ -1014,8 +1103,8 @@ export default function BooksPage() {
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    setSearch('');
-                    setStatusFilter('all');
+                    setSearchInput('');
+                    setBooksFilter({ status: 'all', query: '', tag: '' });
                   }}
                 >
                   Limpar filtros
@@ -1024,7 +1113,7 @@ export default function BooksPage() {
             />
           )
         ) : (
-          filteredBooks.map((book) => {
+          books.map((book) => {
             const progress = calculateBookProgress(
               book.details.currentPage,
               book.details.totalPages,
@@ -1210,6 +1299,26 @@ export default function BooksPage() {
           })
         )}
       </section>
+
+      {books.length > 0 ? (
+        <div className="flex flex-col items-center gap-2 pt-2">
+          {booksHasMore ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={booksLoadingMore}
+              onClick={() => void loadMoreBooks()}
+            >
+              {booksLoadingMore ? 'Carregando mais livros...' : 'Carregar mais livros'}
+            </Button>
+          ) : (
+            <p className="text-xs tabular-nums text-muted-foreground">
+              Fim da lista • {books.length}{' '}
+              {books.length === 1 ? 'livro carregado' : 'livros carregados'}
+            </p>
+          )}
+        </div>
+      ) : null}
 
       <ConfirmDialog
         open={deleteDialog.isOpen}

@@ -5,22 +5,52 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/firestore"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/pagination"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 type FirestoreRepository struct {
-	client *firestore.Client
+	client    *firestore.Client
+	readCount atomic.Int64
+	maxScan   int
 }
 
 func NewFirestoreRepository(client *firestore.Client) *FirestoreRepository {
-	return &FirestoreRepository{client: client}
+	return &FirestoreRepository{
+		client:  client,
+		maxScan: pagination.DefaultMaxPostFilterScan,
+	}
+}
+
+func (r *FirestoreRepository) ReadCount() int64 {
+	return r.readCount.Load()
+}
+
+func (r *FirestoreRepository) ResetReadCount() {
+	r.readCount.Store(0)
+}
+
+func (r *FirestoreRepository) SetMaxScan(n int) {
+	r.maxScan = n
+}
+
+func (r *FirestoreRepository) effectiveMaxScan(limit int) int {
+	scan := r.maxScan
+	if scan <= 0 {
+		scan = pagination.DefaultMaxPostFilterScan
+	}
+	if scan < limit+1 {
+		scan = limit + 1
+	}
+	return scan
 }
 
 type fsMediaDetails struct {
@@ -37,6 +67,7 @@ type fsMediaDoc struct {
 	Type          string         `firestore:"type"`
 	Title         string         `firestore:"title"`
 	TitleLower    string         `firestore:"titleLower"`
+	SearchTokens  []string       `firestore:"searchTokens,omitempty"`
 	CoverURL      *string        `firestore:"coverUrl"`
 	Status        string         `firestore:"status"`
 	Rating        *int           `firestore:"rating"`
@@ -95,9 +126,28 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 		limit = 50
 	}
 
+	filterHash := mediaFilterHash(params)
+	var cur pagination.Cursor
+	hasCursor := false
+	if params.Cursor != "" {
+		var err error
+		cur, err = pagination.DecodeCursor(params.Cursor, filterHash)
+		if err != nil {
+			return ListResult{}, ErrInvalidCursor
+		}
+		hasCursor = true
+	}
+
+	qTokens := pagination.TokenizeQuery(params.Query)
+
 	q := r.mediaCollection(uid).Query
+	needsPostFilter := false
 	if params.Type != nil {
 		q = q.Where("type", "==", string(*params.Type))
+	} else if len(qTokens) > 0 {
+		// Firestore forbids combining "in" and "array-contains" in the same query;
+		// post-filter catalog media types when searching across all media types.
+		needsPostFilter = true
 	} else {
 		q = q.Where("type", "in", []string{
 			string(MediaTypeMovie),
@@ -108,22 +158,33 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 	if params.Status != nil {
 		q = q.Where("status", "==", string(*params.Status))
 	}
-	q = q.OrderBy("updatedAt", firestore.Desc)
-
-	if params.Cursor != "" {
-		cursorSnap, err := r.mediaCollection(uid).Doc(params.Cursor).Get(ctx)
-		if err == nil {
-			q = q.StartAfter(cursorSnap)
+	if len(qTokens) > 0 {
+		idxToken, exactSingle := pagination.PrimaryIndexToken(qTokens)
+		q = q.Where("searchTokens", "array-contains", idxToken)
+		if !exactSingle {
+			needsPostFilter = true
 		}
 	}
 
-	qLower := strings.ToLower(strings.TrimSpace(params.Query))
+	q = q.OrderBy("updatedAt", firestore.Desc).OrderBy(firestore.DocumentID, firestore.Desc)
+	if hasCursor {
+		q = q.StartAfter(cur.Time(), cur.ID)
+	}
+
+	scanBudget := limit + 1
+	if needsPostFilter {
+		scanBudget = r.effectiveMaxScan(limit)
+	}
+	q = q.Limit(scanBudget)
 
 	iter := q.Documents(ctx)
 	defer iter.Stop()
 
 	items := make([]MediaItem, 0, limit)
 	var nextCursor *string
+	scanned := 0
+	var lastScannedTime time.Time
+	var lastScannedID string
 
 	for {
 		doc, err := iter.Next()
@@ -133,28 +194,43 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 		if err != nil {
 			return ListResult{}, fmt.Errorf("iterate media items: %w", err)
 		}
+		r.readCount.Add(1)
+		scanned++
 
 		var d fsMediaDoc
 		if err := doc.DataTo(&d); err != nil {
 			return ListResult{}, fmt.Errorf("decode media item %s: %w", doc.Ref.ID, err)
 		}
+		lastScannedTime = d.UpdatedAt
+		lastScannedID = doc.Ref.ID
+
+		if params.Type == nil && !IsValidCatalogMediaType(MediaType(d.Type)) {
+			continue
+		}
 
 		item := docToMediaItem(doc.Ref.ID, d)
-		if qLower != "" {
-			matchesTitle := strings.Contains(strings.ToLower(item.Title), qLower)
-			matchesCreator := item.Details.Creator != nil && strings.Contains(strings.ToLower(*item.Details.Creator), qLower)
-			if !matchesTitle && !matchesCreator {
-				continue
-			}
+		if needsPostFilter && !pagination.MatchesQuery(
+			qTokens,
+			item.Title,
+			creatorOrEmpty(item.Details.Creator),
+			creatorOrEmpty(item.Details.Album),
+		) {
+			continue
 		}
 
 		if len(items) < limit {
 			items = append(items, item)
 		} else {
-			lastID := items[len(items)-1].ID
-			nextCursor = &lastID
+			last := items[len(items)-1]
+			encoded := pagination.EncodeCursor(last.UpdatedAt, last.ID, filterHash)
+			nextCursor = &encoded
 			break
 		}
+	}
+
+	if nextCursor == nil && needsPostFilter && scanned == scanBudget && lastScannedID != "" {
+		encoded := pagination.EncodeCursor(lastScannedTime, lastScannedID, filterHash)
+		nextCursor = &encoded
 	}
 
 	return ListResult{
@@ -168,7 +244,7 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		return MediaItem{}, ErrInvalidEpisodeProgress
 	}
 
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	docRef := r.mediaCollection(uid).NewDoc()
 
 	tags := slices.Clone(input.Tags)
@@ -180,6 +256,7 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		Type:          string(input.Type),
 		Title:         input.Title,
 		TitleLower:    strings.ToLower(input.Title),
+		SearchTokens:  pagination.BuildSearchTokens(input.Title, creatorOrEmpty(input.Creator), creatorOrEmpty(input.Album)),
 		CoverURL:      normalizeOptionalString(input.CoverURL),
 		Status:        string(input.Status),
 		Rating:        nil,
@@ -341,7 +418,8 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 			d.Notes = *input.Notes
 		}
 
-		now := time.Now().UTC()
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		d.SearchTokens = pagination.BuildSearchTokens(d.Title, creatorOrEmpty(d.Details.Creator), creatorOrEmpty(d.Details.Album))
 		d.UpdatedAt = now
 		if err := tx.Set(docRef, d); err != nil {
 			return fmt.Errorf("update media item %s: %w", itemID, err)

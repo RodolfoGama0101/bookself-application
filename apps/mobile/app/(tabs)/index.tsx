@@ -13,7 +13,8 @@ import { useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
 export default function HomeTabScreen() {
-  const { apiOnline, authMode, authEmail, activePlan, activity, books } = useBookselfMobile();
+  const { apiOnline, authMode, authEmail, activePlan, activity, books, booksSummary } =
+    useBookselfMobile();
   const { colors } = useMobileTheme();
 
   const bibleProgress = useMemo(
@@ -22,6 +23,15 @@ export default function HomeTabScreen() {
   );
 
   const booksStats = useMemo(() => {
+    if (booksSummary) {
+      return {
+        total: booksSummary.total,
+        reading: booksSummary.inProgress,
+        completed: booksSummary.completed,
+        pagesRead: booksSummary.pagesReadTotal,
+      };
+    }
+
     let reading = 0;
     let completed = 0;
     let pagesRead = 0;
@@ -33,7 +43,7 @@ export default function HomeTabScreen() {
     }
 
     return { total: books.length, reading, completed, pagesRead };
-  }, [books]);
+  }, [books, booksSummary]);
 
   const readingNow = useMemo(
     () => books.filter((book) => book.status === 'in_progress').slice(0, 3),

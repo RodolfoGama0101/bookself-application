@@ -5,15 +5,29 @@ import {
   type CreateBiblePlanInput,
   type CreateBookInput,
   type CreateMediaItemInput,
+  DEFAULT_LIBRARY_PAGE_SIZE,
   extractApiErrorMessage,
   type GoogleBookSuggestion,
   localBibleActivity,
+  matchesSearchTokens,
   type MediaSearchSuggestion,
+  type MediaStatus,
+  mergeUniqueById,
+  paginateLocalSlice,
   resolveActiveBiblePlanId,
   selectFallbackActiveBiblePlan,
+  tokenizeSearchQuery,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { createMobileApiClient } from './api';
 import { getMobileAuthToken, getMobileFirebaseAuth } from './firebase';
@@ -25,6 +39,88 @@ type BibleActivity = components['schemas']['BibleActivityResponse'];
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BookItem = components['schemas']['BookItem'];
 export type MediaItem = components['schemas']['MediaItem'];
+export type BooksSummary = components['schemas']['DashboardBooksSummary'];
+
+export interface MobileBooksFilter {
+  status: 'all' | MediaStatus;
+  query: string;
+  tag: string;
+}
+
+export interface MobileMediaFilter {
+  type: 'all' | CatalogMediaType;
+  status: 'all' | MediaStatus;
+  query: string;
+}
+
+const DEFAULT_BOOKS_FILTER: MobileBooksFilter = {
+  status: 'all',
+  query: '',
+  tag: '',
+};
+
+const DEFAULT_MEDIA_FILTER: MobileMediaFilter = {
+  type: 'all',
+  status: 'all',
+  query: '',
+};
+
+function matchesBookFilter(book: BookItem, filter: MobileBooksFilter): boolean {
+  if (filter.status !== 'all' && book.status !== filter.status) {
+    return false;
+  }
+  const tag = filter.tag.trim();
+  if (tag && !book.tags.includes(tag)) {
+    return false;
+  }
+  const tokens = tokenizeSearchQuery(filter.query);
+  if (tokens.length > 0 && !matchesSearchTokens(tokens, [book.title, book.details.author])) {
+    return false;
+  }
+  return true;
+}
+
+function matchesMediaFilter(item: MediaItem, filter: MobileMediaFilter): boolean {
+  if (filter.type !== 'all' && item.type !== filter.type) {
+    return false;
+  }
+  if (filter.status !== 'all' && item.status !== filter.status) {
+    return false;
+  }
+  const tokens = tokenizeSearchQuery(filter.query);
+  if (
+    tokens.length > 0 &&
+    !matchesSearchTokens(tokens, [item.title, item.details.creator, item.details.album])
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function paginateAccumulatedLocal<T extends { id: string; updatedAt: string }>(
+  items: readonly T[],
+  pageCount: number,
+): { items: T[]; hasMore: boolean } {
+  const accumulated: T[] = [];
+  let cursor: string | null = null;
+  let hasMore = false;
+
+  for (let page = 0; page < pageCount; page += 1) {
+    const res: { items: T[]; nextCursor: string | null } = paginateLocalSlice(
+      items,
+      DEFAULT_LIBRARY_PAGE_SIZE,
+      cursor,
+    );
+    accumulated.push(...res.items);
+    hasMore = res.nextCursor !== null;
+    if (!res.nextCursor) {
+      break;
+    }
+    cursor = res.nextCursor;
+  }
+
+  return { items: accumulated, hasMore };
+}
 
 interface MobileState {
   plans: BiblePlan[];
@@ -110,7 +206,24 @@ interface BookselfContextValue {
   activePlanId: string | null;
   activity: BibleActivity | null;
   books: BookItem[];
+  booksSummary: BooksSummary | null;
+  booksFilter: MobileBooksFilter;
+  booksHasMore: boolean;
+  booksLoading: boolean;
+  booksLoadingMore: boolean;
+  booksError: string | null;
+  setBooksFilter: (next: Partial<MobileBooksFilter>) => void;
+  loadMoreBooks: () => Promise<void>;
+  retryBooks: () => void;
   mediaItems: MediaItem[];
+  mediaFilter: MobileMediaFilter;
+  mediaHasMore: boolean;
+  mediaLoading: boolean;
+  mediaLoadingMore: boolean;
+  mediaError: string | null;
+  setMediaFilter: (next: Partial<MobileMediaFilter>) => void;
+  loadMoreMedia: () => Promise<void>;
+  retryMedia: () => void;
   setActivePlan: (planId: string) => Promise<void>;
   createPlan: (input: CreateBiblePlanInput) => Promise<BiblePlan | null>;
   archivePlan: (planId: string) => Promise<void>;
@@ -144,6 +257,29 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   const [authEmail, setAuthEmail] = useState<string | null>(null);
   const [authMode, setAuthMode] = useState<'firebase' | 'dev'>('dev');
 
+  const [booksSummary, setBooksSummary] = useState<BooksSummary | null>(null);
+  const [booksFilter, setBooksFilterState] = useState<MobileBooksFilter>(DEFAULT_BOOKS_FILTER);
+  const [booksNextCursor, setBooksNextCursor] = useState<string | null>(null);
+  const [booksHasMore, setBooksHasMore] = useState(false);
+  const [booksLoading, setBooksLoading] = useState(false);
+  const [booksLoadingMore, setBooksLoadingMore] = useState(false);
+  const [booksError, setBooksError] = useState<string | null>(null);
+  const [booksReloadNonce, setBooksReloadNonce] = useState(0);
+  const [localBooksPages, setLocalBooksPages] = useState(1);
+  const booksInitialSyncedRef = useRef(false);
+  const booksSeqRef = useRef(0);
+
+  const [mediaFilter, setMediaFilterState] = useState<MobileMediaFilter>(DEFAULT_MEDIA_FILTER);
+  const [mediaNextCursor, setMediaNextCursor] = useState<string | null>(null);
+  const [mediaHasMore, setMediaHasMore] = useState(false);
+  const [mediaLoading, setMediaLoading] = useState(false);
+  const [mediaLoadingMore, setMediaLoadingMore] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [mediaReloadNonce, setMediaReloadNonce] = useState(0);
+  const [localMediaPages, setLocalMediaPages] = useState(1);
+  const mediaInitialSyncedRef = useRef(false);
+  const mediaSeqRef = useRef(0);
+
   useEffect(() => {
     const auth = getMobileFirebaseAuth();
     if (!auth) return;
@@ -172,10 +308,11 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         setApiOnline(isOnline);
         if (!isOnline) return;
 
-        const [plansRes, booksRes, mediaRes] = await Promise.all([
+        const [plansRes, summaryRes, booksRes, mediaRes] = await Promise.all([
           client.GET('/v1/bible/plans'),
-          client.GET('/v1/books', { params: { query: { limit: 50 } } }),
-          client.GET('/v1/media', { params: { query: { limit: 50 } } }),
+          client.GET('/v1/dashboard/summary'),
+          client.GET('/v1/books', { params: { query: { limit: DEFAULT_LIBRARY_PAGE_SIZE } } }),
+          client.GET('/v1/media', { params: { query: { limit: DEFAULT_LIBRARY_PAGE_SIZE } } }),
         ]);
 
         if (!active) return;
@@ -194,6 +331,31 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         }
 
         if (!active) return;
+
+        if (summaryRes.data?.books) {
+          setBooksSummary(summaryRes.data.books);
+        }
+        if (booksRes.data) {
+          booksInitialSyncedRef.current = true;
+          setBooksNextCursor(booksRes.data.nextCursor ?? null);
+          setBooksHasMore(Boolean(booksRes.data.nextCursor));
+          setBooksError(null);
+        } else if (booksRes.error) {
+          setBooksError(
+            extractApiErrorMessage(booksRes.error, 'Não foi possível carregar os livros.'),
+          );
+        }
+        if (mediaRes.data) {
+          mediaInitialSyncedRef.current = true;
+          setMediaNextCursor(mediaRes.data.nextCursor ?? null);
+          setMediaHasMore(Boolean(mediaRes.data.nextCursor));
+          setMediaError(null);
+        } else if (mediaRes.error) {
+          setMediaError(
+            extractApiErrorMessage(mediaRes.error, 'Não foi possível carregar as mídias.'),
+          );
+        }
+
         setState((prev) => ({
           plans: plans ?? prev.plans,
           activePlanId: plans ? resolvedActivePlanId : prev.activePlanId,
@@ -215,6 +377,214 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       active = false;
     };
   }, [client]);
+
+  const refreshBooksSummary = useCallback(async () => {
+    if (!apiOnline) return;
+    try {
+      const res = await client.GET('/v1/dashboard/summary');
+      if (res.data?.books) {
+        setBooksSummary(res.data.books);
+      }
+    } catch {
+      // Ignora erro não crítico ao atualizar resumo
+    }
+  }, [apiOnline, client]);
+
+  const fetchBooksPage = useCallback(
+    async (filter: MobileBooksFilter, cursor: string | null, append: boolean) => {
+      if (!apiOnline) return;
+      const seq = ++booksSeqRef.current;
+      if (append) {
+        setBooksLoadingMore(true);
+      } else {
+        setBooksLoading(true);
+      }
+      setBooksError(null);
+
+      try {
+        const res = await client.GET('/v1/books', {
+          params: {
+            query: {
+              limit: DEFAULT_LIBRARY_PAGE_SIZE,
+              ...(filter.status !== 'all' ? { status: filter.status } : {}),
+              ...(filter.query.trim() ? { q: filter.query.trim() } : {}),
+              ...(filter.tag.trim() ? { tag: filter.tag.trim() } : {}),
+              ...(cursor ? { cursor } : {}),
+            },
+          },
+        });
+        if (seq !== booksSeqRef.current) return;
+        if (res.error || !res.data) {
+          setBooksError(extractApiErrorMessage(res.error, 'Não foi possível carregar os livros.'));
+          return;
+        }
+        const nextItems = res.data.items;
+        const nextCur = res.data.nextCursor ?? null;
+        setState((prev) => ({
+          ...prev,
+          books: append ? mergeUniqueById(prev.books, nextItems) : nextItems,
+        }));
+        setBooksNextCursor(nextCur);
+        setBooksHasMore(Boolean(nextCur));
+      } catch (err) {
+        if (seq !== booksSeqRef.current) return;
+        setBooksError(extractApiErrorMessage(err, 'Não foi possível carregar os livros.'));
+      } finally {
+        if (seq === booksSeqRef.current) {
+          setBooksLoading(false);
+          setBooksLoadingMore(false);
+        }
+      }
+    },
+    [apiOnline, client],
+  );
+
+  const fetchMediaPage = useCallback(
+    async (filter: MobileMediaFilter, cursor: string | null, append: boolean) => {
+      if (!apiOnline) return;
+      const seq = ++mediaSeqRef.current;
+      if (append) {
+        setMediaLoadingMore(true);
+      } else {
+        setMediaLoading(true);
+      }
+      setMediaError(null);
+
+      try {
+        const res = await client.GET('/v1/media', {
+          params: {
+            query: {
+              limit: DEFAULT_LIBRARY_PAGE_SIZE,
+              ...(filter.type !== 'all' ? { type: filter.type } : {}),
+              ...(filter.status !== 'all' ? { status: filter.status } : {}),
+              ...(filter.query.trim() ? { q: filter.query.trim() } : {}),
+              ...(cursor ? { cursor } : {}),
+            },
+          },
+        });
+        if (seq !== mediaSeqRef.current) return;
+        if (res.error || !res.data) {
+          setMediaError(extractApiErrorMessage(res.error, 'Não foi possível carregar as mídias.'));
+          return;
+        }
+        const nextItems = res.data.items;
+        const nextCur = res.data.nextCursor ?? null;
+        setState((prev) => ({
+          ...prev,
+          mediaItems: append ? mergeUniqueById(prev.mediaItems, nextItems) : nextItems,
+        }));
+        setMediaNextCursor(nextCur);
+        setMediaHasMore(Boolean(nextCur));
+      } catch (err) {
+        if (seq !== mediaSeqRef.current) return;
+        setMediaError(extractApiErrorMessage(err, 'Não foi possível carregar as mídias.'));
+      } finally {
+        if (seq === mediaSeqRef.current) {
+          setMediaLoading(false);
+          setMediaLoadingMore(false);
+        }
+      }
+    },
+    [apiOnline, client],
+  );
+
+  useEffect(() => {
+    if (!apiOnline) return;
+    const isDefault =
+      booksFilter.status === 'all' && booksFilter.query === '' && booksFilter.tag === '';
+    if (booksInitialSyncedRef.current && isDefault && booksReloadNonce === 0) {
+      booksInitialSyncedRef.current = false;
+      return;
+    }
+    booksInitialSyncedRef.current = false;
+    void fetchBooksPage(booksFilter, null, false);
+  }, [apiOnline, booksFilter, booksReloadNonce, fetchBooksPage]);
+
+  useEffect(() => {
+    if (!apiOnline) return;
+    const isDefault =
+      mediaFilter.type === 'all' && mediaFilter.status === 'all' && mediaFilter.query === '';
+    if (mediaInitialSyncedRef.current && isDefault && mediaReloadNonce === 0) {
+      mediaInitialSyncedRef.current = false;
+      return;
+    }
+    mediaInitialSyncedRef.current = false;
+    void fetchMediaPage(mediaFilter, null, false);
+  }, [apiOnline, fetchMediaPage, mediaFilter, mediaReloadNonce]);
+
+  const setBooksFilter = useCallback((next: Partial<MobileBooksFilter>) => {
+    setBooksFilterState((prev) => {
+      const merged: MobileBooksFilter = {
+        status: next.status ?? prev.status,
+        query: next.query ?? prev.query,
+        tag: next.tag ?? prev.tag,
+      };
+      if (merged.status === prev.status && merged.query === prev.query && merged.tag === prev.tag) {
+        return prev;
+      }
+      setLocalBooksPages(1);
+      setBooksNextCursor(null);
+      setBooksError(null);
+      return merged;
+    });
+  }, []);
+
+  const setMediaFilter = useCallback((next: Partial<MobileMediaFilter>) => {
+    setMediaFilterState((prev) => {
+      const merged: MobileMediaFilter = {
+        type: next.type ?? prev.type,
+        status: next.status ?? prev.status,
+        query: next.query ?? prev.query,
+      };
+      if (
+        merged.type === prev.type &&
+        merged.status === prev.status &&
+        merged.query === prev.query
+      ) {
+        return prev;
+      }
+      setLocalMediaPages(1);
+      setMediaNextCursor(null);
+      setMediaError(null);
+      return merged;
+    });
+  }, []);
+
+  const loadMoreBooks = useCallback(async () => {
+    if (apiOnline) {
+      if (!booksNextCursor || booksLoading || booksLoadingMore) return;
+      await fetchBooksPage(booksFilter, booksNextCursor, true);
+      return;
+    }
+    setLocalBooksPages((prev) => prev + 1);
+  }, [apiOnline, booksFilter, booksLoading, booksLoadingMore, booksNextCursor, fetchBooksPage]);
+
+  const loadMoreMedia = useCallback(async () => {
+    if (apiOnline) {
+      if (!mediaNextCursor || mediaLoading || mediaLoadingMore) return;
+      await fetchMediaPage(mediaFilter, mediaNextCursor, true);
+      return;
+    }
+    setLocalMediaPages((prev) => prev + 1);
+  }, [apiOnline, fetchMediaPage, mediaFilter, mediaLoading, mediaLoadingMore, mediaNextCursor]);
+
+  const retryBooks = useCallback(() => {
+    if (!apiOnline) return;
+    if (booksNextCursor && state.books.length > 0) {
+      void fetchBooksPage(booksFilter, booksNextCursor, true);
+      return;
+    }
+    setBooksReloadNonce((n) => n + 1);
+  }, [apiOnline, booksFilter, booksNextCursor, fetchBooksPage, state.books.length]);
+
+  const retryMedia = useCallback(() => {
+    if (!apiOnline) return;
+    if (mediaNextCursor && state.mediaItems.length > 0) {
+      void fetchMediaPage(mediaFilter, mediaNextCursor, true);
+      return;
+    }
+    setMediaReloadNonce((n) => n + 1);
+  }, [apiOnline, fetchMediaPage, mediaFilter, mediaNextCursor, state.mediaItems.length]);
 
   const activePlan = useMemo(
     () =>
@@ -566,7 +936,13 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       if (apiOnline) {
         const { data } = await client.POST('/v1/books', { body: input });
         if (data) {
-          setState((prev) => ({ ...prev, books: [data, ...prev.books] }));
+          setState((prev) => ({
+            ...prev,
+            books: matchesBookFilter(data, booksFilter)
+              ? mergeUniqueById([data], prev.books)
+              : prev.books,
+          }));
+          void refreshBooksSummary();
           return;
         }
       }
@@ -597,7 +973,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       };
       setState((prev) => ({ ...prev, books: [newBook, ...prev.books] }));
     },
-    [apiOnline, client],
+    [apiOnline, booksFilter, client, refreshBooksSummary],
   );
 
   const advancePages = useCallback(
@@ -620,8 +996,11 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         if (data) {
           setState((prev) => ({
             ...prev,
-            books: prev.books.map((b) => (b.id === bookId ? data : b)),
+            books: matchesBookFilter(data, booksFilter)
+              ? prev.books.map((b) => (b.id === bookId ? data : b))
+              : prev.books.filter((b) => b.id !== bookId),
           }));
+          void refreshBooksSummary();
           return;
         }
       }
@@ -642,7 +1021,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         ),
       }));
     },
-    [apiOnline, client, state.books],
+    [apiOnline, booksFilter, client, refreshBooksSummary, state.books],
   );
 
   const markCompleted = useCallback(
@@ -670,8 +1049,11 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         ...prev,
         books: prev.books.filter((book) => book.id !== bookId),
       }));
+      if (apiOnline) {
+        void refreshBooksSummary();
+      }
     },
-    [apiOnline, client],
+    [apiOnline, client, refreshBooksSummary],
   );
 
   const searchExternalBooks = useCallback(
@@ -695,7 +1077,12 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       if (apiOnline) {
         const { data } = await client.POST('/v1/media', { body: input });
         if (data) {
-          setState((prev) => ({ ...prev, mediaItems: [data, ...prev.mediaItems] }));
+          setState((prev) => ({
+            ...prev,
+            mediaItems: matchesMediaFilter(data, mediaFilter)
+              ? mergeUniqueById([data], prev.mediaItems)
+              : prev.mediaItems,
+          }));
           return;
         }
       }
@@ -725,7 +1112,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       };
       setState((prev) => ({ ...prev, mediaItems: [created, ...prev.mediaItems] }));
     },
-    [apiOnline, client],
+    [apiOnline, client, mediaFilter],
   );
 
   const advanceEpisode = useCallback(
@@ -747,7 +1134,9 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         if (data) {
           setState((prev) => ({
             ...prev,
-            mediaItems: prev.mediaItems.map((m) => (m.id === itemId ? data : m)),
+            mediaItems: matchesMediaFilter(data, mediaFilter)
+              ? prev.mediaItems.map((m) => (m.id === itemId ? data : m))
+              : prev.mediaItems.filter((m) => m.id !== itemId),
           }));
           return;
         }
@@ -768,7 +1157,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         ),
       }));
     },
-    [apiOnline, client, state.mediaItems],
+    [apiOnline, client, mediaFilter, state.mediaItems],
   );
 
   const markMediaCompleted = useCallback(
@@ -788,7 +1177,9 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         if (data) {
           setState((prev) => ({
             ...prev,
-            mediaItems: prev.mediaItems.map((m) => (m.id === itemId ? data : m)),
+            mediaItems: matchesMediaFilter(data, mediaFilter)
+              ? prev.mediaItems.map((m) => (m.id === itemId ? data : m))
+              : prev.mediaItems.filter((m) => m.id !== itemId),
           }));
           return;
         }
@@ -812,7 +1203,7 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
         ),
       }));
     },
-    [apiOnline, client, state.mediaItems],
+    [apiOnline, client, mediaFilter, state.mediaItems],
   );
 
   const deleteMediaItem = useCallback(
@@ -835,6 +1226,44 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
     [apiOnline, client],
   );
 
+  const localBooksPage = useMemo(() => {
+    if (apiOnline) return null;
+    const filtered = state.books.filter((book) => matchesBookFilter(book, booksFilter));
+    return paginateAccumulatedLocal(filtered, localBooksPages);
+  }, [apiOnline, booksFilter, localBooksPages, state.books]);
+
+  const localMediaPage = useMemo(() => {
+    if (apiOnline) return null;
+    const filtered = state.mediaItems.filter((item) => matchesMediaFilter(item, mediaFilter));
+    return paginateAccumulatedLocal(filtered, localMediaPages);
+  }, [apiOnline, localMediaPages, mediaFilter, state.mediaItems]);
+
+  const effectiveBooksSummary = useMemo<BooksSummary | null>(() => {
+    if (apiOnline) return booksSummary;
+    let planned = 0;
+    let inProgress = 0;
+    let completed = 0;
+    let pagesReadTotal = 0;
+    for (const book of state.books) {
+      pagesReadTotal += book.details.currentPage;
+      if (book.status === 'planned') planned += 1;
+      else if (book.status === 'in_progress') inProgress += 1;
+      else if (book.status === 'completed') completed += 1;
+    }
+    return {
+      total: state.books.length,
+      planned,
+      inProgress,
+      completed,
+      pagesReadTotal,
+    };
+  }, [apiOnline, booksSummary, state.books]);
+
+  const visibleBooks = localBooksPage ? localBooksPage.items : state.books;
+  const effectiveBooksHasMore = localBooksPage ? localBooksPage.hasMore : booksHasMore;
+  const visibleMedia = localMediaPage ? localMediaPage.items : state.mediaItems;
+  const effectiveMediaHasMore = localMediaPage ? localMediaPage.hasMore : mediaHasMore;
+
   const value = useMemo<BookselfContextValue>(
     () => ({
       apiOnline,
@@ -844,8 +1273,25 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       activePlan,
       activePlanId: activePlan?.id ?? null,
       activity: state.activity?.planId === activePlan?.id ? state.activity : null,
-      books: state.books,
-      mediaItems: state.mediaItems,
+      books: visibleBooks,
+      booksSummary: effectiveBooksSummary,
+      booksFilter,
+      booksHasMore: effectiveBooksHasMore,
+      booksLoading,
+      booksLoadingMore,
+      booksError,
+      setBooksFilter,
+      loadMoreBooks,
+      retryBooks,
+      mediaItems: visibleMedia,
+      mediaFilter,
+      mediaHasMore: effectiveMediaHasMore,
+      mediaLoading,
+      mediaLoadingMore,
+      mediaError,
+      setMediaFilter,
+      loadMoreMedia,
+      retryMedia,
       setActivePlan,
       createPlan,
       archivePlan,
@@ -875,23 +1321,40 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
       archivePlan,
       authEmail,
       authMode,
+      booksError,
+      booksFilter,
+      booksLoading,
+      booksLoadingMore,
       createPlan,
       deleteBook,
       deleteMediaItem,
       deletePlan,
+      discoverExternalMedia,
+      effectiveBooksHasMore,
+      effectiveBooksSummary,
+      effectiveMediaHasMore,
+      loadMoreBooks,
+      loadMoreMedia,
       markCompleted,
       markMediaCompleted,
+      mediaError,
+      mediaFilter,
+      mediaLoading,
+      mediaLoadingMore,
+      retryBooks,
+      retryMedia,
       searchExternalBooks,
-      discoverExternalMedia,
       searchExternalMedia,
       setActivePlan,
+      setBooksFilter,
+      setMediaFilter,
       state.activity,
-      state.books,
-      state.mediaItems,
       state.plans,
       toggleChapters,
       toggleWholeBook,
       unarchivePlan,
+      visibleBooks,
+      visibleMedia,
     ],
   );
 

@@ -14,6 +14,7 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/pagination"
 )
 
 func newTestFirestoreClient(t *testing.T) *firestore.Client {
@@ -466,4 +467,191 @@ func TestFirestoreBooksPatchTriState(t *testing.T) {
 	if _, err := repo.Update(keyCtx, uid, created.ID, UpdateInput{Rating: httpapi.Null[int]()}); !errors.Is(err, idempotency.ErrConflict) {
 		t.Fatalf("expected idempotency.ErrConflict for empty vs null rating, got %v", err)
 	}
+}
+
+func TestFirestoreBooksPaginationIndexesAndBoundedReads(t *testing.T) {
+	client := newTestFirestoreClient(t)
+	repo := NewFirestoreRepository(client)
+	ctx := context.Background()
+	uid := uniqueBooksUID("pagination")
+
+	const totalBooks = 120
+	sharedTimestamp := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+	batch := client.Batch()
+	batchCount := 0
+	commitBatch := func() {
+		if batchCount == 0 {
+			return
+		}
+		if _, err := batch.Commit(ctx); err != nil {
+			t.Fatalf("commit seed batch: %v", err)
+		}
+		batch = client.Batch()
+		batchCount = 0
+	}
+
+	for i := 0; i < totalBooks; i++ {
+		title := "Crônicas Repetidas"
+		author := fmt.Sprintf("Autor %03d", i)
+		status := catalog.StatusInProgress
+		if i%4 == 0 {
+			status = catalog.StatusCompleted
+		}
+		tags := []string{"geral"}
+		if i == 4 || i == 95 {
+			tags = []string{"geral", "raro"}
+		}
+		if i == 4 {
+			title = "Peregrino da Esperança"
+			author = "João Bunyan"
+		}
+
+		// First 15 books share an identical updatedAt to prove deterministic ID tie-breaking.
+		updatedAt := sharedTimestamp.Add(time.Duration(i) * time.Second)
+		if i < 15 {
+			updatedAt = sharedTimestamp
+		}
+
+		docID := fmt.Sprintf("book-%03d", i)
+		docRef := repo.mediaCollection(uid).Doc(docID)
+		batch.Set(docRef, fsBookDoc{
+			Type:          string(catalog.MediaTypeBook),
+			Title:         title,
+			TitleLower:    title,
+			SearchTokens:  pagination.BuildSearchTokens(title, author),
+			Status:        string(status),
+			Tags:          tags,
+			CollectionIDs: []string{},
+			Details: fsBookDetails{
+				Author:      author,
+				TotalPages:  300,
+				CurrentPage: 10,
+				Format:      string(catalog.FormatPhysical),
+			},
+			CreatedAt: updatedAt,
+			UpdatedAt: updatedAt,
+		})
+		batchCount++
+		if batchCount >= 50 {
+			commitBatch()
+		}
+	}
+	commitBatch()
+
+	// 1. Traverse all 120 books with limit=20 -> zero duplicates, zero omissions
+	seen := make(map[string]int, totalBooks)
+	cursor := ""
+	pages := 0
+	for {
+		pages++
+		repo.ResetReadCount()
+		res, err := repo.List(ctx, uid, ListParams{Limit: 20, Cursor: cursor})
+		if err != nil {
+			t.Fatalf("unfiltered page %d failed: %v", pages, err)
+		}
+		if reads := repo.ReadCount(); reads > 21 {
+			t.Fatalf("unfiltered page %d read %d docs, want <= 21", pages, reads)
+		}
+		for _, item := range res.Items {
+			seen[item.ID]++
+		}
+		if res.NextCursor == nil {
+			break
+		}
+		cursor = *res.NextCursor
+	}
+	if len(seen) != totalBooks {
+		t.Fatalf("unfiltered traversal visited %d unique books, want %d", len(seen), totalBooks)
+	}
+	for id, count := range seen {
+		if count != 1 {
+			t.Fatalf("book %s visited %d times", id, count)
+		}
+	}
+
+	// 2. Invalid cursor & filter-mismatch cursor consume 0 Firestore reads
+	repo.ResetReadCount()
+	if _, err := repo.List(ctx, uid, ListParams{Cursor: "corrupted"}); !errors.Is(err, ErrInvalidCursor) {
+		t.Fatalf("expected ErrInvalidCursor, got %v", err)
+	}
+	if repo.ReadCount() != 0 {
+		t.Fatalf("invalid cursor triggered %d reads, want 0", repo.ReadCount())
+	}
+
+	firstPage, err := repo.List(ctx, uid, ListParams{Limit: 20})
+	if err != nil || firstPage.NextCursor == nil {
+		t.Fatalf("expected valid NextCursor on page 1: %v", err)
+	}
+	completed := catalog.StatusCompleted
+	repo.ResetReadCount()
+	if _, err := repo.List(ctx, uid, ListParams{Limit: 20, Status: &completed, Cursor: *firstPage.NextCursor}); !errors.Is(err, ErrInvalidCursor) {
+		t.Fatalf("expected ErrInvalidCursor on filter mismatch, got %v", err)
+	}
+	if repo.ReadCount() != 0 {
+		t.Fatalf("filter-mismatched cursor triggered %d reads, want 0", repo.ReadCount())
+	}
+
+	// 3. Frequent filter (status=completed -> 30 items) uses <= limit+1 reads per page
+	repo.ResetReadCount()
+	freqPage, err := repo.List(ctx, uid, ListParams{Limit: 20, Status: &completed})
+	if err != nil {
+		t.Fatalf("frequent status filter failed: %v", err)
+	}
+	freqReads := repo.ReadCount()
+	if len(freqPage.Items) != 20 || freqPage.NextCursor == nil || freqReads > 21 {
+		t.Fatalf("unexpected frequent filter result: len=%d cursor=%v reads=%d", len(freqPage.Items), freqPage.NextCursor != nil, freqReads)
+	}
+
+	// 4. Rare tag filter ("raro" -> 2 items out of 120) uses indexed array-contains (<= 3 reads!)
+	repo.ResetReadCount()
+	rareTagRes, err := repo.List(ctx, uid, ListParams{Limit: 20, Tag: "raro"})
+	if err != nil {
+		t.Fatalf("rare tag filter failed: %v", err)
+	}
+	rareTagReads := repo.ReadCount()
+	if len(rareTagRes.Items) != 2 || rareTagRes.NextCursor != nil || rareTagReads > 3 {
+		t.Fatalf("unexpected rare tag result: len=%d cursor=%v reads=%d", len(rareTagRes.Items), rareTagRes.NextCursor != nil, rareTagReads)
+	}
+
+	// 5. Deep search for item outside page 1 ("peregrino joao" -> book-004) uses indexed searchTokens (<= 2 reads!)
+	repo.ResetReadCount()
+	searchRes, err := repo.List(ctx, uid, ListParams{Limit: 20, Query: "peregrino joao"})
+	if err != nil {
+		t.Fatalf("deep search failed: %v", err)
+	}
+	searchReads := repo.ReadCount()
+	if len(searchRes.Items) != 1 || searchRes.Items[0].ID != "book-004" || searchReads > 2 {
+		t.Fatalf("unexpected deep search result: items=%d reads=%d", len(searchRes.Items), searchReads)
+	}
+
+	// 6. Combined post-filter (tag="geral" + multi-word q="peregrino joao") with bounded maxScan=25
+	// Proves scan cost per page is strictly <= 25 and continuation cursor reaches book-004 without omissions.
+	repo.SetMaxScan(25)
+	var foundIDs []string
+	postCursor := ""
+	postPages := 0
+	for {
+		postPages++
+		repo.ResetReadCount()
+		res, err := repo.List(ctx, uid, ListParams{Limit: 10, Tag: "geral", Query: "peregrino joao", Cursor: postCursor})
+		if err != nil {
+			t.Fatalf("post-filter page %d failed: %v", postPages, err)
+		}
+		if reads := repo.ReadCount(); reads > 25 {
+			t.Fatalf("post-filter page %d read %d docs, exceeded scan cap 25", postPages, reads)
+		}
+		for _, item := range res.Items {
+			foundIDs = append(foundIDs, item.ID)
+		}
+		if res.NextCursor == nil {
+			break
+		}
+		postCursor = *res.NextCursor
+	}
+	if !slices.Equal(foundIDs, []string{"book-004"}) || postPages < 2 {
+		t.Fatalf("unexpected bounded post-filter traversal: found=%v pages=%d", foundIDs, postPages)
+	}
+
+	t.Logf("Firestore read comparison (120 books): frequent_status=%d, rare_tag=%d, deep_search=%d", freqReads, rareTagReads, searchReads)
 }

@@ -130,6 +130,10 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.repo.List(r.Context(), uid, params)
 	if err != nil {
+		if errors.Is(err, ErrInvalidCursor) {
+			httpapi.WriteError(w, http.StatusBadRequest, "invalid_cursor", "invalid or mismatched cursor")
+			return
+		}
 		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to list media items")
 		return
 	}

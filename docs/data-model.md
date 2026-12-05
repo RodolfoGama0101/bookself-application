@@ -46,7 +46,8 @@ Entidade polimórfica extensível para **livros** e futuras mídias (**filmes**,
 - Campos comuns:
   - `type`: `"book" | "movie" | "music" | "series"`
   - `title`: `string`
-  - `titleLower`: `string` (para busca prefixada case-insensitive)
+  - `titleLower`: `string` (para ordenação/busca legada)
+  - `searchTokens`: `string[]` (prefixos normalizados sem acentos de `title`, `author`/`creator` e `album` para consulta indexada `array-contains`)
   - `coverUrl`: `string | null`
   - `status`: `"planned" | "in_progress" | "completed" | "paused" | "dropped"`
   - `rating`: `number | null` (`1..5`)
@@ -146,6 +147,12 @@ Os índices compostos iniciais ficam declarados em `infra/firebase/firestore.ind
 1. `mediaItems`: `(type ASC, updatedAt DESC)` — listagem por tipo de mídia (`book`, `movie`, `series`, `music`).
 2. `mediaItems`: `(type ASC, status ASC, updatedAt DESC)` — listagem filtrada por tipo e status.
 3. `mediaItems`: `(status ASC, updatedAt DESC)` — visão geral por status.
-4. `consumptionLogs`: `(mediaItemId ASC, createdAt DESC)` — histórico de um item específico.
+4. `mediaItems`: `(type ASC, tags CONTAINS, updatedAt DESC)` — filtragem de livros por tag exata.
+5. `mediaItems`: `(type ASC, status ASC, tags CONTAINS, updatedAt DESC)` — filtragem de livros por status e tag.
+6. `mediaItems`: `(type ASC, searchTokens CONTAINS, updatedAt DESC)` — busca indexada por palavra/prefixo dentro de um tipo.
+7. `mediaItems`: `(type ASC, status ASC, searchTokens CONTAINS, updatedAt DESC)` — busca indexada combinada com status dentro de um tipo.
+8. `mediaItems`: `(searchTokens CONTAINS, updatedAt DESC)` — busca indexada entre tipos de mídia.
+9. `mediaItems`: `(status ASC, searchTokens CONTAINS, updatedAt DESC)` — busca indexada entre tipos filtrada por status.
+10. `consumptionLogs`: `(mediaItemId ASC, createdAt DESC)` — histórico de um item específico.
 
-Todas as listagens usam paginação por cursor (`startAfter`) com `limit` padrão de `20` e máximo de `50`.
+Todas as listagens usam paginação por cursor opaco versionado (`startAfter` em `(updatedAt DESC, __name__ DESC)`), vinculado ao filtro ativo (`400 invalid_cursor` em divergências), com `limit` padrão de `20` e máximo de `50`. Consultas que exigem pós-filtragem (múltiplos termos em `q`, `tag` + `q` ou busca sem `type`) limitam a varredura por página a no máximo `100` leituras e emitem `nextCursor` para continuar na fatia seguinte sem duplicações ou omissões.

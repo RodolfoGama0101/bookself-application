@@ -24,7 +24,7 @@ import { cn } from '@/lib/utils';
 const WEEKDAY_INITIALS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'] as const;
 
 export default function DashboardPage() {
-  const { activePlan, activity, books, mediaItems } = useBookself();
+  const { activePlan, activity, books, booksSummary, mediaItems } = useBookself();
 
   const bibleSummary = useMemo(
     () => calculateBibleProgress(activePlan?.completedChapters ?? {}),
@@ -56,6 +56,15 @@ export default function DashboardPage() {
   }, [activity]);
 
   const booksStats = useMemo(() => {
+    if (booksSummary) {
+      return {
+        total: booksSummary.total,
+        reading: booksSummary.inProgress,
+        completed: booksSummary.completed,
+        pagesRead: booksSummary.pagesReadTotal,
+      };
+    }
+
     let reading = 0;
     let completed = 0;
     let pagesRead = 0;
@@ -72,7 +81,7 @@ export default function DashboardPage() {
       completed,
       pagesRead,
     };
-  }, [books]);
+  }, [books, booksSummary]);
 
   const mediaStats = useMemo(() => {
     let movies = 0;

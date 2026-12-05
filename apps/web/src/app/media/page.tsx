@@ -91,6 +91,14 @@ const SEARCH_PLACEHOLDER_BY_TYPE: Record<CatalogMediaType, string> = {
 export default function MediaPage() {
   const {
     mediaItems,
+    mediaFilter,
+    mediaHasMore,
+    mediaLoading,
+    mediaLoadingMore,
+    mediaError,
+    setMediaFilter,
+    loadMoreMedia,
+    retryMedia,
     addMediaItem,
     updateMediaItem,
     deleteMediaItem,
@@ -110,10 +118,20 @@ export default function MediaPage() {
   const [playingId, setPlayingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const [savedTypeFilter, setSavedTypeFilter] = useState<'all' | CatalogMediaType>('all');
-  const [savedStatusFilter, setSavedStatusFilter] = useState<'all' | MediaStatus>('all');
-  const [savedSearch, setSavedSearch] = useState('');
+  const [savedSearchInput, setSavedSearchInput] = useState(mediaFilter.query);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSavedSearchInput(mediaFilter.query);
+  }, [mediaFilter.query]);
+
+  useEffect(() => {
+    if (savedSearchInput === mediaFilter.query) return;
+    const timer = window.setTimeout(() => {
+      setMediaFilter({ query: savedSearchInput });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [mediaFilter.query, savedSearchInput, setMediaFilter]);
 
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
   const deleteDialog = useConfirmDialog<MediaItem>();
@@ -250,36 +268,38 @@ export default function MediaPage() {
     return map;
   }, [mediaItems]);
 
-  const savedTypeCounts = useMemo(() => {
-    const counts: Record<'all' | CatalogMediaType, number> = {
-      all: mediaItems.length,
-      movie: 0,
-      music: 0,
-      series: 0,
-    };
-    for (const item of mediaItems) {
-      counts[item.type] += 1;
-    }
-    return counts;
-  }, [mediaItems]);
+  const savedTypeCounts = useMemo<Record<'all' | CatalogMediaType, number | null>>(() => {
+    const allLoadedUnfiltered =
+      !mediaHasMore &&
+      mediaFilter.type === 'all' &&
+      mediaFilter.status === 'all' &&
+      mediaFilter.query.trim() === '';
 
-  const filteredSavedItems = useMemo(() => {
-    const q = savedSearch.trim().toLowerCase();
-    return mediaItems.filter((item) => {
-      if (savedTypeFilter !== 'all' && item.type !== savedTypeFilter) return false;
-      if (savedStatusFilter !== 'all' && item.status !== savedStatusFilter) return false;
-      if (
-        q &&
-        !item.title.toLowerCase().includes(q) &&
-        !(item.details.creator ?? '').toLowerCase().includes(q) &&
-        !(item.details.album ?? '').toLowerCase().includes(q) &&
-        !item.tags.some((t) => t.toLowerCase().includes(q))
-      ) {
-        return false;
+    if (allLoadedUnfiltered) {
+      const counts: Record<'all' | CatalogMediaType, number> = {
+        all: mediaItems.length,
+        movie: 0,
+        music: 0,
+        series: 0,
+      };
+      for (const item of mediaItems) {
+        counts[item.type] += 1;
       }
-      return true;
-    });
-  }, [mediaItems, savedSearch, savedStatusFilter, savedTypeFilter]);
+      return counts;
+    }
+
+    return {
+      all: mediaFilter.type === 'all' && !mediaHasMore ? mediaItems.length : null,
+      movie: mediaFilter.type === 'movie' && !mediaHasMore ? mediaItems.length : null,
+      music: mediaFilter.type === 'music' && !mediaHasMore ? mediaItems.length : null,
+      series: mediaFilter.type === 'series' && !mediaHasMore ? mediaItems.length : null,
+    };
+  }, [mediaFilter.query, mediaFilter.status, mediaFilter.type, mediaHasMore, mediaItems]);
+
+  const hasSavedFilter =
+    mediaFilter.type !== 'all' ||
+    mediaFilter.status !== 'all' ||
+    mediaFilter.query.trim().length > 0;
 
   const activeSourceLabel = useMemo(() => {
     const first = liveItems[0];
@@ -657,21 +677,22 @@ export default function MediaPage() {
               <div className="relative w-full sm:w-64">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  placeholder="Filtrar na minha lista"
-                  value={savedSearch}
-                  onChange={(e) => setSavedSearch(e.target.value)}
+                  placeholder="Buscar por título, criador ou álbum"
+                  value={savedSearchInput}
+                  onChange={(e) => setSavedSearchInput(e.target.value)}
                   className="pl-9"
                 />
               </div>
 
               <div className="inline-flex flex-wrap rounded-xl border border-border bg-muted/50 p-1">
                 {(['all', 'movie', 'music', 'series'] as const).map((t) => {
-                  const active = savedTypeFilter === t;
+                  const active = mediaFilter.type === t;
+                  const count = savedTypeCounts[t];
                   return (
                     <button
                       key={t}
                       type="button"
-                      onClick={() => setSavedTypeFilter(t)}
+                      onClick={() => setMediaFilter({ type: t })}
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums transition-colors',
                         active
@@ -680,9 +701,9 @@ export default function MediaPage() {
                       )}
                     >
                       <span>{t === 'all' ? 'Todos' : TYPE_PLURAL_LABELS[t]}</span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {savedTypeCounts[t]}
-                      </span>
+                      {count !== null ? (
+                        <span className="text-[11px] text-muted-foreground">{count}</span>
+                      ) : null}
                     </button>
                   );
                 })}
@@ -694,8 +715,8 @@ export default function MediaPage() {
                 <Button
                   key={st}
                   size="sm"
-                  variant={savedStatusFilter === st ? 'secondary' : 'outline'}
-                  onClick={() => setSavedStatusFilter(st)}
+                  variant={mediaFilter.status === st ? 'secondary' : 'outline'}
+                  onClick={() => setMediaFilter({ status: st })}
                 >
                   {st === 'all' ? 'Todos os status' : STATUS_LABELS[st]}
                 </Button>
@@ -703,9 +724,50 @@ export default function MediaPage() {
             </div>
           </div>
 
+          {mediaError ? (
+            <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
+              <span>{mediaError}</span>
+              <Button type="button" size="sm" variant="outline" onClick={retryMedia}>
+                Tentar novamente
+              </Button>
+            </Alert>
+          ) : null}
+
           <section className="grid gap-4 md:grid-cols-2">
-            {filteredSavedItems.length === 0 ? (
-              mediaItems.length === 0 ? (
+            {mediaLoading && mediaItems.length === 0 ? (
+              <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground md:col-span-2">
+                Carregando itens salvos…
+              </div>
+            ) : mediaItems.length === 0 ? (
+              mediaHasMore ? (
+                <EmptyState
+                  icon={Clapperboard}
+                  title="Nenhum item nesta fatia da busca"
+                  description="A busca limitou as leituras nesta página. Continue para verificar a próxima fatia da sua lista."
+                  className="md:col-span-2"
+                  action={
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        disabled={mediaLoadingMore}
+                        onClick={() => void loadMoreMedia()}
+                      >
+                        {mediaLoadingMore ? 'Buscando...' : 'Continuar busca'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setSavedSearchInput('');
+                          setMediaFilter({ type: 'all', status: 'all', query: '' });
+                        }}
+                      >
+                        Limpar filtros
+                      </Button>
+                    </div>
+                  }
+                />
+              ) : !hasSavedFilter ? (
                 <EmptyState
                   icon={Compass}
                   title="Sua lista pessoal está vazia"
@@ -729,9 +791,8 @@ export default function MediaPage() {
                       size="sm"
                       variant="outline"
                       onClick={() => {
-                        setSavedSearch('');
-                        setSavedTypeFilter('all');
-                        setSavedStatusFilter('all');
+                        setSavedSearchInput('');
+                        setMediaFilter({ type: 'all', status: 'all', query: '' });
                       }}
                     >
                       Limpar filtros
@@ -740,7 +801,7 @@ export default function MediaPage() {
                 />
               )
             ) : (
-              filteredSavedItems.map((item) => {
+              mediaItems.map((item) => {
                 const totalEp = item.details.totalEpisodes ?? 0;
                 const currEp = item.details.currentEpisode ?? 0;
                 const seriesPct =
@@ -930,6 +991,26 @@ export default function MediaPage() {
               })
             )}
           </section>
+
+          {mediaItems.length > 0 ? (
+            <div className="flex flex-col items-center gap-2 pt-1">
+              {mediaHasMore ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={mediaLoadingMore}
+                  onClick={() => void loadMoreMedia()}
+                >
+                  {mediaLoadingMore ? 'Carregando mais mídias...' : 'Carregar mais mídias'}
+                </Button>
+              ) : (
+                <p className="text-xs tabular-nums text-muted-foreground">
+                  Fim da lista • {mediaItems.length}{' '}
+                  {mediaItems.length === 1 ? 'item carregado' : 'itens carregados'}
+                </p>
+              )}
+            </div>
+          ) : null}
         </div>
       )}
 

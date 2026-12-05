@@ -75,6 +75,15 @@ export {
 } from './media-search.ts';
 export type { BookFormat, MediaStatus, MediaType } from './media.ts';
 export {
+  DEFAULT_LIBRARY_PAGE_SIZE,
+  matchesSearchTokens,
+  mergeUniqueById,
+  normalizeSearchText,
+  paginateLocalSlice,
+  sortLibraryItemsDesc,
+  tokenizeSearchQuery,
+} from './pagination.ts';
+export {
   type BookProgress,
   calculateBookProgress,
   calculateReadingStreak,

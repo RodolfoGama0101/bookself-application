@@ -14,11 +14,13 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/pagination"
 )
 
 var (
 	ErrBookNotFound    = errors.New("book not found")
 	ErrInvalidProgress = errors.New("currentPage cannot exceed totalPages")
+	ErrInvalidCursor   = pagination.ErrInvalidCursor
 )
 
 type ListParams struct {
@@ -147,6 +149,19 @@ func (r *MemoryRepository) Import(s Snapshot) {
 	}
 }
 
+func booksFilterHash(params ListParams) string {
+	status := ""
+	if params.Status != nil {
+		status = string(*params.Status)
+	}
+	return pagination.FilterHash(
+		"books",
+		status,
+		strings.TrimSpace(params.Tag),
+		pagination.NormalizeText(params.Query),
+	)
+}
+
 func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams) (ListResult, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -159,7 +174,19 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 		limit = 50
 	}
 
-	qLower := strings.ToLower(strings.TrimSpace(params.Query))
+	filterHash := booksFilterHash(params)
+	var cur pagination.Cursor
+	hasCursor := false
+	if params.Cursor != "" {
+		var err error
+		cur, err = pagination.DecodeCursor(params.Cursor, filterHash)
+		if err != nil {
+			return ListResult{}, ErrInvalidCursor
+		}
+		hasCursor = true
+	}
+
+	qTokens := pagination.TokenizeQuery(params.Query)
 	tagFilter := strings.TrimSpace(params.Tag)
 
 	userBooks := r.books[uid]
@@ -168,12 +195,8 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 		if params.Status != nil && book.Status != *params.Status {
 			continue
 		}
-		if qLower != "" {
-			matchesTitle := strings.Contains(strings.ToLower(book.Title), qLower)
-			matchesAuthor := strings.Contains(strings.ToLower(book.Details.Author), qLower)
-			if !matchesTitle && !matchesAuthor {
-				continue
-			}
+		if len(qTokens) > 0 && !pagination.MatchesQuery(qTokens, book.Title, book.Details.Author) {
+			continue
 		}
 		if tagFilter != "" && !slices.Contains(book.Tags, tagFilter) {
 			continue
@@ -182,17 +205,21 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 	}
 
 	sort.Slice(filtered, func(i, j int) bool {
-		if filtered[i].UpdatedAt.Equal(filtered[j].UpdatedAt) {
-			return filtered[i].ID < filtered[j].ID
+		ui := filtered[i].UpdatedAt.UTC().Truncate(time.Microsecond)
+		uj := filtered[j].UpdatedAt.UTC().Truncate(time.Microsecond)
+		if ui.Equal(uj) {
+			return filtered[i].ID > filtered[j].ID
 		}
-		return filtered[i].UpdatedAt.After(filtered[j].UpdatedAt)
+		return ui.After(uj)
 	})
 
-	startIndex := 0
-	if params.Cursor != "" {
+	startIndex := len(filtered)
+	if !hasCursor {
+		startIndex = 0
+	} else {
 		for idx, item := range filtered {
-			if item.ID == params.Cursor {
-				startIndex = idx + 1
+			if pagination.IsAfterCursor(item.UpdatedAt, item.ID, cur) {
+				startIndex = idx
 				break
 			}
 		}
@@ -205,7 +232,8 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 	endIndex := startIndex + limit
 	var nextCursor *string
 	if endIndex < len(filtered) {
-		cursorVal := filtered[endIndex-1].ID
+		last := filtered[endIndex-1]
+		cursorVal := pagination.EncodeCursor(last.UpdatedAt, last.ID, filterHash)
 		nextCursor = &cursorVal
 	} else {
 		endIndex = len(filtered)
@@ -266,7 +294,7 @@ func (r *MemoryRepository) Create(ctx context.Context, uid string, input CreateI
 		r.books[uid] = make(map[string]catalog.BookItem)
 	}
 
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	id := fmt.Sprintf("book-%d", r.seq.Add(1))
 
 	tags := slices.Clone(input.Tags)
@@ -397,7 +425,7 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, bookID string, input
 		item.Notes = *input.Notes
 	}
 
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	if input.Status != nil {
 		item.Status = *input.Status
 		if (*input.Status == catalog.StatusInProgress || *input.Status == catalog.StatusCompleted) && item.StartedAt == nil {

@@ -126,6 +126,14 @@ function MobileMediaCover({
 export default function MediaTabScreen() {
   const {
     mediaItems,
+    mediaFilter,
+    mediaHasMore,
+    mediaLoading,
+    mediaLoadingMore,
+    mediaError,
+    setMediaFilter,
+    loadMoreMedia,
+    retryMedia,
     addMediaItem,
     advanceEpisode,
     markMediaCompleted,
@@ -144,10 +152,21 @@ export default function MediaTabScreen() {
   const [reloadNonce, setReloadNonce] = useState(0);
   const requestSeqRef = useRef(0);
 
-  const [savedTypeFilter, setSavedTypeFilter] = useState<'all' | CatalogMediaType>('all');
-  const [savedSearch, setSavedSearch] = useState('');
+  const [savedSearchInput, setSavedSearchInput] = useState(mediaFilter.query);
   const [deletingMediaId, setDeletingMediaId] = useState<string | null>(null);
   const deletingMediaRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setSavedSearchInput(mediaFilter.query);
+  }, [mediaFilter.query]);
+
+  useEffect(() => {
+    if (savedSearchInput === mediaFilter.query) return;
+    const timer = setTimeout(() => {
+      setMediaFilter({ query: savedSearchInput });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [mediaFilter.query, savedSearchInput, setMediaFilter]);
 
   async function executeDeleteMedia(itemId: string) {
     if (deletingMediaRef.current === itemId) return;
@@ -243,21 +262,10 @@ export default function MediaTabScreen() {
     return map;
   }, [mediaItems]);
 
-  const filteredSavedItems = useMemo(() => {
-    const q = savedSearch.trim().toLowerCase();
-    return mediaItems.filter((item) => {
-      if (savedTypeFilter !== 'all' && item.type !== savedTypeFilter) return false;
-      if (
-        q &&
-        !item.title.toLowerCase().includes(q) &&
-        !(item.details.creator ?? '').toLowerCase().includes(q) &&
-        !(item.details.album ?? '').toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [mediaItems, savedSearch, savedTypeFilter]);
+  const hasSavedFilter =
+    mediaFilter.type !== 'all' ||
+    mediaFilter.status !== 'all' ||
+    mediaFilter.query.trim().length > 0;
 
   async function handleSaveFromLive(item: MediaSearchSuggestion, status: MediaStatus) {
     const parsed = createMediaItemSchema.safeParse({
@@ -618,9 +626,9 @@ export default function MediaTabScreen() {
           <>
             <InputField
               icon="search-outline"
-              placeholder="Filtrar na minha lista..."
-              value={savedSearch}
-              onChangeText={setSavedSearch}
+              placeholder="Buscar por título, criador ou álbum..."
+              value={savedSearchInput}
+              onChangeText={setSavedSearchInput}
             />
             <ScrollView
               horizontal
@@ -632,8 +640,8 @@ export default function MediaTabScreen() {
                   key={t}
                   label={t === 'all' ? 'Todos' : TYPE_PLURAL_LABELS[t]}
                   icon={t === 'all' ? undefined : TYPE_ICON[t]}
-                  active={savedTypeFilter === t}
-                  onPress={() => setSavedTypeFilter(t)}
+                  active={mediaFilter.type === t}
+                  onPress={() => setMediaFilter({ type: t })}
                 />
               ))}
             </ScrollView>
@@ -671,29 +679,81 @@ export default function MediaTabScreen() {
           />
         )
       ) : (
-        <FlatList
-          data={filteredSavedItems}
-          keyExtractor={(item) => item.id}
-          renderItem={renderSavedMedia}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 24 }}
-          ListEmptyComponent={
-            <EmptyState
-              icon="bookmark-outline"
-              title="Sua lista está vazia"
-              description="Explore o catálogo ao vivo e marque apenas o que quiser guardar."
-              actionLabel={mediaItems.length === 0 ? 'Explorar catálogo' : 'Limpar filtros'}
-              onAction={() => {
-                if (mediaItems.length === 0) {
-                  setViewMode('explore');
-                } else {
-                  setSavedSearch('');
-                  setSavedTypeFilter('all');
-                }
-              }}
-            />
-          }
-        />
+        <>
+          {mediaError ? (
+            <Card style={{ marginBottom: 12, gap: 10 }}>
+              <Text style={{ fontSize: 13, color: colors.destructive }}>{mediaError}</Text>
+              <Button label="Tentar novamente" variant="outline" onPress={retryMedia} />
+            </Card>
+          ) : null}
+          <FlatList
+            data={mediaItems}
+            keyExtractor={(item) => item.id}
+            renderItem={renderSavedMedia}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: 24 }}
+            ListEmptyComponent={
+              mediaLoading ? (
+                <View style={{ paddingVertical: 32, alignItems: 'center', gap: 10 }}>
+                  <ActivityIndicator color={colors.primary} />
+                  <Text style={{ fontSize: 13, color: colors.mutedForeground }}>
+                    Carregando itens salvos...
+                  </Text>
+                </View>
+              ) : mediaHasMore ? (
+                <EmptyState
+                  icon="bookmark-outline"
+                  title="Nenhum item nesta fatia"
+                  description="Continue a busca para verificar os próximos registros salvos."
+                  actionLabel={mediaLoadingMore ? 'Buscando...' : 'Continuar busca'}
+                  onAction={() => void loadMoreMedia()}
+                />
+              ) : (
+                <EmptyState
+                  icon="bookmark-outline"
+                  title={
+                    !hasSavedFilter ? 'Sua lista está vazia' : 'Nenhum item combina com os filtros'
+                  }
+                  description="Explore o catálogo ao vivo e marque apenas o que quiser guardar."
+                  actionLabel={!hasSavedFilter ? 'Explorar catálogo' : 'Limpar filtros'}
+                  onAction={() => {
+                    if (!hasSavedFilter) {
+                      setViewMode('explore');
+                    } else {
+                      setSavedSearchInput('');
+                      setMediaFilter({ type: 'all', status: 'all', query: '' });
+                    }
+                  }}
+                />
+              )
+            }
+            ListFooterComponent={
+              mediaItems.length > 0 ? (
+                <View style={{ paddingTop: 8, alignItems: 'center', gap: 8 }}>
+                  {mediaHasMore ? (
+                    <Button
+                      label={mediaLoadingMore ? 'Carregando...' : 'Carregar mais mídias'}
+                      variant="outline"
+                      disabled={mediaLoadingMore}
+                      onPress={() => void loadMoreMedia()}
+                    />
+                  ) : (
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: colors.mutedForeground,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      Fim da lista • {mediaItems.length}{' '}
+                      {mediaItems.length === 1 ? 'item carregado' : 'itens carregados'}
+                    </Text>
+                  )}
+                </View>
+              ) : null
+            }
+          />
+        </>
       )}
     </View>
   );
