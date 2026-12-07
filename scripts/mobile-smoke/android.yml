@@ -1,0 +1,45 @@
+appId: com.bookself.smoke
+---
+- launchApp:
+    clearState: true
+- tapOn: Criar conta
+- tapOn: E-mail
+- inputText: android-smoke@example.test
+- tapOn: Senha
+- inputText: SyntheticAccount-13!
+- tapOn: Confirmar senha
+- inputText: SyntheticAccount-13!
+- hideKeyboard
+- tapOn: Criar conta e entrar
+- extendedWaitUntil:
+    visible: Livros
+    timeout: 30000
+- tapOn: Livros
+- tapOn: Novo livro
+- scrollUntilVisible:
+    element: Título
+    direction: DOWN
+- tapOn: Título
+- inputText: Android smoke book
+- tapOn: Autor
+- inputText: Synthetic author
+- hideKeyboard
+- scrollUntilVisible:
+    element: Salvar Livro
+    direction: DOWN
+- tapOn: Salvar Livro
+- scrollUntilVisible:
+    element: Android smoke book
+    direction: DOWN
+- tapOn:
+    text: '\+10 pág\.'
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Livros
+    timeout: 30000
+- tapOn: Livros
+- scrollUntilVisible:
+    element: Android smoke book
+    direction: DOWN
+- assertVisible: Android smoke book
