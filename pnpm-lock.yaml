@@ -138,6 +138,9 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      csv-parse:
+        specifier: 5.6.0
+        version: 5.6.0
       firebase:
         specifier: ^11.6.0
         version: 11.10.0(@react-native-async-storage/async-storage@2.1.2(react-native@0.79.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.0.0)))
@@ -2246,6 +2249,9 @@ packages:
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
+
+  csv-parse@5.6.0:
+    resolution: {integrity: sha512-l3nz3euub2QMg5ouu5U09Ew9Wf6/wQ8I++ch1loQ0ljmzhmfZYrH9fflS22i/PQEvsPvxCwxgz5q7UB8K1JO4Q==}
 
   dargs@8.1.0:
     resolution: {integrity: sha512-wAV9QHOsNbwnWdNW2FYvE1P56wtgSbM+3SZcdGiWQILwVjACCXDCI3Ai8QlCjMDB8YK5zySiXZYBiwGmNY3lnw==}
@@ -7136,6 +7142,8 @@ snapshots:
       hyphenate-style-name: 1.1.0
 
   csstype@3.2.4: {}
+
+  csv-parse@5.6.0: {}
 
   dargs@8.1.0: {}
 

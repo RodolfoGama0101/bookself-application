@@ -766,7 +766,8 @@ interface BookselfContextValue {
     completed: boolean,
     planId?: string,
   ) => Promise<MutationOutcome>;
-  addBook: (input: CreateBookInput) => Promise<MutationOutcome<BookItem>>;
+  addBook: (input: CreateBookInput, importKey?: string) => Promise<MutationOutcome<BookItem>>;
+  readBooksForImport: () => Promise<{ books: BookItem[]; signal: AbortSignal } | undefined>;
   updateBook: (
     bookId: string,
     patch: {
@@ -3736,8 +3737,29 @@ function SessionLibrary({
     [syncMode, toggleChapters],
   );
 
+  const readBooksForImport = useCallback(
+    () =>
+      requestForSession(async (signal) => {
+        const books: BookItem[] = [];
+        let cursor: string | undefined;
+        do {
+          const response = await client.GET('/v1/books', {
+            params: { query: { limit: 50, ...(cursor ? { cursor } : {}) } },
+            signal,
+          });
+          if (!response.response.ok || !response.data) {
+            throw new Error('Não foi possível carregar a estante completa.');
+          }
+          books.push(...response.data.items);
+          cursor = response.data.nextCursor ?? undefined;
+        } while (cursor);
+        return { books, signal };
+      }),
+    [requestForSession],
+  );
+
   const addBook = useCallback(
-    async (input: CreateBookInput): Promise<MutationOutcome<BookItem>> => {
+    async (input: CreateBookInput, importKey?: string): Promise<MutationOutcome<BookItem>> => {
       const now = new Date().toISOString();
       if (syncMode === 'demo') {
         const created = buildLocalBook(`local-book-${Date.now()}`, input, now);
@@ -3753,7 +3775,7 @@ function SessionLibrary({
         });
       }
 
-      const idempotencyKey = generateIdempotencyKey('book-create');
+      const idempotencyKey = importKey ?? generateIdempotencyKey('book-create');
       const tempId = createPendingEntityId('book');
       const payload: OfflineOperationPayload = {
         type: 'book:create',
@@ -5493,6 +5515,7 @@ function SessionLibrary({
       toggleChaptersBatch,
       toggleWholeBook,
       addBook,
+      readBooksForImport,
       updateBook,
       deleteBook,
       searchExternalBooks,
@@ -5521,6 +5544,7 @@ function SessionLibrary({
     [
       activePlan,
       addBook,
+      readBooksForImport,
       addItemToCollection,
       addMediaItem,
       apiOnline,

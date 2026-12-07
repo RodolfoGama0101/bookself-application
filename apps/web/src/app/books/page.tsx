@@ -30,6 +30,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
+import { BookCsvImport } from '@/components/book-csv-import';
 import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
@@ -607,6 +608,8 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
           </div>
         }
       />
+
+      <BookCsvImport />
 
       {targetId && resume.target === undefined && !openedResumeRef.current ? (
         <p role="status" className="text-sm text-muted-foreground">
