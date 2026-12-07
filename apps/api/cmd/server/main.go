@@ -163,10 +163,11 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		accountStore = memUsers
 	}
 
+	catalogHTTP := &http.Client{Timeout: 8 * time.Second, Transport: httpapi.ProviderTransport{Logger: logger, Base: http.DefaultTransport}}
 	bibleHandler := bible.NewHandler(bibleRepo)
-	booksHandler := books.NewHandlerWithSearcher(booksRepo, books.NewGoogleBooksClient(cfg.GoogleBooksAPIKey))
+	booksHandler := books.NewHandlerWithSearcher(booksRepo, books.NewGoogleBooksClientWithConfig("", cfg.GoogleBooksAPIKey, catalogHTTP))
 	collectionsHandler := collections.NewHandler(collectionsRepo)
-	catalogHandler := catalog.NewHandlerWithSearcher(catalogRepo, catalog.NewExternalMediaClientWithTMDB(cfg.TMDBAPIKey))
+	catalogHandler := catalog.NewHandlerWithSearcher(catalogRepo, catalog.NewExternalMediaClientWithProviders(catalog.ExternalMediaProvidersConfig{TMDBAPIKey: cfg.TMDBAPIKey}, catalogHTTP))
 	readingHandler := reading.NewHandler(readingRepo)
 	var summaryReader users.SummaryReader
 	if cfg.StorageBackend == "firestore" {

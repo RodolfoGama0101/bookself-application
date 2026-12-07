@@ -121,7 +121,8 @@ percentil 95 da latência e proporção de respostas 5xx do Cloud Run. Use
 `route` como dimensão de baixa cardinalidade nos logs estruturados
 `http request` e `request_id` para localizar uma requisição. O evento
 `dependency readiness` registra o resultado do Firestore sem identificar
-usuários. Use as métricas nativas de leituras e escritas de documentos para
+usuários. O evento catalog provider request permite agregar falhas e latência por provedor.
+Use as métricas nativas de leituras e escritas de documentos para
 acompanhar as cotas. Alerte em 80% e 100% do limite diário e associe as
 notificações ao orçamento do projeto.
 

@@ -15,6 +15,7 @@ import (
 type contextKey string
 
 const (
+	requestIDContextKey      contextKey = "request_id"
 	userIDContextKey         contextKey = "firebase_uid"
 	authIdentityContextKey   contextKey = "auth_identity"
 	idempotencyKeyContextKey contextKey = "idempotency_key"
@@ -274,7 +275,7 @@ func Logging(logger *slog.Logger, muxes ...*http.ServeMux) func(http.Handler) ht
 					break
 				}
 			}
-			next.ServeHTTP(rec, r)
+			next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), requestIDContextKey, requestID)))
 			logger.InfoContext(
 				r.Context(),
 				"http request",
