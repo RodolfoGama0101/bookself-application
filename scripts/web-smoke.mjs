@@ -90,6 +90,7 @@ try {
 
   await page.goto(web + '/login');
   await page.getByRole('button', { name: 'Sair da conta Firebase' }).click();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).waitFor();
   const secondAccount = await signUp();
   await secondAccount('/v1/books/' + book.id, 'GET', undefined, 404);
   await secondAccount('/v1/bible/plans/' + plan.id, 'GET', undefined, 404);
