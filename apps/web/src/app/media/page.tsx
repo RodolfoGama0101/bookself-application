@@ -1208,6 +1208,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                               {
                                 title: String(fields.get('title')).trim(),
                                 notes: String(fields.get('notes')),
+                                status: fields.get('status') as MediaStatus,
                                 tags: String(fields.get('tags'))
                                   .split(',')
                                   .map((tag) => tag.trim())
@@ -1251,6 +1252,16 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                               defaultValue={item.notes}
                               maxLength={5000}
                             />
+                          </label>
+                          <label className="block space-y-1 text-sm">
+                            Status
+                            <Select aria-label="Status" name="status" defaultValue={item.status}>
+                              {(Object.keys(STATUS_LABELS) as MediaStatus[]).map((status) => (
+                                <option key={status} value={status}>
+                                  {STATUS_LABELS[status]}
+                                </option>
+                              ))}
+                            </Select>
                           </label>
                           {item.type === 'series' ? (
                             <div className="grid grid-cols-2 gap-2">
