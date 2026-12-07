@@ -71,13 +71,20 @@ Entidade polimórfica extensível para **livros** e futuras mídias (**filmes**,
 
 ### `users/{uid}/collections/{collectionId}`
 
-Estantes e listas personalizadas (ex.: _"Favoritos"_, _"Teologia"_, _"Filmes 2026"_), reutilizáveis por qualquer tipo de mídia.
+Estantes e listas personalizadas (ex.: _"Favoritos"_, _"Teologia"_, _"Filmes 2026"_), reutilizáveis por qualquer tipo de mídia (associação muitos-para-muitos via `mediaItems.collectionIds`, até `30` estantes por item).
 
-- `name`: `string`
-- `description`: `string`
-- `allowedTypes`: `string[]` (vazio = aceita qualquer mídia)
-- `itemCount`: `number`
+- `name`: `string` (`1..80`)
+- `description`: `string` (`0..300`)
+- `status`: `"active" | "archived"` (documentos legados sem `status` são tratados como `"active"`)
+- `allowedTypes`: `string[]` (vazio = estante mista aceitando qualquer mídia; caso contrário subconjunto de `["book", "movie", "series", "music"]`)
+- `itemCount`: `number` (mantido atomicamente em transação nas operações `PUT/DELETE /v1/collections/{collectionId}/items/{itemId}` e decrementado na mesma transação ao excluir um livro ou mídia associado)
 - `createdAt`, `updatedAt`: `timestamp`
+
+> **Ciclo de vida e preservação de itens**:
+>
+> - **Arquivar (`PATCH /v1/collections/{collectionId}`)**: preserva membros e `itemCount`, bloqueia novas adições com HTTP `409` (`collection_archived`) e permite restauração posterior para `"active"`.
+> - **Desassociar (`DELETE /v1/collections/{collectionId}/items/{itemId}`)**: remove apenas a referência `collectionId` do item em `mediaItems` e decrementa `itemCount`, preservando o livro ou mídia intacto na biblioteca.
+> - **Excluir estante (`DELETE /v1/collections/{collectionId}`)**: remove o documento da estante e limpa a referência `collectionId` de todos os membros em `mediaItems` (em transação única para até 400 membros ou em lotes de 400 antes da exclusão transacional final), preservando todos os livros e mídias do usuário.
 
 ### `users/{uid}/consumptionLogs/{logId}`
 
@@ -156,6 +163,10 @@ Os índices compostos iniciais ficam declarados em `infra/firebase/firestore.ind
 7. `mediaItems`: `(type ASC, status ASC, searchTokens CONTAINS, updatedAt DESC)` — busca indexada combinada com status dentro de um tipo.
 8. `mediaItems`: `(searchTokens CONTAINS, updatedAt DESC)` — busca indexada entre tipos de mídia.
 9. `mediaItems`: `(status ASC, searchTokens CONTAINS, updatedAt DESC)` — busca indexada entre tipos filtrada por status.
-10. `consumptionLogs`: `(mediaItemId ASC, createdAt DESC)` — histórico de um item específico.
+10. `mediaItems`: `(collectionIds CONTAINS, updatedAt DESC)` — listagem mista de membros de uma estante/coleção ou filtragem de mídias por estante.
+11. `mediaItems`: `(status ASC, collectionIds CONTAINS, updatedAt DESC)` — itens de uma estante filtrados por status.
+12. `mediaItems`: `(type ASC, collectionIds CONTAINS, updatedAt DESC)` — livros ou tipo específico de mídia filtrados por estante.
+13. `mediaItems`: `(type ASC, status ASC, collectionIds CONTAINS, updatedAt DESC)` — tipo específico de mídia filtrado por status e estante.
+14. `consumptionLogs`: `(mediaItemId ASC, createdAt DESC)` — histórico de um item específico.
 
 Todas as listagens usam paginação por cursor opaco versionado (`startAfter` em `(updatedAt DESC, __name__ DESC)`), vinculado ao filtro ativo (`400 invalid_cursor` em divergências), com `limit` padrão de `20` e máximo de `50`. Consultas que exigem pós-filtragem (múltiplos termos em `q`, `tag` + `q` ou busca sem `type`) limitam a varredura por página a no máximo `100` leituras e emitem `nextCursor` para continuar na fatia seguinte sem duplicações ou omissões.

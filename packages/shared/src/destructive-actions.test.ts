@@ -3,9 +3,11 @@ import { describe, it } from 'node:test';
 import {
   BIBLE_CLEAR_CONFIRM_THRESHOLD,
   buildArchiveBiblePlanCopy,
+  buildArchiveCollectionCopy,
   buildClearBibleBookCopy,
   buildDeleteBiblePlanCopy,
   buildDeleteBookCopy,
+  buildDeleteCollectionCopy,
   buildDeleteMediaCopy,
   computeUnreadChapters,
   extractApiErrorMessage,
@@ -188,5 +190,21 @@ describe('destructive impact copy builders', () => {
     });
     assert.equal(music.details.length, 1);
     assert.match(music.details[0] ?? '', /Música · Status: Planejado/);
+  });
+
+  it('builds archive and delete collection copies clarifying that member items are preserved', () => {
+    const archiveCopy = buildArchiveCollectionCopy({ name: 'Favoritos', itemCount: 3 });
+    assert.equal(archiveCopy.tone, 'warning');
+    assert.ok(archiveCopy.details.some((d) => d.includes('3 itens')));
+
+    const deleteCopy = buildDeleteCollectionCopy({
+      name: 'Favoritos',
+      itemCount: 2,
+      status: 'archived',
+    });
+    assert.equal(deleteCopy.tone, 'destructive');
+    assert.match(deleteCopy.description, /preserva todos os livros/i);
+    assert.ok(deleteCopy.details.some((d) => d.includes('2 itens')));
+    assert.ok(deleteCopy.details.some((d) => d.includes('arquivada')));
   });
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { getAccountLinkLabel } from '@bookself/shared';
-import { BookOpen, Clapperboard, LayoutDashboard, Library, UserRound } from 'lucide-react';
+import { BookOpen, Clapperboard, Layers, LayoutDashboard, Library, UserRound } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import bookselfIcon from '@/app/icon.png';
@@ -16,6 +16,7 @@ const NAV_ITEMS = [
   { href: '/bible', label: 'Bíblia', icon: BookOpen },
   { href: '/books', label: 'Livros', icon: Library },
   { href: '/media', label: 'Mídias', icon: Clapperboard },
+  { href: '/collections', label: 'Estantes', icon: Layers },
   { href: '/login', label: 'Conta', icon: UserRound },
 ] as const;
 
@@ -55,7 +56,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
       </aside>
       <nav
         aria-label="Navegação principal"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-card px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:inset-x-auto lg:bottom-auto lg:left-0 lg:top-28 lg:flex lg:w-56 lg:flex-col lg:gap-1.5 lg:border-0 lg:bg-transparent lg:px-4 lg:py-0"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-border bg-card px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:inset-x-auto lg:bottom-auto lg:left-0 lg:top-28 lg:flex lg:w-56 lg:flex-col lg:gap-1.5 lg:border-0 lg:bg-transparent lg:px-4 lg:py-0"
       >
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
           const active = pathname === href;
@@ -66,7 +67,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               aria-label={href === '/login' ? accountLabel : undefined}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[11px] font-semibold transition-colors lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm',
+                'relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10px] font-semibold transition-colors sm:px-1 sm:text-[11px] lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm',
                 active
                   ? 'bg-secondary text-secondary-foreground'
                   : 'text-muted-foreground hover:bg-surface-subtle hover:text-foreground',

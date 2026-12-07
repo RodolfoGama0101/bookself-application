@@ -104,6 +104,10 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		memCollections := collections.NewMemoryRepository()
 		memCatalog := catalog.NewMemoryRepository()
 
+		memCollections.SetMemberStore(newMemoryMemberStore(memBooks, memCatalog))
+		memBooks.SetOnItemDeleted(memCollections.DecrementCounts)
+		memCatalog.SetOnItemDeleted(memCollections.DecrementCounts)
+
 		if cfg.StorageBackend == "file" && cfg.DataFile != "" {
 			fileStore := store.NewFileStore[persistedState](cfg.DataFile)
 			if loaded, found, err := fileStore.Load(); err != nil {
@@ -201,7 +205,12 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.Handle("DELETE /v1/books/{bookId}", withPolicy(writePolicy, limits.MaxBodyBytes, booksHandler.Delete))
 	protectedMux.Handle("GET /v1/collections", withPolicy(readPolicy, 0, collectionsHandler.List))
 	protectedMux.Handle("POST /v1/collections", withPolicy(writePolicy, limits.SmallBodyBytes, collectionsHandler.Create))
+	protectedMux.Handle("GET /v1/collections/{collectionId}", withPolicy(readPolicy, 0, collectionsHandler.GetByID))
+	protectedMux.Handle("PATCH /v1/collections/{collectionId}", withPolicy(writePolicy, limits.SmallBodyBytes, collectionsHandler.Update))
 	protectedMux.Handle("DELETE /v1/collections/{collectionId}", withPolicy(writePolicy, limits.SmallBodyBytes, collectionsHandler.Delete))
+	protectedMux.Handle("GET /v1/collections/{collectionId}/items", withPolicy(readPolicy, 0, collectionsHandler.ListItems))
+	protectedMux.Handle("PUT /v1/collections/{collectionId}/items/{itemId}", withPolicy(writePolicy, limits.SmallBodyBytes, collectionsHandler.AddItem))
+	protectedMux.Handle("DELETE /v1/collections/{collectionId}/items/{itemId}", withPolicy(writePolicy, limits.SmallBodyBytes, collectionsHandler.RemoveItem))
 	protectedMux.Handle("GET /v1/media", withPolicy(readPolicy, 0, catalogHandler.List))
 	protectedMux.Handle("POST /v1/media", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Create))
 	protectedMux.Handle("GET /v1/media/discover", withPolicy(searchPolicy, 0, catalogHandler.Discover))

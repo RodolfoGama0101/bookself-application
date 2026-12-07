@@ -28,6 +28,7 @@ import {
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
+import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
@@ -107,7 +108,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
     booksLoading,
     booksLoadingMore,
     booksError,
+    collections,
     ensureBooksLoaded,
+    ensureCollectionsLoaded,
     setBooksFilter,
     loadMoreBooks,
     retryBooks,
@@ -121,7 +124,8 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
 
   useEffect(() => {
     void ensureBooksLoaded();
-  }, [ensureBooksLoaded]);
+    void ensureCollectionsLoaded();
+  }, [ensureBooksLoaded, ensureCollectionsLoaded]);
 
   const [searchInput, setSearchInput] = useState(booksFilter.query);
   const [showForm, setShowForm] = useState(create);
@@ -302,7 +306,8 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
   const hasActiveFilter =
     booksFilter.status !== 'all' ||
     booksFilter.query.trim().length > 0 ||
-    booksFilter.tag.trim().length > 0;
+    booksFilter.tag.trim().length > 0 ||
+    booksFilter.collectionId.trim().length > 0;
 
   async function handleSearchGoogleBooks() {
     setGbError(null);
@@ -1164,19 +1169,38 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
       ) : null}
 
       <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between">
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            type="search"
-            aria-label="Buscar livros por título ou autor"
-            placeholder="Buscar por título ou autor"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            className="pl-9"
-          />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative w-full sm:w-64">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              aria-label="Buscar livros por título ou autor"
+              placeholder="Buscar por título ou autor"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+
+          <Select
+            aria-label="Filtrar por estante"
+            value={booksFilter.collectionId}
+            onChange={(e) => setBooksFilter({ collectionId: e.target.value })}
+            className="w-full sm:w-52"
+          >
+            <option value="">Todas as estantes</option>
+            {collections
+              .filter((col) => col.allowedTypes.length === 0 || col.allowedTypes.includes('book'))
+              .map((col) => (
+                <option key={col.id} value={col.id}>
+                  {col.name}
+                  {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
+                </option>
+              ))}
+          </Select>
         </div>
 
         <div role="group" aria-label="Filtrar livros por status" className="flex flex-wrap gap-1.5">
@@ -1280,7 +1304,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     variant="outline"
                     onClick={() => {
                       setSearchInput('');
-                      setBooksFilter({ status: 'all', query: '', tag: '' });
+                      setBooksFilter({ status: 'all', query: '', tag: '', collectionId: '' });
                     }}
                   >
                     Limpar filtros
@@ -1315,7 +1339,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                   variant="outline"
                   onClick={() => {
                     setSearchInput('');
-                    setBooksFilter({ status: 'all', query: '', tag: '' });
+                    setBooksFilter({ status: 'all', query: '', tag: '', collectionId: '' });
                   }}
                 >
                   Limpar filtros
@@ -1408,6 +1432,14 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                       {book.notes}
                     </p>
                   ) : null}
+
+                  <ItemCollectionsPicker
+                    itemId={book.id}
+                    itemTitle={book.title}
+                    itemType="book"
+                    collectionIds={book.collectionIds}
+                    onFeedback={setFeedback}
+                  />
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
                     <StarRating

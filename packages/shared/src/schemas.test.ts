@@ -4,12 +4,14 @@ import {
   biblePlanScheduleSchema,
   createBiblePlanSchema,
   createBookSchema,
+  createCollectionSchema,
   createMediaItemSchema,
   setActiveBiblePlanSchema,
   toggleBibleChaptersBatchSchema,
   toggleBibleChaptersSchema,
   updateBiblePlanSchema,
   updateBookSchema,
+  updateCollectionSchema,
   updateMediaItemSchema,
 } from './schemas.ts';
 
@@ -287,5 +289,26 @@ describe('shared zod schemas', () => {
     );
     assert.equal(updateMediaItemSchema.safeParse({ externalRating: 8.7 }).success, false);
     assert.equal(updateMediaItemSchema.safeParse({ extraField: 'nope' }).success, false);
+  });
+
+  it('validates createCollectionSchema and updateCollectionSchema', () => {
+    const validCreate = createCollectionSchema.safeParse({
+      name: 'Favoritos',
+      description: 'Livros e filmes',
+      allowedTypes: ['book', 'movie'],
+    });
+    assert.equal(validCreate.success, true);
+
+    assert.equal(createCollectionSchema.safeParse({ name: '  ' }).success, false);
+    assert.equal(
+      createCollectionSchema.safeParse({ name: 'Teste', allowedTypes: ['invalid'] }).success,
+      false,
+    );
+
+    assert.equal(updateCollectionSchema.safeParse({}).success, false);
+    assert.equal(updateCollectionSchema.safeParse({ name: 'Novo nome' }).success, true);
+    assert.equal(updateCollectionSchema.safeParse({ status: 'archived' }).success, true);
+    assert.equal(updateCollectionSchema.safeParse({ status: 'deleted' }).success, false);
+    assert.equal(updateCollectionSchema.safeParse({ extra: true }).success, false);
   });
 });

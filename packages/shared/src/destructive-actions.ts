@@ -265,3 +265,58 @@ export function buildDeleteMediaCopy(input: {
     tone: 'destructive',
   };
 }
+
+export function buildArchiveCollectionCopy(input: {
+  name: string;
+  itemCount: number;
+}): ActionImpactCopy {
+  const count = Math.max(0, Math.trunc(input.itemCount));
+  const details = [
+    count === 0
+      ? 'Esta estante está vazia no momento.'
+      : `Os ${pluralize(count, 'item associado permanecerá', 'itens associados permanecerão')} salvos e visíveis para consulta.`,
+    'Estantes arquivadas não aceitam novos itens até serem restauradas.',
+  ];
+
+  return {
+    title: `Arquivar estante "${input.name}"?`,
+    targetName: input.name,
+    description:
+      'A estante sairá da lista ativa e ficará preservada em Arquivadas, podendo ser restaurada quando quiser.',
+    details,
+    confirmLabel: 'Arquivar estante',
+    pendingLabel: 'Arquivando...',
+    cancelLabel: 'Manter ativa',
+    tone: 'warning',
+  };
+}
+
+export function buildDeleteCollectionCopy(input: {
+  name: string;
+  itemCount: number;
+  status?: 'active' | 'archived';
+}): ActionImpactCopy {
+  const count = Math.max(0, Math.trunc(input.itemCount));
+  const details = [
+    count === 0
+      ? 'Nenhum item está associado a esta estante.'
+      : `${pluralize(count, 'item associado será mantido', 'itens associados serão mantidos')} normalmente nas suas estantes de Livros e Mídias.`,
+    'Apenas o agrupamento desta estante personalizada será removido.',
+  ];
+
+  if (input.status === 'archived') {
+    details.push('Esta estante está arquivada no momento.');
+  }
+
+  return {
+    title: `Excluir estante "${input.name}"?`,
+    targetName: input.name,
+    description:
+      'Esta ação apaga a estante personalizada e desvincula seus membros, mas preserva todos os livros, filmes, séries e músicas na sua biblioteca.',
+    details,
+    confirmLabel: 'Excluir estante',
+    pendingLabel: 'Excluindo estante...',
+    cancelLabel: 'Manter estante',
+    tone: 'destructive',
+  };
+}

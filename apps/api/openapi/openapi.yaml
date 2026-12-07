@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bookself API
-  version: 0.12.0
+  version: 0.13.0
   description: >
     Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
     Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
@@ -437,6 +437,13 @@ paths:
           schema:
             type: string
             maxLength: 40
+        - name: collectionId
+          in: query
+          required: false
+          description: Filtra por estante/coleção personalizada
+          schema:
+            type: string
+            maxLength: 128
         - name: limit
           in: query
           required: false
@@ -643,13 +650,42 @@ paths:
         - collections
       security:
         - FirebaseBearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Filtra estantes por status (`active`, `archived` ou `all`)
+          schema:
+            type: string
+            enum:
+              - active
+              - archived
+              - all
+            default: all
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          description: Cursor opaco versionado vinculado ao conjunto de filtros ativo
+          schema:
+            type: string
+            maxLength: 256
       responses:
         '200':
-          description: Lista de coleções
+          description: Lista paginada de coleções
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CollectionListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
@@ -661,6 +697,8 @@ paths:
         - collections
       security:
         - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -678,15 +716,17 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
   /v1/collections/{collectionId}:
-    delete:
-      operationId: deleteCollection
-      summary: Remove uma estante/coleção personalizada
+    get:
+      operationId: getCollection
+      summary: Busca detalhes de uma estante/coleção personalizada
       tags:
         - collections
       security:
@@ -698,14 +738,216 @@ paths:
           schema:
             type: string
       responses:
-        '204':
-          description: Coleção removida
+        '200':
+          description: Detalhes da coleção
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      operationId: updateCollection
+      summary: Renomeia, edita, arquiva ou restaura uma estante/coleção personalizada
+      tags:
+        - collections
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCollectionRequest'
+      responses:
+        '200':
+          description: Coleção atualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: deleteCollection
+      summary: Remove uma estante/coleção personalizada preservando todos os itens associados
+      description: >
+        Exclui o documento da coleção e remove a referência `collectionId` de todos os livros e
+        mídias associados, mantendo os itens na biblioteca do usuário.
+      tags:
+        - collections
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Coleção removida e itens preservados
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/collections/{collectionId}/items:
+    get:
+      operationId: listCollectionItems
+      summary: Lista livros e mídias associados a uma estante/coleção com paginação por cursor
+      tags:
+        - collections
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MediaType'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MediaStatus'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: Cursor opaco versionado vinculado ao conjunto de filtros ativo
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        '200':
+          description: Lista paginada de itens da coleção
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionItemListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/collections/{collectionId}/items/{itemId}:
+    put:
+      operationId: addCollectionItem
+      summary: Associa um livro ou item de mídia existente a uma coleção
+      tags:
+        - collections
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Associação atualizada (operação idempotente se o item já pertencer à coleção)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionMembershipResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: removeCollectionItem
+      summary: Remove a associação entre um item e uma coleção preservando o item na biblioteca
+      tags:
+        - collections
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Item desassociado da coleção e preservado na biblioteca
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionMembershipResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -742,6 +984,13 @@ paths:
           schema:
             type: string
             maxLength: 200
+        - name: collectionId
+          in: query
+          required: false
+          description: Filtra por estante/coleção personalizada
+          schema:
+            type: string
+            maxLength: 128
         - name: limit
           in: query
           required: false
@@ -1824,6 +2073,20 @@ components:
           type: string
           maxLength: 5000
 
+    MediaType:
+      type: string
+      enum:
+        - book
+        - movie
+        - series
+        - music
+
+    CollectionStatus:
+      type: string
+      enum:
+        - active
+        - archived
+
     Collection:
       type: object
       additionalProperties: false
@@ -1831,6 +2094,7 @@ components:
         - id
         - name
         - description
+        - status
         - allowedTypes
         - itemCount
         - createdAt
@@ -1842,12 +2106,15 @@ components:
           type: string
         description:
           type: string
+        status:
+          $ref: '#/components/schemas/CollectionStatus'
         allowedTypes:
           type: array
           items:
-            type: string
+            $ref: '#/components/schemas/MediaType'
         itemCount:
           type: integer
+          minimum: 0
         createdAt:
           type: string
           format: date-time
@@ -1860,11 +2127,16 @@ components:
       additionalProperties: false
       required:
         - items
+        - nextCursor
       properties:
         items:
           type: array
           items:
             $ref: '#/components/schemas/Collection'
+        nextCursor:
+          type:
+            - string
+            - 'null'
 
     CreateCollectionRequest:
       type: object
@@ -1879,6 +2151,132 @@ components:
         description:
           type: string
           maxLength: 300
+        allowedTypes:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/MediaType'
+
+    UpdateCollectionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 300
+        status:
+          $ref: '#/components/schemas/CollectionStatus'
+        allowedTypes:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/MediaType'
+
+    CollectionMemberItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - title
+        - subtitle
+        - coverUrl
+        - status
+        - rating
+        - tags
+        - collectionIds
+        - notes
+        - bookDetails
+        - mediaDetails
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        type:
+          $ref: '#/components/schemas/MediaType'
+        title:
+          type: string
+        subtitle:
+          type:
+            - string
+            - 'null'
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/MediaStatus'
+        rating:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 5
+        tags:
+          type: array
+          items:
+            type: string
+        collectionIds:
+          type: array
+          items:
+            type: string
+        notes:
+          type: string
+        bookDetails:
+          anyOf:
+            - $ref: '#/components/schemas/BookDetails'
+            - type: 'null'
+        mediaDetails:
+          anyOf:
+            - $ref: '#/components/schemas/MediaDetails'
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CollectionItemListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - collection
+        - items
+        - nextCursor
+      properties:
+        collection:
+          $ref: '#/components/schemas/Collection'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CollectionMemberItem'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+
+    CollectionMembershipResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - collection
+        - itemId
+        - collectionIds
+      properties:
+        collection:
+          $ref: '#/components/schemas/Collection'
+        itemId:
+          type: string
+        collectionIds:
+          type: array
+          items:
+            type: string
 
     CatalogMediaType:
       type: string

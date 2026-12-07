@@ -148,6 +148,13 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "q cannot exceed 200 characters")
 		return
 	}
+	if colParam := strings.TrimSpace(query.Get("collectionId")); colParam != "" {
+		if !httpapi.ValidateResourceID(colParam, 128) {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid collectionId")
+			return
+		}
+		params.CollectionID = colParam
+	}
 	params.Cursor = strings.TrimSpace(query.Get("cursor"))
 	if utf8.RuneCountInString(params.Cursor) > 256 {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "cursor cannot exceed 256 characters")

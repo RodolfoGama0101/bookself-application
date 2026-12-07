@@ -7,9 +7,11 @@ import {
   type GoogleBookSuggestion,
   type MediaStatus,
 } from '@bookself/shared';
+import { type Href, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Pressable, ScrollView, Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
+import { MobileItemCollections } from '../../src/components/mobile-item-collections';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   Badge,
@@ -34,6 +36,7 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
 };
 
 export default function BooksTabScreen() {
+  const router = useRouter();
   const {
     books,
     booksSummary,
@@ -42,7 +45,9 @@ export default function BooksTabScreen() {
     booksLoading,
     booksLoadingMore,
     booksError,
+    collections,
     ensureBooksLoaded,
+    ensureCollectionsLoaded,
     setBooksFilter,
     loadMoreBooks,
     retryBooks,
@@ -56,7 +61,8 @@ export default function BooksTabScreen() {
 
   useEffect(() => {
     void ensureBooksLoaded();
-  }, [ensureBooksLoaded]);
+    void ensureCollectionsLoaded();
+  }, [ensureBooksLoaded, ensureCollectionsLoaded]);
   const { colors } = useMobileTheme();
 
   const [searchInput, setSearchInput] = useState(booksFilter.query);
@@ -140,7 +146,8 @@ export default function BooksTabScreen() {
   const hasActiveFilter =
     booksFilter.status !== 'all' ||
     booksFilter.query.trim().length > 0 ||
-    booksFilter.tag.trim().length > 0;
+    booksFilter.tag.trim().length > 0 ||
+    booksFilter.collectionId.trim().length > 0;
 
   async function handleSearchGoogleBooks() {
     setGbError(null);
@@ -319,6 +326,14 @@ export default function BooksTabScreen() {
           />
         </View>
 
+        <MobileItemCollections
+          itemId={item.id}
+          itemTitle={item.title}
+          itemType="book"
+          collectionIds={item.collectionIds}
+          onBanner={setActionBanner}
+        />
+
         <View
           style={{
             flexDirection: 'row',
@@ -383,12 +398,20 @@ export default function BooksTabScreen() {
                   : totalBooksCount + ' livros na estante'
               }
               action={
-                <Button
-                  label={showForm ? 'Fechar formulário' : 'Novo livro'}
-                  icon={showForm ? 'close' : 'add'}
-                  variant={showForm ? 'outline' : 'primary'}
-                  onPress={() => setShowForm((prev) => !prev)}
-                />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <Button
+                    label={showForm ? 'Fechar formulário' : 'Novo livro'}
+                    icon={showForm ? 'close' : 'add'}
+                    variant={showForm ? 'outline' : 'primary'}
+                    onPress={() => setShowForm((prev) => !prev)}
+                  />
+                  <Button
+                    label="Estantes"
+                    icon="layers-outline"
+                    variant="outline"
+                    onPress={() => router.push('/collections' as unknown as Href)}
+                  />
+                </View>
               }
             />
             {actionBanner ? (
@@ -585,6 +608,33 @@ export default function BooksTabScreen() {
               )}
             </ScrollView>
 
+            {collections.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+              >
+                <FilterChip
+                  label="Todas as estantes"
+                  icon="layers-outline"
+                  active={booksFilter.collectionId === ''}
+                  onPress={() => setBooksFilter({ collectionId: '' })}
+                />
+                {collections
+                  .filter(
+                    (col) => col.allowedTypes.length === 0 || col.allowedTypes.includes('book'),
+                  )
+                  .map((col) => (
+                    <FilterChip
+                      key={col.id}
+                      label={`${col.name} (${col.itemCount})`}
+                      active={booksFilter.collectionId === col.id}
+                      onPress={() => setBooksFilter({ collectionId: col.id })}
+                    />
+                  ))}
+              </ScrollView>
+            ) : null}
+
             {booksError ? (
               <Card style={{ marginBottom: 12, gap: 10 }}>
                 <Text style={{ fontSize: 13, color: colors.destructive }}>{booksError}</Text>
@@ -626,7 +676,7 @@ export default function BooksTabScreen() {
                   setShowForm(true);
                 } else {
                   setSearchInput('');
-                  setBooksFilter({ status: 'all', query: '', tag: '' });
+                  setBooksFilter({ status: 'all', query: '', tag: '', collectionId: '' });
                 }
               }}
             />

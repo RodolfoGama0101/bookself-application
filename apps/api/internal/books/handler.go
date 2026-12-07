@@ -119,6 +119,13 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "tag cannot exceed 40 characters")
 		return
 	}
+	if colParam := strings.TrimSpace(query.Get("collectionId")); colParam != "" {
+		if !httpapi.ValidateResourceID(colParam, 128) {
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid collectionId")
+			return
+		}
+		params.CollectionID = colParam
+	}
 
 	result, err := h.repo.List(r.Context(), uid, params)
 	if err != nil {

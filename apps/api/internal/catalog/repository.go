@@ -17,17 +17,20 @@ import (
 )
 
 var (
-	ErrMediaNotFound          = errors.New("media item not found")
-	ErrInvalidEpisodeProgress = errors.New("currentEpisode cannot exceed totalEpisodes")
-	ErrInvalidCursor          = pagination.ErrInvalidCursor
+	ErrMediaNotFound            = errors.New("media item not found")
+	ErrInvalidEpisodeProgress   = errors.New("currentEpisode cannot exceed totalEpisodes")
+	ErrInvalidCursor            = pagination.ErrInvalidCursor
+	ErrCollectionTypeNotAllowed = errors.New("item media type is not allowed in this collection")
+	ErrTooManyMediaCollections  = errors.New("item cannot belong to more than 30 collections")
 )
 
 type ListParams struct {
-	Type   *MediaType
-	Status *MediaStatus
-	Query  string
-	Limit  int
-	Cursor string
+	Type         *MediaType
+	Status       *MediaStatus
+	Query        string
+	CollectionID string
+	Limit        int
+	Cursor       string
 }
 
 type ListResult struct {
@@ -82,11 +85,12 @@ type Snapshot struct {
 }
 
 type MemoryRepository struct {
-	mu       sync.RWMutex
-	seq      atomic.Uint64
-	items    map[string]map[string]MediaItem
-	idemp    *idempotency.MemoryStore
-	onChange func()
+	mu            sync.RWMutex
+	seq           atomic.Uint64
+	items         map[string]map[string]MediaItem
+	idemp         *idempotency.MemoryStore
+	onChange      func()
+	onItemDeleted func(uid string, collectionIDs []string)
 }
 
 func NewMemoryRepository() *MemoryRepository {
@@ -99,6 +103,12 @@ func NewMemoryRepository() *MemoryRepository {
 func (r *MemoryRepository) SetOnChange(fn func()) {
 	r.mu.Lock()
 	r.onChange = fn
+	r.mu.Unlock()
+}
+
+func (r *MemoryRepository) SetOnItemDeleted(fn func(uid string, collectionIDs []string)) {
+	r.mu.Lock()
+	r.onItemDeleted = fn
 	r.mu.Unlock()
 }
 
@@ -166,6 +176,7 @@ func mediaFilterHash(params ListParams) string {
 		"media",
 		mediaType,
 		status,
+		strings.TrimSpace(params.CollectionID),
 		pagination.NormalizeText(params.Query),
 	)
 }
@@ -202,6 +213,7 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 	}
 
 	qTokens := pagination.TokenizeQuery(params.Query)
+	colFilter := strings.TrimSpace(params.CollectionID)
 
 	userItems := r.items[uid]
 	filtered := make([]MediaItem, 0, len(userItems))
@@ -210,6 +222,9 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 			continue
 		}
 		if params.Status != nil && item.Status != *params.Status {
+			continue
+		}
+		if colFilter != "" && !slices.Contains(item.CollectionIDs, colFilter) {
 			continue
 		}
 		if len(qTokens) > 0 && !pagination.MatchesQuery(
@@ -478,10 +493,13 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, itemID string) error
 		}
 	}
 	userItems := r.items[uid]
-	if _, ok := userItems[itemID]; !ok {
+	item, ok := userItems[itemID]
+	if !ok {
 		r.mu.Unlock()
 		return ErrMediaNotFound
 	}
+	deletedCols := slices.Clone(item.CollectionIDs)
+	onDeleted := r.onItemDeleted
 	delete(userItems, itemID)
 	if hasKey && r.idemp != nil {
 		if err := r.idemp.Save(uid, op, key, reqHash, itemID, nil, time.Now().UTC()); err != nil {
@@ -491,8 +509,106 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, itemID string) error
 	}
 	r.mu.Unlock()
 
+	if onDeleted != nil && len(deletedCols) > 0 {
+		onDeleted(uid, deletedCols)
+	}
 	r.notifyChange()
 	return nil
+}
+
+func (r *MemoryRepository) ListByCollection(uid, collectionID string) []MediaItem {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var out []MediaItem
+	for _, item := range r.items[uid] {
+		if slices.Contains(item.CollectionIDs, collectionID) {
+			out = append(out, cloneMediaItem(item))
+		}
+	}
+	return out
+}
+
+func (r *MemoryRepository) AddCollection(uid, itemID, collectionID string, allowedTypes []MediaType, maxCollections int) (bool, bool, []string, error) {
+	r.mu.Lock()
+	userItems := r.items[uid]
+	item, ok := userItems[itemID]
+	if !ok || !IsValidCatalogMediaType(item.Type) {
+		r.mu.Unlock()
+		return false, false, nil, nil
+	}
+	if len(allowedTypes) > 0 && !slices.Contains(allowedTypes, item.Type) {
+		r.mu.Unlock()
+		return true, false, nil, ErrCollectionTypeNotAllowed
+	}
+	if slices.Contains(item.CollectionIDs, collectionID) {
+		cols := slices.Clone(item.CollectionIDs)
+		r.mu.Unlock()
+		return true, false, cols, nil
+	}
+	if maxCollections > 0 && len(item.CollectionIDs) >= maxCollections {
+		r.mu.Unlock()
+		return true, false, nil, ErrTooManyMediaCollections
+	}
+	item.CollectionIDs = append(slices.Clone(item.CollectionIDs), collectionID)
+	userItems[itemID] = item
+	cols := slices.Clone(item.CollectionIDs)
+	r.mu.Unlock()
+
+	r.notifyChange()
+	return true, true, cols, nil
+}
+
+func (r *MemoryRepository) RemoveCollection(uid, itemID, collectionID string) (bool, bool, []string) {
+	r.mu.Lock()
+	userItems := r.items[uid]
+	item, ok := userItems[itemID]
+	if !ok || !IsValidCatalogMediaType(item.Type) {
+		r.mu.Unlock()
+		return false, false, nil
+	}
+	if !slices.Contains(item.CollectionIDs, collectionID) {
+		cols := slices.Clone(item.CollectionIDs)
+		r.mu.Unlock()
+		return true, false, cols
+	}
+	next := make([]string, 0, len(item.CollectionIDs))
+	for _, id := range item.CollectionIDs {
+		if id != collectionID {
+			next = append(next, id)
+		}
+	}
+	item.CollectionIDs = next
+	userItems[itemID] = item
+	cols := slices.Clone(next)
+	r.mu.Unlock()
+
+	r.notifyChange()
+	return true, true, cols
+}
+
+func (r *MemoryRepository) RemoveCollectionFromAll(uid, collectionID string) {
+	r.mu.Lock()
+	changed := false
+	for id, item := range r.items[uid] {
+		if !slices.Contains(item.CollectionIDs, collectionID) {
+			continue
+		}
+		next := make([]string, 0, len(item.CollectionIDs))
+		for _, cid := range item.CollectionIDs {
+			if cid != collectionID {
+				next = append(next, cid)
+			}
+		}
+		item.CollectionIDs = next
+		r.items[uid][id] = item
+		changed = true
+	}
+	r.mu.Unlock()
+
+	if changed {
+		r.notifyChange()
+	}
 }
 
 func (r *MemoryRepository) Summary(_ context.Context, uid string) (Summary, error) {

@@ -13,7 +13,8 @@ export type SessionAuthState = 'local' | 'checking' | 'authenticated' | 'expired
 export type SyncErrorKind =
   'network' | 'auth' | 'validation' | 'conflict' | 'rate_limit' | 'server' | 'unknown';
 
-export type QueryDomain = 'plans' | 'activity' | 'summary' | 'recentBooks' | 'books' | 'media';
+export type QueryDomain =
+  'plans' | 'activity' | 'summary' | 'recentBooks' | 'books' | 'media' | 'collections';
 export type QueryStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface QueryState {
@@ -36,7 +37,7 @@ export interface MutationOutcome<T = void> {
   message?: string;
 }
 
-export type SyncEntityKind = 'book' | 'media' | 'bible_plan';
+export type SyncEntityKind = 'book' | 'media' | 'bible_plan' | 'collection';
 export type OfflineOperationStatus = 'pending' | 'syncing' | 'failed' | 'conflict';
 
 export type OfflineOperationPayload =
@@ -152,6 +153,7 @@ export function createInitialQueriesState(): QueriesState {
     recentBooks: createInitialQueryState(),
     books: createInitialQueryState(),
     media: createInitialQueryState(),
+    collections: createInitialQueryState(),
   };
 }
 

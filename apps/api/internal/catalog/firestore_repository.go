@@ -88,6 +88,10 @@ func (r *FirestoreRepository) summaryDoc(uid string) *firestore.DocumentRef {
 	return r.client.Collection("users").Doc(uid).Collection("stats").Doc("summary")
 }
 
+func (r *FirestoreRepository) collectionsCollection(uid string) *firestore.CollectionRef {
+	return r.client.Collection("users").Doc(uid).Collection("collections")
+}
+
 func docToMediaItem(id string, d fsMediaDoc) MediaItem {
 	tags := d.Tags
 	if tags == nil {
@@ -163,14 +167,15 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 	}
 
 	qTokens := pagination.TokenizeQuery(params.Query)
+	colFilter := strings.TrimSpace(params.CollectionID)
 
 	q := r.mediaCollection(uid).Query
 	needsPostFilter := false
 	if params.Type != nil {
 		q = q.Where("type", "==", string(*params.Type))
-	} else if len(qTokens) > 0 {
+	} else if len(qTokens) > 0 || colFilter != "" {
 		// Firestore forbids combining "in" and "array-contains" in the same query;
-		// post-filter catalog media types when searching across all media types.
+		// post-filter catalog media types when searching or filtering by collectionId across all media types.
 		needsPostFilter = true
 	} else {
 		q = q.Where("type", "in", []string{
@@ -182,7 +187,12 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 	if params.Status != nil {
 		q = q.Where("status", "==", string(*params.Status))
 	}
-	if len(qTokens) > 0 {
+	if colFilter != "" {
+		q = q.Where("collectionIds", "array-contains", colFilter)
+		if len(qTokens) > 0 {
+			needsPostFilter = true
+		}
+	} else if len(qTokens) > 0 {
 		idxToken, exactSingle := pagination.PrimaryIndexToken(qTokens)
 		q = q.Where("searchTokens", "array-contains", idxToken)
 		if !exactSingle {
@@ -560,6 +570,43 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 			return sumErr
 		}
 
+		type colUpdate struct {
+			ref       *firestore.DocumentRef
+			itemCount int
+		}
+		var colUpdates []colUpdate
+		seenCols := make(map[string]struct{}, len(d.CollectionIDs))
+		for _, rawColID := range d.CollectionIDs {
+			colID := strings.TrimSpace(rawColID)
+			if colID == "" {
+				continue
+			}
+			if _, ok := seenCols[colID]; ok {
+				continue
+			}
+			seenCols[colID] = struct{}{}
+			colRef := r.collectionsCollection(uid).Doc(colID)
+			r.readCount.Add(1)
+			colSnap, colErr := tx.Get(colRef)
+			if colErr != nil {
+				if status.Code(colErr) == codes.NotFound {
+					continue
+				}
+				return fmt.Errorf("read collection %s for media delete: %w", colID, colErr)
+			}
+			var colDoc struct {
+				ItemCount int `firestore:"itemCount"`
+			}
+			if err := colSnap.DataTo(&colDoc); err != nil {
+				return fmt.Errorf("decode collection %s: %w", colID, err)
+			}
+			nextCount := colDoc.ItemCount - 1
+			if nextCount < 0 {
+				nextCount = 0
+			}
+			colUpdates = append(colUpdates, colUpdate{ref: colRef, itemCount: nextCount})
+		}
+
 		now := time.Now().UTC()
 		nextSummary := applySummaryDelta(baseSummary, deltaForDelete(MediaType(d.Type), MediaStatus(d.Status)))
 
@@ -571,6 +618,14 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 			"updatedAt": now,
 		}, firestore.MergeAll); err != nil {
 			return fmt.Errorf("sync media summary: %w", err)
+		}
+		for _, upd := range colUpdates {
+			if err := tx.Update(upd.ref, []firestore.Update{
+				{Path: "itemCount", Value: upd.itemCount},
+				{Path: "updatedAt", Value: now},
+			}); err != nil {
+				return fmt.Errorf("decrement collection count %s: %w", upd.ref.ID, err)
+			}
 		}
 		if idempRef != nil {
 			if err := idempotency.SaveInTx(tx, idempRef, idempKey, op, reqHash, itemID, nil, now); err != nil {

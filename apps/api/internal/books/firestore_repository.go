@@ -90,6 +90,10 @@ func (r *FirestoreRepository) summaryDoc(uid string) *firestore.DocumentRef {
 	return r.client.Collection("users").Doc(uid).Collection("stats").Doc("summary")
 }
 
+func (r *FirestoreRepository) collectionsCollection(uid string) *firestore.CollectionRef {
+	return r.client.Collection("users").Doc(uid).Collection("collections")
+}
+
 func docToBook(id string, d fsBookDoc) catalog.BookItem {
 	var isbnPtr *string
 	if d.Details.ISBN != "" {
@@ -158,6 +162,7 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 
 	qTokens := pagination.TokenizeQuery(params.Query)
 	tagFilter := strings.TrimSpace(params.Tag)
+	colFilter := strings.TrimSpace(params.CollectionID)
 
 	q := r.mediaCollection(uid).Where("type", "==", string(catalog.MediaTypeBook))
 	if params.Status != nil {
@@ -165,7 +170,10 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 	}
 
 	needsPostFilter := false
-	if tagFilter != "" {
+	if colFilter != "" {
+		q = q.Where("collectionIds", "array-contains", colFilter)
+		needsPostFilter = tagFilter != "" || len(qTokens) > 0
+	} else if tagFilter != "" {
 		q = q.Where("tags", "array-contains", tagFilter)
 		needsPostFilter = len(qTokens) > 0
 	} else if len(qTokens) > 0 {
@@ -213,8 +221,13 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 		lastScannedID = doc.Ref.ID
 
 		book := docToBook(doc.Ref.ID, d)
-		if needsPostFilter && !pagination.MatchesQuery(qTokens, book.Title, book.Details.Author) {
-			continue
+		if needsPostFilter {
+			if tagFilter != "" && !slices.Contains(book.Tags, tagFilter) {
+				continue
+			}
+			if len(qTokens) > 0 && !pagination.MatchesQuery(qTokens, book.Title, book.Details.Author) {
+				continue
+			}
 		}
 
 		if len(items) < limit {
@@ -587,6 +600,43 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) er
 			return sumErr
 		}
 
+		type colUpdate struct {
+			ref       *firestore.DocumentRef
+			itemCount int
+		}
+		var colUpdates []colUpdate
+		seenCols := make(map[string]struct{}, len(d.CollectionIDs))
+		for _, rawColID := range d.CollectionIDs {
+			colID := strings.TrimSpace(rawColID)
+			if colID == "" {
+				continue
+			}
+			if _, ok := seenCols[colID]; ok {
+				continue
+			}
+			seenCols[colID] = struct{}{}
+			colRef := r.collectionsCollection(uid).Doc(colID)
+			r.readCount.Add(1)
+			colSnap, colErr := tx.Get(colRef)
+			if colErr != nil {
+				if status.Code(colErr) == codes.NotFound {
+					continue
+				}
+				return fmt.Errorf("read collection %s for book delete: %w", colID, colErr)
+			}
+			var colDoc struct {
+				ItemCount int `firestore:"itemCount"`
+			}
+			if err := colSnap.DataTo(&colDoc); err != nil {
+				return fmt.Errorf("decode collection %s: %w", colID, err)
+			}
+			nextCount := colDoc.ItemCount - 1
+			if nextCount < 0 {
+				nextCount = 0
+			}
+			colUpdates = append(colUpdates, colUpdate{ref: colRef, itemCount: nextCount})
+		}
+
 		now := time.Now().UTC()
 		nextSummary := applySummaryDelta(baseSummary, deltaForDelete(catalog.MediaStatus(d.Status), d.Details.CurrentPage))
 
@@ -598,6 +648,14 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) er
 			"updatedAt": now,
 		}, firestore.MergeAll); err != nil {
 			return fmt.Errorf("sync books summary: %w", err)
+		}
+		for _, upd := range colUpdates {
+			if err := tx.Update(upd.ref, []firestore.Update{
+				{Path: "itemCount", Value: upd.itemCount},
+				{Path: "updatedAt", Value: now},
+			}); err != nil {
+				return fmt.Errorf("decrement collection count %s: %w", upd.ref.ID, err)
+			}
 		}
 		if idempRef != nil {
 			if err := idempotency.SaveInTx(tx, idempRef, idempKey, op, reqHash, bookID, nil, now); err != nil {

@@ -18,17 +18,20 @@ import (
 )
 
 var (
-	ErrBookNotFound    = errors.New("book not found")
-	ErrInvalidProgress = errors.New("currentPage cannot exceed totalPages")
-	ErrInvalidCursor   = pagination.ErrInvalidCursor
+	ErrBookNotFound             = errors.New("book not found")
+	ErrInvalidProgress          = errors.New("currentPage cannot exceed totalPages")
+	ErrInvalidCursor            = pagination.ErrInvalidCursor
+	ErrCollectionTypeNotAllowed = errors.New("item media type is not allowed in this collection")
+	ErrTooManyBookCollections   = errors.New("item cannot belong to more than 30 collections")
 )
 
 type ListParams struct {
-	Status *catalog.MediaStatus
-	Query  string
-	Tag    string
-	Limit  int
-	Cursor string
+	Status       *catalog.MediaStatus
+	Query        string
+	Tag          string
+	CollectionID string
+	Limit        int
+	Cursor       string
 }
 
 type ListResult struct {
@@ -88,11 +91,12 @@ type Snapshot struct {
 }
 
 type MemoryRepository struct {
-	mu       sync.RWMutex
-	seq      atomic.Uint64
-	books    map[string]map[string]catalog.BookItem
-	idemp    *idempotency.MemoryStore
-	onChange func()
+	mu            sync.RWMutex
+	seq           atomic.Uint64
+	books         map[string]map[string]catalog.BookItem
+	idemp         *idempotency.MemoryStore
+	onChange      func()
+	onItemDeleted func(uid string, collectionIDs []string)
 }
 
 func NewMemoryRepository() *MemoryRepository {
@@ -105,6 +109,12 @@ func NewMemoryRepository() *MemoryRepository {
 func (r *MemoryRepository) SetOnChange(fn func()) {
 	r.mu.Lock()
 	r.onChange = fn
+	r.mu.Unlock()
+}
+
+func (r *MemoryRepository) SetOnItemDeleted(fn func(uid string, collectionIDs []string)) {
+	r.mu.Lock()
+	r.onItemDeleted = fn
 	r.mu.Unlock()
 }
 
@@ -158,6 +168,7 @@ func booksFilterHash(params ListParams) string {
 		"books",
 		status,
 		strings.TrimSpace(params.Tag),
+		strings.TrimSpace(params.CollectionID),
 		pagination.NormalizeText(params.Query),
 	)
 }
@@ -188,6 +199,7 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 
 	qTokens := pagination.TokenizeQuery(params.Query)
 	tagFilter := strings.TrimSpace(params.Tag)
+	colFilter := strings.TrimSpace(params.CollectionID)
 
 	userBooks := r.books[uid]
 	filtered := make([]catalog.BookItem, 0, len(userBooks))
@@ -199,6 +211,9 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 			continue
 		}
 		if tagFilter != "" && !slices.Contains(book.Tags, tagFilter) {
+			continue
+		}
+		if colFilter != "" && !slices.Contains(book.CollectionIDs, colFilter) {
 			continue
 		}
 		filtered = append(filtered, cloneBook(book))
@@ -485,10 +500,13 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, bookID string) error
 		}
 	}
 	userBooks := r.books[uid]
-	if _, ok := userBooks[bookID]; !ok {
+	book, ok := userBooks[bookID]
+	if !ok {
 		r.mu.Unlock()
 		return ErrBookNotFound
 	}
+	deletedCols := slices.Clone(book.CollectionIDs)
+	onDeleted := r.onItemDeleted
 	delete(userBooks, bookID)
 	if hasKey && r.idemp != nil {
 		if err := r.idemp.Save(uid, op, key, reqHash, bookID, nil, time.Now().UTC()); err != nil {
@@ -498,8 +516,106 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, bookID string) error
 	}
 	r.mu.Unlock()
 
+	if onDeleted != nil && len(deletedCols) > 0 {
+		onDeleted(uid, deletedCols)
+	}
 	r.notifyChange()
 	return nil
+}
+
+func (r *MemoryRepository) ListByCollection(uid, collectionID string) []catalog.BookItem {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var out []catalog.BookItem
+	for _, book := range r.books[uid] {
+		if slices.Contains(book.CollectionIDs, collectionID) {
+			out = append(out, cloneBook(book))
+		}
+	}
+	return out
+}
+
+func (r *MemoryRepository) AddCollection(uid, bookID, collectionID string, allowedTypes []catalog.MediaType, maxCollections int) (bool, bool, []string, error) {
+	r.mu.Lock()
+	userBooks := r.books[uid]
+	book, ok := userBooks[bookID]
+	if !ok {
+		r.mu.Unlock()
+		return false, false, nil, nil
+	}
+	if len(allowedTypes) > 0 && !slices.Contains(allowedTypes, catalog.MediaTypeBook) {
+		r.mu.Unlock()
+		return true, false, nil, ErrCollectionTypeNotAllowed
+	}
+	if slices.Contains(book.CollectionIDs, collectionID) {
+		cols := slices.Clone(book.CollectionIDs)
+		r.mu.Unlock()
+		return true, false, cols, nil
+	}
+	if maxCollections > 0 && len(book.CollectionIDs) >= maxCollections {
+		r.mu.Unlock()
+		return true, false, nil, ErrTooManyBookCollections
+	}
+	book.CollectionIDs = append(slices.Clone(book.CollectionIDs), collectionID)
+	userBooks[bookID] = book
+	cols := slices.Clone(book.CollectionIDs)
+	r.mu.Unlock()
+
+	r.notifyChange()
+	return true, true, cols, nil
+}
+
+func (r *MemoryRepository) RemoveCollection(uid, bookID, collectionID string) (bool, bool, []string) {
+	r.mu.Lock()
+	userBooks := r.books[uid]
+	book, ok := userBooks[bookID]
+	if !ok {
+		r.mu.Unlock()
+		return false, false, nil
+	}
+	if !slices.Contains(book.CollectionIDs, collectionID) {
+		cols := slices.Clone(book.CollectionIDs)
+		r.mu.Unlock()
+		return true, false, cols
+	}
+	next := make([]string, 0, len(book.CollectionIDs))
+	for _, id := range book.CollectionIDs {
+		if id != collectionID {
+			next = append(next, id)
+		}
+	}
+	book.CollectionIDs = next
+	userBooks[bookID] = book
+	cols := slices.Clone(next)
+	r.mu.Unlock()
+
+	r.notifyChange()
+	return true, true, cols
+}
+
+func (r *MemoryRepository) RemoveCollectionFromAll(uid, collectionID string) {
+	r.mu.Lock()
+	changed := false
+	for id, book := range r.books[uid] {
+		if !slices.Contains(book.CollectionIDs, collectionID) {
+			continue
+		}
+		next := make([]string, 0, len(book.CollectionIDs))
+		for _, cid := range book.CollectionIDs {
+			if cid != collectionID {
+				next = append(next, cid)
+			}
+		}
+		book.CollectionIDs = next
+		r.books[uid][id] = book
+		changed = true
+	}
+	r.mu.Unlock()
+
+	if changed {
+		r.notifyChange()
+	}
 }
 
 func (r *MemoryRepository) Summary(_ context.Context, uid string) (Summary, error) {

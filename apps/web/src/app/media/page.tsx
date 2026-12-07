@@ -39,6 +39,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { MediaCover, type MediaCoverProps } from '@/components/media-cover';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
@@ -179,7 +180,9 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
     mediaLoading: libraryLoading,
     mediaLoadingMore,
     mediaError: libraryError,
+    collections,
     ensureMediaLoaded,
+    ensureCollectionsLoaded,
     setMediaFilter,
     loadMoreMedia,
     retryMedia,
@@ -210,7 +213,8 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
 
   useEffect(() => {
     if (!focusedItem) void ensureMediaLoaded();
-  }, [ensureMediaLoaded, focusedItem]);
+    void ensureCollectionsLoaded();
+  }, [ensureCollectionsLoaded, ensureMediaLoaded, focusedItem]);
 
   const [exploreType, setExploreType] = useState<CatalogMediaType>('movie');
   const [exploreQuery, setExploreQuery] = useState('');
@@ -444,7 +448,8 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
   const hasSavedFilter =
     mediaFilter.type !== 'all' ||
     mediaFilter.status !== 'all' ||
-    mediaFilter.query.trim().length > 0;
+    mediaFilter.query.trim().length > 0 ||
+    mediaFilter.collectionId.trim().length > 0;
 
   async function saveOrUpdateFromLive(
     suggestion: MediaSearchSuggestion,
@@ -946,7 +951,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:w-auto">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:w-auto">
                 <Select
                   aria-label="Filtrar minha lista por tipo"
                   value={mediaFilter.type}
@@ -974,6 +979,24 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                       {label}
                     </option>
                   ))}
+                </Select>
+                <Select
+                  aria-label="Filtrar mídias por estante"
+                  value={mediaFilter.collectionId}
+                  onChange={(event) => setMediaFilter({ collectionId: event.target.value })}
+                >
+                  <option value="">Todas as estantes</option>
+                  {collections
+                    .filter(
+                      (col) =>
+                        col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
+                    )
+                    .map((col) => (
+                      <option key={col.id} value={col.id}>
+                        {col.name}
+                        {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
+                      </option>
+                    ))}
                 </Select>
               </div>
             </div>
@@ -1020,7 +1043,12 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                         variant="outline"
                         onClick={() => {
                           setSavedSearchInput('');
-                          setMediaFilter({ type: 'all', status: 'all', query: '' });
+                          setMediaFilter({
+                            type: 'all',
+                            status: 'all',
+                            query: '',
+                            collectionId: '',
+                          });
                         }}
                       >
                         Limpar filtros
@@ -1058,7 +1086,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                       variant="outline"
                       onClick={() => {
                         setSavedSearchInput('');
-                        setMediaFilter({ type: 'all', status: 'all', query: '' });
+                        setMediaFilter({ type: 'all', status: 'all', query: '', collectionId: '' });
                       }}
                     >
                       Limpar filtros
@@ -1150,6 +1178,14 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                           {item.notes}
                         </p>
                       ) : null}
+
+                      <ItemCollectionsPicker
+                        itemId={item.id}
+                        itemTitle={item.title}
+                        itemType={item.type}
+                        collectionIds={item.collectionIds}
+                        onFeedback={setFeedback}
+                      />
 
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
                         <StarRating

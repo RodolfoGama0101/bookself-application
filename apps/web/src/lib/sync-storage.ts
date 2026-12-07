@@ -12,12 +12,20 @@ export interface StorageLike {
   removeItem?(key: string): void;
 }
 
-export interface PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary = unknown> {
+export interface PersistedLibrarySnapshot<
+  TPlan,
+  TActivity,
+  TBook,
+  TMedia,
+  TSummary = unknown,
+  TCollection = unknown,
+> {
   plans: TPlan[];
   activePlanId: string | null;
   activity: TActivity | null;
   books: TBook[];
   mediaItems: TMedia[];
+  collections?: TCollection[];
   dashboardSummary?: TSummary | null;
   recentBooks?: TBook[];
 }
@@ -28,23 +36,26 @@ export function readPersistedLibrary<
   TBook,
   TMedia,
   TSummary = unknown,
+  TCollection = unknown,
 >(
   storage: StorageLike | null | undefined,
   libraryKey: string,
-  fallback: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary>,
+  fallback: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>,
   normalizePlan: (plan: TPlan) => TPlan,
   legacyActivityFallback?: (
     activePlanId: string | null,
     activityDays: Record<string, number>,
   ) => TActivity | null,
-): PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary> {
+): PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection> {
   if (!storage) return fallback;
   try {
     const raw = storage.getItem(libraryKey);
     if (!raw) return fallback;
 
     const parsed = JSON.parse(raw) as
-      | (Partial<PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary>> & {
+      | (Partial<
+          PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>
+        > & {
           activityDays?: Record<string, number>;
         })
       | null;
@@ -65,6 +76,9 @@ export function readPersistedLibrary<
           : null),
       books: parsed.books,
       mediaItems: Array.isArray(parsed.mediaItems) ? parsed.mediaItems : fallback.mediaItems,
+      collections: Array.isArray(parsed.collections)
+        ? parsed.collections
+        : (fallback.collections ?? []),
       dashboardSummary:
         parsed.dashboardSummary !== undefined
           ? parsed.dashboardSummary
@@ -78,10 +92,17 @@ export function readPersistedLibrary<
   }
 }
 
-export function writePersistedLibrary<TPlan, TActivity, TBook, TMedia, TSummary = unknown>(
+export function writePersistedLibrary<
+  TPlan,
+  TActivity,
+  TBook,
+  TMedia,
+  TSummary = unknown,
+  TCollection = unknown,
+>(
   storage: StorageLike | null | undefined,
   libraryKey: string,
-  state: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary>,
+  state: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>,
 ): void {
   if (!storage) return;
   try {

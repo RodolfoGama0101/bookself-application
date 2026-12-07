@@ -403,4 +403,103 @@ describe('createBookselfClient', () => {
       },
     ]);
   });
+
+  it('supports typed collection CRUD, item listing, and membership operations', async () => {
+    const calls: Array<{ method: string; url: string; key: string | null }> = [];
+    const sampleCollection = {
+      id: 'col-1',
+      name: 'Favoritos',
+      description: 'Livros e filmes',
+      status: 'active',
+      allowedTypes: [],
+      itemCount: 1,
+      createdAt: '2026-12-06T10:00:00Z',
+      updatedAt: '2026-12-06T10:00:00Z',
+    };
+
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      calls.push({
+        method: req.method,
+        url: req.url,
+        key: req.headers.get('Idempotency-Key'),
+      });
+
+      if (req.method === 'GET' && req.url.endsWith('/items?type=book&limit=10')) {
+        return new Response(
+          JSON.stringify({
+            collection: sampleCollection,
+            items: [],
+            nextCursor: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (req.url.includes('/items/book-1')) {
+        return new Response(
+          JSON.stringify({
+            collection: sampleCollection,
+            itemId: 'book-1',
+            collectionIds: req.method === 'PUT' ? ['col-1'] : [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (req.method === 'GET') {
+        return new Response(JSON.stringify({ items: [sampleCollection], nextCursor: null }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      return new Response(JSON.stringify(sampleCollection), {
+        status: req.method === 'POST' ? 201 : 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const client = createBookselfClient({
+      baseUrl: 'http://localhost:8080',
+      fetch: mockFetch,
+    });
+
+    const listRes = await client.GET('/v1/collections', {
+      params: { query: { status: 'active', limit: 20 } },
+    });
+    assert.equal(listRes.error, undefined);
+    assert.equal(listRes.data?.items[0]?.name, 'Favoritos');
+
+    const patchRes = await client.PATCH('/v1/collections/{collectionId}', {
+      params: { path: { collectionId: 'col-1' }, header: { 'Idempotency-Key': 'col-upd-1' } },
+      body: { name: 'Favoritos 2026', status: 'archived' },
+    });
+    assert.equal(patchRes.error, undefined);
+
+    const addRes = await client.PUT('/v1/collections/{collectionId}/items/{itemId}', {
+      params: {
+        path: { collectionId: 'col-1', itemId: 'book-1' },
+        header: { 'Idempotency-Key': 'col-add-1' },
+      },
+    });
+    assert.equal(addRes.error, undefined);
+    assert.deepEqual(addRes.data?.collectionIds, ['col-1']);
+
+    const itemsRes = await client.GET('/v1/collections/{collectionId}/items', {
+      params: { path: { collectionId: 'col-1' }, query: { type: 'book', limit: 10 } },
+    });
+    assert.equal(itemsRes.error, undefined);
+    assert.equal(itemsRes.data?.collection.id, 'col-1');
+
+    const remRes = await client.DELETE('/v1/collections/{collectionId}/items/{itemId}', {
+      params: {
+        path: { collectionId: 'col-1', itemId: 'book-1' },
+        header: { 'Idempotency-Key': 'col-rem-1' },
+      },
+    });
+    assert.equal(remRes.error, undefined);
+    assert.deepEqual(remRes.data?.collectionIds, []);
+    assert.equal(calls.length, 5);
+  });
 });

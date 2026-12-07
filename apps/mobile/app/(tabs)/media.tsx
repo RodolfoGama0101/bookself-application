@@ -10,9 +10,11 @@ import {
   type MediaStatus,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
+import { type Href, useRouter } from 'expo-router';
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, ScrollView, Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
+import { MobileItemCollections } from '../../src/components/mobile-item-collections';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   Badge,
@@ -57,6 +59,7 @@ const TYPE_ICON: Record<CatalogMediaType, ComponentProps<typeof Ionicons>['name'
 };
 
 export default function MediaTabScreen() {
+  const router = useRouter();
   const {
     mediaItems,
     mediaFilter,
@@ -64,7 +67,9 @@ export default function MediaTabScreen() {
     mediaLoading,
     mediaLoadingMore,
     mediaError,
+    collections,
     ensureMediaLoaded,
+    ensureCollectionsLoaded,
     setMediaFilter,
     loadMoreMedia,
     retryMedia,
@@ -79,7 +84,8 @@ export default function MediaTabScreen() {
 
   useEffect(() => {
     void ensureMediaLoaded();
-  }, [ensureMediaLoaded]);
+    void ensureCollectionsLoaded();
+  }, [ensureCollectionsLoaded, ensureMediaLoaded]);
   const { colors } = useMobileTheme();
 
   const [viewMode, setViewMode] = useState<ViewMode>('explore');
@@ -209,7 +215,8 @@ export default function MediaTabScreen() {
   const hasSavedFilter =
     mediaFilter.type !== 'all' ||
     mediaFilter.status !== 'all' ||
-    mediaFilter.query.trim().length > 0;
+    mediaFilter.query.trim().length > 0 ||
+    mediaFilter.collectionId.trim().length > 0;
 
   async function runMediaAction(
     label: string,
@@ -513,6 +520,14 @@ export default function MediaTabScreen() {
           </View>
         ) : null}
 
+        <MobileItemCollections
+          itemId={item.id}
+          itemTitle={item.title}
+          itemType={item.type}
+          collectionIds={item.collectionIds}
+          onBanner={setActionBanner}
+        />
+
         <View
           style={{
             flexDirection: 'row',
@@ -564,6 +579,14 @@ export default function MediaTabScreen() {
         <PageHeader
           title={viewMode === 'explore' ? 'Explorar mídias' : 'Minha lista'}
           description={viewMode === 'explore' ? 'Encontre filmes, séries e músicas.' : undefined}
+          action={
+            <Button
+              label="Estantes"
+              icon="layers-outline"
+              variant="outline"
+              onPress={() => router.push('/collections' as unknown as Href)}
+            />
+          }
         />
 
         {actionBanner ? (
@@ -678,6 +701,34 @@ export default function MediaTabScreen() {
                 />
               ))}
             </ScrollView>
+
+            {collections.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+              >
+                <FilterChip
+                  label="Todas as estantes"
+                  icon="layers-outline"
+                  active={mediaFilter.collectionId === ''}
+                  onPress={() => setMediaFilter({ collectionId: '' })}
+                />
+                {collections
+                  .filter(
+                    (col) =>
+                      col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
+                  )
+                  .map((col) => (
+                    <FilterChip
+                      key={col.id}
+                      label={`${col.name} (${col.itemCount})`}
+                      active={mediaFilter.collectionId === col.id}
+                      onPress={() => setMediaFilter({ collectionId: col.id })}
+                    />
+                  ))}
+              </ScrollView>
+            ) : null}
           </>
         )}
       </View>
@@ -780,7 +831,7 @@ export default function MediaTabScreen() {
                       setViewMode('explore');
                     } else {
                       setSavedSearchInput('');
-                      setMediaFilter({ type: 'all', status: 'all', query: '' });
+                      setMediaFilter({ type: 'all', status: 'all', query: '', collectionId: '' });
                     }
                   }}
                 />

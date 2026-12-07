@@ -172,7 +172,9 @@ export type MutationInvalidationKind =
   | 'media:update'
   | 'media:delete'
   | 'bible:plan_change'
-  | 'bible:toggle_chapters';
+  | 'bible:toggle_chapters'
+  | 'collection:change'
+  | 'collection:membership';
 
 export function getInvalidatedDomainsForMutation(kind: MutationInvalidationKind): QueryDomain[] {
   switch (kind) {
@@ -187,5 +189,9 @@ export function getInvalidatedDomainsForMutation(kind: MutationInvalidationKind)
     case 'bible:plan_change':
     case 'bible:toggle_chapters':
       return ['summary', 'plans', 'activity'];
+    case 'collection:change':
+      return ['collections'];
+    case 'collection:membership':
+      return ['collections', 'books', 'media'];
   }
 }

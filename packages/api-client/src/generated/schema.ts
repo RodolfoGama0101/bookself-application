@@ -243,11 +243,51 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Busca detalhes de uma estante/coleção personalizada */
+        get: operations["getCollection"];
         put?: never;
         post?: never;
-        /** Remove uma estante/coleção personalizada */
+        /**
+         * Remove uma estante/coleção personalizada preservando todos os itens associados
+         * @description Exclui o documento da coleção e remove a referência `collectionId` de todos os livros e mídias associados, mantendo os itens na biblioteca do usuário.
+         */
         delete: operations["deleteCollection"];
+        options?: never;
+        head?: never;
+        /** Renomeia, edita, arquiva ou restaura uma estante/coleção personalizada */
+        patch: operations["updateCollection"];
+        trace?: never;
+    };
+    "/v1/collections/{collectionId}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista livros e mídias associados a uma estante/coleção com paginação por cursor */
+        get: operations["listCollectionItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/collections/{collectionId}/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Associa um livro ou item de mídia existente a uma coleção */
+        put: operations["addCollectionItem"];
+        post?: never;
+        /** Remove a associação entre um item e uma coleção preservando o item na biblioteca */
+        delete: operations["removeCollectionItem"];
         options?: never;
         head?: never;
         patch?: never;
@@ -574,11 +614,16 @@ export interface components {
             tags?: string[];
             notes?: string;
         };
+        /** @enum {string} */
+        MediaType: "book" | "movie" | "series" | "music";
+        /** @enum {string} */
+        CollectionStatus: "active" | "archived";
         Collection: {
             id: string;
             name: string;
             description: string;
-            allowedTypes: string[];
+            status: components["schemas"]["CollectionStatus"];
+            allowedTypes: components["schemas"]["MediaType"][];
             itemCount: number;
             /** Format: date-time */
             createdAt: string;
@@ -587,10 +632,46 @@ export interface components {
         };
         CollectionListResponse: {
             items: components["schemas"]["Collection"][];
+            nextCursor: string | null;
         };
         CreateCollectionRequest: {
             name: string;
             description?: string;
+            allowedTypes?: components["schemas"]["MediaType"][];
+        };
+        UpdateCollectionRequest: {
+            name?: string;
+            description?: string;
+            status?: components["schemas"]["CollectionStatus"];
+            allowedTypes?: components["schemas"]["MediaType"][];
+        };
+        CollectionMemberItem: {
+            id: string;
+            type: components["schemas"]["MediaType"];
+            title: string;
+            subtitle: string | null;
+            coverUrl: string | null;
+            status: components["schemas"]["MediaStatus"];
+            rating: number | null;
+            tags: string[];
+            collectionIds: string[];
+            notes: string;
+            bookDetails: components["schemas"]["BookDetails"] | null;
+            mediaDetails: components["schemas"]["MediaDetails"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CollectionItemListResponse: {
+            collection: components["schemas"]["Collection"];
+            items: components["schemas"]["CollectionMemberItem"][];
+            nextCursor: string | null;
+        };
+        CollectionMembershipResponse: {
+            collection: components["schemas"]["Collection"];
+            itemId: string;
+            collectionIds: string[];
         };
         /** @enum {string} */
         CatalogMediaType: "movie" | "series" | "music";
@@ -1137,6 +1218,8 @@ export interface operations {
                 q?: string;
                 /** @description Filtra por tag exata */
                 tag?: string;
+                /** @description Filtra por estante/coleção personalizada */
+                collectionId?: string;
                 limit?: number;
                 /** @description Cursor opaco versionado vinculado ao conjunto de filtros ativo */
                 cursor?: string;
@@ -1312,14 +1395,20 @@ export interface operations {
     };
     listCollections: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Filtra estantes por status (`active`, `archived` ou `all`) */
+                status?: "active" | "archived" | "all";
+                limit?: number;
+                /** @description Cursor opaco versionado vinculado ao conjunto de filtros ativo */
+                cursor?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Lista de coleções */
+            /** @description Lista paginada de coleções */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1328,6 +1417,7 @@ export interface operations {
                     "application/json": components["schemas"]["CollectionListResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["TooManyRequests"];
         };
@@ -1335,7 +1425,10 @@ export interface operations {
     createCollection: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1356,11 +1449,12 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
         };
     };
-    deleteCollection: {
+    getCollection: {
         parameters: {
             query?: never;
             header?: never;
@@ -1371,7 +1465,36 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Coleção removida */
+            /** @description Detalhes da coleção */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    deleteCollection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                collectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Coleção removida e itens preservados */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1381,6 +1504,136 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    updateCollection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                collectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCollectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Coleção atualizada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listCollectionItems: {
+        parameters: {
+            query?: {
+                type?: components["schemas"]["MediaType"];
+                status?: components["schemas"]["MediaStatus"];
+                limit?: number;
+                /** @description Cursor opaco versionado vinculado ao conjunto de filtros ativo */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                collectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista paginada de itens da coleção */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionItemListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    addCollectionItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                collectionId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Associação atualizada (operação idempotente se o item já pertencer à coleção) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionMembershipResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    removeCollectionItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                collectionId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Item desassociado da coleção e preservado na biblioteca */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionMembershipResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
         };
     };
@@ -1391,6 +1644,8 @@ export interface operations {
                 status?: components["schemas"]["MediaStatus"];
                 /** @description Busca case-insensitive e sem acentos por prefixo de palavra em título, criador ou álbum */
                 q?: string;
+                /** @description Filtra por estante/coleção personalizada */
+                collectionId?: string;
                 limit?: number;
                 /** @description Cursor opaco versionado vinculado ao conjunto de filtros ativo */
                 cursor?: string;

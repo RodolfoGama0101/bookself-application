@@ -15,6 +15,10 @@ export const bookFormatSchema = z.enum(['physical', 'ebook', 'audiobook']);
 
 export const catalogMediaTypeSchema = z.enum(['movie', 'series', 'music']);
 
+export const mediaTypeSchema = z.enum(['book', 'movie', 'series', 'music']);
+
+export const collectionStatusSchema = z.enum(['active', 'archived']);
+
 export const biblePlanTypeSchema = z.enum(['free', 'sequential', 'chronological']);
 
 export const bibleReadingFrequencySchema = z.enum(['daily', 'weekdays', 'weekends', 'custom']);
@@ -293,12 +297,33 @@ export const updateMediaItemSchema = z
     },
   );
 
-export const createCollectionSchema = z.object({
-  name: z.string().trim().min(1, 'Nome da estante é obrigatório').max(80),
-  description: z.string().trim().max(300).optional().default(''),
-});
+export const createCollectionSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Nome da estante é obrigatório').max(80),
+    description: z.string().trim().max(300).optional().default(''),
+    allowedTypes: z.array(mediaTypeSchema).max(4).optional().default([]),
+  })
+  .strict();
+
+export const updateCollectionSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Nome da estante é obrigatório').max(80).optional(),
+    description: z.string().trim().max(300).optional(),
+    status: collectionStatusSchema.optional(),
+    allowedTypes: z.array(mediaTypeSchema).max(4).optional(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.name !== undefined ||
+      data.description !== undefined ||
+      data.status !== undefined ||
+      data.allowedTypes !== undefined,
+    { message: 'Informe ao menos um campo para atualizar a estante' },
+  );
 
 export type CatalogMediaType = z.infer<typeof catalogMediaTypeSchema>;
+export type CollectionStatus = z.infer<typeof collectionStatusSchema>;
 export type BiblePlanType = z.infer<typeof biblePlanTypeSchema>;
 export type BibleReadingFrequency = z.infer<typeof bibleReadingFrequencySchema>;
 export type BibleCatchUpPolicy = z.infer<typeof bibleCatchUpPolicySchema>;
@@ -313,3 +338,4 @@ export type UpdateBookInput = z.infer<typeof updateBookSchema>;
 export type CreateMediaItemInput = z.infer<typeof createMediaItemSchema>;
 export type UpdateMediaItemInput = z.infer<typeof updateMediaItemSchema>;
 export type CreateCollectionInput = z.infer<typeof createCollectionSchema>;
+export type UpdateCollectionInput = z.infer<typeof updateCollectionSchema>;

@@ -117,5 +117,11 @@ describe('dashboard summary helpers', () => {
       'plans',
       'activity',
     ]);
+    assert.deepEqual(getInvalidatedDomainsForMutation('collection:change'), ['collections']);
+    assert.deepEqual(getInvalidatedDomainsForMutation('collection:membership'), [
+      'collections',
+      'books',
+      'media',
+    ]);
   });
 });
