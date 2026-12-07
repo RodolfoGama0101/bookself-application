@@ -365,6 +365,13 @@ export default function BooksTabScreen() {
           ) : null}
 
           <Button
+            label="Sessão"
+            variant="outline"
+            icon="calendar-outline"
+            onPress={() => router.push(`/reading?bookId=${item.id}` as unknown as Href)}
+          />
+
+          <Button
             label={deletingBookId === item.id ? 'Excluindo...' : 'Excluir'}
             variant="destructive"
             icon="trash-outline"
@@ -410,6 +417,12 @@ export default function BooksTabScreen() {
                     icon="layers-outline"
                     variant="outline"
                     onPress={() => router.push('/collections' as unknown as Href)}
+                  />
+                  <Button
+                    label="Sessões"
+                    icon="calendar-outline"
+                    variant="outline"
+                    onPress={() => router.push('/reading' as unknown as Href)}
                   />
                 </View>
               }

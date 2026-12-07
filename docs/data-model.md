@@ -26,6 +26,7 @@ Perfil e preferências básicas do usuário.
 - `email`: `string`
 - `timezone`: identificador IANA editável em `PATCH /v1/me`. Contas sem preferência usam `America/Sao_Paulo`.
 - `activeBiblePlanId`: `string | null` (plano bíblico ativo autoritativo da conta, mantido em sincronia transacional com `stats/summary.bible.activePlanId`)
+- `readingGoal` (opcional): `{ metric: "pages" | "sessions" | "books_completed", period: "daily" | "weekly" | "monthly", target: number, active: boolean, updatedAt: timestamp }` — meta simples de leitura persistida no documento raiz da conta (`GET/PUT /v1/reading/goal`) para leitura conjunta com `timezone` em **1 read**.
 - `createdAt`, `updatedAt`: `timestamp`
 
 ### `users/{uid}/stats/summary`
@@ -88,15 +89,29 @@ Estantes e listas personalizadas (ex.: _"Favoritos"_, _"Teologia"_, _"Filmes 202
 
 ### `users/{uid}/consumptionLogs/{logId}`
 
-Histórico de sessões (ex.: páginas lidas em um dia) para gráficos e linha do tempo.
+Histórico transacional de sessões e eventos de leitura para gráficos semanais, comparação de períodos e linha do tempo.
 
-- `mediaItemId`: `string`
-- `mediaType`: `"book" | "movie" | "music" | "series"`
-- `amount`: `number` (ex.: páginas lidas ou minutos)
-- `unit`: `"pages" | "minutes" | "episodes" | "tracks"`
-- `loggedDate`: `string` (`YYYY-MM-DD` no timezone do usuário)
-- `note`: `string | null`
+- `mediaItemId`: `string` (referência ao livro em `mediaItems`)
+- `bookTitle`, `bookAuthor`: `string` (desnormalizados no registro para evitar leituras N+1 ao listar o histórico)
+- `mediaType`: `"book" | "movie" | "music" | "series"` (inicialmente `"book"`)
+- `kind`: `"reading" | "reread" | "correction" | "edition_change"`
+- `source`: `"manual" | "progress_advance"`
+- `amount`: `number` (positivo em `reading`/`reread`, assinado não nulo em `correction`, `0` em `edition_change`)
+- `unit`: `"pages" | "minutes" | "episodes" | "tracks"` (`"pages"` para livros)
+- `fromPage`, `toPage`: `number`
+- `fromTotalPages`, `toTotalPages`: `number | null` (preenchidos em `edition_change`)
+- `durationMinutes`: `number | null` (`1..1440`)
+- `completedBook`: `boolean`
+- `loggedDate`: `string` (`YYYY-MM-DD` no timezone da conta no instante do registro)
+- `timezone`: `string` (preservado no evento para manter datas históricas estáveis após futuras mudanças de fuso)
+- `note`: `string` (`0..500`)
 - `createdAt`: `timestamp`
+
+> **Consistência transacional, idempotência e invariantes**:
+>
+> - **Avanço e registro atômicos (`POST /v1/reading/sessions`)**: na mesma transação do Firestore que grava `consumptionLogs/{logId}`, quando `syncBookProgress` está ativo, a API atualiza `mediaItems/{bookId}` (`currentPage`, `totalPages` em `edition_change`, `status`, `startedAt`, `finishedAt`) e aplica o delta em `stats/summary.books`.
+> - **Deduplicação de sincronização**: `POST /v1/reading/sessions`, `DELETE /v1/reading/sessions/{sessionId}` e `PUT /v1/reading/goal` validam `Idempotency-Key` em `users/{uid}/idempotencyKeys/{opHash}` dentro da transação.
+> - **Totais e séries exatas (`GET /v1/reading/summary`)**: `period.pagesRead` soma `amount` de todos os eventos no intervalo (incluindo correções assinadas e `0` em trocas de edição); `sessionsCount` conta apenas `reading` e `reread`; as séries `daily` e `weekly` (segunda a domingo, recortadas ao intervalo) particionam os mesmos eventos garantindo soma idêntica aos totais do período.
 
 ### `users/{uid}/biblePlans/{planId}`
 
@@ -168,5 +183,9 @@ Os índices compostos iniciais ficam declarados em `infra/firebase/firestore.ind
 12. `mediaItems`: `(type ASC, collectionIds CONTAINS, updatedAt DESC)` — livros ou tipo específico de mídia filtrados por estante.
 13. `mediaItems`: `(type ASC, status ASC, collectionIds CONTAINS, updatedAt DESC)` — tipo específico de mídia filtrado por status e estante.
 14. `consumptionLogs`: `(mediaItemId ASC, createdAt DESC)` — histórico de um item específico.
+15. `consumptionLogs`: `(loggedDate DESC, createdAt DESC)` — histórico geral paginado por data civil e evolução semanal.
+16. `consumptionLogs`: `(mediaItemId ASC, loggedDate DESC, createdAt DESC)` — histórico de um livro por período.
+17. `consumptionLogs`: `(kind ASC, loggedDate DESC, createdAt DESC)` — filtro por tipo de evento (`reading`, `reread`, `correction`, `edition_change`).
+18. `consumptionLogs`: `(mediaItemId ASC, kind ASC, loggedDate DESC, createdAt DESC)` — filtro combinado por livro e tipo de evento.
 
 Todas as listagens usam paginação por cursor opaco versionado (`startAfter` em `(updatedAt DESC, __name__ DESC)`), vinculado ao filtro ativo (`400 invalid_cursor` em divergências), com `limit` padrão de `20` e máximo de `50`. Consultas que exigem pós-filtragem (múltiplos termos em `q`, `tag` + `q` ou busca sem `type`) limitam a varredura por página a no máximo `100` leituras e emitem `nextCursor` para continuar na fatia seguinte sem duplicações ou omissões.

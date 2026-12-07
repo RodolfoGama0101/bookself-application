@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bookself API
-  version: 0.13.0
+  version: 0.14.0
   description: >
     Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
     Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
@@ -1231,6 +1231,244 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/reading/sessions:
+    get:
+      operationId: listReadingSessions
+      summary: Lista o histórico paginado de sessões de leitura por livro e período
+      tags:
+        - reading
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: bookId
+          in: query
+          required: false
+          description: Filtra sessões de um livro específico
+          schema:
+            type: string
+            maxLength: 128
+        - name: from
+          in: query
+          required: false
+          description: Data civil inicial inclusiva (YYYY-MM-DD no fuso da conta)
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+        - name: to
+          in: query
+          required: false
+          description: Data civil final inclusiva (YYYY-MM-DD no fuso da conta)
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+        - name: kind
+          in: query
+          required: false
+          description: Filtra pelo tipo de evento de leitura
+          schema:
+            $ref: '#/components/schemas/ReadingSessionKind'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: Cursor opaco versionado vinculado ao conjunto de filtros ativo
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        '200':
+          description: Lista paginada de sessões de leitura
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingSessionListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createReadingSession
+      summary: Registra uma sessão de leitura, releitura, correção de página ou troca de edição
+      tags:
+        - reading
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReadingSessionRequest'
+      responses:
+        '201':
+          description: Sessão registrada e progresso do livro sincronizado atomicamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateReadingSessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/reading/sessions/{sessionId}:
+    delete:
+      operationId: deleteReadingSession
+      summary: Remove uma sessão de leitura e opcionalmente reverte a página do livro
+      tags:
+        - reading
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: revertProgress
+          in: query
+          required: false
+          description: Quando verdadeiro e o livro ainda estiver no ponto gravado pela sessão, restaura o progresso anterior
+          schema:
+            type: boolean
+            default: false
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Sessão removida
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/reading/summary:
+    get:
+      operationId: getReadingSummary
+      summary: Retorna totais agregados, evolução diária/semanal, comparação de períodos e progresso da meta
+      tags:
+        - reading
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: Data civil inicial inclusiva (YYYY-MM-DD). Padrão de 28 dias até `to`.
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+        - name: to
+          in: query
+          required: false
+          description: Data civil final inclusiva (YYYY-MM-DD). Padrão é a data atual da conta.
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+        - name: bookId
+          in: query
+          required: false
+          description: Filtra as métricas e séries por livro específico (a meta global continua considerando toda a estante)
+          schema:
+            type: string
+            maxLength: 128
+        - name: compare
+          in: query
+          required: false
+          description: Inclui comparação com o período anterior de igual duração
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: Resumo analítico de leitura
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingSummaryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/reading/goal:
+    get:
+      operationId: getReadingGoal
+      summary: Retorna a meta de leitura configurada na conta
+      tags:
+        - reading
+      security:
+        - FirebaseBearerAuth: []
+      responses:
+        '200':
+          description: Meta de leitura atual ou null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingGoalResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    put:
+      operationId: upsertReadingGoal
+      summary: Configura ou atualiza a meta simples de leitura da conta
+      tags:
+        - reading
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertReadingGoalRequest'
+      responses:
+        '200':
+          description: Meta de leitura salva
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingGoalResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -2643,3 +2881,432 @@ components:
         notes:
           type: string
           maxLength: 5000
+
+    ReadingSessionKind:
+      type: string
+      enum:
+        - reading
+        - reread
+        - correction
+        - edition_change
+
+    ReadingSessionSource:
+      type: string
+      enum:
+        - manual
+        - progress_advance
+
+    ReadingGoalMetric:
+      type: string
+      enum:
+        - pages
+        - sessions
+        - books_completed
+
+    ReadingGoalPeriod:
+      type: string
+      enum:
+        - daily
+        - weekly
+        - monthly
+
+    ReadingSession:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - bookId
+        - bookTitle
+        - bookAuthor
+        - mediaType
+        - kind
+        - source
+        - amount
+        - unit
+        - fromPage
+        - toPage
+        - fromTotalPages
+        - toTotalPages
+        - durationMinutes
+        - completedBook
+        - loggedDate
+        - timezone
+        - note
+        - createdAt
+      properties:
+        id:
+          type: string
+        bookId:
+          type: string
+        bookTitle:
+          type: string
+        bookAuthor:
+          type: string
+        mediaType:
+          $ref: '#/components/schemas/MediaType'
+        kind:
+          $ref: '#/components/schemas/ReadingSessionKind'
+        source:
+          $ref: '#/components/schemas/ReadingSessionSource'
+        amount:
+          type: integer
+        unit:
+          type: string
+        fromPage:
+          type: integer
+          minimum: 0
+        toPage:
+          type: integer
+          minimum: 0
+        fromTotalPages:
+          type:
+            - integer
+            - 'null'
+        toTotalPages:
+          type:
+            - integer
+            - 'null'
+        durationMinutes:
+          type:
+            - integer
+            - 'null'
+        completedBook:
+          type: boolean
+        loggedDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        timezone:
+          type: string
+        note:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    ReadingSessionListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadingSession'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+
+    CreateReadingSessionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - bookId
+      properties:
+        bookId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        kind:
+          $ref: '#/components/schemas/ReadingSessionKind'
+        source:
+          $ref: '#/components/schemas/ReadingSessionSource'
+        pagesDelta:
+          type:
+            - integer
+            - 'null'
+          minimum: -50000
+          maximum: 50000
+        fromPage:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          maximum: 50000
+        toPage:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          maximum: 50000
+        toTotalPages:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 50000
+        durationMinutes:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 1440
+        loggedDate:
+          type:
+            - string
+            - 'null'
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        note:
+          type: string
+          maxLength: 500
+        syncBookProgress:
+          type: boolean
+        completedBook:
+          type:
+            - boolean
+            - 'null'
+
+    CreateReadingSessionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - session
+        - book
+      properties:
+        session:
+          $ref: '#/components/schemas/ReadingSession'
+        book:
+          $ref: '#/components/schemas/BookItem'
+
+    ReadingGoal:
+      type: object
+      additionalProperties: false
+      required:
+        - metric
+        - period
+        - target
+        - active
+        - updatedAt
+      properties:
+        metric:
+          $ref: '#/components/schemas/ReadingGoalMetric'
+        period:
+          $ref: '#/components/schemas/ReadingGoalPeriod'
+        target:
+          type: integer
+          minimum: 1
+          maximum: 50000
+        active:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+
+    UpsertReadingGoalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - metric
+        - period
+        - target
+      properties:
+        metric:
+          $ref: '#/components/schemas/ReadingGoalMetric'
+        period:
+          $ref: '#/components/schemas/ReadingGoalPeriod'
+        target:
+          type: integer
+          minimum: 1
+          maximum: 50000
+        active:
+          type: boolean
+
+    ReadingGoalResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - goal
+      properties:
+        goal:
+          oneOf:
+            - $ref: '#/components/schemas/ReadingGoal'
+            - type: 'null'
+
+    ReadingPeriodMetrics:
+      type: object
+      additionalProperties: false
+      required:
+        - from
+        - to
+        - days
+        - pagesRead
+        - sessionsCount
+        - correctionsCount
+        - editionChangesCount
+        - booksCompleted
+        - durationMinutes
+        - activeDays
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        days:
+          type: integer
+        pagesRead:
+          type: integer
+        sessionsCount:
+          type: integer
+        correctionsCount:
+          type: integer
+        editionChangesCount:
+          type: integer
+        booksCompleted:
+          type: integer
+        durationMinutes:
+          type: integer
+        activeDays:
+          type: integer
+
+    ReadingPeriodDelta:
+      type: object
+      additionalProperties: false
+      required:
+        - pagesRead
+        - sessionsCount
+        - booksCompleted
+        - durationMinutes
+        - activeDays
+      properties:
+        pagesRead:
+          type: integer
+        sessionsCount:
+          type: integer
+        booksCompleted:
+          type: integer
+        durationMinutes:
+          type: integer
+        activeDays:
+          type: integer
+
+    ReadingPreviousPeriodSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - metrics
+        - delta
+      properties:
+        metrics:
+          $ref: '#/components/schemas/ReadingPeriodMetrics'
+        delta:
+          $ref: '#/components/schemas/ReadingPeriodDelta'
+
+    ReadingDailyPoint:
+      type: object
+      additionalProperties: false
+      required:
+        - date
+        - pagesRead
+        - sessionsCount
+        - booksCompleted
+        - durationMinutes
+      properties:
+        date:
+          type: string
+        pagesRead:
+          type: integer
+        sessionsCount:
+          type: integer
+        booksCompleted:
+          type: integer
+        durationMinutes:
+          type: integer
+
+    ReadingWeeklyPoint:
+      type: object
+      additionalProperties: false
+      required:
+        - weekStart
+        - weekEnd
+        - label
+        - pagesRead
+        - sessionsCount
+        - booksCompleted
+        - durationMinutes
+      properties:
+        weekStart:
+          type: string
+        weekEnd:
+          type: string
+        label:
+          type: string
+        pagesRead:
+          type: integer
+        sessionsCount:
+          type: integer
+        booksCompleted:
+          type: integer
+        durationMinutes:
+          type: integer
+
+    ReadingGoalProgress:
+      type: object
+      additionalProperties: false
+      required:
+        - goal
+        - windowStart
+        - windowEnd
+        - current
+        - target
+        - remaining
+        - percentage
+        - achieved
+      properties:
+        goal:
+          $ref: '#/components/schemas/ReadingGoal'
+        windowStart:
+          type: string
+        windowEnd:
+          type: string
+        current:
+          type: integer
+        target:
+          type: integer
+        remaining:
+          type: integer
+        percentage:
+          type: number
+        achieved:
+          type: boolean
+
+    ReadingSummaryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - today
+        - timezone
+        - bookId
+        - period
+        - previousPeriod
+        - daily
+        - weekly
+        - goal
+      properties:
+        today:
+          type: string
+        timezone:
+          type: string
+        bookId:
+          type:
+            - string
+            - 'null'
+        period:
+          $ref: '#/components/schemas/ReadingPeriodMetrics'
+        previousPeriod:
+          oneOf:
+            - $ref: '#/components/schemas/ReadingPreviousPeriodSummary'
+            - type: 'null'
+        daily:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadingDailyPoint'
+        weekly:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadingWeeklyPoint'
+        goal:
+          oneOf:
+            - $ref: '#/components/schemas/ReadingGoalProgress'
+            - type: 'null'

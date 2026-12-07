@@ -367,6 +367,76 @@ export interface paths {
         patch: operations["updateMediaItem"];
         trace?: never;
     };
+    "/v1/reading/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista o histórico paginado de sessões de leitura por livro e período */
+        get: operations["listReadingSessions"];
+        put?: never;
+        /** Registra uma sessão de leitura, releitura, correção de página ou troca de edição */
+        post: operations["createReadingSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reading/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove uma sessão de leitura e opcionalmente reverte a página do livro */
+        delete: operations["deleteReadingSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reading/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retorna totais agregados, evolução diária/semanal, comparação de períodos e progresso da meta */
+        get: operations["getReadingSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reading/goal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retorna a meta de leitura configurada na conta */
+        get: operations["getReadingGoal"];
+        /** Configura ou atualiza a meta simples de leitura da conta */
+        put: operations["upsertReadingGoal"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -761,6 +831,134 @@ export interface components {
             totalTracks?: number | null;
             tags?: string[];
             notes?: string;
+        };
+        /** @enum {string} */
+        ReadingSessionKind: "reading" | "reread" | "correction" | "edition_change";
+        /** @enum {string} */
+        ReadingSessionSource: "manual" | "progress_advance";
+        /** @enum {string} */
+        ReadingGoalMetric: "pages" | "sessions" | "books_completed";
+        /** @enum {string} */
+        ReadingGoalPeriod: "daily" | "weekly" | "monthly";
+        ReadingSession: {
+            id: string;
+            bookId: string;
+            bookTitle: string;
+            bookAuthor: string;
+            mediaType: components["schemas"]["MediaType"];
+            kind: components["schemas"]["ReadingSessionKind"];
+            source: components["schemas"]["ReadingSessionSource"];
+            amount: number;
+            unit: string;
+            fromPage: number;
+            toPage: number;
+            fromTotalPages: number | null;
+            toTotalPages: number | null;
+            durationMinutes: number | null;
+            completedBook: boolean;
+            loggedDate: string;
+            timezone: string;
+            note: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ReadingSessionListResponse: {
+            items: components["schemas"]["ReadingSession"][];
+            nextCursor: string | null;
+        };
+        CreateReadingSessionRequest: {
+            bookId: string;
+            kind?: components["schemas"]["ReadingSessionKind"];
+            source?: components["schemas"]["ReadingSessionSource"];
+            pagesDelta?: number | null;
+            fromPage?: number | null;
+            toPage?: number | null;
+            toTotalPages?: number | null;
+            durationMinutes?: number | null;
+            loggedDate?: string | null;
+            note?: string;
+            syncBookProgress?: boolean;
+            completedBook?: boolean | null;
+        };
+        CreateReadingSessionResponse: {
+            session: components["schemas"]["ReadingSession"];
+            book: components["schemas"]["BookItem"];
+        };
+        ReadingGoal: {
+            metric: components["schemas"]["ReadingGoalMetric"];
+            period: components["schemas"]["ReadingGoalPeriod"];
+            target: number;
+            active: boolean;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        UpsertReadingGoalRequest: {
+            metric: components["schemas"]["ReadingGoalMetric"];
+            period: components["schemas"]["ReadingGoalPeriod"];
+            target: number;
+            active?: boolean;
+        };
+        ReadingGoalResponse: {
+            goal: components["schemas"]["ReadingGoal"] | null;
+        };
+        ReadingPeriodMetrics: {
+            from: string;
+            to: string;
+            days: number;
+            pagesRead: number;
+            sessionsCount: number;
+            correctionsCount: number;
+            editionChangesCount: number;
+            booksCompleted: number;
+            durationMinutes: number;
+            activeDays: number;
+        };
+        ReadingPeriodDelta: {
+            pagesRead: number;
+            sessionsCount: number;
+            booksCompleted: number;
+            durationMinutes: number;
+            activeDays: number;
+        };
+        ReadingPreviousPeriodSummary: {
+            metrics: components["schemas"]["ReadingPeriodMetrics"];
+            delta: components["schemas"]["ReadingPeriodDelta"];
+        };
+        ReadingDailyPoint: {
+            date: string;
+            pagesRead: number;
+            sessionsCount: number;
+            booksCompleted: number;
+            durationMinutes: number;
+        };
+        ReadingWeeklyPoint: {
+            weekStart: string;
+            weekEnd: string;
+            label: string;
+            pagesRead: number;
+            sessionsCount: number;
+            booksCompleted: number;
+            durationMinutes: number;
+        };
+        ReadingGoalProgress: {
+            goal: components["schemas"]["ReadingGoal"];
+            windowStart: string;
+            windowEnd: string;
+            current: number;
+            target: number;
+            remaining: number;
+            percentage: number;
+            achieved: boolean;
+        };
+        ReadingSummaryResponse: {
+            today: string;
+            timezone: string;
+            bookId: string | null;
+            period: components["schemas"]["ReadingPeriodMetrics"];
+            previousPeriod: components["schemas"]["ReadingPreviousPeriodSummary"] | null;
+            daily: components["schemas"]["ReadingDailyPoint"][];
+            weekly: components["schemas"]["ReadingWeeklyPoint"][];
+            goal: components["schemas"]["ReadingGoalProgress"] | null;
         };
     };
     responses: {
@@ -1844,6 +2042,191 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listReadingSessions: {
+        parameters: {
+            query?: {
+                /** @description Filtra sessões de um livro específico */
+                bookId?: string;
+                /** @description Data civil inicial inclusiva (YYYY-MM-DD no fuso da conta) */
+                from?: string;
+                /** @description Data civil final inclusiva (YYYY-MM-DD no fuso da conta) */
+                to?: string;
+                /** @description Filtra pelo tipo de evento de leitura */
+                kind?: components["schemas"]["ReadingSessionKind"];
+                limit?: number;
+                /** @description Cursor opaco versionado vinculado ao conjunto de filtros ativo */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista paginada de sessões de leitura */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadingSessionListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    createReadingSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReadingSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Sessão registrada e progresso do livro sincronizado atomicamente */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateReadingSessionResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    deleteReadingSession: {
+        parameters: {
+            query?: {
+                /** @description Quando verdadeiro e o livro ainda estiver no ponto gravado pela sessão, restaura o progresso anterior */
+                revertProgress?: boolean;
+            };
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sessão removida */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getReadingSummary: {
+        parameters: {
+            query?: {
+                /** @description Data civil inicial inclusiva (YYYY-MM-DD). Padrão de 28 dias até `to`. */
+                from?: string;
+                /** @description Data civil final inclusiva (YYYY-MM-DD). Padrão é a data atual da conta. */
+                to?: string;
+                /** @description Filtra as métricas e séries por livro específico (a meta global continua considerando toda a estante) */
+                bookId?: string;
+                /** @description Inclui comparação com o período anterior de igual duração */
+                compare?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resumo analítico de leitura */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadingSummaryResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getReadingGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Meta de leitura atual ou null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadingGoalResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    upsertReadingGoal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertReadingGoalRequest"];
+            };
+        };
+        responses: {
+            /** @description Meta de leitura salva */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadingGoalResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];

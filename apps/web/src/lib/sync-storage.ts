@@ -19,6 +19,8 @@ export interface PersistedLibrarySnapshot<
   TMedia,
   TSummary = unknown,
   TCollection = unknown,
+  TReadingSession = unknown,
+  TReadingGoal = unknown,
 > {
   plans: TPlan[];
   activePlanId: string | null;
@@ -26,6 +28,8 @@ export interface PersistedLibrarySnapshot<
   books: TBook[];
   mediaItems: TMedia[];
   collections?: TCollection[];
+  readingSessions?: TReadingSession[];
+  readingGoal?: TReadingGoal | null;
   dashboardSummary?: TSummary | null;
   recentBooks?: TBook[];
 }
@@ -37,16 +41,36 @@ export function readPersistedLibrary<
   TMedia,
   TSummary = unknown,
   TCollection = unknown,
+  TReadingSession = unknown,
+  TReadingGoal = unknown,
 >(
   storage: StorageLike | null | undefined,
   libraryKey: string,
-  fallback: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>,
+  fallback: PersistedLibrarySnapshot<
+    TPlan,
+    TActivity,
+    TBook,
+    TMedia,
+    TSummary,
+    TCollection,
+    TReadingSession,
+    TReadingGoal
+  >,
   normalizePlan: (plan: TPlan) => TPlan,
   legacyActivityFallback?: (
     activePlanId: string | null,
     activityDays: Record<string, number>,
   ) => TActivity | null,
-): PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection> {
+): PersistedLibrarySnapshot<
+  TPlan,
+  TActivity,
+  TBook,
+  TMedia,
+  TSummary,
+  TCollection,
+  TReadingSession,
+  TReadingGoal
+> {
   if (!storage) return fallback;
   try {
     const raw = storage.getItem(libraryKey);
@@ -54,7 +78,16 @@ export function readPersistedLibrary<
 
     const parsed = JSON.parse(raw) as
       | (Partial<
-          PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>
+          PersistedLibrarySnapshot<
+            TPlan,
+            TActivity,
+            TBook,
+            TMedia,
+            TSummary,
+            TCollection,
+            TReadingSession,
+            TReadingGoal
+          >
         > & {
           activityDays?: Record<string, number>;
         })
@@ -79,6 +112,11 @@ export function readPersistedLibrary<
       collections: Array.isArray(parsed.collections)
         ? parsed.collections
         : (fallback.collections ?? []),
+      readingSessions: Array.isArray(parsed.readingSessions)
+        ? parsed.readingSessions
+        : (fallback.readingSessions ?? []),
+      readingGoal:
+        parsed.readingGoal !== undefined ? parsed.readingGoal : (fallback.readingGoal ?? null),
       dashboardSummary:
         parsed.dashboardSummary !== undefined
           ? parsed.dashboardSummary
@@ -99,10 +137,21 @@ export function writePersistedLibrary<
   TMedia,
   TSummary = unknown,
   TCollection = unknown,
+  TReadingSession = unknown,
+  TReadingGoal = unknown,
 >(
   storage: StorageLike | null | undefined,
   libraryKey: string,
-  state: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>,
+  state: PersistedLibrarySnapshot<
+    TPlan,
+    TActivity,
+    TBook,
+    TMedia,
+    TSummary,
+    TCollection,
+    TReadingSession,
+    TReadingGoal
+  >,
 ): void {
   if (!storage) return;
   try {

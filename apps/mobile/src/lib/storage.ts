@@ -19,6 +19,8 @@ export interface MobileLibrarySnapshot<
   TMedia,
   TSummary = unknown,
   TCollection = unknown,
+  TReadingSession = unknown,
+  TReadingGoal = unknown,
 > {
   plans: TPlan[];
   activePlanId: string | null;
@@ -26,6 +28,8 @@ export interface MobileLibrarySnapshot<
   books: TBook[];
   mediaItems: TMedia[];
   collections?: TCollection[];
+  readingSessions?: TReadingSession[];
+  readingGoal?: TReadingGoal | null;
   dashboardSummary?: TSummary | null;
   recentBooks?: TBook[];
 }
@@ -88,12 +92,32 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
       TMedia,
       TSummary = unknown,
       TCollection = unknown,
+      TReadingSession = unknown,
+      TReadingGoal = unknown,
     >(
       libraryKey: string,
-      fallback: MobileLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>,
+      fallback: MobileLibrarySnapshot<
+        TPlan,
+        TActivity,
+        TBook,
+        TMedia,
+        TSummary,
+        TCollection,
+        TReadingSession,
+        TReadingGoal
+      >,
       normalizePlan: (plan: TPlan) => TPlan,
     ): Promise<{
-      snapshot: MobileLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>;
+      snapshot: MobileLibrarySnapshot<
+        TPlan,
+        TActivity,
+        TBook,
+        TMedia,
+        TSummary,
+        TCollection,
+        TReadingSession,
+        TReadingGoal
+      >;
       hadPersistedData: boolean;
     }> {
       try {
@@ -102,7 +126,16 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
           return { snapshot: fallback, hadPersistedData: false };
         }
         const parsed = JSON.parse(raw) as Partial<
-          MobileLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>
+          MobileLibrarySnapshot<
+            TPlan,
+            TActivity,
+            TBook,
+            TMedia,
+            TSummary,
+            TCollection,
+            TReadingSession,
+            TReadingGoal
+          >
         > | null;
         if (!parsed || !Array.isArray(parsed.plans) || !Array.isArray(parsed.books)) {
           return { snapshot: fallback, hadPersistedData: false };
@@ -120,6 +153,13 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
             collections: Array.isArray(parsed.collections)
               ? parsed.collections
               : (fallback.collections ?? []),
+            readingSessions: Array.isArray(parsed.readingSessions)
+              ? parsed.readingSessions
+              : (fallback.readingSessions ?? []),
+            readingGoal:
+              parsed.readingGoal !== undefined
+                ? parsed.readingGoal
+                : (fallback.readingGoal ?? null),
             dashboardSummary:
               parsed.dashboardSummary !== undefined
                 ? parsed.dashboardSummary
@@ -135,9 +175,27 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
       }
     },
 
-    async writeLibrary<TPlan, TActivity, TBook, TMedia, TSummary = unknown, TCollection = unknown>(
+    async writeLibrary<
+      TPlan,
+      TActivity,
+      TBook,
+      TMedia,
+      TSummary = unknown,
+      TCollection = unknown,
+      TReadingSession = unknown,
+      TReadingGoal = unknown,
+    >(
       libraryKey: string,
-      snapshot: MobileLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>,
+      snapshot: MobileLibrarySnapshot<
+        TPlan,
+        TActivity,
+        TBook,
+        TMedia,
+        TSummary,
+        TCollection,
+        TReadingSession,
+        TReadingGoal
+      >,
     ): Promise<void> {
       try {
         await storage.setItem(libraryKey, JSON.stringify(snapshot));

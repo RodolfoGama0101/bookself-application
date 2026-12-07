@@ -618,6 +618,31 @@ func (r *MemoryRepository) RemoveCollectionFromAll(uid, collectionID string) {
 	}
 }
 
+// ApplyProgressUpdate atomically reads, validates, and persists a book progress mutation under lock.
+func (r *MemoryRepository) ApplyProgressUpdate(
+	uid, bookID string,
+	mutate func(catalog.BookItem) (catalog.BookItem, error),
+) (catalog.BookItem, error) {
+	r.mu.Lock()
+	userBooks := r.books[uid]
+	item, ok := userBooks[bookID]
+	if !ok {
+		r.mu.Unlock()
+		return catalog.BookItem{}, ErrBookNotFound
+	}
+	next, err := mutate(cloneBook(item))
+	if err != nil {
+		r.mu.Unlock()
+		return catalog.BookItem{}, err
+	}
+	userBooks[bookID] = next
+	cloned := cloneBook(next)
+	r.mu.Unlock()
+
+	r.notifyChange()
+	return cloned, nil
+}
+
 func (r *MemoryRepository) Summary(_ context.Context, uid string) (Summary, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

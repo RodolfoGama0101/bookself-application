@@ -7,9 +7,11 @@ import {
   searchMediaCatalog,
 } from '@bookself/api-client';
 import {
+  applyReadingSessionToBookLocally,
   BIBLE_BOOKS,
   type BiblePlanSchedule,
   type BookFormat,
+  buildReadingSummaryFromSessions,
   calculateBooksSummaryFromItems,
   calculateMediaSummaryFromItems,
   type CatalogMediaType,
@@ -23,6 +25,7 @@ import {
   createInitialQueryState,
   type CreateMediaItemInput,
   createPendingEntityId,
+  type CreateReadingSessionInput,
   DASHBOARD_RECENT_BOOKS_LIMIT,
   type DashboardSummaryData,
   DEFAULT_LIBRARY_PAGE_SIZE,
@@ -32,6 +35,7 @@ import {
   generateIdempotencyKey,
   getInvalidatedDomainsForMutation,
   getItemSyncState as computeItemSyncState,
+  getReadingPeriodPreset,
   type GoogleBookSuggestion,
   isPendingEntityId,
   type ItemSyncState,
@@ -50,6 +54,10 @@ import {
   prepareOperationForRetry,
   type QueriesState,
   type QueryDomain,
+  type ReadingGoalMetric,
+  type ReadingGoalPeriod,
+  type ReadingSessionKind,
+  type ReadingSessionSource,
   removeQueueOperation,
   resolveActiveBiblePlanId,
   selectFallbackActiveBiblePlan,
@@ -65,6 +73,7 @@ import {
   type UpdateBookInput,
   type UpdateCollectionInput,
   type UpdateMediaItemInput,
+  type UpsertReadingGoalInput,
 } from '@bookself/shared';
 import {
   createContext,
@@ -99,6 +108,18 @@ export type BooksSummary = components['schemas']['DashboardBooksSummary'];
 export type MediaSummary = components['schemas']['DashboardMediaSummary'];
 export type BibleSummary = components['schemas']['DashboardBibleSummary'];
 export type DashboardSummary = components['schemas']['DashboardSummary'];
+export type ReadingSession = components['schemas']['ReadingSession'];
+export type ReadingGoal = components['schemas']['ReadingGoal'];
+export type ReadingSummary = components['schemas']['ReadingSummaryResponse'];
+export type CreateReadingSessionResult = components['schemas']['CreateReadingSessionResponse'];
+export type { ReadingGoalMetric, ReadingGoalPeriod, ReadingSessionKind, ReadingSessionSource };
+
+export interface ReadingFilter {
+  bookId: string;
+  kind: 'all' | ReadingSessionKind;
+  from: string;
+  to: string;
+}
 
 export interface BooksFilter {
   status: 'all' | MediaStatus;
@@ -200,6 +221,8 @@ interface PersistedState {
   books: BookItem[];
   mediaItems: MediaItem[];
   collections: Collection[];
+  readingSessions: ReadingSession[];
+  readingGoal: ReadingGoal | null;
   dashboardSummary: DashboardSummary | null;
   recentBooks: BookItem[];
 }
@@ -211,12 +234,57 @@ const EMPTY_LIBRARY: PersistedState = {
   books: [],
   mediaItems: [],
   collections: [],
+  readingSessions: [],
+  readingGoal: null,
   dashboardSummary: null,
   recentBooks: [],
 };
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+function shiftIsoDays(baseIso: string, deltaDays: number): string {
+  const dt = new Date(`${baseIso}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
+function getDefaultReadingFilter(): ReadingFilter {
+  const preset = getReadingPeriodPreset('28d', todayIso());
+  return {
+    bookId: '',
+    kind: 'all',
+    from: preset.from,
+    to: preset.to,
+  };
+}
+
+function sortReadingSessionsDesc(sessions: readonly ReadingSession[]): ReadingSession[] {
+  return [...sessions].sort((a, b) => {
+    if (a.loggedDate !== b.loggedDate) {
+      return b.loggedDate.localeCompare(a.loggedDate);
+    }
+    const timeDiff = Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    if (timeDiff !== 0) return timeDiff;
+    return b.id.localeCompare(a.id);
+  });
+}
+
+function matchesReadingFilter(session: ReadingSession, filter: ReadingFilter): boolean {
+  if (filter.bookId && session.bookId !== filter.bookId) {
+    return false;
+  }
+  if (filter.kind !== 'all' && session.kind !== filter.kind) {
+    return false;
+  }
+  if (filter.from && session.loggedDate < filter.from) {
+    return false;
+  }
+  if (filter.to && session.loggedDate > filter.to) {
+    return false;
+  }
+  return true;
 }
 
 function createDemoLibrary(): PersistedState {
@@ -317,6 +385,120 @@ function createDemoLibrary(): PersistedState {
         updatedAt: now,
       },
     ],
+    readingSessions: [
+      {
+        id: 'local-rsess-5',
+        bookId: 'local-book-1',
+        bookTitle: 'Confissões',
+        bookAuthor: 'Agostinho de Hipona',
+        mediaType: 'book',
+        kind: 'reading',
+        source: 'progress_advance',
+        amount: 24,
+        unit: 'pages',
+        fromPage: 140,
+        toPage: 164,
+        fromTotalPages: null,
+        toTotalPages: null,
+        durationMinutes: 30,
+        completedBook: false,
+        loggedDate: today,
+        timezone: 'America/Sao_Paulo',
+        note: 'Livro VII — Providência e graça.',
+        createdAt: `${today}T20:15:00.000Z`,
+      },
+      {
+        id: 'local-rsess-4',
+        bookId: 'local-book-1',
+        bookTitle: 'Confissões',
+        bookAuthor: 'Agostinho de Hipona',
+        mediaType: 'book',
+        kind: 'reading',
+        source: 'manual',
+        amount: 20,
+        unit: 'pages',
+        fromPage: 120,
+        toPage: 140,
+        fromTotalPages: null,
+        toTotalPages: null,
+        durationMinutes: 25,
+        completedBook: false,
+        loggedDate: today,
+        timezone: 'America/Sao_Paulo',
+        note: 'Leitura da manhã.',
+        createdAt: `${today}T08:30:00.000Z`,
+      },
+      {
+        id: 'local-rsess-3',
+        bookId: 'local-book-1',
+        bookTitle: 'Confissões',
+        bookAuthor: 'Agostinho de Hipona',
+        mediaType: 'book',
+        kind: 'reading',
+        source: 'manual',
+        amount: 32,
+        unit: 'pages',
+        fromPage: 88,
+        toPage: 120,
+        fromTotalPages: null,
+        toTotalPages: null,
+        durationMinutes: 40,
+        completedBook: false,
+        loggedDate: shiftIsoDays(today, -4),
+        timezone: 'America/Sao_Paulo',
+        note: '',
+        createdAt: `${shiftIsoDays(today, -4)}T19:00:00.000Z`,
+      },
+      {
+        id: 'local-rsess-2',
+        bookId: 'local-book-2',
+        bookTitle: 'Cristianismo Puro e Simples',
+        bookAuthor: 'C. S. Lewis',
+        mediaType: 'book',
+        kind: 'reading',
+        source: 'progress_advance',
+        amount: 48,
+        unit: 'pages',
+        fromPage: 240,
+        toPage: 288,
+        fromTotalPages: null,
+        toTotalPages: null,
+        durationMinutes: 55,
+        completedBook: true,
+        loggedDate: shiftIsoDays(today, -10),
+        timezone: 'America/Sao_Paulo',
+        note: 'Conclusão do capítulo final.',
+        createdAt: `${shiftIsoDays(today, -10)}T21:00:00.000Z`,
+      },
+      {
+        id: 'local-rsess-1',
+        bookId: 'local-book-1',
+        bookTitle: 'Confissões',
+        bookAuthor: 'Agostinho de Hipona',
+        mediaType: 'book',
+        kind: 'reading',
+        source: 'manual',
+        amount: 38,
+        unit: 'pages',
+        fromPage: 50,
+        toPage: 88,
+        fromTotalPages: null,
+        toTotalPages: null,
+        durationMinutes: 42,
+        completedBook: false,
+        loggedDate: shiftIsoDays(today, -18),
+        timezone: 'America/Sao_Paulo',
+        note: '',
+        createdAt: `${shiftIsoDays(today, -18)}T18:20:00.000Z`,
+      },
+    ],
+    readingGoal: {
+      metric: 'pages',
+      period: 'weekly',
+      target: 120,
+      active: true,
+      updatedAt: now,
+    },
     dashboardSummary: null,
     recentBooks: [],
   };
@@ -496,6 +678,7 @@ interface BookselfContextValue {
   ensureBooksLoaded: () => Promise<void>;
   ensureMediaLoaded: () => Promise<void>;
   ensureCollectionsLoaded: () => Promise<void>;
+  ensureReadingLoaded: () => Promise<void>;
   ensurePlansLoaded: () => Promise<void>;
   ensureActivityLoaded: (planId?: string) => Promise<void>;
   retryDashboard: () => Promise<void>;
@@ -635,6 +818,24 @@ interface BookselfContextValue {
     },
   ) => Promise<MutationOutcome<MediaItem>>;
   deleteMediaItem: (itemId: string) => Promise<MutationOutcome>;
+  readingSessions: ReadingSession[];
+  readingFilter: ReadingFilter;
+  readingSessionsHasMore: boolean;
+  readingSessionsLoading: boolean;
+  readingSessionsLoadingMore: boolean;
+  readingSessionsError: string | null;
+  readingSummary: ReadingSummary | null;
+  readingSummaryLoading: boolean;
+  readingSummaryError: string | null;
+  readingGoal: ReadingGoal | null;
+  setReadingFilter: (next: Partial<ReadingFilter>) => void;
+  loadMoreReadingSessions: () => Promise<void>;
+  retryReading: () => void;
+  logReadingSession: (
+    input: CreateReadingSessionInput,
+  ) => Promise<MutationOutcome<CreateReadingSessionResult>>;
+  deleteReadingSession: (sessionId: string, revertProgress?: boolean) => Promise<MutationOutcome>;
+  saveReadingGoal: (input: UpsertReadingGoalInput) => Promise<ReadingGoal | null>;
 }
 
 const BookselfContext = createContext<BookselfContextValue | null>(null);
@@ -717,6 +918,7 @@ function SessionLibrary({
           books: createInitialQueryState({ status: 'ready', fromCache: true }),
           media: createInitialQueryState({ status: 'ready', fromCache: true }),
           collections: createInitialQueryState({ status: 'ready', fromCache: true }),
+          reading: createInitialQueryState({ status: 'ready', fromCache: true }),
         }
       : createInitialQueriesState(),
   );
@@ -740,6 +942,7 @@ function SessionLibrary({
   const booksLoadedOnceRef = useRef(false);
   const mediaLoadedOnceRef = useRef(false);
   const collectionsLoadedOnceRef = useRef(false);
+  const readingLoadedOnceRef = useRef(false);
 
   stateRef.current = state;
   queueRef.current = queue;
@@ -776,6 +979,21 @@ function SessionLibrary({
   const [collectionsError, setCollectionsError] = useState<string | null>(null);
   const collectionsSeqRef = useRef(0);
   const collectionsAbortRef = useRef<AbortController | null>(null);
+
+  const [readingFilter, setReadingFilterState] = useState<ReadingFilter>(getDefaultReadingFilter);
+  const [readingNextCursor, setReadingNextCursor] = useState<string | null>(null);
+  const [readingHasMore, setReadingHasMore] = useState(false);
+  const [readingSessionsLoading, setReadingSessionsLoading] = useState(false);
+  const [readingSessionsLoadingMore, setReadingSessionsLoadingMore] = useState(false);
+  const [readingSessionsError, setReadingSessionsError] = useState<string | null>(null);
+  const [readingSummaryRemote, setReadingSummaryRemote] = useState<ReadingSummary | null>(null);
+  const [readingSummaryLoading, setReadingSummaryLoading] = useState(false);
+  const [readingSummaryError, setReadingSummaryError] = useState<string | null>(null);
+  const [readingReloadNonce, setReadingReloadNonce] = useState(0);
+  const [demoReadingPages, setDemoReadingPages] = useState(1);
+  const readingSeqRef = useRef(0);
+  const readingSummarySeqRef = useRef(0);
+  const readingAbortRef = useRef<AbortController | null>(null);
 
   const client = useMemo(() => createWebApiClient(getToken), [getToken]);
 
@@ -820,6 +1038,7 @@ function SessionLibrary({
       booksAbortRef.current?.abort();
       mediaAbortRef.current?.abort();
       collectionsAbortRef.current?.abort();
+      readingAbortRef.current?.abort();
     };
   }, []);
 
@@ -848,7 +1067,9 @@ function SessionLibrary({
       BookItem,
       MediaItem,
       DashboardSummary,
-      Collection
+      Collection,
+      ReadingSession,
+      ReadingGoal
     >(
       storage,
       libraryKey,
@@ -865,6 +1086,9 @@ function SessionLibrary({
     const nextState: PersistedState = {
       ...loaded,
       collections: loaded.collections ?? initial.collections ?? [],
+      readingSessions: loaded.readingSessions ?? initial.readingSessions ?? [],
+      readingGoal:
+        loaded.readingGoal !== undefined ? loaded.readingGoal : (initial.readingGoal ?? null),
       dashboardSummary: loaded.dashboardSummary ?? null,
       recentBooks: loaded.recentBooks ?? [],
     };
@@ -903,6 +1127,8 @@ function SessionLibrary({
       book?: BookItem;
       media?: MediaItem;
       plan?: BiblePlan;
+      readingSession?: ReadingSession;
+      tempReadingSessionId?: string;
       remappedId?: { entityKind: 'book' | 'media'; tempId: string; serverId: string };
     }> => {
       switch (payload.type) {
@@ -1076,6 +1302,26 @@ function SessionLibrary({
             });
           }
           return {};
+        }
+        case 'reading_session:create': {
+          const res = await client.POST('/v1/reading/sessions', {
+            params: { header: { 'Idempotency-Key': idempotencyKey } },
+            body: payload.input,
+            signal,
+          });
+          if (res.error || !res.response.ok || !res.data) {
+            throw classifyHttpError({
+              status: res.response.status,
+              error: res.error,
+              responseHeaders: res.response.headers,
+              fallbackMessage: 'Não foi possível registrar a sessão de leitura na API.',
+            });
+          }
+          return {
+            readingSession: res.data.session,
+            book: res.data.book,
+            tempReadingSessionId: payload.tempId,
+          };
         }
       }
     },
@@ -1496,6 +1742,21 @@ function SessionLibrary({
                 touchedDomains.add(d);
               }
             }
+            if (exec.readingSession) {
+              const serverSession = exec.readingSession;
+              const tempId = exec.tempReadingSessionId;
+              setState((prev) => ({
+                ...prev,
+                readingSessions: sortReadingSessionsDesc(
+                  tempId && prev.readingSessions.some((s) => s.id === tempId)
+                    ? prev.readingSessions.map((s) => (s.id === tempId ? serverSession : s))
+                    : mergeUniqueById([serverSession], prev.readingSessions),
+                ),
+              }));
+              for (const d of getInvalidatedDomainsForMutation('reading:session_change')) {
+                touchedDomains.add(d);
+              }
+            }
             return exec.remappedId ? { remappedId: exec.remappedId } : {};
           },
           {
@@ -1859,6 +2120,189 @@ function SessionLibrary({
     [client, setQueryState, syncMode],
   );
 
+  const fetchReadingSummaryInternal = useCallback(
+    async (filter: ReadingFilter, signal: AbortSignal) => {
+      if (syncMode === 'demo') return;
+      const seq = ++readingSummarySeqRef.current;
+      setReadingSummaryLoading(true);
+      setReadingSummaryError(null);
+      try {
+        const res = await client.GET('/v1/reading/summary', {
+          params: {
+            query: {
+              ...(filter.from ? { from: filter.from } : {}),
+              ...(filter.to ? { to: filter.to } : {}),
+              ...(filter.bookId ? { bookId: filter.bookId } : {}),
+              compare: true,
+            },
+          },
+          signal,
+        });
+        if (signal.aborted || seq !== readingSummarySeqRef.current) return;
+        if (res.error || !res.response.ok || !res.data) {
+          const classified = classifyHttpError({
+            status: res.response.status,
+            error: res.error,
+            responseHeaders: res.response.headers,
+            fallbackMessage: 'Não foi possível carregar o resumo de leituras.',
+          });
+          if (classified.kind === 'auth') {
+            setConnectivity('online');
+            setAuthState('expired');
+          } else if (classified.kind === 'network') {
+            setConnectivity('offline');
+          }
+          setReadingSummaryError(classified.message);
+          return;
+        }
+        const summary = res.data;
+        setConnectivity('online');
+        setAuthState('authenticated');
+        setReadingSummaryRemote(summary);
+        setState((prev) => ({
+          ...prev,
+          readingGoal: summary.goal?.goal ?? null,
+        }));
+      } catch (err) {
+        if (signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
+        const classified = classifyThrownError(
+          err,
+          'Não foi possível carregar o resumo de leituras.',
+        );
+        if (classified.kind === 'auth') setAuthState('expired');
+        else if (classified.kind === 'network') setConnectivity('offline');
+        setReadingSummaryError(classified.message);
+      } finally {
+        if (seq === readingSummarySeqRef.current) {
+          setReadingSummaryLoading(false);
+        }
+      }
+    },
+    [client, syncMode],
+  );
+
+  const fetchReadingSessionsPage = useCallback(
+    async (filter: ReadingFilter, cursor: string | null, append: boolean) => {
+      if (syncMode === 'demo') return;
+      const sessionSignal = session.current?.signal;
+      if (!sessionSignal || sessionSignal.aborted) return;
+
+      if (!append) {
+        readingAbortRef.current?.abort();
+      }
+      const controller = new AbortController();
+      readingAbortRef.current = controller;
+      const onSessionAbort = () => controller.abort();
+      sessionSignal.addEventListener('abort', onSessionAbort, { once: true });
+
+      const seq = ++readingSeqRef.current;
+      if (append) {
+        setReadingSessionsLoadingMore(true);
+      } else {
+        setReadingSessionsLoading(true);
+      }
+      setReadingSessionsError(null);
+      setQueryState('reading', { status: 'loading', error: null, errorKind: null });
+
+      try {
+        const res = await client.GET('/v1/reading/sessions', {
+          params: {
+            query: {
+              limit: DEFAULT_LIBRARY_PAGE_SIZE,
+              ...(filter.bookId ? { bookId: filter.bookId } : {}),
+              ...(filter.kind !== 'all' ? { kind: filter.kind } : {}),
+              ...(filter.from ? { from: filter.from } : {}),
+              ...(filter.to ? { to: filter.to } : {}),
+              ...(cursor ? { cursor } : {}),
+            },
+          },
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || seq !== readingSeqRef.current) return;
+        if (res.error || !res.response.ok || !res.data) {
+          const classified = classifyHttpError({
+            status: res.response.status,
+            error: res.error,
+            responseHeaders: res.response.headers,
+            fallbackMessage: 'Não foi possível carregar o histórico de leitura.',
+          });
+          if (classified.kind === 'auth') {
+            setConnectivity('online');
+            setAuthState('expired');
+          } else if (classified.kind === 'network') {
+            setConnectivity('offline');
+          }
+          setReadingSessionsError(classified.message);
+          setQueryState('reading', {
+            status: 'error',
+            error: classified.message,
+            errorKind: classified.kind,
+            fromCache: stateRef.current.readingSessions.length > 0,
+          });
+          return;
+        }
+        const nextItems = res.data.items;
+        const nextCur = res.data.nextCursor ?? null;
+        invalidatedDomainsRef.current.delete('reading');
+        readingLoadedOnceRef.current = true;
+        setConnectivity('online');
+        setAuthState('authenticated');
+        setState((prev) => {
+          const pendingLocal = prev.readingSessions.filter(
+            (s) =>
+              isPendingEntityId(s.id) &&
+              queueRef.current.some(
+                (op) => op.entityKind === 'reading_session' && op.entityId === s.id,
+              ),
+          );
+          const merged = append
+            ? mergeUniqueById(prev.readingSessions, nextItems)
+            : mergeUniqueById(pendingLocal, nextItems);
+          return {
+            ...prev,
+            readingSessions: sortReadingSessionsDesc(merged),
+          };
+        });
+        setReadingNextCursor(nextCur);
+        setReadingHasMore(Boolean(nextCur));
+        setQueryState('reading', {
+          status: 'ready',
+          error: null,
+          errorKind: null,
+          fromCache: false,
+          lastSyncedAt: new Date().toISOString(),
+        });
+      } catch (err) {
+        if (controller.signal.aborted || seq !== readingSeqRef.current) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        const classified = classifyThrownError(
+          err,
+          'Não foi possível carregar o histórico de leitura.',
+        );
+        if (classified.kind === 'auth') {
+          setConnectivity('online');
+          setAuthState('expired');
+        } else if (classified.kind === 'network') {
+          setConnectivity('offline');
+        }
+        setReadingSessionsError(classified.message);
+        setQueryState('reading', {
+          status: 'error',
+          error: classified.message,
+          errorKind: classified.kind,
+          fromCache: stateRef.current.readingSessions.length > 0,
+        });
+      } finally {
+        sessionSignal.removeEventListener('abort', onSessionAbort);
+        if (seq === readingSeqRef.current) {
+          setReadingSessionsLoading(false);
+          setReadingSessionsLoadingMore(false);
+        }
+      }
+    },
+    [client, setQueryState, syncMode],
+  );
+
   const flushIfNeeded = useCallback(
     async (signal: AbortSignal): Promise<boolean> => {
       if (queueRef.current.length === 0) return true;
@@ -1909,6 +2353,10 @@ function SessionLibrary({
       if (set.has('collections') && (force || requestedDomainsRef.current.has('collections'))) {
         tasks.push(fetchCollectionsPage(null, false));
       }
+      if (set.has('reading') && (force || requestedDomainsRef.current.has('reading'))) {
+        tasks.push(fetchReadingSessionsPage(readingFilter, null, false));
+        tasks.push(fetchReadingSummaryInternal(readingFilter, requestSignal));
+      }
       if (set.has('activity') && (force || requestedDomainsRef.current.has('activity'))) {
         const targetPlanId = stateRef.current.activePlanId ?? activityLoadedPlanIdRef.current;
         if (targetPlanId) {
@@ -1925,10 +2373,13 @@ function SessionLibrary({
       fetchCollectionsPage,
       fetchMediaPage,
       fetchPlansInternal,
+      fetchReadingSessionsPage,
+      fetchReadingSummaryInternal,
       fetchRecentBooksInternal,
       fetchSummaryInternal,
       hydrated,
       mediaFilter,
+      readingFilter,
       syncMode,
     ],
   );
@@ -2050,6 +2501,36 @@ function SessionLibrary({
     if (!ok || requestSignal.aborted) return;
     await fetchCollectionsPage(null, false);
   }, [fetchCollectionsPage, flushIfNeeded, hydrated, syncMode]);
+
+  const ensureReadingLoaded = useCallback(async () => {
+    const requestSignal = session.current?.signal;
+    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+
+    const firstRequest = !requestedDomainsRef.current.has('reading');
+    requestedDomainsRef.current.add('reading');
+    if (
+      !firstRequest &&
+      readingLoadedOnceRef.current &&
+      !invalidatedDomainsRef.current.has('reading')
+    ) {
+      return;
+    }
+
+    const ok = await flushIfNeeded(requestSignal);
+    if (!ok || requestSignal.aborted) return;
+
+    await Promise.all([
+      fetchReadingSessionsPage(readingFilter, null, false),
+      fetchReadingSummaryInternal(readingFilter, requestSignal),
+    ]);
+  }, [
+    fetchReadingSessionsPage,
+    fetchReadingSummaryInternal,
+    flushIfNeeded,
+    hydrated,
+    readingFilter,
+    syncMode,
+  ]);
 
   const ensurePlansLoaded = useCallback(async () => {
     const requestSignal = session.current?.signal;
@@ -2210,6 +2691,14 @@ function SessionLibrary({
         }));
         return;
       }
+      if (target?.payload.type === 'reading_session:create') {
+        const tempId = target.payload.tempId;
+        setState((prev) => ({
+          ...prev,
+          readingSessions: prev.readingSessions.filter((item) => item.id !== tempId),
+        }));
+        return;
+      }
 
       if (syncMode === 'remote') {
         await syncFromApi();
@@ -2231,6 +2720,22 @@ function SessionLibrary({
     if (!mediaLoadedOnceRef.current && mediaReloadNonce === 0) return;
     void fetchMediaPage(mediaFilter, null, false);
   }, [fetchMediaPage, hydrated, mediaFilter, mediaReloadNonce, syncMode]);
+
+  useEffect(() => {
+    const requestSignal = session.current?.signal;
+    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+    if (!requestedDomainsRef.current.has('reading')) return;
+    if (!readingLoadedOnceRef.current && readingReloadNonce === 0) return;
+    void fetchReadingSessionsPage(readingFilter, null, false);
+    void fetchReadingSummaryInternal(readingFilter, requestSignal);
+  }, [
+    fetchReadingSessionsPage,
+    fetchReadingSummaryInternal,
+    hydrated,
+    readingFilter,
+    readingReloadNonce,
+    syncMode,
+  ]);
 
   const setBooksFilter = useCallback((next: Partial<BooksFilter>) => {
     setBooksFilterState((prev) => {
@@ -2357,6 +2862,64 @@ function SessionLibrary({
     }
     void fetchCollectionsPage(null, false);
   }, [collectionsNextCursor, fetchCollectionsPage, state.collections.length, syncMode]);
+
+  const setReadingFilter = useCallback((next: Partial<ReadingFilter>) => {
+    setReadingFilterState((prev) => {
+      const merged: ReadingFilter = {
+        bookId: next.bookId ?? prev.bookId,
+        kind: next.kind ?? prev.kind,
+        from: next.from ?? prev.from,
+        to: next.to ?? prev.to,
+      };
+      if (
+        merged.bookId === prev.bookId &&
+        merged.kind === prev.kind &&
+        merged.from === prev.from &&
+        merged.to === prev.to
+      ) {
+        return prev;
+      }
+      setDemoReadingPages(1);
+      setReadingNextCursor(null);
+      setReadingSessionsError(null);
+      setReadingSummaryError(null);
+      return merged;
+    });
+  }, []);
+
+  const loadMoreReadingSessions = useCallback(async () => {
+    if (syncMode === 'remote' && connectivity !== 'offline') {
+      if (!readingNextCursor || readingSessionsLoading || readingSessionsLoadingMore) return;
+      await fetchReadingSessionsPage(readingFilter, readingNextCursor, true);
+      return;
+    }
+    setDemoReadingPages((prev) => prev + 1);
+  }, [
+    connectivity,
+    fetchReadingSessionsPage,
+    readingFilter,
+    readingNextCursor,
+    readingSessionsLoading,
+    readingSessionsLoadingMore,
+    syncMode,
+  ]);
+
+  const retryReading = useCallback(() => {
+    if (syncMode === 'demo') return;
+    requestedDomainsRef.current.add('reading');
+    invalidatedDomainsRef.current.add('reading');
+    if (readingNextCursor && state.readingSessions.length > 0) {
+      void fetchReadingSessionsPage(readingFilter, readingNextCursor, true);
+      return;
+    }
+    setReadingReloadNonce((n) => n + 1);
+  }, [
+    fetchReadingSessionsPage,
+    readingFilter,
+    readingNextCursor,
+    state.readingSessions.length,
+    syncMode,
+  ]);
 
   const activePlan = useMemo(
     () =>
@@ -4293,6 +4856,355 @@ function SessionLibrary({
     ],
   );
 
+  const logReadingSession = useCallback(
+    async (
+      input: CreateReadingSessionInput,
+    ): Promise<MutationOutcome<CreateReadingSessionResult>> => {
+      const now = new Date().toISOString();
+      const targetBook =
+        stateRef.current.books.find((book) => book.id === input.bookId) ??
+        stateRef.current.recentBooks.find((book) => book.id === input.bookId);
+
+      if (syncMode === 'demo') {
+        if (!targetBook) {
+          throw new Error('Livro não encontrado na estante.');
+        }
+        const applied = applyReadingSessionToBookLocally(
+          targetBook,
+          input,
+          `local-rsess-${Date.now()}`,
+          now,
+        );
+        setState((prev) => ({
+          ...prev,
+          books: prev.books.map((b) => (b.id === applied.book.id ? applied.book : b)),
+          recentBooks: prev.recentBooks.map((b) => (b.id === applied.book.id ? applied.book : b)),
+          readingSessions: sortReadingSessionsDesc([applied.session, ...prev.readingSessions]),
+        }));
+        return {
+          status: 'local',
+          data: { session: applied.session, book: applied.book },
+        };
+      }
+
+      if (authStateRef.current === 'expired') {
+        throw new SyncMutationError(
+          'Sessão expirada. Entre novamente para registrar a sessão de leitura.',
+          { kind: 'auth', status: 401, recoverable: true },
+        );
+      }
+
+      const idempotencyKey = generateIdempotencyKey('rsess-create');
+      const tempId = createPendingEntityId('reading_session');
+      const payload: OfflineOperationPayload = {
+        type: 'reading_session:create',
+        tempId,
+        input,
+      };
+
+      const queueOffline = (): MutationOutcome<CreateReadingSessionResult> => {
+        const enq = enqueueOfflineOperation(queueRef.current, {
+          idempotencyKey,
+          entityKind: 'reading_session',
+          entityId: tempId,
+          label: `Sessão em "${targetBook?.title ?? 'livro'}"`,
+          payload,
+          nowIso: now,
+        });
+        queueRef.current = enq.queue;
+        setQueue(enq.queue);
+
+        if (targetBook) {
+          const applied = applyReadingSessionToBookLocally(targetBook, input, tempId, now);
+          setState((prev) => ({
+            ...prev,
+            books: prev.books.map((b) => (b.id === applied.book.id ? applied.book : b)),
+            recentBooks: prev.recentBooks.map((b) => (b.id === applied.book.id ? applied.book : b)),
+            readingSessions: sortReadingSessionsDesc([applied.session, ...prev.readingSessions]),
+          }));
+          return {
+            status: 'queued',
+            data: { session: applied.session, book: applied.book },
+            ...(enq.operation ? { operationId: enq.operation.id } : {}),
+          };
+        }
+
+        return {
+          status: 'queued',
+          ...(enq.operation ? { operationId: enq.operation.id } : {}),
+        };
+      };
+
+      const browserOffline =
+        connectivityRef.current === 'offline' ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+        isPendingEntityId(input.bookId);
+      if (browserOffline) {
+        return queueOffline();
+      }
+
+      const endSaving = beginSaving('reading_session', tempId);
+      try {
+        const result = await requestForSession((signal) =>
+          executeRemoteOperation(payload, idempotencyKey, signal),
+        );
+        if (!result?.readingSession || !result.book) {
+          return { status: 'saved' };
+        }
+        const savedSession = result.readingSession;
+        const savedBook = result.book;
+        setAuthState('authenticated');
+        setState((prev) => ({
+          ...prev,
+          books: prev.books.some((b) => b.id === savedBook.id)
+            ? prev.books.map((b) => (b.id === savedBook.id ? savedBook : b))
+            : prev.books,
+          recentBooks: prev.recentBooks.some((b) => b.id === savedBook.id)
+            ? prev.recentBooks.map((b) => (b.id === savedBook.id ? savedBook : b))
+            : prev.recentBooks,
+          readingSessions: sortReadingSessionsDesc(
+            matchesReadingFilter(savedSession, readingFilter)
+              ? mergeUniqueById([savedSession], prev.readingSessions)
+              : prev.readingSessions,
+          ),
+        }));
+        void invalidateDomains('reading:session_change');
+        if (requestedDomainsRef.current.has('reading')) {
+          const signal = session.current?.signal;
+          if (signal && !signal.aborted) {
+            void fetchReadingSummaryInternal(readingFilter, signal);
+          }
+        }
+        return {
+          status: 'saved',
+          data: { session: savedSession, book: savedBook },
+        };
+      } catch (err) {
+        const classified = classifyThrownError(
+          err,
+          'Não foi possível registrar a sessão de leitura na API.',
+        );
+        if (classified.kind === 'auth') {
+          setAuthState('expired');
+          throw classified;
+        }
+        if (shouldQueueOfflineError(classified)) {
+          setConnectivity('offline');
+          return queueOffline();
+        }
+        throw classified;
+      } finally {
+        endSaving();
+      }
+    },
+    [
+      beginSaving,
+      executeRemoteOperation,
+      fetchReadingSummaryInternal,
+      invalidateDomains,
+      readingFilter,
+      requestForSession,
+      syncMode,
+    ],
+  );
+
+  const deleteReadingSession = useCallback(
+    async (sessionId: string, revertProgress = false): Promise<MutationOutcome> => {
+      const target = stateRef.current.readingSessions.find((s) => s.id === sessionId);
+      if (syncMode === 'demo') {
+        const now = new Date().toISOString();
+        setState((prev) => ({
+          ...prev,
+          readingSessions: prev.readingSessions.filter((s) => s.id !== sessionId),
+          books:
+            revertProgress && target
+              ? prev.books.map((b) => {
+                  if (b.id !== target.bookId) return b;
+                  if (
+                    target.kind === 'edition_change' &&
+                    target.fromTotalPages &&
+                    target.toTotalPages &&
+                    b.details.totalPages === target.toTotalPages &&
+                    b.details.currentPage === target.toPage
+                  ) {
+                    return {
+                      ...b,
+                      details: {
+                        ...b.details,
+                        totalPages: target.fromTotalPages,
+                        currentPage: Math.min(target.fromPage, target.fromTotalPages),
+                      },
+                      updatedAt: now,
+                    };
+                  }
+                  if (b.details.currentPage === target.toPage) {
+                    return {
+                      ...b,
+                      status:
+                        target.fromPage < b.details.totalPages && b.status === 'completed'
+                          ? 'in_progress'
+                          : target.fromPage === 0 && b.status === 'in_progress'
+                            ? 'planned'
+                            : b.status,
+                      finishedAt:
+                        target.fromPage < b.details.totalPages && b.status === 'completed'
+                          ? null
+                          : b.finishedAt,
+                      details: { ...b.details, currentPage: target.fromPage },
+                      updatedAt: now,
+                    };
+                  }
+                  return b;
+                })
+              : prev.books,
+        }));
+        return { status: 'local' };
+      }
+
+      if (isPendingEntityId(sessionId)) {
+        const nextQueue = queueRef.current.filter((op) => op.entityId !== sessionId);
+        queueRef.current = nextQueue;
+        setQueue(nextQueue);
+        setState((prev) => ({
+          ...prev,
+          readingSessions: prev.readingSessions.filter((s) => s.id !== sessionId),
+        }));
+        return { status: 'saved' };
+      }
+
+      requireRemoteOnline('remover registro de leitura');
+      const idempotencyKey = generateIdempotencyKey('rsess-del');
+      const endSaving = beginSaving('reading_session', sessionId);
+      try {
+        const res = await requestForSession((signal) =>
+          client.DELETE('/v1/reading/sessions/{sessionId}', {
+            params: {
+              path: { sessionId },
+              query: { revertProgress },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            signal,
+          }),
+        );
+        if (!res) return { status: 'saved' };
+        if (res.error || !res.response.ok) {
+          const err = classifyHttpError({
+            status: res.response.status,
+            error: res.error,
+            responseHeaders: res.response.headers,
+            fallbackMessage: 'Não foi possível remover o registro de leitura.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
+        }
+        setAuthState('authenticated');
+        setState((prev) => ({
+          ...prev,
+          readingSessions: prev.readingSessions.filter((s) => s.id !== sessionId),
+        }));
+        void invalidateDomains('reading:session_change');
+        if (requestedDomainsRef.current.has('reading')) {
+          const signal = session.current?.signal;
+          if (signal && !signal.aborted) {
+            void fetchReadingSummaryInternal(readingFilter, signal);
+            if (revertProgress) {
+              void fetchBooksPage(booksFilter, null, false);
+            }
+          }
+        }
+        return { status: 'saved' };
+      } catch (err) {
+        const classified = classifyThrownError(
+          err,
+          'Não foi possível remover o registro de leitura.',
+        );
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      } finally {
+        endSaving();
+      }
+    },
+    [
+      beginSaving,
+      booksFilter,
+      client,
+      fetchBooksPage,
+      fetchReadingSummaryInternal,
+      invalidateDomains,
+      readingFilter,
+      requestForSession,
+      requireRemoteOnline,
+      syncMode,
+    ],
+  );
+
+  const saveReadingGoal = useCallback(
+    async (input: UpsertReadingGoalInput): Promise<ReadingGoal | null> => {
+      const now = new Date().toISOString();
+      if (syncMode === 'demo') {
+        const saved: ReadingGoal = {
+          metric: input.metric,
+          period: input.period,
+          target: input.target,
+          active: input.active ?? true,
+          updatedAt: now,
+        };
+        setState((prev) => ({ ...prev, readingGoal: saved }));
+        return saved;
+      }
+
+      requireRemoteOnline('salvar a meta de leitura');
+      const idempotencyKey = generateIdempotencyKey('rgoal-put');
+      try {
+        const res = await requestForSession((signal) =>
+          client.PUT('/v1/reading/goal', {
+            params: { header: { 'Idempotency-Key': idempotencyKey } },
+            body: input,
+            signal,
+          }),
+        );
+        if (!res) return null;
+        if (res.error || !res.response.ok || !res.data) {
+          const err = classifyHttpError({
+            status: res.response.status,
+            error: res.error,
+            responseHeaders: res.response.headers,
+            fallbackMessage: 'Não foi possível salvar a meta de leitura.',
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
+        }
+        const saved = res.data.goal ?? null;
+        setAuthState('authenticated');
+        setState((prev) => ({ ...prev, readingGoal: saved }));
+        void invalidateDomains('reading:goal_change');
+        if (requestedDomainsRef.current.has('reading')) {
+          const signal = session.current?.signal;
+          if (signal && !signal.aborted) {
+            void fetchReadingSummaryInternal(readingFilter, signal);
+          }
+        }
+        return saved;
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível salvar a meta de leitura.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      }
+    },
+    [
+      client,
+      fetchReadingSummaryInternal,
+      invalidateDomains,
+      readingFilter,
+      requestForSession,
+      requireRemoteOnline,
+      syncMode,
+    ],
+  );
+
   const localBooksPage = useMemo(() => {
     if (syncMode === 'remote' && connectivity === 'online') return null;
     const filtered = state.books.filter((book) => matchesBookFilter(book, booksFilter));
@@ -4304,6 +5216,42 @@ function SessionLibrary({
     const filtered = state.mediaItems.filter((item) => matchesMediaFilter(item, mediaFilter));
     return paginateAccumulatedLocal(filtered, demoMediaPages);
   }, [connectivity, demoMediaPages, mediaFilter, state.mediaItems, syncMode]);
+
+  const localReadingPage = useMemo(() => {
+    if (syncMode === 'remote' && connectivity === 'online') return null;
+    const filtered = sortReadingSessionsDesc(
+      state.readingSessions.filter((s) => matchesReadingFilter(s, readingFilter)),
+    );
+    const totalShown = demoReadingPages * DEFAULT_LIBRARY_PAGE_SIZE;
+    return {
+      items: filtered.slice(0, totalShown),
+      hasMore: filtered.length > totalShown,
+    };
+  }, [connectivity, demoReadingPages, readingFilter, state.readingSessions, syncMode]);
+
+  const effectiveReadingSummary = useMemo<ReadingSummary | null>(() => {
+    if (syncMode === 'remote' && connectivity === 'online' && readingSummaryRemote) {
+      return readingSummaryRemote;
+    }
+    return buildReadingSummaryFromSessions({
+      sessions: state.readingSessions,
+      goal: state.readingGoal,
+      today: todayIso(),
+      from: readingFilter.from,
+      to: readingFilter.to,
+      bookId: readingFilter.bookId || null,
+      compare: true,
+    });
+  }, [
+    connectivity,
+    readingFilter.bookId,
+    readingFilter.from,
+    readingFilter.to,
+    readingSummaryRemote,
+    state.readingGoal,
+    state.readingSessions,
+    syncMode,
+  ]);
 
   const hasPendingBookQueue = useMemo(() => queue.some((op) => op.entityKind === 'book'), [queue]);
   const hasPendingMediaQueue = useMemo(
@@ -4465,6 +5413,8 @@ function SessionLibrary({
   const effectiveBooksHasMore = localBooksPage ? localBooksPage.hasMore : booksHasMore;
   const visibleMedia = localMediaPage ? localMediaPage.items : state.mediaItems;
   const effectiveMediaHasMore = localMediaPage ? localMediaPage.hasMore : mediaHasMore;
+  const visibleReadingSessions = localReadingPage ? localReadingPage.items : state.readingSessions;
+  const effectiveReadingHasMore = localReadingPage ? localReadingPage.hasMore : readingHasMore;
 
   const value = useMemo<BookselfContextValue>(
     () => ({
@@ -4483,6 +5433,7 @@ function SessionLibrary({
       ensureBooksLoaded,
       ensureMediaLoaded,
       ensureCollectionsLoaded,
+      ensureReadingLoaded,
       ensurePlansLoaded,
       ensureActivityLoaded,
       retryDashboard,
@@ -4550,6 +5501,22 @@ function SessionLibrary({
       addMediaItem,
       updateMediaItem,
       deleteMediaItem,
+      readingSessions: visibleReadingSessions,
+      readingFilter,
+      readingSessionsHasMore: effectiveReadingHasMore,
+      readingSessionsLoading,
+      readingSessionsLoadingMore,
+      readingSessionsError,
+      readingSummary: effectiveReadingSummary,
+      readingSummaryLoading,
+      readingSummaryError,
+      readingGoal: state.readingGoal,
+      setReadingFilter,
+      loadMoreReadingSessions,
+      retryReading,
+      logReadingSession,
+      deleteReadingSession,
+      saveReadingGoal,
     }),
     [
       activePlan,
@@ -4575,6 +5542,7 @@ function SessionLibrary({
       deleteCollection,
       deleteMediaItem,
       deletePlan,
+      deleteReadingSession,
       discardOperation,
       discoverExternalMediaItems,
       effectiveBibleSummary,
@@ -4583,6 +5551,8 @@ function SessionLibrary({
       effectiveDashboardSummary,
       effectiveMediaHasMore,
       effectiveMediaSummary,
+      effectiveReadingHasMore,
+      effectiveReadingSummary,
       effectiveRecentBooks,
       ensureActivityLoaded,
       ensureBooksLoaded,
@@ -4590,6 +5560,7 @@ function SessionLibrary({
       ensureDashboardLoaded,
       ensureMediaLoaded,
       ensurePlansLoaded,
+      ensureReadingLoaded,
       fetchCollectionItems,
       findCachedBook,
       findCachedMedia,
@@ -4597,12 +5568,20 @@ function SessionLibrary({
       loadMoreBooks,
       loadMoreCollections,
       loadMoreMedia,
+      loadMoreReadingSessions,
+      logReadingSession,
       mediaError,
       mediaFilter,
       mediaLoading,
       mediaLoadingMore,
       queries,
       queue,
+      readingFilter,
+      readingSessionsError,
+      readingSessionsLoading,
+      readingSessionsLoadingMore,
+      readingSummaryError,
+      readingSummaryLoading,
       removeItemFromCollection,
       retryBooks,
       retryCollections,
@@ -4610,15 +5589,19 @@ function SessionLibrary({
       retryMedia,
       retryOperation,
       retryPlans,
+      retryReading,
       retryRecentBooks,
+      saveReadingGoal,
       searchExternalBooks,
       searchExternalMediaItems,
       setActivePlan,
       setBooksFilter,
       setMediaFilter,
+      setReadingFilter,
       state.activity,
       state.collections,
       state.plans,
+      state.readingGoal,
       syncMode,
       syncNow,
       syncSummary,
@@ -4633,6 +5616,7 @@ function SessionLibrary({
       updatePlanSchedule,
       visibleBooks,
       visibleMedia,
+      visibleReadingSessions,
     ],
   );
 

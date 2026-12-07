@@ -33,6 +33,7 @@ const QUERY_LABELS: Record<QueryDomain, string> = {
   books: 'Livros',
   media: 'Mídias',
   collections: 'Estantes',
+  reading: 'Leituras',
 };
 
 export function ApiStatusBadge() {

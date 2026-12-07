@@ -502,4 +502,157 @@ describe('createBookselfClient', () => {
     assert.deepEqual(remRes.data?.collectionIds, []);
     assert.equal(calls.length, 5);
   });
+
+  it('calls reading sessions, summary, and goal endpoints with Idempotency-Key', async () => {
+    const calls: Array<{ method: string; url: string; key: string | null }> = [];
+    const sampleSession = {
+      id: 'rsess-1',
+      bookId: 'book-1',
+      bookTitle: 'Confissões',
+      bookAuthor: 'Agostinho',
+      mediaType: 'book',
+      kind: 'reading',
+      source: 'manual',
+      amount: 25,
+      unit: 'pages',
+      fromPage: 10,
+      toPage: 35,
+      fromTotalPages: null,
+      toTotalPages: null,
+      durationMinutes: 30,
+      completedBook: false,
+      loggedDate: '2026-12-07',
+      timezone: 'America/Sao_Paulo',
+      note: 'Boa leitura',
+      createdAt: '2026-12-07T12:00:00Z',
+    };
+    const sampleBook = {
+      id: 'book-1',
+      type: 'book',
+      title: 'Confissões',
+      coverUrl: null,
+      status: 'in_progress',
+      rating: null,
+      tags: [],
+      collectionIds: [],
+      notes: '',
+      details: {
+        author: 'Agostinho',
+        isbn: null,
+        publisher: null,
+        totalPages: 400,
+        currentPage: 35,
+        format: 'physical',
+      },
+      startedAt: '2026-12-07T12:00:00Z',
+      finishedAt: null,
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-07T12:00:00Z',
+    };
+    const sampleGoal = {
+      metric: 'pages',
+      period: 'weekly',
+      target: 100,
+      active: true,
+      updatedAt: '2026-12-07T12:00:00Z',
+    };
+
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      calls.push({
+        method: req.method,
+        url: req.url,
+        key: req.headers.get('Idempotency-Key'),
+      });
+
+      if (req.method === 'POST' && req.url.endsWith('/v1/reading/sessions')) {
+        return new Response(JSON.stringify({ session: sampleSession, book: sampleBook }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (req.method === 'GET' && req.url.includes('/v1/reading/sessions')) {
+        return new Response(JSON.stringify({ items: [sampleSession], nextCursor: null }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (req.method === 'GET' && req.url.includes('/v1/reading/summary')) {
+        return new Response(
+          JSON.stringify({
+            today: '2026-12-07',
+            timezone: 'America/Sao_Paulo',
+            bookId: null,
+            period: {
+              from: '2026-12-01',
+              to: '2026-12-07',
+              days: 7,
+              pagesRead: 25,
+              sessionsCount: 1,
+              correctionsCount: 0,
+              editionChangesCount: 0,
+              booksCompleted: 0,
+              durationMinutes: 30,
+              activeDays: 1,
+            },
+            previousPeriod: null,
+            daily: [],
+            weekly: [],
+            goal: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (req.url.endsWith('/v1/reading/goal')) {
+        return new Response(JSON.stringify({ goal: sampleGoal }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(null, { status: 204 });
+    };
+
+    const client = createBookselfClient({
+      baseUrl: 'http://localhost:8080',
+      fetch: mockFetch,
+    });
+
+    const createRes = await client.POST('/v1/reading/sessions', {
+      params: { header: { 'Idempotency-Key': 'sess-1' } },
+      body: { bookId: 'book-1', kind: 'reading', pagesDelta: 25 },
+    });
+    assert.equal(createRes.error, undefined);
+    assert.equal(createRes.data?.session.amount, 25);
+
+    const listRes = await client.GET('/v1/reading/sessions', {
+      params: { query: { bookId: 'book-1', from: '2026-12-01', to: '2026-12-07' } },
+    });
+    assert.equal(listRes.error, undefined);
+    assert.equal(listRes.data?.items.length, 1);
+
+    const summaryRes = await client.GET('/v1/reading/summary', {
+      params: { query: { from: '2026-12-01', to: '2026-12-07', compare: false } },
+    });
+    assert.equal(summaryRes.error, undefined);
+    assert.equal(summaryRes.data?.period.pagesRead, 25);
+
+    const goalRes = await client.PUT('/v1/reading/goal', {
+      params: { header: { 'Idempotency-Key': 'goal-1' } },
+      body: { metric: 'pages', period: 'weekly', target: 100, active: true },
+    });
+    assert.equal(goalRes.error, undefined);
+    assert.equal(goalRes.data?.goal?.target, 100);
+
+    const delRes = await client.DELETE('/v1/reading/sessions/{sessionId}', {
+      params: {
+        path: { sessionId: 'rsess-1' },
+        query: { revertProgress: true },
+        header: { 'Idempotency-Key': 'sess-del-1' },
+      },
+    });
+    assert.equal(delRes.error, undefined);
+    assert.equal(calls.length, 5);
+    assert.equal(calls[0]?.key, 'sess-1');
+    assert.equal(calls[3]?.key, 'goal-1');
+  });
 });

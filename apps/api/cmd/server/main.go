@@ -21,6 +21,7 @@ import (
 	fbplatform "github.com/rodolfo/bookself-aplication/apps/api/internal/platform/firebase"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/store"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/reading"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/users"
 )
 
@@ -34,6 +35,7 @@ type persistedState struct {
 	Books       books.Snapshot       `json:"books"`
 	Collections collections.Snapshot `json:"collections"`
 	Catalog     catalog.Snapshot     `json:"catalog"`
+	Reading     reading.Snapshot     `json:"reading"`
 }
 
 func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
@@ -91,6 +93,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		booksRepo       books.Repository
 		collectionsRepo collections.Repository
 		catalogRepo     catalog.Repository
+		readingRepo     reading.Repository
 	)
 
 	if cfg.StorageBackend == "firestore" {
@@ -98,15 +101,19 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		booksRepo = books.NewFirestoreRepository(fbClients.Firestore)
 		collectionsRepo = collections.NewFirestoreRepository(fbClients.Firestore)
 		catalogRepo = catalog.NewFirestoreRepository(fbClients.Firestore)
+		readingRepo = reading.NewFirestoreRepository(fbClients.Firestore)
 	} else {
 		memBible := bible.NewMemoryRepository()
 		memBooks := books.NewMemoryRepository()
 		memCollections := collections.NewMemoryRepository()
 		memCatalog := catalog.NewMemoryRepository()
+		memReading := reading.NewMemoryRepository()
 
 		memCollections.SetMemberStore(newMemoryMemberStore(memBooks, memCatalog))
 		memBooks.SetOnItemDeleted(memCollections.DecrementCounts)
 		memCatalog.SetOnItemDeleted(memCollections.DecrementCounts)
+		memReading.SetBookStore(newMemoryReadingBookStore(memBooks))
+		memReading.SetTimezoneReader(memBible)
 
 		if cfg.StorageBackend == "file" && cfg.DataFile != "" {
 			fileStore := store.NewFileStore[persistedState](cfg.DataFile)
@@ -117,6 +124,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 				memBooks.Import(loaded.Books)
 				memCollections.Import(loaded.Collections)
 				memCatalog.Import(loaded.Catalog)
+				memReading.Import(loaded.Reading)
 				logger.Info("loaded local snapshot", "path", cfg.DataFile)
 			}
 
@@ -126,6 +134,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 					Books:       memBooks.Export(),
 					Collections: memCollections.Export(),
 					Catalog:     memCatalog.Export(),
+					Reading:     memReading.Export(),
 				}
 				if err := fileStore.Save(snap); err != nil {
 					logger.Error("failed to persist local snapshot", "path", cfg.DataFile, "error", err)
@@ -136,18 +145,21 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 			memBooks.SetOnChange(persist)
 			memCollections.SetOnChange(persist)
 			memCatalog.SetOnChange(persist)
+			memReading.SetOnChange(persist)
 		}
 
 		bibleRepo = memBible
 		booksRepo = memBooks
 		collectionsRepo = memCollections
 		catalogRepo = memCatalog
+		readingRepo = memReading
 	}
 
 	bibleHandler := bible.NewHandler(bibleRepo)
 	booksHandler := books.NewHandlerWithSearcher(booksRepo, books.NewGoogleBooksClient(cfg.GoogleBooksAPIKey))
 	collectionsHandler := collections.NewHandler(collectionsRepo)
 	catalogHandler := catalog.NewHandlerWithSearcher(catalogRepo, catalog.NewExternalMediaClientWithTMDB(cfg.TMDBAPIKey))
+	readingHandler := reading.NewHandler(readingRepo)
 	var summaryReader users.SummaryReader
 	if cfg.StorageBackend == "firestore" {
 		summaryReader = users.NewFirestoreSummaryReader(fbClients.Firestore)
@@ -218,6 +230,12 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.Handle("GET /v1/media/{itemId}", withPolicy(readPolicy, 0, catalogHandler.GetByID))
 	protectedMux.Handle("PATCH /v1/media/{itemId}", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Update))
 	protectedMux.Handle("DELETE /v1/media/{itemId}", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Delete))
+	protectedMux.Handle("GET /v1/reading/sessions", withPolicy(readPolicy, 0, readingHandler.ListSessions))
+	protectedMux.Handle("POST /v1/reading/sessions", withPolicy(writePolicy, limits.SmallBodyBytes, readingHandler.CreateSession))
+	protectedMux.Handle("DELETE /v1/reading/sessions/{sessionId}", withPolicy(writePolicy, limits.SmallBodyBytes, readingHandler.DeleteSession))
+	protectedMux.Handle("GET /v1/reading/summary", withPolicy(readPolicy, 0, readingHandler.GetSummary))
+	protectedMux.Handle("GET /v1/reading/goal", withPolicy(readPolicy, 0, readingHandler.GetGoal))
+	protectedMux.Handle("PUT /v1/reading/goal", withPolicy(writePolicy, limits.SmallBodyBytes, readingHandler.UpsertGoal))
 
 	publicMux.Handle("/v1/", httpapi.Auth(verifier)(httpapi.IdempotencyKey()(protectedMux)))
 

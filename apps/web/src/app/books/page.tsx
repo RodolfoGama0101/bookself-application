@@ -15,6 +15,7 @@ import {
 } from '@bookself/shared';
 import {
   BookOpen,
+  CalendarRange,
   CheckCircle2,
   ImagePlus,
   Library,
@@ -25,6 +26,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
@@ -33,7 +35,7 @@ import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -117,6 +119,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
     addBook,
     updateBook,
     deleteBook,
+    logReadingSession,
     getItemSyncState,
     searchExternalBooks,
     findCachedBook,
@@ -542,6 +545,37 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
     }
   }
 
+  async function runQuickProgressSession(book: BookItem, toPage: number, successLabel: string) {
+    try {
+      const outcome = await logReadingSession({
+        bookId: book.id,
+        kind: 'reading',
+        source: 'progress_advance',
+        toPage,
+        note: '',
+        syncBookProgress: true,
+      });
+      setFeedback({
+        tone: outcome.status === 'queued' ? 'warning' : 'success',
+        message:
+          outcome.status === 'queued'
+            ? `${successLabel} em "${book.title}" salvo como pendente (aguardando rede).`
+            : outcome.status === 'local'
+              ? `${successLabel} em "${book.title}" registrado localmente (demonstração).`
+              : `${successLabel} e sessão de leitura confirmados para "${book.title}".`,
+      });
+    } catch (err) {
+      const recoverable = err instanceof SyncMutationError ? err.recoverable : true;
+      setFeedback({
+        tone: 'error',
+        message: extractApiErrorMessage(err, `Não foi possível atualizar "${book.title}".`),
+        ...(recoverable && !(err instanceof SyncMutationError && err.kind === 'auth')
+          ? { retry: () => runQuickProgressSession(book, toPage, successLabel) }
+          : {}),
+      });
+    }
+  }
+
   return (
     <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-6 focus:outline-none">
       <PageHeader
@@ -553,18 +587,24 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
           </Badge>
         }
         actions={
-          <Button
-            size="sm"
-            variant={showForm ? 'outline' : 'default'}
-            onClick={() => {
-              setShowForm((prev) => !prev);
-              editTriggerRef.current = null;
-              setEditingBook(null);
-            }}
-          >
-            <Plus className="h-4 w-4" />
-            {showForm ? 'Fechar formulário' : 'Novo livro'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/reading" className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+              <CalendarRange className="h-4 w-4" />
+              Sessões e metas
+            </Link>
+            <Button
+              size="sm"
+              variant={showForm ? 'outline' : 'default'}
+              onClick={() => {
+                setShowForm((prev) => !prev);
+                editTriggerRef.current = null;
+                setEditingBook(null);
+              }}
+            >
+              <Plus className="h-4 w-4" />
+              {showForm ? 'Fechar formulário' : 'Novo livro'}
+            </Button>
+          </div>
         }
       />
 
@@ -1466,17 +1506,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                                 book.details.totalPages,
                                 book.details.currentPage + 10,
                               );
-                              void runQuickBookUpdate(
-                                book,
-                                {
-                                  currentPage: nextPage,
-                                  status:
-                                    nextPage >= book.details.totalPages
-                                      ? 'completed'
-                                      : 'in_progress',
-                                },
-                                'Progresso de páginas',
-                              );
+                              void runQuickProgressSession(book, nextPage, 'Avanço de páginas');
                             }}
                           >
                             +10 pág.
@@ -1485,12 +1515,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                             size="sm"
                             variant="soft"
                             onClick={() =>
-                              void runQuickBookUpdate(
+                              void runQuickProgressSession(
                                 book,
-                                {
-                                  currentPage: book.details.totalPages,
-                                  status: 'completed',
-                                },
+                                book.details.totalPages,
                                 'Conclusão',
                               )
                             }
@@ -1500,6 +1527,14 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                           </Button>
                         </>
                       ) : null}
+
+                      <Link
+                        href={`/reading?book=${book.id}&log=1`}
+                        className={buttonVariants({ size: 'sm', variant: 'ghost' })}
+                      >
+                        <CalendarRange className="h-3.5 w-3.5" />
+                        Sessão
+                      </Link>
 
                       <Button
                         size="icon"

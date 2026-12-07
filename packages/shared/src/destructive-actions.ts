@@ -320,3 +320,38 @@ export function buildDeleteCollectionCopy(input: {
     tone: 'destructive',
   };
 }
+
+export function buildDeleteReadingSessionCopy(input: {
+  bookTitle: string;
+  kindLabel: string;
+  amount: number;
+  loggedDate: string;
+  fromPage: number;
+  toPage: number;
+  revertProgress: boolean;
+}): ActionImpactCopy {
+  const deltaLabel =
+    input.amount === 0
+      ? '0 pág. (troca de edição)'
+      : `${input.amount > 0 ? `+${input.amount}` : input.amount} pág.`;
+
+  const details = [
+    `Livro: ${input.bookTitle}`,
+    `Tipo: ${input.kindLabel} · Data: ${input.loggedDate} · Registro: pág. ${input.fromPage} → ${input.toPage} (${deltaLabel}).`,
+    input.revertProgress
+      ? `Se o livro ainda estiver na página ${input.toPage}, ele voltará para a página ${input.fromPage}.`
+      : 'O histórico será removido mantendo a página atual do livro intacta.',
+  ];
+
+  return {
+    title: `Remover registro de "${input.bookTitle}"?`,
+    targetName: input.bookTitle,
+    description:
+      'Esta ação remove o registro da linha do tempo e atualiza os totais e gráficos do período.',
+    details,
+    confirmLabel: 'Remover registro',
+    pendingLabel: 'Removendo...',
+    cancelLabel: 'Manter registro',
+    tone: 'destructive',
+  };
+}

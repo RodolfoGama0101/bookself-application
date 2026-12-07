@@ -19,6 +19,19 @@ export const mediaTypeSchema = z.enum(['book', 'movie', 'series', 'music']);
 
 export const collectionStatusSchema = z.enum(['active', 'archived']);
 
+export const readingSessionKindSchema = z.enum([
+  'reading',
+  'reread',
+  'correction',
+  'edition_change',
+]);
+
+export const readingSessionSourceSchema = z.enum(['manual', 'progress_advance']);
+
+export const readingGoalMetricSchema = z.enum(['pages', 'sessions', 'books_completed']);
+
+export const readingGoalPeriodSchema = z.enum(['daily', 'weekly', 'monthly']);
+
 export const biblePlanTypeSchema = z.enum(['free', 'sequential', 'chronological']);
 
 export const bibleReadingFrequencySchema = z.enum(['daily', 'weekdays', 'weekends', 'custom']);
@@ -322,8 +335,103 @@ export const updateCollectionSchema = z
     { message: 'Informe ao menos um campo para atualizar a estante' },
   );
 
+export const createReadingSessionSchema = z
+  .object({
+    bookId: z.string().trim().min(1, 'Selecione um livro').max(128),
+    kind: readingSessionKindSchema.optional().default('reading'),
+    source: readingSessionSourceSchema.optional().default('manual'),
+    pagesDelta: z.number().int().min(-50000).max(50000).nullable().optional(),
+    fromPage: z.number().int().min(0).max(50000).nullable().optional(),
+    toPage: z.number().int().min(0).max(50000).nullable().optional(),
+    toTotalPages: z.number().int().min(1).max(50000).nullable().optional(),
+    durationMinutes: z.number().int().min(1).max(1440).nullable().optional(),
+    loggedDate: civilDateSchema.nullable().optional(),
+    note: z.string().max(500).optional().default(''),
+    syncBookProgress: z.boolean().optional().default(true),
+    completedBook: z.boolean().nullable().optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.kind === 'edition_change') {
+      if (data.toTotalPages === undefined || data.toTotalPages === null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['toTotalPages'],
+          message: 'Informe o novo total de páginas da edição',
+        });
+      }
+      if (!data.syncBookProgress) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['syncBookProgress'],
+          message: 'Troca de edição deve atualizar o progresso do livro',
+        });
+      }
+      if (
+        data.toPage !== undefined &&
+        data.toPage !== null &&
+        data.toTotalPages !== undefined &&
+        data.toTotalPages !== null &&
+        data.toPage > data.toTotalPages
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['toPage'],
+          message: 'A página atual não pode ultrapassar o novo total de páginas',
+        });
+      }
+      return;
+    }
+
+    const hasToPage = data.toPage !== undefined && data.toPage !== null;
+    const hasDelta = data.pagesDelta !== undefined && data.pagesDelta !== null;
+    if (!hasToPage && !hasDelta) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pagesDelta'],
+        message: 'Informe a quantidade de páginas ou a página final',
+      });
+      return;
+    }
+
+    if ((data.kind === 'reading' || data.kind === 'reread') && hasDelta && data.pagesDelta! <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pagesDelta'],
+        message: 'Informe ao menos 1 página lida',
+      });
+    }
+
+    if (data.kind === 'correction' && hasDelta && data.pagesDelta === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pagesDelta'],
+        message: 'A correção de página deve ser diferente de zero',
+      });
+    }
+  });
+
+export const upsertReadingGoalSchema = z
+  .object({
+    metric: readingGoalMetricSchema,
+    period: readingGoalPeriodSchema,
+    target: z
+      .number()
+      .int()
+      .min(1, 'A meta deve ser maior que zero')
+      .max(50000, 'Meta máxima de 50.000'),
+    active: z.boolean().optional().default(true),
+  })
+  .strict();
+
 export type CatalogMediaType = z.infer<typeof catalogMediaTypeSchema>;
 export type CollectionStatus = z.infer<typeof collectionStatusSchema>;
+export type ReadingSessionKind = z.infer<typeof readingSessionKindSchema>;
+export type ReadingSessionSource = z.infer<typeof readingSessionSourceSchema>;
+export type ReadingGoalMetric = z.infer<typeof readingGoalMetricSchema>;
+export type ReadingGoalPeriod = z.infer<typeof readingGoalPeriodSchema>;
+export type CreateReadingSessionInput = z.infer<typeof createReadingSessionSchema>;
+export type UpsertReadingGoalInput = z.infer<typeof upsertReadingGoalSchema>;
 export type BiblePlanType = z.infer<typeof biblePlanTypeSchema>;
 export type BibleReadingFrequency = z.infer<typeof bibleReadingFrequencySchema>;
 export type BibleCatchUpPolicy = z.infer<typeof bibleCatchUpPolicySchema>;

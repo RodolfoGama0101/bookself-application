@@ -1,7 +1,15 @@
 'use client';
 
 import { getAccountLinkLabel } from '@bookself/shared';
-import { BookOpen, Clapperboard, Layers, LayoutDashboard, Library, UserRound } from 'lucide-react';
+import {
+  BookOpen,
+  CalendarRange,
+  Clapperboard,
+  Layers,
+  LayoutDashboard,
+  Library,
+  UserRound,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import bookselfIcon from '@/app/icon.png';
@@ -12,12 +20,13 @@ import { useAuth } from '@/lib/auth-provider';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
-  { href: '/', label: 'Início', icon: LayoutDashboard },
-  { href: '/bible', label: 'Bíblia', icon: BookOpen },
-  { href: '/books', label: 'Livros', icon: Library },
-  { href: '/media', label: 'Mídias', icon: Clapperboard },
-  { href: '/collections', label: 'Estantes', icon: Layers },
-  { href: '/login', label: 'Conta', icon: UserRound },
+  { href: '/', label: 'Início', icon: LayoutDashboard, desktopOnly: false },
+  { href: '/bible', label: 'Bíblia', icon: BookOpen, desktopOnly: false },
+  { href: '/books', label: 'Livros', icon: Library, desktopOnly: false },
+  { href: '/reading', label: 'Leituras', icon: CalendarRange, desktopOnly: true },
+  { href: '/media', label: 'Mídias', icon: Clapperboard, desktopOnly: false },
+  { href: '/collections', label: 'Estantes', icon: Layers, desktopOnly: false },
+  { href: '/login', label: 'Conta', icon: UserRound, desktopOnly: false },
 ] as const;
 
 function Brand({ className }: { className?: string }) {
@@ -58,7 +67,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         aria-label="Navegação principal"
         className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-border bg-card px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:inset-x-auto lg:bottom-auto lg:left-0 lg:top-28 lg:flex lg:w-56 lg:flex-col lg:gap-1.5 lg:border-0 lg:bg-transparent lg:px-4 lg:py-0"
       >
-        {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+        {NAV_ITEMS.map(({ href, label, icon: Icon, desktopOnly }) => {
           const active = pathname === href;
           return (
             <Link
@@ -67,7 +76,8 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               aria-label={href === '/login' ? accountLabel : undefined}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10px] font-semibold transition-colors sm:px-1 sm:text-[11px] lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm',
+                desktopOnly ? 'hidden lg:flex' : 'flex',
+                'relative min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10px] font-semibold transition-colors sm:px-1 sm:text-[11px] lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm',
                 active
                   ? 'bg-secondary text-secondary-foreground'
                   : 'text-muted-foreground hover:bg-surface-subtle hover:text-foreground',

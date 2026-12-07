@@ -2,6 +2,7 @@ import { extractApiErrorMessage } from './destructive-actions.ts';
 import type {
   CreateBookInput,
   CreateMediaItemInput,
+  CreateReadingSessionInput,
   UpdateBookInput,
   UpdateMediaItemInput,
 } from './schemas.ts';
@@ -14,7 +15,7 @@ export type SyncErrorKind =
   'network' | 'auth' | 'validation' | 'conflict' | 'rate_limit' | 'server' | 'unknown';
 
 export type QueryDomain =
-  'plans' | 'activity' | 'summary' | 'recentBooks' | 'books' | 'media' | 'collections';
+  'plans' | 'activity' | 'summary' | 'recentBooks' | 'books' | 'media' | 'collections' | 'reading';
 export type QueryStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface QueryState {
@@ -37,7 +38,7 @@ export interface MutationOutcome<T = void> {
   message?: string;
 }
 
-export type SyncEntityKind = 'book' | 'media' | 'bible_plan' | 'collection';
+export type SyncEntityKind = 'book' | 'media' | 'bible_plan' | 'collection' | 'reading_session';
 export type OfflineOperationStatus = 'pending' | 'syncing' | 'failed' | 'conflict';
 
 export type OfflineOperationPayload =
@@ -59,7 +60,8 @@ export type OfflineOperationPayload =
     }
   | { type: 'media:create'; tempId: string; input: CreateMediaItemInput }
   | { type: 'media:update'; itemId: string; patch: UpdateMediaItemInput }
-  | { type: 'media:delete'; itemId: string };
+  | { type: 'media:delete'; itemId: string }
+  | { type: 'reading_session:create'; tempId: string; input: CreateReadingSessionInput };
 
 export interface OfflineQueueOperation {
   id: string;
@@ -154,6 +156,7 @@ export function createInitialQueriesState(): QueriesState {
     books: createInitialQueryState(),
     media: createInitialQueryState(),
     collections: createInitialQueryState(),
+    reading: createInitialQueryState(),
   };
 }
 
@@ -173,12 +176,16 @@ export function generateIdempotencyKey(prefix = 'op'): string {
   return key.slice(0, 128);
 }
 
-export function createPendingEntityId(kind: 'book' | 'media'): string {
+export function createPendingEntityId(kind: 'book' | 'media' | 'reading_session'): string {
   return `pending-${kind}-${nextUniqueSuffix()}`;
 }
 
 export function isPendingEntityId(id: string): boolean {
-  return id.startsWith('pending-book-') || id.startsWith('pending-media-');
+  return (
+    id.startsWith('pending-book-') ||
+    id.startsWith('pending-media-') ||
+    id.startsWith('pending-reading_session-')
+  );
 }
 
 export function buildIdentityStorageKeys(
@@ -440,6 +447,23 @@ export function remapQueueEntityId(
   serverId: string,
 ): OfflineQueueOperation[] {
   return queue.map((op) => {
+    if (
+      entityKind === 'book' &&
+      op.payload.type === 'reading_session:create' &&
+      op.payload.input.bookId === tempId
+    ) {
+      return {
+        ...op,
+        payload: {
+          ...op.payload,
+          input: {
+            ...op.payload.input,
+            bookId: serverId,
+          },
+        },
+      };
+    }
+
     if (op.entityKind !== entityKind || op.entityId !== tempId) {
       return op;
     }
@@ -521,7 +545,10 @@ export function removeQueueOperation(
   if (target.payload.type === 'book:create') {
     const tempId = target.payload.tempId;
     return queue.filter(
-      (op) => op.id !== opId && !(op.entityKind === 'book' && op.entityId === tempId),
+      (op) =>
+        op.id !== opId &&
+        !(op.entityKind === 'book' && op.entityId === tempId) &&
+        !(op.payload.type === 'reading_session:create' && op.payload.input.bookId === tempId),
     );
   }
   if (target.payload.type === 'media:create') {

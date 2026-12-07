@@ -172,6 +172,8 @@ describe('Web sync storage', () => {
       mediaItems: [],
       dashboardSummary: summarySnapshot,
       recentBooks: [{ id: 'book-1', title: 'Confissões' }],
+      readingSessions: [{ id: 'rsess-1', bookId: 'book-1', amount: 25 }],
+      readingGoal: { metric: 'pages', period: 'weekly', target: 100, active: true },
     });
 
     const loaded = readPersistedLibrary(
@@ -183,6 +185,13 @@ describe('Web sync storage', () => {
         activity: null,
         books: [] as Array<{ id: string; title: string }>,
         mediaItems: [] as unknown[],
+        readingSessions: [] as Array<{ id: string; bookId: string; amount: number }>,
+        readingGoal: null as {
+          metric: string;
+          period: string;
+          target: number;
+          active: boolean;
+        } | null,
         dashboardSummary: null as typeof summarySnapshot | null,
         recentBooks: [] as Array<{ id: string; title: string }>,
       },
@@ -192,5 +201,7 @@ describe('Web sync storage', () => {
     assert.equal(loaded.dashboardSummary?.books.total, 60);
     assert.equal(loaded.dashboardSummary?.media.total, 12);
     assert.equal(loaded.recentBooks?.length, 1);
+    assert.equal(loaded.readingSessions?.length, 1);
+    assert.equal(loaded.readingGoal?.target, 100);
   });
 });

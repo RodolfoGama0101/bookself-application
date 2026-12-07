@@ -123,5 +123,12 @@ describe('dashboard summary helpers', () => {
       'books',
       'media',
     ]);
+    assert.deepEqual(getInvalidatedDomainsForMutation('reading:session_change'), [
+      'summary',
+      'recentBooks',
+      'books',
+      'reading',
+    ]);
+    assert.deepEqual(getInvalidatedDomainsForMutation('reading:goal_change'), ['reading']);
   });
 });

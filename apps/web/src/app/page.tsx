@@ -402,6 +402,15 @@ export default function DashboardPage() {
                   </div>
                   <p className="text-[11px] text-muted-foreground">Atividade dos últimos 7 dias</p>
                 </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 pt-3">
+                  <span className="text-xs text-muted-foreground">
+                    Histórico, metas e evolução semanal
+                  </span>
+                  <Link href="/reading" className={buttonVariants({ variant: 'soft', size: 'sm' })}>
+                    Sessões e metas
+                  </Link>
+                </div>
               </div>
             </Card>
           </>

@@ -82,3 +82,18 @@ func applySummaryDelta(base Summary, d summaryDelta) Summary {
 	}
 	return next
 }
+
+// IsZero reports whether the delta leaves all summary counters unchanged.
+func (d summaryDelta) IsZero() bool {
+	return d.isZero()
+}
+
+// DeltaForUpdate computes the books summary delta between two book states.
+func DeltaForUpdate(oldStatus catalog.MediaStatus, oldPage int, newStatus catalog.MediaStatus, newPage int) summaryDelta {
+	return deltaForUpdate(oldStatus, oldPage, newStatus, newPage)
+}
+
+// ApplySummaryDelta applies a delta to a books Summary without going negative.
+func ApplySummaryDelta(base Summary, d summaryDelta) Summary {
+	return applySummaryDelta(base, d)
+}
