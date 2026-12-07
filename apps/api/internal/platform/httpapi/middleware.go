@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -259,17 +260,27 @@ func (sr *statusRecorder) WriteHeader(code int) {
 	sr.ResponseWriter.WriteHeader(code)
 }
 
-func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
+func Logging(logger *slog.Logger, muxes ...*http.ServeMux) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+			requestID := rand.Text()
+			rec.Header().Set("X-Request-ID", requestID)
+			route := "unmatched"
+			for _, mux := range muxes {
+				if _, pattern := mux.Handler(r); pattern != "" {
+					route = pattern
+					break
+				}
+			}
 			next.ServeHTTP(rec, r)
 			logger.InfoContext(
 				r.Context(),
 				"http request",
+				"request_id", requestID,
 				"method", r.Method,
-				"path", r.URL.Path,
+				"route", route,
 				"status", rec.status,
 				"duration_ms", time.Since(start).Milliseconds(),
 			)

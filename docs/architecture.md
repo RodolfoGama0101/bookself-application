@@ -109,3 +109,25 @@ ORDER BY hour DESC
 4. **Fase 3 — Gestão de Livros**: CRUD de livros, estantes/coleções, tags, avaliações, progresso por página e busca externa opcional (Google Books / Open Library).
 5. **Fase 4 — Produção Free Tier**: pipeline de deploy para Cloud Run, configuração final de produção Firebase e publicação Web/Mobile.
 6. **Fase 5 — Expansão Multi-mídia**: adição de `movie`, `series` e `music` sobre a base `mediaItems`.
+
+### Operação da API
+
+Use `/health` para verificar que o processo responde e `/ready` para
+monitorar dependências críticas. A verificação do Firestore tem prazo de
+800 ms e reutiliza o resultado durante um minuto por instância.
+
+No Cloud Monitoring, monitore disponibilidade por HTTPS em `/ready`,
+percentil 95 da latência e proporção de respostas 5xx do Cloud Run. Use
+`route` como dimensão de baixa cardinalidade nos logs estruturados
+`http request` e `request_id` para localizar uma requisição. O evento
+`dependency readiness` registra o resultado do Firestore sem identificar
+usuários. Use as métricas nativas de leituras e escritas de documentos para
+acompanhar as cotas. Alerte em 80% e 100% do limite diário e associe as
+notificações ao orçamento do projeto.
+
+Se a prontidão falhar, verifique a revisão em execução, os sinais do Firestore
+e as permissões da conta de runtime. Para 401, compare a configuração do
+Firebase Auth entre Web, Mobile e API. Para 502 ou 503 nas rotas de busca,
+confira a disponibilidade do provedor. Se a regressão começou com uma
+publicação, encaminhe o tráfego do Cloud Run à revisão anterior e confirme
+a recuperação da prontidão.

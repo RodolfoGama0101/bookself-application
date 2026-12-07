@@ -216,6 +216,11 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 
 	publicMux := http.NewServeMux()
 	publicMux.HandleFunc("GET /health", handleHealth(logger))
+	var readinessProbe func(context.Context) error
+	if cfg.StorageBackend == "firestore" {
+		readinessProbe = firestoreReadiness(fbClients.Firestore)
+	}
+	publicMux.HandleFunc("GET /ready", handleReadiness(logger, readinessProbe))
 
 	protectedMux := http.NewServeMux()
 	protectedMux.Handle("GET /v1/me", withPolicy(readPolicy, 0, usersHandler.Me))
@@ -264,7 +269,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 
 	var handler http.Handler = publicMux
 	handler = httpapi.CORS(cfg.CORSAllowedOrigins)(handler)
-	handler = httpapi.Logging(logger)(handler)
+	handler = httpapi.Logging(logger, protectedMux, publicMux)(handler)
 	handler = httpapi.Recover(logger)(handler)
 	return handler, cleanup, nil
 }
