@@ -72,6 +72,7 @@ jobs:
           node --input-type=module <<'JS'
           import { readFileSync, writeFileSync } from 'node:fs';
           const config = JSON.parse(readFileSync('app.json', 'utf8'));
+          config.expo.ios ??= {};
           config.expo.ios.bundleIdentifier = 'com.bookself.smoke';
           config.expo.ios.infoPlist = {
             NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
