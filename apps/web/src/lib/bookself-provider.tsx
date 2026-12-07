@@ -569,6 +569,7 @@ function buildLocalMediaItem(id: string, input: CreateMediaItemInput, now: strin
     id,
     type: input.type,
     title: input.title,
+    ...(input.externalSource ? { externalSource: input.externalSource } : {}),
     coverUrl: input.coverUrl ?? null,
     status: input.status,
     rating: null,
@@ -619,6 +620,12 @@ function applyMediaPatchLocally(
         patch.runtimeMinutes !== undefined ? patch.runtimeMinutes : item.details.runtimeMinutes,
       totalEpisodes: totalEp,
       currentEpisode: nextEp,
+      seriesProgress:
+        patch.seriesProgress !== undefined
+          ? patch.seriesProgress
+          : patch.currentEpisode !== undefined
+            ? null
+            : (item.details.seriesProgress ?? null),
       album: patch.album !== undefined ? patch.album : item.details.album,
       totalTracks: patch.totalTracks !== undefined ? patch.totalTracks : item.details.totalTracks,
     },

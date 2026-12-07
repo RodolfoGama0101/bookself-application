@@ -2902,6 +2902,33 @@ components:
         - series
         - music
 
+    ExternalMediaSource:
+      type: object
+      required: [provider, id]
+      properties:
+        provider:
+          type: string
+          pattern: '^[a-z][a-z0-9-]{1,31}$'
+        id:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+
+    SeriesProgress:
+      type: object
+      required: [season, episode]
+      properties:
+        season:
+          type: integer
+          minimum: 0
+          maximum: 5000
+          description: Use 0 para episódios especiais
+        episode:
+          type: integer
+          minimum: 1
+          maximum: 5000
+
     MediaDetails:
       type: object
       additionalProperties: false
@@ -2922,6 +2949,10 @@ components:
           type:
             - integer
             - 'null'
+        seriesProgress:
+          oneOf:
+            - $ref: '#/components/schemas/SeriesProgress'
+            - type: 'null'
         currentEpisode:
           type:
             - integer
@@ -2950,6 +2981,8 @@ components:
         - createdAt
         - updatedAt
       properties:
+        externalSource:
+          $ref: '#/components/schemas/ExternalMediaSource'
         id:
           type: string
         type:
@@ -3115,6 +3148,8 @@ components:
         - title
         - type
       properties:
+        externalSource:
+          $ref: '#/components/schemas/ExternalMediaSource'
         title:
           type: string
           minLength: 1
@@ -3233,6 +3268,10 @@ components:
             - 'null'
           minimum: 1
           maximum: 5000
+        seriesProgress:
+          oneOf:
+            - $ref: '#/components/schemas/SeriesProgress'
+            - type: 'null'
         currentEpisode:
           type:
             - integer

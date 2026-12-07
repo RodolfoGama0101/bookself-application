@@ -55,29 +55,31 @@ func (r *FirestoreRepository) effectiveMaxScan(limit int) int {
 }
 
 type fsMediaDetails struct {
-	Creator        *string `firestore:"creator"`
-	ReleaseYear    *int    `firestore:"releaseYear"`
-	RuntimeMinutes *int    `firestore:"runtimeMinutes"`
-	TotalEpisodes  *int    `firestore:"totalEpisodes"`
-	CurrentEpisode *int    `firestore:"currentEpisode"`
-	Album          *string `firestore:"album"`
-	TotalTracks    *int    `firestore:"totalTracks"`
+	SeriesProgress *SeriesProgress `firestore:"seriesProgress,omitempty"`
+	Creator        *string         `firestore:"creator"`
+	ReleaseYear    *int            `firestore:"releaseYear"`
+	RuntimeMinutes *int            `firestore:"runtimeMinutes"`
+	TotalEpisodes  *int            `firestore:"totalEpisodes"`
+	CurrentEpisode *int            `firestore:"currentEpisode"`
+	Album          *string         `firestore:"album"`
+	TotalTracks    *int            `firestore:"totalTracks"`
 }
 
 type fsMediaDoc struct {
-	Type          string         `firestore:"type"`
-	Title         string         `firestore:"title"`
-	TitleLower    string         `firestore:"titleLower"`
-	SearchTokens  []string       `firestore:"searchTokens,omitempty"`
-	CoverURL      *string        `firestore:"coverUrl"`
-	Status        string         `firestore:"status"`
-	Rating        *int           `firestore:"rating"`
-	Tags          []string       `firestore:"tags"`
-	CollectionIDs []string       `firestore:"collectionIds"`
-	Notes         string         `firestore:"notes"`
-	Details       fsMediaDetails `firestore:"details"`
-	CreatedAt     time.Time      `firestore:"createdAt"`
-	UpdatedAt     time.Time      `firestore:"updatedAt"`
+	ExternalSource *ExternalMediaSource `firestore:"externalSource,omitempty"`
+	Type           string               `firestore:"type"`
+	Title          string               `firestore:"title"`
+	TitleLower     string               `firestore:"titleLower"`
+	SearchTokens   []string             `firestore:"searchTokens,omitempty"`
+	CoverURL       *string              `firestore:"coverUrl"`
+	Status         string               `firestore:"status"`
+	Rating         *int                 `firestore:"rating"`
+	Tags           []string             `firestore:"tags"`
+	CollectionIDs  []string             `firestore:"collectionIds"`
+	Notes          string               `firestore:"notes"`
+	Details        fsMediaDetails       `firestore:"details"`
+	CreatedAt      time.Time            `firestore:"createdAt"`
+	UpdatedAt      time.Time            `firestore:"updatedAt"`
 }
 
 func (r *FirestoreRepository) mediaCollection(uid string) *firestore.CollectionRef {
@@ -103,21 +105,23 @@ func docToMediaItem(id string, d fsMediaDoc) MediaItem {
 	}
 
 	return MediaItem{
-		ID:            id,
-		Type:          MediaType(d.Type),
-		Title:         d.Title,
-		CoverURL:      normalizeOptionalString(d.CoverURL),
-		Status:        MediaStatus(d.Status),
-		Rating:        cloneIntPtr(d.Rating),
-		Tags:          tags,
-		CollectionIDs: colIDs,
-		Notes:         d.Notes,
+		ID:             id,
+		ExternalSource: d.ExternalSource,
+		Type:           MediaType(d.Type),
+		Title:          d.Title,
+		CoverURL:       normalizeOptionalString(d.CoverURL),
+		Status:         MediaStatus(d.Status),
+		Rating:         cloneIntPtr(d.Rating),
+		Tags:           tags,
+		CollectionIDs:  colIDs,
+		Notes:          d.Notes,
 		Details: MediaDetails{
 			Creator:        normalizeOptionalString(d.Details.Creator),
 			ReleaseYear:    cloneIntPtr(d.Details.ReleaseYear),
 			RuntimeMinutes: cloneIntPtr(d.Details.RuntimeMinutes),
 			TotalEpisodes:  cloneIntPtr(d.Details.TotalEpisodes),
 			CurrentEpisode: cloneIntPtr(d.Details.CurrentEpisode),
+			SeriesProgress: cloneSeriesProgress(d.Details.SeriesProgress),
 			Album:          normalizeOptionalString(d.Details.Album),
 			TotalTracks:    cloneIntPtr(d.Details.TotalTracks),
 		},
@@ -280,6 +284,9 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	docRef := r.mediaCollection(uid).NewDoc()
+	if input.ExternalSource != nil {
+		docRef = r.mediaCollection(uid).Doc(externalMediaID(input.Type, *input.ExternalSource))
+	}
 
 	tags := slices.Clone(input.Tags)
 	if tags == nil {
@@ -287,16 +294,17 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 	}
 
 	d := fsMediaDoc{
-		Type:          string(input.Type),
-		Title:         input.Title,
-		TitleLower:    strings.ToLower(input.Title),
-		SearchTokens:  pagination.BuildSearchTokens(input.Title, creatorOrEmpty(input.Creator), creatorOrEmpty(input.Album)),
-		CoverURL:      normalizeOptionalString(input.CoverURL),
-		Status:        string(input.Status),
-		Rating:        nil,
-		Tags:          tags,
-		CollectionIDs: []string{},
-		Notes:         input.Notes,
+		ExternalSource: input.ExternalSource,
+		Type:           string(input.Type),
+		Title:          input.Title,
+		TitleLower:     strings.ToLower(input.Title),
+		SearchTokens:   pagination.BuildSearchTokens(input.Title, creatorOrEmpty(input.Creator), creatorOrEmpty(input.Album)),
+		CoverURL:       normalizeOptionalString(input.CoverURL),
+		Status:         string(input.Status),
+		Rating:         nil,
+		Tags:           tags,
+		CollectionIDs:  []string{},
+		Notes:          input.Notes,
 		Details: fsMediaDetails{
 			Creator:        normalizeOptionalString(input.Creator),
 			ReleaseYear:    cloneIntPtr(input.ReleaseYear),
@@ -339,6 +347,25 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 				}
 				created = decoded
 				return nil
+			}
+		}
+
+		if input.ExternalSource != nil {
+			r.readCount.Add(1)
+			snap, err := tx.Get(docRef)
+			if err == nil {
+				var existing fsMediaDoc
+				if err := snap.DataTo(&existing); err != nil {
+					return fmt.Errorf("decode existing catalog import: %w", err)
+				}
+				created = docToMediaItem(docRef.ID, existing)
+				if idempRef != nil {
+					return idempotency.SaveInTx(tx, idempRef, idempKey, "media.create", reqHash, docRef.ID, created, now)
+				}
+				return nil
+			}
+			if status.Code(err) != codes.NotFound {
+				return fmt.Errorf("check catalog import identity: %w", err)
 			}
 		}
 
@@ -458,6 +485,13 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 		}
 		if input.CurrentEpisode.Set {
 			d.Details.CurrentEpisode = cloneIntPtr(input.CurrentEpisode.Value)
+			d.Details.SeriesProgress = nil
+		}
+		if input.SeriesProgress.Set {
+			if err := validateSeriesProgress(MediaType(d.Type), input.SeriesProgress.Value); err != nil {
+				return err
+			}
+			d.Details.SeriesProgress = cloneSeriesProgress(input.SeriesProgress.Value)
 		}
 		if d.Details.CurrentEpisode != nil && d.Details.TotalEpisodes != nil &&
 			*d.Details.CurrentEpisode > *d.Details.TotalEpisodes {

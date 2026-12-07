@@ -242,6 +242,12 @@ export const updateBookSchema = z
 
 export const createMediaItemSchema = z
   .object({
+    externalSource: z
+      .object({
+        provider: z.string().regex(/^[a-z][a-z0-9-]{1,31}$/),
+        id: z.string().trim().min(1).max(200),
+      })
+      .optional(),
     title: z.string().trim().min(1, 'Título é obrigatório').max(200),
     type: catalogMediaTypeSchema,
     coverUrl: z.string().url().max(1024).nullable().optional(),
@@ -277,6 +283,13 @@ export const createMediaItemSchema = z
 
 export const updateMediaItemSchema = z
   .object({
+    seriesProgress: z
+      .object({
+        season: z.number().int().min(0).max(5000),
+        episode: z.number().int().min(1).max(5000),
+      })
+      .nullable()
+      .optional(),
     title: z.string().trim().min(1).max(200).optional(),
     coverUrl: z.string().url().max(1024).nullable().optional(),
     status: mediaStatusSchema.optional(),

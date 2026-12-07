@@ -866,16 +866,27 @@ export interface components {
         };
         /** @enum {string} */
         CatalogMediaType: "movie" | "series" | "music";
+        ExternalMediaSource: {
+            provider: string;
+            id: string;
+        };
+        SeriesProgress: {
+            /** @description Use 0 para episódios especiais */
+            season: number;
+            episode: number;
+        };
         MediaDetails: {
             creator?: string | null;
             releaseYear?: number | null;
             runtimeMinutes?: number | null;
             totalEpisodes?: number | null;
+            seriesProgress?: components["schemas"]["SeriesProgress"] | null;
             currentEpisode?: number | null;
             album?: string | null;
             totalTracks?: number | null;
         };
         MediaItem: {
+            externalSource?: components["schemas"]["ExternalMediaSource"];
             id: string;
             type: components["schemas"]["CatalogMediaType"];
             title: string;
@@ -921,6 +932,7 @@ export interface components {
             items: components["schemas"]["MediaSearchSuggestion"][];
         };
         CreateMediaItemRequest: {
+            externalSource?: components["schemas"]["ExternalMediaSource"];
             title: string;
             type: components["schemas"]["CatalogMediaType"];
             /** Format: uri */
@@ -947,6 +959,7 @@ export interface components {
             releaseYear?: number | null;
             runtimeMinutes?: number | null;
             totalEpisodes?: number | null;
+            seriesProgress?: components["schemas"]["SeriesProgress"] | null;
             currentEpisode?: number | null;
             album?: string | null;
             totalTracks?: number | null;

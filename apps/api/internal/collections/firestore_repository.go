@@ -73,13 +73,14 @@ type fsBookDetails struct {
 }
 
 type fsMediaDetails struct {
-	Creator        *string `firestore:"creator"`
-	ReleaseYear    *int    `firestore:"releaseYear"`
-	RuntimeMinutes *int    `firestore:"runtimeMinutes"`
-	TotalEpisodes  *int    `firestore:"totalEpisodes"`
-	CurrentEpisode *int    `firestore:"currentEpisode"`
-	Album          *string `firestore:"album"`
-	TotalTracks    *int    `firestore:"totalTracks"`
+	SeriesProgress *catalog.SeriesProgress `firestore:"seriesProgress,omitempty"`
+	Creator        *string                 `firestore:"creator"`
+	ReleaseYear    *int                    `firestore:"releaseYear"`
+	RuntimeMinutes *int                    `firestore:"runtimeMinutes"`
+	TotalEpisodes  *int                    `firestore:"totalEpisodes"`
+	CurrentEpisode *int                    `firestore:"currentEpisode"`
+	Album          *string                 `firestore:"album"`
+	TotalTracks    *int                    `firestore:"totalTracks"`
 }
 
 type fsCollectionItemCommon struct {
@@ -228,6 +229,7 @@ func decodeMemberItem(snap *firestore.DocumentSnapshot) (CollectionMemberItem, e
 			RuntimeMinutes: wrapper.Details.RuntimeMinutes,
 			TotalEpisodes:  wrapper.Details.TotalEpisodes,
 			CurrentEpisode: wrapper.Details.CurrentEpisode,
+			SeriesProgress: wrapper.Details.SeriesProgress,
 			Album:          album,
 			TotalTracks:    wrapper.Details.TotalTracks,
 		}

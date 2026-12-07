@@ -58,6 +58,73 @@ const TYPE_ICON: Record<CatalogMediaType, ComponentProps<typeof Ionicons>['name'
   series: 'tv-outline',
 };
 
+function MobileSeriesEditor({
+  item,
+  onSave,
+}: {
+  item: MediaItem;
+  onSave: (progress: { season: number; episode: number } | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [season, setSeason] = useState(String(item.details.seriesProgress?.season ?? ''));
+  const [episode, setEpisode] = useState(String(item.details.seriesProgress?.episode ?? ''));
+  const [invalid, setInvalid] = useState(false);
+
+  function save() {
+    if (season === '' && episode === '') {
+      onSave(null);
+      return;
+    }
+    if (
+      !/^\d+$/.test(season) ||
+      !/^\d+$/.test(episode) ||
+      Number(season) > 5000 ||
+      Number(episode) < 1 ||
+      Number(episode) > 5000
+    ) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    onSave({ season: Number(season), episode: Number(episode) });
+  }
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Button
+        label={
+          item.details.seriesProgress
+            ? 'Temporada ' +
+              item.details.seriesProgress.season +
+              ', episódio ' +
+              item.details.seriesProgress.episode
+            : 'Registrar temporada e episódio'
+        }
+        variant="outline"
+        onPress={() => setOpen((value) => !value)}
+      />
+      {open ? (
+        <>
+          <InputField
+            label="Temporada"
+            value={season}
+            onChangeText={setSeason}
+            keyboardType="number-pad"
+          />
+          <InputField
+            label="Episódio"
+            value={episode}
+            onChangeText={setEpisode}
+            keyboardType="number-pad"
+            error={invalid ? 'Informe uma temporada e um episódio válidos.' : null}
+          />
+          <Button label="Salvar posição" onPress={save} />
+        </>
+      ) : null}
+    </View>
+  );
+}
+
 export default function MediaTabScreen() {
   const router = useRouter();
   const {
@@ -75,6 +142,7 @@ export default function MediaTabScreen() {
     retryMedia,
     addMediaItem,
     advanceEpisode,
+    updateMediaPatch,
     markMediaCompleted,
     deleteMediaItem,
     getItemSyncState,
@@ -207,7 +275,9 @@ export default function MediaTabScreen() {
   const savedLookup = useMemo(() => {
     const map = new Map<string, MediaItem>();
     for (const item of mediaItems) {
-      map.set(`${item.type}|${item.title.trim().toLowerCase()}`, item);
+      if (item.externalSource) {
+        map.set([item.type, item.externalSource.provider, item.externalSource.id].join('|'), item);
+      }
     }
     return map;
   }, [mediaItems]);
@@ -245,6 +315,7 @@ export default function MediaTabScreen() {
     const parsed = createMediaItemSchema.safeParse({
       title: item.title,
       type: item.type,
+      externalSource: { provider: item.source, id: item.id },
       coverUrl: item.coverUrl,
       status,
       creator: item.creator,
@@ -266,7 +337,7 @@ export default function MediaTabScreen() {
   }
 
   function renderLiveItem({ item }: { item: MediaSearchSuggestion }) {
-    const saved = savedLookup.get(`${item.type}|${item.title.trim().toLowerCase()}`);
+    const saved = savedLookup.get([item.type, item.source, item.id].join('|'));
     const tone = saved ? getStatusTone(saved.status) : null;
 
     return (
@@ -488,6 +559,14 @@ export default function MediaTabScreen() {
           </View>
         </View>
 
+        {item.type === 'series' ? (
+          <MobileSeriesEditor
+            item={item}
+            onSave={(seriesProgress) =>
+              void runMediaAction(item.title, () => updateMediaPatch(item.id, { seriesProgress }))
+            }
+          />
+        ) : null}
         {item.type === 'series' && totalEp > 0 ? (
           <View style={{ gap: 6 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
