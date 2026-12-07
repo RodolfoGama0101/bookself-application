@@ -1,55 +1,93 @@
-name: Deploy API (Cloud Run)
+name: Deploy API and Web
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - 'api-v*'
 
 permissions:
   contents: read
-  id-token: write
 
-env:
-  GCP_REGION: us-central1
-  SERVICE_NAME: bookself-api
-  AR_REPO: bookself
+concurrency:
+  group: bookself-production
+  cancel-in-progress: false
 
 jobs:
   deploy:
-    name: Build & Deploy Cloud Run (Always Free)
+    name: Publish Cloud Run and Firebase Hosting
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCP_REGION: us-central1
+      SERVICE_NAME: bookself-api
+      AR_REPO: bookself
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS }}
+      PRODUCTION_WEB_ORIGIN: ${{ vars.PRODUCTION_WEB_ORIGIN }}
+      NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+      NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY }}
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'false'
+
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+      - name: Validate production environment
+        run: node scripts/validate-production-env.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm web:build:hosting
 
       - name: Authenticate to Google Cloud via Workload Identity
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
-          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.APP_DEPLOY_SERVICE_ACCOUNT }}
 
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v2
-
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker "${{ env.GCP_REGION }}-docker.pkg.dev" --quiet
-
-      - name: Build and Push Container Image
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Check Cloud Run service
         run: |
-          IMAGE="${{ env.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ env.AR_REPO }}/${{ env.SERVICE_NAME }}:${{ github.sha }}"
-          docker build -t "$IMAGE" -f apps/api/Dockerfile apps/api
-          docker push "$IMAGE"
+          service_url=$(gcloud run services describe "$SERVICE_NAME" \
+            --region "$GCP_REGION" --project "$GCP_PROJECT_ID" --format='value(status.url)')
+          test "$service_url" = "$NEXT_PUBLIC_API_URL"
+          previous_revision=$(gcloud run services describe "$SERVICE_NAME" \
+            --region "$GCP_REGION" --project "$GCP_PROJECT_ID" --format='value(status.latestReadyRevisionName)')
+          printf 'Previous ready API revision: %s\n' "$previous_revision" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Deploy to Cloud Run
-        uses: google-github-actions/deploy-cloudrun@v2
-        with:
-          service: ${{ env.SERVICE_NAME }}
-          region: ${{ env.GCP_REGION }}
-          image: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ env.AR_REPO }}/${{ env.SERVICE_NAME }}:${{ github.sha }}
-          flags: >-
-            --allow-unauthenticated
-            --min-instances=0
-            --max-instances=2
-            --memory=256Mi
-            --cpu=1
-            --set-env-vars=APP_ENV=production,GCP_PROJECT_ID=${{ vars.GCP_PROJECT_ID }},AUTH_MODE=firebase,STORAGE_BACKEND=firestore
+      - name: Build and publish API image
+        run: |
+          registry="$GCP_REGION-docker.pkg.dev"
+          image="$registry/$GCP_PROJECT_ID/$AR_REPO/$SERVICE_NAME:$GITHUB_SHA"
+          gcloud auth configure-docker "$registry" --quiet
+          docker build -t "$image" -f apps/api/Dockerfile apps/api
+          docker push "$image"
+          printf 'API_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
+
+      - name: Deploy API with existing runtime configuration
+        run: |
+          gcloud run deploy "$SERVICE_NAME" --quiet --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \
+            --image "$API_IMAGE" --min-instances=0 --max-instances=2 \
+            --update-env-vars "^@^APP_ENV=production@GCP_PROJECT_ID=$GCP_PROJECT_ID@AUTH_MODE=firebase@STORAGE_BACKEND=firestore@CORS_ALLOWED_ORIGINS=$CORS_ALLOWED_ORIGINS"
+
+      - name: Confirm API health and production CORS
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-connrefused "$NEXT_PUBLIC_API_URL/health"
+          headers=$(curl --fail --silent --show-error --dump-header - --output /dev/null \
+            --request OPTIONS --header "Origin: $PRODUCTION_WEB_ORIGIN" \
+            --header 'Access-Control-Request-Method: GET' \
+            --header 'Access-Control-Request-Headers: authorization' \
+            "$NEXT_PUBLIC_API_URL/v1/books")
+          printf '%s\n' "$headers" | tr -d '\r' \
+            | grep -iFx "access-control-allow-origin: $PRODUCTION_WEB_ORIGIN"
+
+      - name: Publish static Web
+        run: |
+          npx --yes firebase-tools@15.24.0 deploy --only hosting --project "$GCP_PROJECT_ID" \
+            --config infra/firebase/firebase.json --non-interactive

@@ -32,18 +32,11 @@ gcloud auth login
 
 ---
 
-## 3. Plugar SDK Oficial Firebase/Firestore na API Go
+## 3. Adaptadores Firebase da API
 
-Atualmente `apps/api` utiliza apenas a stdlib do Go (com backend `memory` ou `file`). Assim que o **Go 1.24+** estiver instalado no `PATH`:
-
-```powershell
-cd apps/api
-go get firebase.google.com/go/v4 cloud.google.com/go/firestore
-go mod tidy
-go test -race ./...
-```
-
-Depois, implemente os adaptadores Firestore para `bible.Repository`, `books.Repository`, `collections.Repository` e o `FirebaseTokenVerifier` usando `firebase.google.com/go/v4/auth` seguindo a modelagem de [data-model.md](./data-model.md).
+A API Go já integra Firebase Authentication e Firestore via SDKs oficiais.
+O ambiente local usa os emuladores. A publicação usa as credenciais da conta
+de runtime fornecidas pelo Cloud Run e modos firebase e firestore.
 
 ---
 
@@ -64,5 +57,38 @@ Os workflows ficam em `.github/workflows/deploy-api.yml` e `.github/workflows/de
 
 ## 5. Deploy Gratuito de Web e Mobile
 
-- **Web (`apps/web`)**: Importe o repositório na **Vercel** (Hobby / Free Tier) apontando Root Directory para `apps/web` (ou configure build command na raiz com `pnpm --filter @bookself/web build`) e defina `NEXT_PUBLIC_API_URL` com a URL HTTPS do Cloud Run + `NEXT_PUBLIC_FIREBASE_*` com `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=false`.
 - **Mobile (`apps/mobile`)**: Use **Expo EAS Build** (Free Tier) com `EXPO_PUBLIC_API_URL` apontando para o Cloud Run e `EXPO_PUBLIC_USE_FIREBASE_EMULATORS=false`.
+
+## Publicação integrada da Web e da API
+
+O projeto Web usa a exportação estática do Next.js para o Firebase Hosting.
+O ambiente `production` do GitHub Actions deve aceitar publicações da
+`main` e ter um revisor antes da execução do workflow **Deploy API and Web**.
+PRs usam build e testes com o emulador. As configurações de produção são
+carregadas apenas na publicação.
+
+Configure estas variáveis de ambiente no GitHub:
+
+| Variável                           | Valor esperado                                                                                                   |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GCP_PROJECT_ID`                   | Projeto do Firebase Auth, Firestore, Hosting e Cloud Run                                                         |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER`   | Nome completo do provedor federado                                                                               |
+| `APP_DEPLOY_SERVICE_ACCOUNT`       | Identidade dedicada com acesso a Artifact Registry, Cloud Run e Hosting e permissão para usar a conta de runtime |
+| `NEXT_PUBLIC_API_URL`              | Origem HTTPS retornada por Cloud Run para `bookself-api`                                                         |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | Domínio de Auth do app Web do mesmo projeto                                                                      |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`     | Chave pública do Firebase do app Web                                                                             |
+| `PRODUCTION_WEB_ORIGIN`            | Origem HTTPS oficial do Hosting                                                                                  |
+| `CORS_ALLOWED_ORIGINS`             | Origens Web HTTPS explícitas, separadas por vírgula                                                              |
+
+O build usa `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=false`. Confirme no Firebase
+Auth os domínios autorizados e no Cloud Run a conta de runtime e a configuração
+efetiva, incluindo a ausência de endereços de emuladores. Publique previamente
+as regras e os índices requeridos e aguarde a disponibilidade dos índices.
+
+Dispare o workflow na `main` e registre a revisão da API que recebia tráfego
+e a versão publicada no Hosting antes da alteração. Após o preflight CORS,
+abra o domínio oficial, cadastre uma conta sintética, leia a estante, faça
+uma gravação autenticada e remova os dados e a conta de teste. Em caso de falha,
+compare a origem exata no navegador, confirme o projeto do token Firebase e
+verifique os logs da revisão do Cloud Run. Para rollback, volte o tráfego à
+revisão registrada e selecione a versão anterior no histórico do Hosting.
