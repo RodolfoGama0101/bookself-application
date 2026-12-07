@@ -97,14 +97,28 @@ appId: com.bookself.smoke
 - extendedWaitUntil:
     visible: Synthetic native catalog movie
     timeout: 20000
-- scrollUntilVisible:
-    element: Quero ver
-    direction: DOWN
-- tapOn: Quero ver
-- assertVisible: Synthetic native catalog movie
-- scrollUntilVisible:
-    element: Remover
-    direction: DOWN
+- runFlow:
+    when:
+      notVisible:
+        id: media-save-catalog-item
+    commands:
+      - swipe:
+          start: 50%,84%
+          end: 50%,53%
+          duration: 500
+- tapOn:
+    id: media-save-catalog-item
+- runFlow:
+    when:
+      notVisible: Remover
+    commands:
+      - swipe:
+          start: 50%,84%
+          end: 50%,53%
+          duration: 500
+- extendedWaitUntil:
+    visible: Remover
+    timeout: 15000
 - tapOn:
     id: nav-account
 - scrollUntilVisible:
