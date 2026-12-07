@@ -1665,7 +1665,7 @@ export interface operations {
     searchBooks: {
         parameters: {
             query: {
-                /** @description Termo de busca (título, autor ou ISBN) */
+                /** @description Título, autor ou ISBN-10/13. Use o prefixo isbn seguido do número para exigir um ISBN válido. */
                 q: string;
                 limit?: number;
             };

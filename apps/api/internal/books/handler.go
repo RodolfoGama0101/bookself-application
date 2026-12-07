@@ -513,6 +513,15 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	}
 
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	isbnQuery, explicitISBN := strings.CutPrefix(strings.ToLower(query), "isbn:")
+	isbn, validISBN := normalizeISBN(isbnQuery)
+	if explicitISBN && !validISBN {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "isbn must have a valid check digit")
+		return
+	}
+	if validISBN {
+		query = "isbn:" + isbn
+	}
 	if len([]rune(query)) < 2 || len([]rune(query)) > 200 {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "q must be between 2 and 200 characters")
 		return
@@ -532,6 +541,18 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpapi.WriteError(w, http.StatusBadGateway, "upstream_error", "failed to search google books")
 		return
+	}
+	if validISBN {
+		matching := make([]GoogleBookSuggestion, 0, len(items))
+		for _, item := range items {
+			if item.ISBN == nil {
+				continue
+			}
+			if candidate, ok := normalizeISBN(*item.ISBN); ok && candidate == isbn {
+				matching = append(matching, item)
+			}
+		}
+		items = matching
 	}
 	if items == nil {
 		items = []GoogleBookSuggestion{}
