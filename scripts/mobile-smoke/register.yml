@@ -12,6 +12,11 @@ appId: com.bookself.smoke
     element:
       id: auth-password
     direction: DOWN
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: Mostrar senha
 - tapOn:
     id: auth-password
 - inputText: SyntheticAccount-13!
