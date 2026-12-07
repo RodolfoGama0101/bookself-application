@@ -7,9 +7,10 @@ import {
   type GoogleBookSuggestion,
   type MediaStatus,
 } from '@bookself/shared';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { type Href, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, FlatList, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, FlatList, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemCollections } from '../../src/components/mobile-item-collections';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
@@ -88,6 +89,9 @@ export default function BooksTabScreen() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const [gbQuery, setGbQuery] = useState('');
+  const [showScanner, setShowScanner] = useState(false);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const scanLocked = useRef(false);
   const [gbLoading, setGbLoading] = useState(false);
   const [gbError, setGbError] = useState<string | null>(null);
   const [gbResults, setGbResults] = useState<GoogleBookSuggestion[]>([]);
@@ -149,16 +153,30 @@ export default function BooksTabScreen() {
     booksFilter.tag.trim().length > 0 ||
     booksFilter.collectionId.trim().length > 0;
 
-  async function handleSearchGoogleBooks() {
+  async function toggleScanner() {
+    if (showScanner) {
+      setShowScanner(false);
+      return;
+    }
+    const granted = cameraPermission?.granted || (await requestCameraPermission()).granted;
+    if (!granted) {
+      setGbError('Sem acesso à câmera. Digite o ISBN no campo de busca.');
+      return;
+    }
     setGbError(null);
-    if (gbQuery.trim().length < 2) {
+    scanLocked.current = false;
+    setShowScanner(true);
+  }
+  async function handleSearchGoogleBooks(query = gbQuery) {
+    setGbError(null);
+    if (query.trim().length < 2) {
       setGbError('Digite ao menos 2 caracteres para buscar no Google Books.');
       return;
     }
 
     setGbLoading(true);
     try {
-      const results = await searchExternalBooks(gbQuery);
+      const results = await searchExternalBooks(query);
       setGbResults(results);
       if (results.length === 0) {
         setGbError('Nenhum resultado encontrado no Google Books.');
@@ -479,6 +497,29 @@ export default function BooksTabScreen() {
                       disabled={gbLoading}
                       onPress={() => void handleSearchGoogleBooks()}
                     />
+                    {Platform.OS !== 'web' ? (
+                      <Button
+                        label={showScanner ? 'Fechar câmera' : 'Ler ISBN pela câmera'}
+                        icon="barcode-outline"
+                        variant="outline"
+                        disabled={gbLoading}
+                        onPress={() => void toggleScanner()}
+                      />
+                    ) : null}
+                    {showScanner ? (
+                      <CameraView
+                        accessibilityLabel="Aponte a câmera para o código de barras ISBN"
+                        style={{ height: 230, overflow: 'hidden', borderRadius: 12 }}
+                        barcodeScannerSettings={{ barcodeTypes: ['ean13'] }}
+                        onBarcodeScanned={({ data }) => {
+                          if (scanLocked.current || !/^(978|979)\d{10}$/.test(data)) return;
+                          scanLocked.current = true;
+                          setShowScanner(false);
+                          setGbQuery(data);
+                          void handleSearchGoogleBooks('isbn:' + data);
+                        }}
+                      />
+                    ) : null}
                   </View>
 
                   {gbError ? (
