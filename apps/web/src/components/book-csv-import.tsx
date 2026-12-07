@@ -1,5 +1,6 @@
 'use client';
 
+import { SyncMutationError } from '@bookself/shared';
 import { useId, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -62,6 +63,7 @@ export function BookCsvImport() {
       );
       let saved = 0;
       let skipped = 0;
+      let conflicts = 0;
       let pending = 0;
       const errors: number[] = [];
       for (const [index, row] of rows.entries()) {
@@ -71,7 +73,7 @@ export function BookCsvImport() {
         }
         const identity = importBookIdentity(row.book.title, row.book.author, row.book.isbn);
         if (seen.has(identity)) {
-          skipped++;
+          conflicts++;
           continue;
         }
         try {
@@ -80,16 +82,31 @@ export function BookCsvImport() {
             'csv-' +
             [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
           if (signal.aborted) throw new Error('Sessão encerrada.');
-          const result = await addBook(row.book, key);
+          const data = row.book;
+          const attempt = () => {
+            if (signal.aborted) throw new Error('Sessão encerrada.');
+            return addBook(data, key);
+          };
+          let result;
+          try {
+            result = await attempt();
+          } catch (error) {
+            if (!(error instanceof SyncMutationError) || error.status !== 429) throw error;
+            await new Promise((resolve) =>
+              setTimeout(resolve, Math.max(1, error.retryAfterSeconds ?? 1) * 1000),
+            );
+            result = await attempt();
+          }
           if (result.status === 'queued') pending++;
           else saved++;
           seen.add(identity);
-        } catch {
-          errors.push(index + 2);
+        } catch (error) {
+          if (error instanceof SyncMutationError && error.status === 409) conflicts++;
+          else errors.push(index + 2);
         }
       }
       setReport(
-        `${saved} salvos, ${pending} na fila e ${skipped} ignorados.` +
+        `${saved} salvos, ${pending} na fila ${conflicts} duplicidades e ${skipped} ignorados.` +
           (errors.length ? ' Falha nas linhas ' + errors.join(', ') + '.' : ''),
       );
     } catch {
