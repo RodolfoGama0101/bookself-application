@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      EXPO_PUBLIC_API_URL: http://10.0.2.2:8080
+      EXPO_PUBLIC_API_URL: http://10.0.2.2:8086
       EXPO_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
       EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: http://10.0.2.2:9099
       EXPO_PUBLIC_FIREBASE_PROJECT_ID: bookself-local
@@ -54,7 +54,9 @@ jobs:
           cd android
           ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
       - name: Start Firebase and Go API
-        run: docker compose up --build --wait firebase-emulators api
+        run: |
+          docker compose up --build --wait firebase-emulators api
+          node scripts/mobile-smoke/catalog-fixture.mjs > "$RUNNER_TEMP/catalog-fixture.log" 2>&1 &
       - name: Install Maestro
         env:
           MAESTRO_VERSION: '1.39.0'

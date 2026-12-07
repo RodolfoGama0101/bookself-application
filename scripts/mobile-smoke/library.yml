@@ -2,31 +2,10 @@ appId: com.bookself.smoke
 ---
 - launchApp:
     clearState: true
-- tapOn: Criar conta
-- tapOn:
-    id: auth-email
-- inputText: android-smoke@example.test
-- hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: auth-password
-    direction: DOWN
-- tapOn:
-    id: auth-password
-- inputText: SyntheticAccount-13!
-- hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: auth-password-confirmation
-    direction: DOWN
-- tapOn:
-    id: auth-password-confirmation
-- inputText: SyntheticAccount-13!
-- hideKeyboard
-- tapOn: Criar conta e entrar
-- extendedWaitUntil:
-    visible: Livros
-    timeout: 30000
+- runFlow:
+    file: register.yml
+    env:
+      READER_EMAIL: first-native-smoke@example.test
 - tapOn:
     id: nav-books
 - tapOn:
@@ -62,6 +41,9 @@ appId: com.bookself.smoke
     direction: DOWN
 - tapOn:
     id: book-advance-pages
+- scrollUntilVisible:
+    element: 'Pág\. 10 de 250'
+    direction: UP
 - stopApp
 - launchApp
 - extendedWaitUntil:
@@ -73,3 +55,69 @@ appId: com.bookself.smoke
     element: Android smoke book
     direction: DOWN
 - assertVisible: Android smoke book
+- scrollUntilVisible:
+    element: 'Pág\. 10 de 250'
+    direction: DOWN
+- tapOn:
+    id: nav-bible
+- tapOn:
+    id: bible-new-plan
+- scrollUntilVisible:
+    element:
+      id: bible-plan-title
+    direction: DOWN
+- tapOn:
+    id: bible-plan-title
+- inputText: Synthetic native Bible plan
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: bible-save-plan
+    direction: DOWN
+- tapOn:
+    id: bible-save-plan
+- scrollUntilVisible:
+    element:
+      id: bible-book-GEN
+    direction: DOWN
+- tapOn:
+    id: bible-book-GEN
+- tapOn:
+    id: bible-chapter-1
+- assertVisible:
+    id: bible-chapter-1
+    checked: true
+- tapOn:
+    id: bible-close-chapters
+- tapOn:
+    id: nav-media
+- scrollUntilVisible:
+    element:
+      id: media-save-catalog-item
+    direction: DOWN
+- tapOn:
+    id: media-save-catalog-item
+- assertVisible: Synthetic native catalog movie
+- scrollUntilVisible:
+    element: Remover
+    direction: DOWN
+- tapOn:
+    id: nav-account
+- scrollUntilVisible:
+    element:
+      id: account-sign-out
+    direction: DOWN
+- tapOn:
+    id: account-sign-out
+- tapOn:
+    id: account-confirm-sign-out
+- runFlow:
+    file: register.yml
+    env:
+      READER_EMAIL: second-native-smoke@example.test
+- tapOn:
+    id: nav-books
+- scrollUntilVisible:
+    element: Nenhum livro encontrado
+    direction: DOWN
+- assertNotVisible: Android smoke book
