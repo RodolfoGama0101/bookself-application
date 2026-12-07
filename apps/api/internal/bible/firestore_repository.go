@@ -1499,3 +1499,44 @@ func (r *FirestoreRepository) ActiveSummary(ctx context.Context, uid string) (Su
 
 	return summary, nil
 }
+
+func (r *FirestoreRepository) ExportActivity(ctx context.Context, uid string) ([]ActivityMonth, error) {
+	docs, err := r.activityCollection(uid).Documents(ctx).GetAll()
+	if err != nil {
+		return nil, fmt.Errorf("list bible activity for export: %w", err)
+	}
+	r.readCount.Add(int64(max(1, len(docs))))
+
+	out := make([]ActivityMonth, 0, len(docs))
+	for _, doc := range docs {
+		var raw fsActivityDoc
+		if err := doc.DataTo(&raw); err != nil {
+			return nil, fmt.Errorf("decode bible activity %s: %w", doc.Ref.ID, err)
+		}
+		days := make(map[string]int, len(raw.Days))
+		total := 0
+		for k, v := range raw.Days {
+			if v > 0 {
+				days[k] = v
+				total += v
+			}
+		}
+		if raw.TotalChaptersInMonth > total {
+			total = raw.TotalChaptersInMonth
+		}
+		out = append(out, ActivityMonth{
+			PlanID:               raw.PlanID,
+			Month:                raw.Month,
+			Days:                 days,
+			TotalChaptersInMonth: total,
+		})
+	}
+
+	slices.SortFunc(out, func(a, b ActivityMonth) int {
+		if cmp := strings.Compare(a.PlanID, b.PlanID); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.Month, b.Month)
+	})
+	return out, nil
+}

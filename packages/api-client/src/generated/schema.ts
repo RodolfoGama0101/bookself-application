@@ -28,15 +28,36 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Retorna o perfil do usuário autenticado */
+        /** Retorna o perfil e preferências reais do usuário autenticado */
         get: operations["getMe"];
+        put?: never;
+        post?: never;
+        /**
+         * Exclui permanentemente os dados da conta e o usuário autenticado
+         * @description Exige confirmação explícita (`EXCLUIR`) e autenticação recente (reautenticação). Remove os dados de todas as coleções associadas ao `uid` no Firestore, verifica a ausência de documentos restantes e só então remove o registro no Firebase Auth. Retentativas são idempotentes caso a etapa final falhe.
+         */
+        delete: operations["deleteMe"];
+        options?: never;
+        head?: never;
+        /** Atualiza perfil, fuso horário e preferências da conta */
+        patch: operations["updateMe"];
+        trace?: never;
+    };
+    "/v1/me/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Exporta todos os dados pertencentes à conta em JSON estruturado e versionado */
+        get: operations["exportMe"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Atualiza o fuso horário das próximas leituras da conta */
-        patch: operations["updateMeTimezone"];
+        patch?: never;
         trace?: never;
     };
     "/v1/dashboard/summary": {
@@ -451,11 +472,111 @@ export interface components {
             /** @example bookself-api */
             service: string;
         };
+        UserPreferences: {
+            /** @enum {string} */
+            theme: "system" | "light" | "dark";
+            /** @enum {string} */
+            locale: "pt-BR" | "en-US";
+            /** @enum {string} */
+            bibleTranslation: "ARC" | "ARA" | "NVI" | "NTLH";
+        };
         UserProfile: {
             uid: string;
             email: string;
+            emailVerified: boolean;
+            /** @enum {string} */
+            authProvider: "password" | "google.com" | "dev" | "unknown";
             displayName: string;
             timezone: string;
+            preferences: components["schemas"]["UserPreferences"];
+            /** Format: date-time */
+            createdAt: string | null;
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
+        UpdateUserPreferencesInput: {
+            /** @enum {string} */
+            theme?: "system" | "light" | "dark";
+            /** @enum {string} */
+            locale?: "pt-BR" | "en-US";
+            /** @enum {string} */
+            bibleTranslation?: "ARC" | "ARA" | "NVI" | "NTLH";
+        };
+        UpdateUserProfileRequest: {
+            displayName?: string | null;
+            /** @description Identificador IANA de fuso horário, como America/Sao_Paulo. */
+            timezone?: string;
+            preferences?: components["schemas"]["UpdateUserPreferencesInput"];
+        };
+        DeleteAccountRequest: {
+            /** @enum {string} */
+            confirmation: "EXCLUIR";
+        };
+        AccountDeletionCounts: {
+            profile: number;
+            stats: number;
+            mediaItems: number;
+            collections: number;
+            consumptionLogs: number;
+            biblePlans: number;
+            bibleActivity: number;
+            idempotencyKeys: number;
+        };
+        AccountDeletionResponse: {
+            deleted: boolean;
+            uid: string;
+            /** Format: date-time */
+            deletedAt: string;
+            authDeleted: boolean;
+            verifiedEmpty: boolean;
+            deletedCounts: components["schemas"]["AccountDeletionCounts"];
+        };
+        AccountExportProfile: {
+            uid: string;
+            email: string;
+            emailVerified: boolean;
+            /** @enum {string} */
+            authProvider: "password" | "google.com" | "dev" | "unknown";
+            displayName: string;
+            timezone: string;
+            preferences: components["schemas"]["UserPreferences"];
+            /** Format: date-time */
+            createdAt: string | null;
+            /** Format: date-time */
+            updatedAt: string | null;
+            activeBiblePlanId: string | null;
+            readingGoal: components["schemas"]["ReadingGoal"] | null;
+        };
+        BibleActivityMonthExport: {
+            planId: string;
+            month: string;
+            days: {
+                [key: string]: number;
+            };
+            totalChaptersInMonth: number;
+        };
+        AccountExportCounts: {
+            books: number;
+            mediaItems: number;
+            collections: number;
+            readingSessions: number;
+            biblePlans: number;
+            bibleActivityMonths: number;
+        };
+        AccountExport: {
+            /** @enum {string} */
+            schemaVersion: "1.0.0";
+            /** Format: date-time */
+            exportedAt: string;
+            account: components["schemas"]["AccountExportProfile"];
+            summary: components["schemas"]["DashboardSummary"];
+            books: components["schemas"]["BookItem"][];
+            mediaItems: components["schemas"]["MediaItem"][];
+            collections: components["schemas"]["Collection"][];
+            readingSessions: components["schemas"]["ReadingSession"][];
+            biblePlans: components["schemas"]["BiblePlan"][];
+            bibleActivity: components["schemas"]["BibleActivityMonthExport"][];
+            counts: components["schemas"]["AccountExportCounts"];
         };
         DashboardBooksSummary: {
             total: number;
@@ -980,6 +1101,15 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
+        /** @description Operação sensível exige reautenticação recente */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
         /** @description Recurso não encontrado */
         NotFound: {
             headers: {
@@ -1080,23 +1210,56 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
         };
     };
-    updateMeTimezone: {
+    deleteMe: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    /** @description Identificador IANA de fuso horário, como America/Sao_Paulo. */
-                    timezone: string;
-                };
+                "application/json": components["schemas"]["DeleteAccountRequest"];
             };
         };
         responses: {
-            /** @description Perfil com o fuso horário atualizado */
+            /** @description Conta e dados removidos de forma verificada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountDeletionResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    updateMe: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Perfil atualizado */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1107,7 +1270,32 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    exportMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Exportação estruturada da conta */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountExport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
             429: components["responses"]["TooManyRequests"];
         };
     };

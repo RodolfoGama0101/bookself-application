@@ -15,14 +15,30 @@ type contextKey string
 
 const (
 	userIDContextKey         contextKey = "firebase_uid"
+	authIdentityContextKey   contextKey = "auth_identity"
 	idempotencyKeyContextKey contextKey = "idempotency_key"
 	IdempotencyKeyHeader                = "Idempotency-Key"
 )
 
 var ErrInvalidToken = errors.New("invalid or expired token")
 
+type AuthIdentity struct {
+	UID           string
+	Email         string
+	EmailVerified bool
+	DisplayName   string
+	Provider      string
+	AuthTime      time.Time
+	IsDevToken    bool
+}
+
 type TokenVerifier interface {
 	VerifyIDToken(ctx context.Context, rawToken string) (string, error)
+}
+
+type IdentityTokenVerifier interface {
+	TokenVerifier
+	VerifyIDTokenIdentity(ctx context.Context, rawToken string) (AuthIdentity, error)
 }
 
 type DevTokenVerifier struct {
@@ -30,21 +46,35 @@ type DevTokenVerifier struct {
 }
 
 func (v DevTokenVerifier) VerifyIDToken(_ context.Context, rawToken string) (string, error) {
+	id, err := v.VerifyIDTokenIdentity(context.Background(), rawToken)
+	if err != nil {
+		return "", err
+	}
+	return id.UID, nil
+}
+
+func (v DevTokenVerifier) VerifyIDTokenIdentity(_ context.Context, rawToken string) (AuthIdentity, error) {
 	if !v.AllowDevTokens {
-		return "", ErrInvalidToken
+		return AuthIdentity{}, ErrInvalidToken
 	}
 
 	const prefix = "dev:"
 	if !strings.HasPrefix(rawToken, prefix) {
-		return "", ErrInvalidToken
+		return AuthIdentity{}, ErrInvalidToken
 	}
 
 	uid := strings.TrimSpace(strings.TrimPrefix(rawToken, prefix))
 	if uid == "" {
-		return "", ErrInvalidToken
+		return AuthIdentity{}, ErrInvalidToken
 	}
 
-	return uid, nil
+	return AuthIdentity{
+		UID:           uid,
+		EmailVerified: false,
+		Provider:      "dev",
+		AuthTime:      time.Now().UTC(),
+		IsDevToken:    true,
+	}, nil
 }
 
 type HybridTokenVerifier struct {
@@ -53,25 +83,65 @@ type HybridTokenVerifier struct {
 }
 
 func (v HybridTokenVerifier) VerifyIDToken(ctx context.Context, rawToken string) (string, error) {
+	id, err := v.VerifyIDTokenIdentity(ctx, rawToken)
+	if err != nil {
+		return "", err
+	}
+	return id.UID, nil
+}
+
+func (v HybridTokenVerifier) VerifyIDTokenIdentity(ctx context.Context, rawToken string) (AuthIdentity, error) {
 	if v.Dev.AllowDevTokens && strings.HasPrefix(rawToken, "dev:") {
-		return v.Dev.VerifyIDToken(ctx, rawToken)
+		return v.Dev.VerifyIDTokenIdentity(ctx, rawToken)
 	}
 	if v.Primary == nil {
-		return "", ErrInvalidToken
+		return AuthIdentity{}, ErrInvalidToken
 	}
-	return v.Primary.VerifyIDToken(ctx, rawToken)
+	if idVerifier, ok := v.Primary.(IdentityTokenVerifier); ok {
+		return idVerifier.VerifyIDTokenIdentity(ctx, rawToken)
+	}
+	uid, err := v.Primary.VerifyIDToken(ctx, rawToken)
+	if err != nil {
+		return AuthIdentity{}, err
+	}
+	return AuthIdentity{UID: uid, Provider: "unknown"}, nil
 }
 
 func WithUserID(ctx context.Context, uid string) context.Context {
 	return context.WithValue(ctx, userIDContextKey, uid)
 }
 
+func WithAuthIdentity(ctx context.Context, identity AuthIdentity) context.Context {
+	ctx = WithUserID(ctx, identity.UID)
+	return context.WithValue(ctx, authIdentityContextKey, identity)
+}
+
 func UserIDFromContext(ctx context.Context) (string, bool) {
+	if id, ok := ctx.Value(authIdentityContextKey).(AuthIdentity); ok && id.UID != "" {
+		return id.UID, true
+	}
 	uid, ok := ctx.Value(userIDContextKey).(string)
 	if !ok || uid == "" {
 		return "", false
 	}
 	return uid, true
+}
+
+func AuthIdentityFromContext(ctx context.Context) (AuthIdentity, bool) {
+	if id, ok := ctx.Value(authIdentityContextKey).(AuthIdentity); ok && id.UID != "" {
+		if id.Provider == "" {
+			id.Provider = "unknown"
+		}
+		return id, true
+	}
+	uid, ok := ctx.Value(userIDContextKey).(string)
+	if !ok || uid == "" {
+		return AuthIdentity{}, false
+	}
+	return AuthIdentity{
+		UID:      uid,
+		Provider: "unknown",
+	}, true
 }
 
 func WithIdempotencyKey(ctx context.Context, key string) context.Context {
@@ -136,13 +206,22 @@ func Auth(verifier TokenVerifier) func(http.Handler) http.Handler {
 				return
 			}
 
-			uid, err := verifier.VerifyIDToken(r.Context(), rawToken)
-			if err != nil {
-				WriteError(w, http.StatusUnauthorized, "unauthorized", "invalid bearer token")
-				return
+			var ctx context.Context
+			if idVerifier, ok := verifier.(IdentityTokenVerifier); ok {
+				identity, err := idVerifier.VerifyIDTokenIdentity(r.Context(), rawToken)
+				if err != nil {
+					WriteError(w, http.StatusUnauthorized, "unauthorized", "invalid bearer token")
+					return
+				}
+				ctx = WithAuthIdentity(r.Context(), identity)
+			} else {
+				uid, err := verifier.VerifyIDToken(r.Context(), rawToken)
+				if err != nil {
+					WriteError(w, http.StatusUnauthorized, "unauthorized", "invalid bearer token")
+					return
+				}
+				ctx = WithUserID(r.Context(), uid)
 			}
-
-			ctx := WithUserID(r.Context(), uid)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

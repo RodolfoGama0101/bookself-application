@@ -193,3 +193,22 @@ export function writePersistedQueue(
 export function getWebStorageKeys(authMode: string, identity: string) {
   return buildIdentityStorageKeys('web', authMode, identity);
 }
+
+export function clearPersistedSession(
+  storage: StorageLike | null | undefined,
+  libraryKey: string,
+  queueKey: string,
+): void {
+  if (!storage) return;
+  try {
+    if (storage.removeItem) {
+      storage.removeItem(libraryKey);
+      storage.removeItem(queueKey);
+    } else {
+      storage.setItem(libraryKey, '');
+      storage.setItem(queueKey, '');
+    }
+  } catch {
+    // Ignore storage removal errors
+  }
+}

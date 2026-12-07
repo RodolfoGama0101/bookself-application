@@ -1,7 +1,12 @@
 import {
   type Auth,
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   type User,
@@ -39,6 +44,11 @@ interface MobileAuthContextValue {
   sessionNotice: MobileSessionNotice | null;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (email: string, password: string) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  sendVerificationEmail: () => Promise<void>;
+  refreshAuthUser: () => Promise<boolean>;
+  reauthenticateWithPassword: (password: string) => Promise<void>;
+  completeAccountDeletionCleanup: (uid: string) => Promise<void>;
   signOutAccount: (options?: { notice?: MobileSessionNotice }) => Promise<void>;
   enterDemoMode: () => void;
   exitDemoMode: () => void;
@@ -49,8 +59,18 @@ interface MobileAuthContextValue {
 
 const MobileAuthContext = createContext<MobileAuthContextValue | null>(null);
 
+function extractCode(err: unknown): string | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  const code = (err as { code?: unknown }).code;
+  return typeof code === 'string' ? code.trim() : undefined;
+}
+
 export function MobileAuthProvider({ children }: Readonly<{ children: React.ReactNode }>) {
-  const [user, setUser] = useState<User | null>(null);
+  const [userState, setUserState] = useState<{ user: User | null; rev: number }>({
+    user: null,
+    rev: 0,
+  });
+  const user = userState.user;
   const [authReady, setAuthReady] = useState(false);
   const [demoActive, setDemoActive] = useState(false);
   const [authInitError, setAuthInitError] = useState<string | null>(null);
@@ -82,7 +102,7 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
     const unsubscribe = onAuthStateChanged(
       auth,
       (nextUser) => {
-        setUser(nextUser);
+        setUserState((prev) => ({ user: nextUser, rev: prev.rev + 1 }));
         if (nextUser) {
           setDemoActive(false);
         }
@@ -136,13 +156,102 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
     }
 
     try {
-      await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      await sendEmailVerification(credential.user).catch(() => {
+        // Verificação opcional na criação não bloqueia o acesso inicial
+      });
       setDemoActive(false);
       setSessionNotice(null);
       setAuthInitError(null);
     } catch (err) {
       throw formatFirebaseAuthError(err, 'sign_up');
     }
+  }, []);
+
+  const sendPasswordReset = useCallback(async (email: string) => {
+    let auth: Auth | null = null;
+    try {
+      auth = getMobileFirebaseAuth();
+    } catch (err) {
+      throw formatFirebaseAuthError(err, 'password_reset');
+    }
+
+    if (!auth) {
+      throw formatFirebaseAuthError({ code: 'auth/not-configured' }, 'password_reset');
+    }
+
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      if (extractCode(err) === 'auth/user-not-found') {
+        return;
+      }
+      throw formatFirebaseAuthError(err, 'password_reset');
+    }
+  }, []);
+
+  const sendVerificationEmail = useCallback(async () => {
+    const auth = getMobileFirebaseAuth();
+    const current = auth?.currentUser;
+    if (!current) {
+      throw formatFirebaseAuthError({ code: 'auth/no-current-user' }, 'email_verification');
+    }
+    try {
+      await sendEmailVerification(current);
+    } catch (err) {
+      throw formatFirebaseAuthError(err, 'email_verification');
+    }
+  }, []);
+
+  const refreshAuthUser = useCallback(async (): Promise<boolean> => {
+    const auth = getMobileFirebaseAuth();
+    const current = auth?.currentUser;
+    if (!current) {
+      return false;
+    }
+    try {
+      await reload(current);
+      await current.getIdToken(true);
+      setUserState((prev) => ({ user: auth.currentUser, rev: prev.rev + 1 }));
+      return Boolean(auth.currentUser?.emailVerified);
+    } catch (err) {
+      throw formatFirebaseAuthError(err, 'email_verification');
+    }
+  }, []);
+
+  const reauthenticateWithPassword = useCallback(async (password: string) => {
+    const auth = getMobileFirebaseAuth();
+    const current = auth?.currentUser;
+    if (!current || !current.email) {
+      throw formatFirebaseAuthError({ code: 'auth/no-current-user' }, 'reauthenticate');
+    }
+    try {
+      const credential = EmailAuthProvider.credential(current.email, password);
+      await reauthenticateWithCredential(current, credential);
+      await current.getIdToken(true);
+      setUserState((prev) => ({ user: auth.currentUser ?? current, rev: prev.rev + 1 }));
+    } catch (err) {
+      throw formatFirebaseAuthError(err, 'reauthenticate');
+    }
+  }, []);
+
+  const completeAccountDeletionCleanup = useCallback(async (uid: string) => {
+    if (uid) {
+      const { libraryKey, queueKey } = getMobileStorageKeys('firebase', uid);
+      await mobilePersistence.clearSession(libraryKey, queueKey);
+    }
+    const auth = getMobileFirebaseAuth();
+    if (auth?.currentUser) {
+      await signOut(auth).catch(() => {
+        // Usuário já removido no servidor
+      });
+    }
+    setUserState((prev) => ({ user: null, rev: prev.rev + 1 }));
+    setDemoActive(false);
+    setSessionNotice({
+      tone: 'info',
+      message: 'Sua conta e todos os dados associados foram excluídos permanentemente.',
+    });
   }, []);
 
   const signOutAccount = useCallback(
@@ -222,7 +331,7 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
 
   const value = useMemo<MobileAuthContextValue>(
     () => ({
-      user,
+      user: userState.user,
       authReady,
       authMode,
       demoActive,
@@ -233,6 +342,11 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       sessionNotice,
       signInWithEmail,
       signUpWithEmail,
+      sendPasswordReset,
+      sendVerificationEmail,
+      refreshAuthUser,
+      reauthenticateWithPassword,
+      completeAccountDeletionCleanup,
       signOutAccount,
       enterDemoMode,
       exitDemoMode,
@@ -245,6 +359,7 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       authMode,
       authReady,
       clearSessionNotice,
+      completeAccountDeletionCleanup,
       demoActive,
       emulatorMode,
       enterDemoMode,
@@ -253,11 +368,15 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       getAuthToken,
       persistenceKind,
       reauthenticateExpiredSession,
+      reauthenticateWithPassword,
+      refreshAuthUser,
+      sendPasswordReset,
+      sendVerificationEmail,
       sessionNotice,
       signInWithEmail,
       signOutAccount,
       signUpWithEmail,
-      user,
+      userState,
     ],
   );
 

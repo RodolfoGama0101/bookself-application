@@ -5,6 +5,7 @@ import {
   buildArchiveBiblePlanCopy,
   buildArchiveCollectionCopy,
   buildClearBibleBookCopy,
+  buildDeleteAccountCopy,
   buildDeleteBiblePlanCopy,
   buildDeleteBookCopy,
   buildDeleteCollectionCopy,
@@ -222,5 +223,21 @@ describe('destructive impact copy builders', () => {
     assert.equal(copy.tone, 'destructive');
     assert.ok(copy.details.some((d) => d.includes('+25 pág.')));
     assert.ok(copy.details.some((d) => d.includes('voltará para a página 40')));
+  });
+
+  it('builds delete account copy with permanent item counts and export warning', () => {
+    const copy = buildDeleteAccountCopy({
+      email: 'leitor@bookself.app',
+      booksCount: 12,
+      mediaCount: 4,
+      collectionsCount: 2,
+      readingSessionsCount: 9,
+      biblePlansCount: 1,
+    });
+    assert.equal(copy.tone, 'destructive');
+    assert.match(copy.description, /exportar uma cópia/i);
+    assert.ok(copy.details.some((d) => d.includes('leitor@bookself.app')));
+    assert.ok(copy.details.some((d) => d.includes('12 livros')));
+    assert.ok(copy.details.some((d) => d.includes('1 plano bíblico')));
   });
 });

@@ -38,9 +38,35 @@ describe('formatFirebaseAuthError', () => {
     assert.equal(err.kind, 'network');
     assert.equal(err.recoverable, true);
   });
+
+  it('translates password reset, reauthentication, and account deletion contexts safely', () => {
+    const reauthErr = formatFirebaseAuthError(
+      { code: 'auth/invalid-credential' },
+      'reauthenticate',
+    );
+    assert.match(reauthErr.message, /Senha atual incorreta/i);
+
+    const resetErr = formatFirebaseAuthError({ code: 'auth/user-not-found' }, 'password_reset');
+    assert.match(resetErr.message, /Se houver uma conta associada/i);
+
+    const deleteErr = formatFirebaseAuthError(
+      { code: 'auth/requires-recent-login' },
+      'delete_account',
+    );
+    assert.equal(deleteErr.kind, 'session');
+  });
 });
 
 describe('validateAuthCredentials', () => {
+  it('validates password reset email without requiring password', () => {
+    assert.deepEqual(validateAuthCredentials('reset', { email: '', password: '' }), {
+      email: 'Informe seu e-mail.',
+    });
+    assert.equal(
+      validateAuthCredentials('reset', { email: 'user@example.com', password: '' }),
+      null,
+    );
+  });
   it('validates sign-in fields without enforcing sign-up password rules', () => {
     assert.deepEqual(validateAuthCredentials('sign_in', { email: '', password: '' }), {
       email: 'Informe seu e-mail.',

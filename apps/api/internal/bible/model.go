@@ -93,6 +93,13 @@ type ChapterPosition struct {
 	ReadAt   time.Time `json:"readAt" firestore:"readAt"`
 }
 
+type ActivityMonth struct {
+	PlanID               string         `json:"planId"`
+	Month                string         `json:"month"`
+	Days                 map[string]int `json:"days"`
+	TotalChaptersInMonth int            `json:"totalChaptersInMonth"`
+}
+
 func isValidCivilDate(raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
 	parsed, err := time.Parse(activityDate, trimmed)

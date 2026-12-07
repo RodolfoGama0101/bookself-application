@@ -133,6 +133,15 @@ func (r *MemoryRepository) Import(s Snapshot) {
 	}
 }
 
+func (r *MemoryRepository) PurgeUser(uid string) int {
+	r.mu.Lock()
+	deleted := len(r.items[uid])
+	delete(r.items, uid)
+	r.mu.Unlock()
+	r.notifyChange()
+	return deleted
+}
+
 func collectionsFilterHash(params ListParams) string {
 	status := strings.TrimSpace(params.Status)
 	if status == "" {

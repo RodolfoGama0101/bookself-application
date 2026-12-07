@@ -153,6 +153,15 @@ func (r *MemoryRepository) Import(s Snapshot) {
 	}
 }
 
+func (r *MemoryRepository) PurgeUser(uid string) int {
+	r.mu.Lock()
+	deleted := len(r.items[uid])
+	delete(r.items, uid)
+	r.mu.Unlock()
+	r.notifyChange()
+	return deleted
+}
+
 func (r *MemoryRepository) GetByID(_ context.Context, uid, itemID string) (MediaItem, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

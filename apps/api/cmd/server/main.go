@@ -36,6 +36,7 @@ type persistedState struct {
 	Collections collections.Snapshot `json:"collections"`
 	Catalog     catalog.Snapshot     `json:"catalog"`
 	Reading     reading.Snapshot     `json:"reading"`
+	Users       users.Snapshot       `json:"users"`
 }
 
 func newRouter(logger *slog.Logger, cfg config.Config) http.Handler {
@@ -94,6 +95,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		collectionsRepo collections.Repository
 		catalogRepo     catalog.Repository
 		readingRepo     reading.Repository
+		accountStore    users.AccountStore
 	)
 
 	if cfg.StorageBackend == "firestore" {
@@ -102,12 +104,14 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		collectionsRepo = collections.NewFirestoreRepository(fbClients.Firestore)
 		catalogRepo = catalog.NewFirestoreRepository(fbClients.Firestore)
 		readingRepo = reading.NewFirestoreRepository(fbClients.Firestore)
+		accountStore = users.NewFirestoreAccountStore(fbClients.Firestore)
 	} else {
 		memBible := bible.NewMemoryRepository()
 		memBooks := books.NewMemoryRepository()
 		memCollections := collections.NewMemoryRepository()
 		memCatalog := catalog.NewMemoryRepository()
 		memReading := reading.NewMemoryRepository()
+		memUsers := users.NewMemoryAccountStore(memBible, memBooks, memCatalog, memCollections, memReading, memBible)
 
 		memCollections.SetMemberStore(newMemoryMemberStore(memBooks, memCatalog))
 		memBooks.SetOnItemDeleted(memCollections.DecrementCounts)
@@ -125,6 +129,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 				memCollections.Import(loaded.Collections)
 				memCatalog.Import(loaded.Catalog)
 				memReading.Import(loaded.Reading)
+				memUsers.Import(loaded.Users)
 				logger.Info("loaded local snapshot", "path", cfg.DataFile)
 			}
 
@@ -135,6 +140,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 					Collections: memCollections.Export(),
 					Catalog:     memCatalog.Export(),
 					Reading:     memReading.Export(),
+					Users:       memUsers.Export(),
 				}
 				if err := fileStore.Save(snap); err != nil {
 					logger.Error("failed to persist local snapshot", "path", cfg.DataFile, "error", err)
@@ -146,6 +152,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 			memCollections.SetOnChange(persist)
 			memCatalog.SetOnChange(persist)
 			memReading.SetOnChange(persist)
+			memUsers.SetOnChange(persist)
 		}
 
 		bibleRepo = memBible
@@ -153,6 +160,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		collectionsRepo = memCollections
 		catalogRepo = memCatalog
 		readingRepo = memReading
+		accountStore = memUsers
 	}
 
 	bibleHandler := bible.NewHandler(bibleRepo)
@@ -166,7 +174,20 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	} else {
 		summaryReader = users.NewCompositeSummaryReader(booksRepo, bibleRepo, catalogRepo)
 	}
-	usersHandler := users.NewHandlerWithSummaryReader(booksRepo, bibleRepo, summaryReader)
+	var authAdmin users.AuthAccountAdmin
+	if fbClients != nil && fbClients.Auth != nil {
+		authAdmin = fbplatform.NewAccountAdmin(fbClients.Auth)
+	}
+	usersHandler := users.NewHandlerWithDependencies(users.HandlerDeps{
+		BooksRepo:       booksRepo,
+		BibleRepo:       bibleRepo,
+		CatalogRepo:     catalogRepo,
+		CollectionsRepo: collectionsRepo,
+		ReadingRepo:     readingRepo,
+		SummaryReader:   summaryReader,
+		AccountStore:    accountStore,
+		AuthAdmin:       authAdmin,
+	})
 
 	limits := cfg.EffectiveLimits()
 	limiter := httpapi.NewIdentityRateLimiter(nil)
@@ -198,7 +219,9 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 
 	protectedMux := http.NewServeMux()
 	protectedMux.Handle("GET /v1/me", withPolicy(readPolicy, 0, usersHandler.Me))
-	protectedMux.Handle("PATCH /v1/me", withPolicy(writePolicy, limits.SmallBodyBytes, usersHandler.UpdateTimezone))
+	protectedMux.Handle("PATCH /v1/me", withPolicy(writePolicy, limits.SmallBodyBytes, usersHandler.UpdateProfile))
+	protectedMux.Handle("DELETE /v1/me", withPolicy(writePolicy, limits.SmallBodyBytes, usersHandler.DeleteAccount))
+	protectedMux.Handle("GET /v1/me/export", withPolicy(writePolicy, 0, usersHandler.ExportAccount))
 	protectedMux.Handle("GET /v1/dashboard/summary", withPolicy(readPolicy, 0, usersHandler.DashboardSummary))
 	protectedMux.Handle("GET /v1/bible/plans", withPolicy(readPolicy, 0, bibleHandler.ListPlans))
 	protectedMux.Handle("PUT /v1/bible/active-plan", withPolicy(writePolicy, limits.SmallBodyBytes, bibleHandler.SetActivePlan))

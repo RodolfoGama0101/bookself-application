@@ -41,8 +41,17 @@ describe('createBookselfClient', () => {
         JSON.stringify({
           uid: 'user-123',
           email: 'user@example.com',
+          emailVerified: true,
+          authProvider: 'password',
           displayName: 'Rodolfo',
           timezone: 'America/Sao_Paulo',
+          preferences: {
+            theme: 'system',
+            locale: 'pt-BR',
+            bibleTranslation: 'ARC',
+          },
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
         }),
         {
           status: 200,
@@ -654,5 +663,171 @@ describe('createBookselfClient', () => {
     assert.equal(calls.length, 5);
     assert.equal(calls[0]?.key, 'sess-1');
     assert.equal(calls[3]?.key, 'goal-1');
+  });
+
+  it('supports profile update, versioned account export, and confirmed account deletion', async () => {
+    const calls: Array<{ method: string; url: string; key: string | null; body: string }> = [];
+    const baseProfile = {
+      uid: 'user-123',
+      email: 'reader@bookself.app',
+      emailVerified: true,
+      authProvider: 'password' as const,
+      displayName: 'Leitor Bookself',
+      timezone: 'America/Recife',
+      preferences: {
+        theme: 'dark' as const,
+        locale: 'pt-BR' as const,
+        bibleTranslation: 'NVI' as const,
+      },
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-07T12:00:00Z',
+    };
+
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      const body = req.method === 'PATCH' || req.method === 'DELETE' ? await req.text() : '';
+      calls.push({
+        method: req.method,
+        url: req.url,
+        key: req.headers.get('Idempotency-Key'),
+        body,
+      });
+
+      if (req.method === 'PATCH' && req.url.endsWith('/v1/me')) {
+        return new Response(JSON.stringify(baseProfile), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (req.method === 'GET' && req.url.endsWith('/v1/me/export')) {
+        return new Response(
+          JSON.stringify({
+            schemaVersion: '1.0.0',
+            exportedAt: '2026-12-07T12:05:00Z',
+            account: {
+              ...baseProfile,
+              activeBiblePlanId: null,
+              readingGoal: null,
+            },
+            summary: {
+              books: { total: 0, planned: 0, inProgress: 0, completed: 0, pagesReadTotal: 0 },
+              media: {
+                total: 0,
+                movies: 0,
+                series: 0,
+                music: 0,
+                planned: 0,
+                inProgress: 0,
+                completed: 0,
+              },
+              bible: {
+                activePlanId: null,
+                activePlanName: null,
+                chaptersRead: 0,
+                totalChapters: 1189,
+                completedBooks: 0,
+                oldTestamentChaptersRead: 0,
+                newTestamentChaptersRead: 0,
+                bookChapterCounts: {},
+                currentStreakDays: 0,
+                longestStreakDays: 0,
+                today: '2026-12-07',
+                recentDays: {},
+              },
+              updatedAt: '2026-12-07T12:05:00Z',
+            },
+            books: [],
+            mediaItems: [],
+            collections: [],
+            readingSessions: [],
+            biblePlans: [],
+            bibleActivity: [],
+            counts: {
+              books: 0,
+              mediaItems: 0,
+              collections: 0,
+              readingSessions: 0,
+              biblePlans: 0,
+              bibleActivityMonths: 0,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (req.method === 'DELETE' && req.url.endsWith('/v1/me')) {
+        if (req.headers.get('Idempotency-Key') === 'del-stale') {
+          return new Response(
+            JSON.stringify({
+              code: 'reauthentication_required',
+              message: 'Reautenticação recente obrigatória antes de excluir a conta.',
+            }),
+            { status: 403, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            deleted: true,
+            uid: 'user-123',
+            deletedAt: '2026-12-07T12:06:00Z',
+            authDeleted: true,
+            verifiedEmpty: true,
+            deletedCounts: {
+              profile: 1,
+              stats: 1,
+              mediaItems: 2,
+              collections: 1,
+              consumptionLogs: 3,
+              biblePlans: 1,
+              bibleActivity: 1,
+              idempotencyKeys: 2,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      return new Response(null, { status: 404 });
+    };
+
+    const client = createBookselfClient({
+      baseUrl: 'http://localhost:8080',
+      fetch: mockFetch,
+    });
+
+    const patchRes = await client.PATCH('/v1/me', {
+      params: { header: { 'Idempotency-Key': 'me-upd-1' } },
+      body: {
+        displayName: 'Leitor Bookself',
+        timezone: 'America/Recife',
+        preferences: { theme: 'dark', locale: 'pt-BR', bibleTranslation: 'NVI' },
+      },
+    });
+    assert.equal(patchRes.error, undefined);
+    assert.equal(patchRes.data?.preferences.bibleTranslation, 'NVI');
+
+    const exportRes = await client.GET('/v1/me/export');
+    assert.equal(exportRes.error, undefined);
+    assert.equal(exportRes.data?.schemaVersion, '1.0.0');
+    assert.equal(exportRes.data?.account.email, 'reader@bookself.app');
+
+    const staleDeleteRes = await client.DELETE('/v1/me', {
+      params: { header: { 'Idempotency-Key': 'del-stale' } },
+      body: { confirmation: 'EXCLUIR' },
+    });
+    assert.equal(staleDeleteRes.response.status, 403);
+    assert.equal(staleDeleteRes.error?.code, 'reauthentication_required');
+
+    const deleteRes = await client.DELETE('/v1/me', {
+      params: { header: { 'Idempotency-Key': 'del-fresh' } },
+      body: { confirmation: 'EXCLUIR' },
+    });
+    assert.equal(deleteRes.error, undefined);
+    assert.equal(deleteRes.data?.verifiedEmpty, true);
+    assert.equal(deleteRes.data?.authDeleted, true);
+    assert.equal(calls.length, 4);
+    assert.equal(calls[0]?.key, 'me-upd-1');
+    assert.deepEqual(JSON.parse(calls[3]?.body ?? '{}'), { confirmation: 'EXCLUIR' });
   });
 });

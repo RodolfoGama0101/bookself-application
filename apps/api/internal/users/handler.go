@@ -1,20 +1,47 @@
 package users
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/bible"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/books"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/collections"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/reading"
 )
 
+type HandlerDeps struct {
+	BooksRepo       books.Repository
+	BibleRepo       bible.Repository
+	CatalogRepo     catalog.Repository
+	CollectionsRepo collections.Repository
+	ReadingRepo     reading.Repository
+	SummaryReader   SummaryReader
+	AccountStore    AccountStore
+	AuthAdmin       AuthAccountAdmin
+	Now             func() time.Time
+	ReauthMaxAge    time.Duration
+}
+
 type Handler struct {
-	booksRepo     books.Repository
-	bibleRepo     bible.Repository
-	summaryReader SummaryReader
+	booksRepo       books.Repository
+	bibleRepo       bible.Repository
+	catalogRepo     catalog.Repository
+	collectionsRepo collections.Repository
+	readingRepo     reading.Repository
+	summaryReader   SummaryReader
+	accountStore    AccountStore
+	authAdmin       AuthAccountAdmin
+	now             func() time.Time
+	reauthMaxAge    time.Duration
 }
 
 func NewHandler(booksRepo books.Repository, bibleRepo bible.Repository) *Handler {
@@ -30,21 +57,70 @@ func NewHandlerWithSummaryReader(
 	bibleRepo bible.Repository,
 	summaryReader SummaryReader,
 ) *Handler {
-	if summaryReader == nil {
-		summaryReader = NewCompositeSummaryReader(booksRepo, bibleRepo, nil)
-	}
-	return &Handler{
-		booksRepo:     booksRepo,
-		bibleRepo:     bibleRepo,
-		summaryReader: summaryReader,
-	}
+	return NewHandlerWithDependencies(HandlerDeps{
+		BooksRepo:     booksRepo,
+		BibleRepo:     bibleRepo,
+		SummaryReader: summaryReader,
+	})
 }
 
-type UserProfile struct {
-	UID         string `json:"uid"`
-	Email       string `json:"email"`
-	DisplayName string `json:"displayName"`
-	Timezone    string `json:"timezone"`
+func NewHandlerWithDependencies(deps HandlerDeps) *Handler {
+	summaryReader := deps.SummaryReader
+	if summaryReader == nil {
+		summaryReader = NewCompositeSummaryReader(deps.BooksRepo, deps.BibleRepo, deps.CatalogRepo)
+	}
+	accountStore := deps.AccountStore
+	if accountStore == nil {
+		var booksPurger UserPurger
+		if p, ok := deps.BooksRepo.(UserPurger); ok {
+			booksPurger = p
+		}
+		var mediaPurger UserPurger
+		if p, ok := deps.CatalogRepo.(UserPurger); ok {
+			mediaPurger = p
+		}
+		var colPurger UserPurger
+		if p, ok := deps.CollectionsRepo.(UserPurger); ok {
+			colPurger = p
+		}
+		var readPurger UserPurger
+		if p, ok := deps.ReadingRepo.(UserPurger); ok {
+			readPurger = p
+		}
+		var biblePurger BibleUserPurger
+		if p, ok := deps.BibleRepo.(BibleUserPurger); ok {
+			biblePurger = p
+		}
+		accountStore = NewMemoryAccountStore(
+			deps.BibleRepo,
+			booksPurger,
+			mediaPurger,
+			colPurger,
+			readPurger,
+			biblePurger,
+		)
+	}
+	nowFn := deps.Now
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
+	reauthMaxAge := deps.ReauthMaxAge
+	if reauthMaxAge <= 0 {
+		reauthMaxAge = DefaultReauthMaxAge
+	}
+
+	return &Handler{
+		booksRepo:       deps.BooksRepo,
+		bibleRepo:       deps.BibleRepo,
+		catalogRepo:     deps.CatalogRepo,
+		collectionsRepo: deps.CollectionsRepo,
+		readingRepo:     deps.ReadingRepo,
+		summaryReader:   summaryReader,
+		accountStore:    accountStore,
+		authAdmin:       deps.AuthAdmin,
+		now:             nowFn,
+		reauthMaxAge:    reauthMaxAge,
+	}
 }
 
 type DashboardSummary struct {
@@ -55,49 +131,337 @@ type DashboardSummary struct {
 }
 
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
-	uid, ok := httpapi.UserIDFromContext(r.Context())
+	identity, ok := httpapi.AuthIdentityFromContext(r.Context())
 	if !ok {
 		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
 		return
 	}
 
-	timezone, err := h.bibleRepo.UserTimezone(r.Context(), uid)
+	profile, err := h.accountStore.GetProfile(r.Context(), identity)
 	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load timezone")
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load profile")
 		return
 	}
-	writeProfile(w, uid, timezone)
+	_ = httpapi.WriteJSON(w, http.StatusOK, profile)
 }
 
 func (h *Handler) UpdateTimezone(w http.ResponseWriter, r *http.Request) {
-	uid, ok := httpapi.UserIDFromContext(r.Context())
+	h.UpdateProfile(w, r)
+}
+
+func (h *Handler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
+	identity, ok := httpapi.AuthIdentityFromContext(r.Context())
 	if !ok {
 		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
 		return
 	}
+
+	var raw struct {
+		DisplayName httpapi.Optional[string] `json:"displayName"`
+		Timezone    httpapi.Optional[string] `json:"timezone"`
+		Preferences *UpdatePreferencesInput  `json:"preferences"`
+	}
+	if !httpapi.DecodeJSON(w, r, &raw) {
+		return
+	}
+
+	if raw.Timezone.Set && raw.Timezone.Value == nil {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "timezone must be a valid IANA timezone")
+		return
+	}
+
+	input := UpdateProfileInput{
+		DisplayName: raw.DisplayName,
+		Timezone:    raw.Timezone.Value,
+		Preferences: raw.Preferences,
+	}
+
+	profile, err := h.accountStore.UpdateProfile(r.Context(), identity, input)
+	if err != nil {
+		switch {
+		case errors.Is(err, bible.ErrInvalidTimezone):
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "timezone must be a valid IANA timezone")
+		case errors.Is(err, ErrEmptyUpdate),
+			errors.Is(err, ErrInvalidDisplayName),
+			errors.Is(err, ErrInvalidPreference):
+			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+		default:
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to save profile")
+		}
+		return
+	}
+
+	if raw.DisplayName.Set && h.authAdmin != nil && !identity.IsDevToken {
+		if syncErr := h.authAdmin.UpdateDisplayName(r.Context(), identity.UID, profile.DisplayName); syncErr != nil {
+			slog.WarnContext(r.Context(), "failed to sync displayName to auth provider", "uid", identity.UID, "error", syncErr)
+		}
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, profile)
+}
+
+func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
+	identity, ok := httpapi.AuthIdentityFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	ctx := r.Context()
+	uid := identity.UID
+	now := h.now().UTC()
+
+	profile, err := h.accountStore.GetProfile(ctx, identity)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load profile for export")
+		return
+	}
+
+	summary, err := h.summaryReader.ReadSummary(ctx, uid)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load summary for export")
+		return
+	}
+
+	booksList, err := h.exportAllBooks(ctx, uid)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load books for export")
+		return
+	}
+
+	mediaList, err := h.exportAllMedia(ctx, uid)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load media items for export")
+		return
+	}
+
+	collectionsList, err := h.exportAllCollections(ctx, uid)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load collections for export")
+		return
+	}
+
+	sessionsList, err := h.exportAllReadingSessions(ctx, uid)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load reading sessions for export")
+		return
+	}
+
+	var readingGoal *reading.Goal
+	if h.readingRepo != nil {
+		goal, goalErr := h.readingRepo.GetGoal(ctx, uid)
+		if goalErr != nil {
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load reading goal for export")
+			return
+		}
+		readingGoal = goal
+	}
+
+	biblePlans := []bible.Plan{}
+	bibleActivity := []bible.ActivityMonth{}
+	var activePlanID *string
+	if h.bibleRepo != nil {
+		plans, plansErr := h.bibleRepo.ListPlans(ctx, uid)
+		if plansErr != nil {
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load bible plans for export")
+			return
+		}
+		if plans != nil {
+			biblePlans = plans
+		}
+		storedActive, activeErr := h.bibleRepo.GetActivePlanID(ctx, uid)
+		if activeErr != nil {
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load active bible plan for export")
+			return
+		}
+		activePlanID = bible.ResolveActivePlanID(biblePlans, storedActive)
+
+		activity, actErr := h.bibleRepo.ExportActivity(ctx, uid)
+		if actErr != nil {
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load bible activity for export")
+			return
+		}
+		if activity != nil {
+			bibleActivity = activity
+		}
+	}
+
+	payload := AccountExport{
+		SchemaVersion: AccountExportSchemaVersion,
+		ExportedAt:    now,
+		Account: AccountExportProfile{
+			UID:               profile.UID,
+			Email:             profile.Email,
+			EmailVerified:     profile.EmailVerified,
+			AuthProvider:      profile.AuthProvider,
+			DisplayName:       profile.DisplayName,
+			Timezone:          profile.Timezone,
+			Preferences:       profile.Preferences,
+			CreatedAt:         profile.CreatedAt,
+			UpdatedAt:         profile.UpdatedAt,
+			ActiveBiblePlanID: activePlanID,
+			ReadingGoal:       readingGoal,
+		},
+		Summary:         summary,
+		Books:           booksList,
+		MediaItems:      mediaList,
+		Collections:     collectionsList,
+		ReadingSessions: sessionsList,
+		BiblePlans:      biblePlans,
+		BibleActivity:   bibleActivity,
+		Counts: AccountExportCounts{
+			Books:               len(booksList),
+			MediaItems:          len(mediaList),
+			Collections:         len(collectionsList),
+			ReadingSessions:     len(sessionsList),
+			BiblePlans:          len(biblePlans),
+			BibleActivityMonths: len(bibleActivity),
+		},
+	}
+
+	filename := fmt.Sprintf("bookself-conta-%s.json", now.Format("2006-01-02"))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	_ = httpapi.WriteJSON(w, http.StatusOK, payload)
+}
+
+func (h *Handler) exportAllBooks(ctx context.Context, uid string) ([]catalog.BookItem, error) {
+	if h.booksRepo == nil {
+		return []catalog.BookItem{}, nil
+	}
+	out := make([]catalog.BookItem, 0)
+	cursor := ""
+	for {
+		res, err := h.booksRepo.List(ctx, uid, books.ListParams{Limit: 50, Cursor: cursor})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, res.Items...)
+		if res.NextCursor == nil || *res.NextCursor == "" {
+			break
+		}
+		cursor = *res.NextCursor
+	}
+	return out, nil
+}
+
+func (h *Handler) exportAllMedia(ctx context.Context, uid string) ([]catalog.MediaItem, error) {
+	if h.catalogRepo == nil {
+		return []catalog.MediaItem{}, nil
+	}
+	out := make([]catalog.MediaItem, 0)
+	cursor := ""
+	for {
+		res, err := h.catalogRepo.List(ctx, uid, catalog.ListParams{Limit: 50, Cursor: cursor})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, res.Items...)
+		if res.NextCursor == nil || *res.NextCursor == "" {
+			break
+		}
+		cursor = *res.NextCursor
+	}
+	return out, nil
+}
+
+func (h *Handler) exportAllCollections(ctx context.Context, uid string) ([]collections.Collection, error) {
+	if h.collectionsRepo == nil {
+		return []collections.Collection{}, nil
+	}
+	out := make([]collections.Collection, 0)
+	cursor := ""
+	for {
+		res, err := h.collectionsRepo.List(ctx, uid, collections.ListParams{Status: "all", Limit: 50, Cursor: cursor})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, res.Items...)
+		if res.NextCursor == nil || *res.NextCursor == "" {
+			break
+		}
+		cursor = *res.NextCursor
+	}
+	return out, nil
+}
+
+func (h *Handler) exportAllReadingSessions(ctx context.Context, uid string) ([]reading.Session, error) {
+	if h.readingRepo == nil {
+		return []reading.Session{}, nil
+	}
+	out := make([]reading.Session, 0)
+	cursor := ""
+	for {
+		res, err := h.readingRepo.ListSessions(ctx, uid, reading.ListSessionsParams{Limit: 50, Cursor: cursor})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, res.Items...)
+		if res.NextCursor == nil || *res.NextCursor == "" {
+			break
+		}
+		cursor = *res.NextCursor
+	}
+	return out, nil
+}
+
+func (h *Handler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
+	identity, ok := httpapi.AuthIdentityFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
 	var input struct {
-		Timezone string `json:"timezone"`
+		Confirmation string `json:"confirmation"`
 	}
 	if !httpapi.DecodeJSON(w, r, &input) {
 		return
 	}
-	if err := h.bibleRepo.SetUserTimezone(r.Context(), uid, input.Timezone); err != nil {
-		if errors.Is(err, bible.ErrInvalidTimezone) {
-			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "timezone must be a valid IANA timezone")
-			return
-		}
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to save timezone")
+	if strings.TrimSpace(input.Confirmation) != AccountDeleteConfirmation {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "confirmation must be EXCLUIR")
 		return
 	}
-	writeProfile(w, uid, input.Timezone)
-}
 
-func writeProfile(w http.ResponseWriter, uid, timezone string) {
-	_ = httpapi.WriteJSON(w, http.StatusOK, UserProfile{
-		UID:         uid,
-		Email:       uid + "@local.bookself.dev",
-		DisplayName: "Bookself User",
-		Timezone:    timezone,
+	now := h.now().UTC()
+	if !identity.IsDevToken {
+		if identity.AuthTime.IsZero() || now.Sub(identity.AuthTime) > h.reauthMaxAge {
+			httpapi.WriteError(
+				w,
+				http.StatusForbidden,
+				"reauthentication_required",
+				"Reautenticação recente obrigatória antes de excluir a conta.",
+			)
+			return
+		}
+	}
+
+	counts, verifiedEmpty, err := h.accountStore.DeleteAccountData(r.Context(), identity.UID)
+	if err != nil || !verifiedEmpty {
+		slog.ErrorContext(r.Context(), "failed to purge account data", "uid", identity.UID, "verified_empty", verifiedEmpty, "error", err)
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to delete account data")
+		return
+	}
+
+	authDeleted := false
+	if h.authAdmin != nil && !identity.IsDevToken {
+		if err := h.authAdmin.DeleteUser(r.Context(), identity.UID); err != nil {
+			slog.ErrorContext(r.Context(), "failed to delete firebase auth user after data wipe", "uid", identity.UID, "error", err)
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to remove authentication account; retry deletion")
+			return
+		}
+		authDeleted = true
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, AccountDeletionResponse{
+		Deleted:       true,
+		UID:           identity.UID,
+		DeletedAt:     now,
+		AuthDeleted:   authDeleted,
+		VerifiedEmpty: verifiedEmpty,
+		DeletedCounts: counts,
 	})
 }
 

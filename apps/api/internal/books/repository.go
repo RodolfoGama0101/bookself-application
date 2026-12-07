@@ -159,6 +159,15 @@ func (r *MemoryRepository) Import(s Snapshot) {
 	}
 }
 
+func (r *MemoryRepository) PurgeUser(uid string) int {
+	r.mu.Lock()
+	deleted := len(r.books[uid])
+	delete(r.books, uid)
+	r.mu.Unlock()
+	r.notifyChange()
+	return deleted
+}
+
 func booksFilterHash(params ListParams) string {
 	status := ""
 	if params.Status != nil {

@@ -355,3 +355,30 @@ export function buildDeleteReadingSessionCopy(input: {
     tone: 'destructive',
   };
 }
+
+export function buildDeleteAccountCopy(input: {
+  email: string;
+  booksCount: number;
+  mediaCount: number;
+  collectionsCount: number;
+  readingSessionsCount: number;
+  biblePlansCount: number;
+}): ActionImpactCopy {
+  const details = [
+    `Conta: ${input.email || 'usuário autenticado'}`,
+    `Serão apagados permanentemente ${pluralize(Math.max(0, Math.trunc(input.booksCount)), 'livro', 'livros')}, ${pluralize(Math.max(0, Math.trunc(input.mediaCount)), 'mídia', 'mídias')}, ${pluralize(Math.max(0, Math.trunc(input.collectionsCount)), 'estante', 'estantes')}, ${pluralize(Math.max(0, Math.trunc(input.readingSessionsCount)), 'sessão de leitura', 'sessões de leitura')} e ${pluralize(Math.max(0, Math.trunc(input.biblePlansCount)), 'plano bíblico', 'planos bíblicos')}.`,
+    'O perfil, preferências, histórico de atividades e acesso Firebase serão removidos sem possibilidade de recuperação.',
+  ];
+
+  return {
+    title: 'Excluir conta permanentemente?',
+    targetName: input.email || 'sua conta',
+    description:
+      'Esta ação apaga todos os seus dados no servidor e encerra sua conta Bookself. Recomendamos exportar uma cópia em JSON antes de continuar.',
+    details,
+    confirmLabel: 'Excluir conta definitivamente',
+    pendingLabel: 'Excluindo conta...',
+    cancelLabel: 'Manter conta',
+    tone: 'destructive',
+  };
+}

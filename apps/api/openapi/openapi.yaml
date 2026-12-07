@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Bookself API
-  version: 0.14.0
+  version: 0.15.0
   description: >
     Contrato API-First do backend em Go do Bookself (gestão de livros, leitura bíblica e mídia pessoal).
     Este arquivo é a fonte da verdade para geração de tipos e cliente em packages/api-client.
@@ -28,7 +28,7 @@ paths:
   /v1/me:
     get:
       operationId: getMe
-      summary: Retorna o perfil do usuário autenticado
+      summary: Retorna o perfil e preferências reais do usuário autenticado
       tags:
         - users
       security:
@@ -45,28 +45,23 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
     patch:
-      operationId: updateMeTimezone
-      summary: Atualiza o fuso horário das próximas leituras da conta
+      operationId: updateMe
+      summary: Atualiza perfil, fuso horário e preferências da conta
       tags:
         - users
       security:
         - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required:
-                - timezone
-              properties:
-                timezone:
-                  type: string
-                  description: Identificador IANA de fuso horário, como America/Sao_Paulo.
+              $ref: '#/components/schemas/UpdateUserProfileRequest'
       responses:
         '200':
-          description: Perfil com o fuso horário atualizado
+          description: Perfil atualizado
           content:
             application/json:
               schema:
@@ -75,8 +70,76 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: deleteMe
+      summary: Exclui permanentemente os dados da conta e o usuário autenticado
+      description: >
+        Exige confirmação explícita (`EXCLUIR`) e autenticação recente (reautenticação).
+        Remove os dados de todas as coleções associadas ao `uid` no Firestore, verifica
+        a ausência de documentos restantes e só então remove o registro no Firebase Auth.
+        Retentativas são idempotentes caso a etapa final falhe.
+      tags:
+        - users
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteAccountRequest'
+      responses:
+        '200':
+          description: Conta e dados removidos de forma verificada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/me/export:
+    get:
+      operationId: exportMe
+      summary: Exporta todos os dados pertencentes à conta em JSON estruturado e versionado
+      tags:
+        - users
+      security:
+        - FirebaseBearerAuth: []
+      responses:
+        '200':
+          description: Exportação estruturada da conta
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountExport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -1504,6 +1567,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Operação sensível exige reautenticação recente
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     NotFound:
       description: Recurso não encontrado
       content:
@@ -1569,23 +1638,333 @@ components:
           type: string
           example: bookself-api
 
+    UserPreferences:
+      type: object
+      additionalProperties: false
+      required:
+        - theme
+        - locale
+        - bibleTranslation
+      properties:
+        theme:
+          type: string
+          enum:
+            - system
+            - light
+            - dark
+        locale:
+          type: string
+          enum:
+            - pt-BR
+            - en-US
+        bibleTranslation:
+          type: string
+          enum:
+            - ARC
+            - ARA
+            - NVI
+            - NTLH
+
     UserProfile:
       type: object
       additionalProperties: false
       required:
         - uid
         - email
+        - emailVerified
+        - authProvider
         - displayName
         - timezone
+        - preferences
+        - createdAt
+        - updatedAt
       properties:
         uid:
           type: string
         email:
           type: string
+        emailVerified:
+          type: boolean
+        authProvider:
+          type: string
+          enum:
+            - password
+            - google.com
+            - dev
+            - unknown
         displayName:
           type: string
         timezone:
           type: string
+        preferences:
+          $ref: '#/components/schemas/UserPreferences'
+        createdAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+
+    UpdateUserPreferencesInput:
+      type: object
+      additionalProperties: false
+      properties:
+        theme:
+          type: string
+          enum:
+            - system
+            - light
+            - dark
+        locale:
+          type: string
+          enum:
+            - pt-BR
+            - en-US
+        bibleTranslation:
+          type: string
+          enum:
+            - ARC
+            - ARA
+            - NVI
+            - NTLH
+
+    UpdateUserProfileRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        displayName:
+          type:
+            - string
+            - 'null'
+          maxLength: 80
+        timezone:
+          type: string
+          description: Identificador IANA de fuso horário, como America/Sao_Paulo.
+        preferences:
+          $ref: '#/components/schemas/UpdateUserPreferencesInput'
+
+    DeleteAccountRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - confirmation
+      properties:
+        confirmation:
+          type: string
+          enum:
+            - EXCLUIR
+
+    AccountDeletionCounts:
+      type: object
+      additionalProperties: false
+      required:
+        - profile
+        - stats
+        - mediaItems
+        - collections
+        - consumptionLogs
+        - biblePlans
+        - bibleActivity
+        - idempotencyKeys
+      properties:
+        profile:
+          type: integer
+        stats:
+          type: integer
+        mediaItems:
+          type: integer
+        collections:
+          type: integer
+        consumptionLogs:
+          type: integer
+        biblePlans:
+          type: integer
+        bibleActivity:
+          type: integer
+        idempotencyKeys:
+          type: integer
+
+    AccountDeletionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - deleted
+        - uid
+        - deletedAt
+        - authDeleted
+        - verifiedEmpty
+        - deletedCounts
+      properties:
+        deleted:
+          type: boolean
+        uid:
+          type: string
+        deletedAt:
+          type: string
+          format: date-time
+        authDeleted:
+          type: boolean
+        verifiedEmpty:
+          type: boolean
+        deletedCounts:
+          $ref: '#/components/schemas/AccountDeletionCounts'
+
+    AccountExportProfile:
+      type: object
+      additionalProperties: false
+      required:
+        - uid
+        - email
+        - emailVerified
+        - authProvider
+        - displayName
+        - timezone
+        - preferences
+        - createdAt
+        - updatedAt
+        - activeBiblePlanId
+        - readingGoal
+      properties:
+        uid:
+          type: string
+        email:
+          type: string
+        emailVerified:
+          type: boolean
+        authProvider:
+          type: string
+          enum:
+            - password
+            - google.com
+            - dev
+            - unknown
+        displayName:
+          type: string
+        timezone:
+          type: string
+        preferences:
+          $ref: '#/components/schemas/UserPreferences'
+        createdAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        activeBiblePlanId:
+          type:
+            - string
+            - 'null'
+        readingGoal:
+          oneOf:
+            - $ref: '#/components/schemas/ReadingGoal'
+            - type: 'null'
+
+    BibleActivityMonthExport:
+      type: object
+      additionalProperties: false
+      required:
+        - planId
+        - month
+        - days
+        - totalChaptersInMonth
+      properties:
+        planId:
+          type: string
+        month:
+          type: string
+        days:
+          type: object
+          additionalProperties:
+            type: integer
+        totalChaptersInMonth:
+          type: integer
+
+    AccountExportCounts:
+      type: object
+      additionalProperties: false
+      required:
+        - books
+        - mediaItems
+        - collections
+        - readingSessions
+        - biblePlans
+        - bibleActivityMonths
+      properties:
+        books:
+          type: integer
+        mediaItems:
+          type: integer
+        collections:
+          type: integer
+        readingSessions:
+          type: integer
+        biblePlans:
+          type: integer
+        bibleActivityMonths:
+          type: integer
+
+    AccountExport:
+      type: object
+      additionalProperties: false
+      required:
+        - schemaVersion
+        - exportedAt
+        - account
+        - summary
+        - books
+        - mediaItems
+        - collections
+        - readingSessions
+        - biblePlans
+        - bibleActivity
+        - counts
+      properties:
+        schemaVersion:
+          type: string
+          enum:
+            - '1.0.0'
+        exportedAt:
+          type: string
+          format: date-time
+        account:
+          $ref: '#/components/schemas/AccountExportProfile'
+        summary:
+          $ref: '#/components/schemas/DashboardSummary'
+        books:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookItem'
+        mediaItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaItem'
+        collections:
+          type: array
+          items:
+            $ref: '#/components/schemas/Collection'
+        readingSessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadingSession'
+        biblePlans:
+          type: array
+          items:
+            $ref: '#/components/schemas/BiblePlan'
+        bibleActivity:
+          type: array
+          items:
+            $ref: '#/components/schemas/BibleActivityMonthExport'
+        counts:
+          $ref: '#/components/schemas/AccountExportCounts'
 
     DashboardBooksSummary:
       type: object

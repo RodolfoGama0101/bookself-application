@@ -27,12 +27,13 @@ export default function AuthScreen() {
     sessionNotice,
     signInWithEmail,
     signUpWithEmail,
+    sendPasswordReset,
     enterDemoMode,
     clearSessionNotice,
   } = useMobileAuth();
   const { colors } = useMobileTheme();
 
-  const [mode, setMode] = useState<'sign_in' | 'sign_up'>('sign_in');
+  const [mode, setMode] = useState<'sign_in' | 'sign_up' | 'reset'>('sign_in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -40,16 +41,19 @@ export default function AuthScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<AuthValidationErrors>({});
   const [submitError, setSubmitError] = useState<{ title: string; message: string } | null>(null);
+  const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
 
-  function switchMode(nextMode: 'sign_in' | 'sign_up') {
+  function switchMode(nextMode: 'sign_in' | 'sign_up' | 'reset') {
     setMode(nextMode);
     setFieldErrors({});
     setSubmitError(null);
+    setSubmitSuccess(null);
   }
 
   async function handleSubmit() {
     clearSessionNotice();
     setSubmitError(null);
+    setSubmitSuccess(null);
 
     const validation = validateAuthCredentials(mode, {
       email,
@@ -66,8 +70,13 @@ export default function AuthScreen() {
     try {
       if (mode === 'sign_in') {
         await signInWithEmail(email, password);
-      } else {
+      } else if (mode === 'sign_up') {
         await signUpWithEmail(email, password);
+      } else {
+        await sendPasswordReset(email);
+        setSubmitSuccess(
+          'Se houver uma conta associada a este e-mail, enviaremos um link de recuperação em instantes.',
+        );
       }
     } catch (err) {
       if (err instanceof MobileAuthError) {
@@ -75,7 +84,7 @@ export default function AuthScreen() {
       } else {
         setSubmitError({
           title: 'Falha na autenticação',
-          message: err instanceof Error ? err.message : 'Não foi possível concluir a autenticação.',
+          message: 'Não foi possível concluir a autenticação. Tente novamente.',
         });
       }
     } finally {
@@ -122,7 +131,13 @@ export default function AuthScreen() {
             <ThemeToggle />
           </View>
           <PageHeader
-            title={mode === 'sign_in' ? 'Entrar na sua estante' : 'Criar conta'}
+            title={
+              mode === 'sign_in'
+                ? 'Entrar na sua estante'
+                : mode === 'sign_up'
+                  ? 'Criar conta'
+                  : 'Recuperar acesso'
+            }
             description="Use a mesma conta da Web para sincronizar livros, mídias e planos de leitura."
           />
 
@@ -183,58 +198,48 @@ export default function AuthScreen() {
                 gap: 4,
               }}
             >
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityState={{ selected: mode === 'sign_in' }}
-                onPress={() => switchMode('sign_in')}
-                style={{
-                  flex: 1,
-                  minHeight: 38,
-                  borderRadius: 8,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: mode === 'sign_in' ? colors.primary : 'transparent',
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 13,
-                    fontWeight: '600',
-                    color: mode === 'sign_in' ? colors.primaryForeground : colors.mutedForeground,
-                  }}
-                >
-                  Entrar
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityState={{ selected: mode === 'sign_up' }}
-                onPress={() => switchMode('sign_up')}
-                style={{
-                  flex: 1,
-                  minHeight: 38,
-                  borderRadius: 8,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: mode === 'sign_up' ? colors.primary : 'transparent',
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 13,
-                    fontWeight: '600',
-                    color: mode === 'sign_up' ? colors.primaryForeground : colors.mutedForeground,
-                  }}
-                >
-                  Criar conta
-                </Text>
-              </Pressable>
+              {(
+                [
+                  { id: 'sign_in', label: 'Entrar' },
+                  { id: 'sign_up', label: 'Criar conta' },
+                  { id: 'reset', label: 'Recuperar' },
+                ] as const
+              ).map((tab) => {
+                const selected = mode === tab.id;
+                return (
+                  <Pressable
+                    key={tab.id}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    onPress={() => switchMode(tab.id)}
+                    style={{
+                      flex: 1,
+                      minHeight: 38,
+                      borderRadius: 8,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: selected ? colors.primary : 'transparent',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '600',
+                        color: selected ? colors.primaryForeground : colors.mutedForeground,
+                      }}
+                    >
+                      {tab.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
 
             {submitError ? (
               <AlertBanner tone="error" title={submitError.title} message={submitError.message} />
             ) : null}
+
+            {submitSuccess ? <AlertBanner tone="success" message={submitSuccess} /> : null}
 
             <InputField
               label="E-mail"
@@ -252,46 +257,52 @@ export default function AuthScreen() {
               autoCorrect={false}
               autoComplete="email"
               textContentType="emailAddress"
-              returnKeyType="next"
+              returnKeyType={mode === 'reset' ? 'done' : 'next'}
               editable={!submitting && firebaseConfigured}
               error={fieldErrors.email}
             />
 
-            <InputField
-              label="Senha"
-              icon="lock-closed-outline"
-              placeholder={mode === 'sign_up' ? 'Mínimo de 6 caracteres' : 'Sua senha'}
-              value={password}
-              onChangeText={(value) => {
-                setPassword(value);
-                if (fieldErrors.password) {
-                  setFieldErrors((prev) => ({ ...prev, password: undefined }));
+            {mode !== 'reset' ? (
+              <InputField
+                label="Senha"
+                icon="lock-closed-outline"
+                placeholder={mode === 'sign_up' ? 'Mínimo de 6 caracteres' : 'Sua senha'}
+                value={password}
+                onChangeText={(value) => {
+                  setPassword(value);
+                  if (fieldErrors.password) {
+                    setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                  }
+                }}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete={mode === 'sign_up' ? 'new-password' : 'current-password'}
+                textContentType={mode === 'sign_up' ? 'newPassword' : 'password'}
+                returnKeyType={mode === 'sign_up' ? 'next' : 'done'}
+                editable={!submitting && firebaseConfigured}
+                error={fieldErrors.password}
+                rightAdornment={
+                  <Pressable
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    accessibilityRole="button"
+                    accessibilityLabel={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                    hitSlop={8}
+                    style={{ padding: 4 }}
+                  >
+                    <Ionicons
+                      name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                      size={18}
+                      color={colors.mutedForeground}
+                    />
+                  </Pressable>
                 }
-              }}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete={mode === 'sign_up' ? 'new-password' : 'current-password'}
-              textContentType={mode === 'sign_up' ? 'newPassword' : 'password'}
-              returnKeyType={mode === 'sign_up' ? 'next' : 'done'}
-              editable={!submitting && firebaseConfigured}
-              error={fieldErrors.password}
-              rightAdornment={
-                <Pressable
-                  onPress={() => setShowPassword((prev) => !prev)}
-                  accessibilityRole="button"
-                  accessibilityLabel={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                  hitSlop={8}
-                  style={{ padding: 4 }}
-                >
-                  <Ionicons
-                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                    size={18}
-                    color={colors.mutedForeground}
-                  />
-                </Pressable>
-              }
-            />
+              />
+            ) : (
+              <Text style={{ fontSize: 12, lineHeight: 18, color: colors.mutedForeground }}>
+                Informe o e-mail cadastrado para receber o link de redefinição de senha.
+              </Text>
+            )}
 
             {mode === 'sign_up' ? (
               <InputField
@@ -315,17 +326,39 @@ export default function AuthScreen() {
               />
             ) : null}
 
+            {mode === 'sign_in' ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => switchMode('reset')}
+                style={{ alignSelf: 'flex-end', paddingVertical: 4 }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.primary }}>
+                  Esqueci minha senha
+                </Text>
+              </Pressable>
+            ) : null}
+
             <Button
               label={
                 submitting
                   ? mode === 'sign_in'
                     ? 'Entrando...'
-                    : 'Criando conta...'
+                    : mode === 'sign_up'
+                      ? 'Criando conta...'
+                      : 'Enviando...'
                   : mode === 'sign_in'
                     ? 'Entrar com e-mail'
-                    : 'Criar conta e entrar'
+                    : mode === 'sign_up'
+                      ? 'Criar conta e entrar'
+                      : 'Enviar link de recuperação'
               }
-              icon={mode === 'sign_in' ? 'log-in-outline' : 'person-add-outline'}
+              icon={
+                mode === 'sign_in'
+                  ? 'log-in-outline'
+                  : mode === 'sign_up'
+                    ? 'person-add-outline'
+                    : 'key-outline'
+              }
               size="md"
               fullWidth
               disabled={submitting || !firebaseConfigured}

@@ -33,6 +33,7 @@ type Repository interface {
 	ToggleChapters(ctx context.Context, uid, planID, bookCode string, chapters []int, completed bool) (Plan, error)
 	ToggleChaptersBatch(ctx context.Context, uid, planID string, items []ChapterBatchItem, completed bool) (Plan, error)
 	GetActivity(ctx context.Context, uid, planID, month string) (ActivityResponse, error)
+	ExportActivity(ctx context.Context, uid string) ([]ActivityMonth, error)
 	ActiveSummary(ctx context.Context, uid string) (Summary, error)
 	UserTimezone(ctx context.Context, uid string) (string, error)
 	SetUserTimezone(ctx context.Context, uid, timezone string) error
@@ -650,6 +651,71 @@ func (r *MemoryRepository) GetActivity(_ context.Context, uid, planID, month str
 	}
 
 	return newActivityResponse(planID, month, now, monthDays, recent, newReadingHistory(allDays).streak()), nil
+}
+
+func (r *MemoryRepository) ExportActivity(_ context.Context, uid string) ([]ActivityMonth, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	userActivity := r.activity[uid]
+	if len(userActivity) == 0 {
+		return []ActivityMonth{}, nil
+	}
+
+	planIDs := make([]string, 0, len(userActivity))
+	for planID := range userActivity {
+		planIDs = append(planIDs, planID)
+	}
+	slices.Sort(planIDs)
+
+	var out []ActivityMonth
+	for _, planID := range planIDs {
+		byMonth := make(map[string]map[string]int)
+		for dayKey, count := range userActivity[planID] {
+			if count <= 0 || len(dayKey) < 7 {
+				continue
+			}
+			month := dayKey[:7]
+			if byMonth[month] == nil {
+				byMonth[month] = make(map[string]int)
+			}
+			byMonth[month][dayKey] = count
+		}
+		months := make([]string, 0, len(byMonth))
+		for m := range byMonth {
+			months = append(months, m)
+		}
+		slices.Sort(months)
+		for _, m := range months {
+			total := 0
+			for _, c := range byMonth[m] {
+				total += c
+			}
+			out = append(out, ActivityMonth{
+				PlanID:               planID,
+				Month:                m,
+				Days:                 byMonth[m],
+				TotalChaptersInMonth: total,
+			})
+		}
+	}
+	if out == nil {
+		return []ActivityMonth{}, nil
+	}
+	return out, nil
+}
+
+func (r *MemoryRepository) PurgeUser(uid string) (plansDeleted int, activityDeleted int) {
+	r.mu.Lock()
+	plansDeleted = len(r.plans[uid])
+	activityDeleted = len(r.activity[uid])
+	delete(r.plans, uid)
+	delete(r.activePlanID, uid)
+	delete(r.activity, uid)
+	delete(r.timezones, uid)
+	r.mu.Unlock()
+	r.notifyChange()
+	return plansDeleted, activityDeleted
 }
 
 func (r *MemoryRepository) buildSummaryLocked(uid string, plan Plan, now time.Time) Summary {

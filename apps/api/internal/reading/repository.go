@@ -147,6 +147,18 @@ func (r *MemoryRepository) Import(s Snapshot) {
 	}
 }
 
+func (r *MemoryRepository) PurgeUser(uid string) int {
+	r.mu.Lock()
+	deleted := len(r.sessions[uid])
+	delete(r.sessions, uid)
+	if _, hasGoal := r.goals[uid]; hasGoal {
+		delete(r.goals, uid)
+	}
+	r.mu.Unlock()
+	r.notifyChange()
+	return deleted
+}
+
 func (r *MemoryRepository) userTimezone(ctx context.Context, uid string) (string, error) {
 	r.mu.RLock()
 	tz := r.tz

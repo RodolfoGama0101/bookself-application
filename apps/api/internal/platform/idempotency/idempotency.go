@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -165,4 +166,21 @@ func (s *MemoryStore) Save(
 		ExpiresAt:    now.Add(DefaultTTL),
 	}
 	return nil
+}
+
+func (s *MemoryStore) PurgeUser(uid string) int {
+	if s == nil || uid == "" {
+		return 0
+	}
+	prefix := uid + "\x00"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	deleted := 0
+	for k := range s.records {
+		if strings.HasPrefix(k, prefix) {
+			delete(s.records, k)
+			deleted++
+		}
+	}
+	return deleted
 }

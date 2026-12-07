@@ -20,14 +20,20 @@ users/{uid}
 
 ### `users/{uid}`
 
-Perfil e preferências básicas do usuário.
+Perfil e preferências básicas do usuário (`GET /v1/me` e `PATCH /v1/me`).
 
-- `displayName`: `string`
-- `email`: `string`
+- `displayName`: `string` (`0..80`, editável em `PATCH /v1/me`; quando omitido no perfil inicial, usa o nome do token Firebase verificado)
+- `email`: `string` (proveniente do token Firebase verificado; nunca sintetizado com domínio falso)
 - `timezone`: identificador IANA editável em `PATCH /v1/me`. Contas sem preferência usam `America/Sao_Paulo`.
+- `preferences`: `{ theme: "system" | "light" | "dark", locale: "pt-BR" | "en-US", bibleTranslation: "ARC" | "ARA" | "NVI" | "NTLH" }`
 - `activeBiblePlanId`: `string | null` (plano bíblico ativo autoritativo da conta, mantido em sincronia transacional com `stats/summary.bible.activePlanId`)
 - `readingGoal` (opcional): `{ metric: "pages" | "sessions" | "books_completed", period: "daily" | "weekly" | "monthly", target: number, active: boolean, updatedAt: timestamp }` — meta simples de leitura persistida no documento raiz da conta (`GET/PUT /v1/reading/goal`) para leitura conjunta com `timezone` em **1 read**.
 - `createdAt`, `updatedAt`: `timestamp`
+
+> **Exportação e exclusão da conta**:
+>
+> - **Exportação versionada (`GET /v1/me/export`)**: consolida perfil, preferências, resumo, `mediaItems` (livros e mídias), `collections`, `consumptionLogs`, `biblePlans` e `bibleActivity` exclusivamente do `uid` autenticado em JSON com `schemaVersion: "1.0.0"`.
+> - **Exclusão verificável (`DELETE /v1/me`)**: exige confirmação explícita (`EXCLUIR`) e reautenticação recente (`auth_time` <= 5 min). Remove em lotes todas as subcoleções associadas ao `uid` e o documento raiz `users/{uid}`, verifica que nenhuma coleção restante possui documentos antes de remover o usuário do Firebase Auth e suporta retentativas idempotentes caso a etapa final falhe.
 
 ### `users/{uid}/stats/summary`
 
