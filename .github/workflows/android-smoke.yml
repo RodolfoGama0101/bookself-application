@@ -57,6 +57,9 @@ jobs:
         run: |
           docker compose up --build --wait firebase-emulators api
           node scripts/mobile-smoke/catalog-fixture.mjs > "$RUNNER_TEMP/catalog-fixture.log" 2>&1 &
+          curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:8086/health
+          curl --fail --silent --show-error 'http://127.0.0.1:8086/v1/media/discover?type=movie&limit=12' |
+            node -e 'const {items} = JSON.parse(require("node:fs").readFileSync(0, "utf8")); if (items[0]?.id !== "tmdb-native-smoke") process.exit(1)'
       - name: Install Maestro
         env:
           MAESTRO_VERSION: '1.39.0'
@@ -78,7 +81,15 @@ jobs:
           disable-animations: true
           script: |
             adb install apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-            maestro test scripts/mobile-smoke/library.yml
+            maestro test --debug-output "$RUNNER_TEMP/maestro" scripts/mobile-smoke/library.yml
+      - name: Upload Android smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke-diagnostics
+          path: |
+            ${{ runner.temp }}/maestro
+            ${{ runner.temp }}/catalog-fixture.log
       - name: Stop services
         if: always()
         run: docker compose down --volumes

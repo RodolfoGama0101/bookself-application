@@ -91,12 +91,16 @@ appId: com.bookself.smoke
     id: bible-close-chapters
 - tapOn:
     id: nav-media
+- extendedWaitUntil:
+    visible: Explorar mídias
+    timeout: 15000
+- extendedWaitUntil:
+    visible: Synthetic native catalog movie
+    timeout: 20000
 - scrollUntilVisible:
-    element:
-      id: media-save-catalog-item
+    element: Quero ver
     direction: DOWN
-- tapOn:
-    id: media-save-catalog-item
+- tapOn: Quero ver
 - assertVisible: Synthetic native catalog movie
 - scrollUntilVisible:
     element: Remover

@@ -1,5 +1,8 @@
 appId: com.bookself.smoke
 ---
+- extendedWaitUntil:
+    visible: Criar conta
+    timeout: 30000
 - tapOn: Criar conta
 - tapOn:
     id: auth-email

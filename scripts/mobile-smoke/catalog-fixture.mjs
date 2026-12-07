@@ -1,3 +1,4 @@
+import { info } from 'node:console';
 import { createServer, request as forwardRequest } from 'node:http';
 
 const movie = {
@@ -22,6 +23,7 @@ const movie = {
 createServer((request, response) => {
   const path = request.url ?? '/';
   if (request.method === 'GET' && /^\/v1\/media\/(?:discover|search)(?:\?|$)/.test(path)) {
+    info('Served the synthetic media catalog');
     response.writeHead(200, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify({ items: [movie] }));
     return;

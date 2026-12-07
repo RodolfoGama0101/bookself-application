@@ -103,4 +103,12 @@ jobs:
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$RUNNER_TEMP/bookself-ios/Build/Products/Release-iphonesimulator/Bookself.app"
-          "$HOME/.maestro/bin/maestro" --device "$device" test scripts/mobile-smoke/library.yml
+          "$HOME/.maestro/bin/maestro" --device "$device" test --debug-output "$RUNNER_TEMP/maestro" scripts/mobile-smoke/library.yml
+      - name: Upload iOS smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-smoke-diagnostics
+          path: |
+            ${{ runner.temp }}/maestro
+            ${{ runner.temp }}/catalog-fixture.log
