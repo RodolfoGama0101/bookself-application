@@ -463,3 +463,58 @@ func TestFirestoreCatalogAtomicSummaryAndReconcile(t *testing.T) {
 		t.Fatalf("unexpected reconciled summary: got %+v, want %+v", reconciled, want)
 	}
 }
+
+func TestFirestoreCatalogImportIdentityAndSeriesPosition(t *testing.T) {
+	if os.Getenv("FIRESTORE_EMULATOR_HOST") == "" {
+		t.Skip("FIRESTORE_EMULATOR_HOST not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	client, err := firestore.NewClient(ctx, "bookself-local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+
+	repo := NewFirestoreRepository(client)
+	uid := fmt.Sprintf("test-import-media-%d", time.Now().UnixNano())
+	input := CreateMediaInput{
+		Type: MediaTypeSeries, Status: StatusPlanned, Title: "Título em teste",
+		ExternalSource: &ExternalMediaSource{Provider: "tmdb", ID: "source-one"},
+	}
+	type outcome struct {
+		item MediaItem
+		err  error
+	}
+	results := make(chan outcome, 2)
+	for range 2 {
+		go func() {
+			item, err := repo.Create(ctx, uid, input)
+			results <- outcome{item: item, err: err}
+		}()
+	}
+	first, second := <-results, <-results
+	if first.err != nil || second.err != nil || first.item.ID != second.item.ID {
+		t.Fatalf("expected only one record for the same identity: %+v %+v", first, second)
+	}
+
+	variant := input
+	variant.ExternalSource = &ExternalMediaSource{Provider: "tmdb", ID: "source-two"}
+	other, err := repo.Create(ctx, uid, variant)
+	if err != nil || other.ID == first.item.ID {
+		t.Fatalf("a distinct source item can have the same title: %+v %v", other, err)
+	}
+	summary, err := repo.Summary(ctx, uid)
+	if err != nil || summary.Total != 2 || summary.Series != 2 {
+		t.Fatalf("summary must count two unique series: %+v %v", summary, err)
+	}
+
+	position := SeriesProgress{Season: 4, Episode: 2}
+	if _, err := repo.Update(ctx, uid, first.item.ID, UpdateMediaInput{SeriesProgress: httpapi.Some(position)}); err != nil {
+		t.Fatalf("save position: %v", err)
+	}
+	fresh, err := NewFirestoreRepository(client).GetByID(ctx, uid, first.item.ID)
+	if err != nil || fresh.Details.SeriesProgress == nil || *fresh.Details.SeriesProgress != position {
+		t.Fatalf("position did not survive reload: %+v %v", fresh.Details, err)
+	}
+}
