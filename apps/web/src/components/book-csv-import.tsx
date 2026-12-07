@@ -106,7 +106,7 @@ export function BookCsvImport() {
         }
       }
       setReport(
-        `${saved} salvos, ${pending} na fila ${conflicts} duplicidades e ${skipped} ignorados.` +
+        `${saved} salvos, ${pending} na fila, ${conflicts} duplicidades e ${skipped} ignorados.` +
           (errors.length ? ' Falha nas linhas ' + errors.join(', ') + '.' : ''),
       );
     } catch {
