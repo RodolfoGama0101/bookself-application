@@ -69,6 +69,7 @@ export default function TabsLayout() {
         name="books"
         options={{
           title: 'Livros',
+          tabBarButtonTestID: 'nav-books',
           tabBarAccessibilityLabel: 'Livros',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons

@@ -27,31 +27,43 @@ appId: com.bookself.smoke
 - extendedWaitUntil:
     visible: Livros
     timeout: 30000
-- tapOn: Livros
-- tapOn: Novo livro
+- tapOn:
+    id: nav-books
+- tapOn:
+    id: book-new
 - scrollUntilVisible:
-    element: Título
+    element:
+      id: book-title
     direction: DOWN
-- tapOn: Título
+- tapOn:
+    id: book-title
 - inputText: Android smoke book
-- tapOn: Autor
+- tapOn:
+    id: book-author
 - inputText: Synthetic author
 - hideKeyboard
 - scrollUntilVisible:
-    element: Salvar Livro
+    element:
+      id: book-save
     direction: DOWN
-- tapOn: Salvar Livro
+- tapOn:
+    id: book-save
 - scrollUntilVisible:
     element: Android smoke book
     direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: book-advance-pages
+    direction: DOWN
 - tapOn:
-    text: '\+10 pág\.'
+    id: book-advance-pages
 - stopApp
 - launchApp
 - extendedWaitUntil:
     visible: Livros
     timeout: 30000
-- tapOn: Livros
+- tapOn:
+    id: nav-books
 - scrollUntilVisible:
     element: Android smoke book
     direction: DOWN
