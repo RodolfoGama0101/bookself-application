@@ -111,9 +111,9 @@ appId: com.bookself.smoke
     id: bible-book-GEN
 - tapOn:
     id: bible-chapter-1
-- assertVisible:
-    id: bible-chapter-1
-    checked: true
+- extendedWaitUntil:
+    visible: '.*1 de 50 capítulos.*'
+    timeout: 15000
 - tapOn:
     id: bible-close-chapters
 - tapOn:

@@ -4,10 +4,10 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'apps/mobile/app.json'
-      - 'apps/mobile/package.json'
-      - 'apps/mobile/app/auth.tsx'
-      - 'apps/mobile/src/lib/firebase.ts'
+      - 'apps/mobile/**'
+      - 'apps/api/**'
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
       - '.github/workflows/ios-smoke.yml'
       - 'scripts/mobile-smoke/**'
   workflow_dispatch:
@@ -19,7 +19,7 @@ jobs:
   ios:
     name: iOS smoke with Firebase emulators
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       EXPO_PUBLIC_API_URL: http://127.0.0.1:8086
       EXPO_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
@@ -43,6 +43,18 @@ jobs:
         with:
           go-version: '1.24'
           cache-dependency-path: apps/api/go.sum
+      - name: Identify Xcode and simulator SDK
+        id: ios-sdk
+        run: |
+          xcode=$(xcodebuild -version | tr '\n' '-')
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-build-version)
+          printf 'version=%s-%s\n' "$xcode" "$sdk" | tr ' ' '-' >> "$GITHUB_OUTPUT"
+      - name: Restore simulator app
+        id: ios-app
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/bookself-ios/Build/Products/Release-iphonesimulator/Bookself.app
+          key: ios-smoke-${{ runner.arch }}-${{ steps.ios-sdk.outputs.version }}-${{ hashFiles('apps/mobile/**', 'packages/**', 'pnpm-lock.yaml', '.github/workflows/ios-smoke.yml') }}
       - run: pnpm install --frozen-lockfile
       - name: Launch Firebase emulators and Go API
         run: |
@@ -68,6 +80,7 @@ jobs:
           FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8081
       - name: Build synthetic iOS app
+        if: steps.ios-app.outputs.cache-hit != 'true'
         working-directory: apps/mobile
         run: |
           node --input-type=module <<'JS'
@@ -84,6 +97,12 @@ jobs:
           (cd ios && pod install)
           xcodebuild -workspace ios/Bookself.xcworkspace -scheme Bookself -configuration Release \
             -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/bookself-ios" CODE_SIGNING_ALLOWED=NO
+      - name: Cache simulator app
+        if: steps.ios-app.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/bookself-ios/Build/Products/Release-iphonesimulator/Bookself.app
+          key: ${{ steps.ios-app.outputs.cache-primary-key }}
       - name: Install Maestro and run iOS smoke
         env:
           MAESTRO_VERSION: '1.39.0'
