@@ -17,7 +17,16 @@ appId: com.bookself.smoke
 - tapOn:
     id: book-title
 - inputText: Android smoke book
-- hideKeyboard
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - pressKey: Enter
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - scrollUntilVisible:
     element:
       id: book-author
@@ -25,7 +34,16 @@ appId: com.bookself.smoke
 - tapOn:
     id: book-author
 - inputText: Synthetic author
-- hideKeyboard
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - pressKey: Enter
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - scrollUntilVisible:
     element:
       id: book-save
@@ -69,7 +87,16 @@ appId: com.bookself.smoke
 - tapOn:
     id: bible-plan-title
 - inputText: Synthetic native Bible plan
-- hideKeyboard
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - pressKey: Enter
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - scrollUntilVisible:
     element:
       id: bible-save-plan
