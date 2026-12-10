@@ -1,0 +1,134 @@
+name: iOS smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/mobile/**'
+      - 'apps/api/**'
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/ios-smoke.yml'
+      - 'scripts/mobile-smoke/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: iOS smoke with Firebase emulators
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      EXPO_PUBLIC_API_URL: http://127.0.0.1:8086
+      EXPO_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
+      EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: http://127.0.0.1:9099
+      EXPO_PUBLIC_FIREBASE_PROJECT_ID: bookself-local
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: apps/api/go.sum
+      - name: Identify Xcode and simulator SDK
+        id: ios-sdk
+        run: |
+          xcode=$(xcodebuild -version | tr '\n' '-')
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-build-version)
+          printf 'version=%s-%s\n' "$xcode" "$sdk" | tr ' ' '-' >> "$GITHUB_OUTPUT"
+      - name: Restore simulator app
+        id: ios-app
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/bookself-ios/Build/Products/Release-iphonesimulator/Bookself.app
+          key: ios-smoke-${{ runner.arch }}-${{ steps.ios-sdk.outputs.version }}-${{ hashFiles('apps/mobile/**', 'packages/**', 'pnpm-lock.yaml', '.github/workflows/ios-smoke.yml') }}
+      - run: pnpm install --frozen-lockfile
+      - name: Launch Firebase emulators and Go API
+        run: |
+          npx --yes firebase-tools@15.24.0 emulators:start --only auth,firestore \
+            --project bookself-local --config infra/firebase/firebase.json \
+            > "$RUNNER_TEMP/firebase-smoke.log" 2>&1 &
+          (cd apps/api && go build -o "$RUNNER_TEMP/bookself-api" ./cmd/server)
+          for port in 9099 8081; do
+            for attempt in $(seq 1 60); do
+              if nc -z 127.0.0.1 "$port"; then break; fi
+              sleep 2
+            done
+            nc -z 127.0.0.1 "$port"
+          done
+          "$RUNNER_TEMP/bookself-api" > "$RUNNER_TEMP/api-smoke.log" 2>&1 &
+          node scripts/mobile-smoke/catalog-fixture.mjs > "$RUNNER_TEMP/catalog-fixture.log" 2>&1 &
+          curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:8086/health
+        env:
+          APP_ENV: test
+          AUTH_MODE: firebase
+          STORAGE_BACKEND: firestore
+          GCP_PROJECT_ID: bookself-local
+          FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8081
+      - name: Build synthetic iOS app
+        if: steps.ios-app.outputs.cache-hit != 'true'
+        working-directory: apps/mobile
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const config = JSON.parse(readFileSync('app.json', 'utf8'));
+          config.expo.ios ??= {};
+          config.expo.ios.bundleIdentifier = 'com.bookself.smoke';
+          config.expo.ios.infoPlist = {
+            NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
+          };
+          writeFileSync('app.json', JSON.stringify(config, null, 2));
+          JS
+          pnpm exec expo prebuild --platform ios --no-install
+          (cd ios && pod install)
+          xcodebuild -workspace ios/Bookself.xcworkspace -scheme Bookself -configuration Release \
+            -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/bookself-ios" CODE_SIGNING_ALLOWED=NO
+      - name: Cache simulator app
+        if: steps.ios-app.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/bookself-ios/Build/Products/Release-iphonesimulator/Bookself.app
+          key: ${{ steps.ios-app.outputs.cache-primary-key }}
+      - name: Install Maestro and run iOS smoke
+        env:
+          MAESTRO_VERSION: '1.39.0'
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev -o "$RUNNER_TEMP/install-maestro.sh"
+          bash "$RUNNER_TEMP/install-maestro.sh"
+          device=$(xcrun simctl list devices available -j | node -e '
+            let json = "";
+            process.stdin.on("data", (chunk) => { json += chunk });
+            process.stdin.on("end", () => {
+              const devices = Object.values(JSON.parse(json).devices).reverse().flat();
+              const phone = devices.find((item) => item.name.startsWith("iPhone"));
+              if (!phone) process.exit(1);
+              process.stdout.write(phone.udid);
+            });
+          ')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$RUNNER_TEMP/bookself-ios/Build/Products/Release-iphonesimulator/Bookself.app"
+          "$HOME/.maestro/bin/maestro" --device "$device" test --debug-output "$RUNNER_TEMP/maestro" scripts/mobile-smoke/library.yml
+      - name: Upload iOS smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-smoke-diagnostics
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/maestro
+            ${{ runner.temp }}/catalog-fixture.log

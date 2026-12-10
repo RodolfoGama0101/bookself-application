@@ -498,6 +498,7 @@ export default function AccountTabScreen() {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   <Button
                     label={signingOut ? 'Saindo...' : 'Confirmar saída'}
+                    testID="account-confirm-sign-out"
                     variant="destructive"
                     icon="log-out-outline"
                     disabled={signingOut}
@@ -514,6 +515,7 @@ export default function AccountTabScreen() {
             ) : (
               <Button
                 label="Sair da conta"
+                testID="account-sign-out"
                 variant="outline"
                 icon="log-out-outline"
                 fullWidth
