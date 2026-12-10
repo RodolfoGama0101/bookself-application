@@ -104,3 +104,73 @@ jobs:
       - name: Stop test services
         if: always()
         run: docker compose down --volumes
+
+  deploy-hosting:
+    name: Deploy Web to Firebase Hosting
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [js-workspace, go-api, web-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: hosting-production
+    concurrency:
+      group: bookself-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY }}
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+      NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'false'
+      NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+      PRODUCTION_WEB_ORIGIN: ${{ vars.PRODUCTION_WEB_ORIGIN }}
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 10.12.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Validate Hosting build settings
+        run: node scripts/validate-production-env.mjs --web-only
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm web:build:hosting
+      - name: Confirm API health and production CORS
+        if: env.NEXT_PUBLIC_API_URL != ''
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-connrefused "$NEXT_PUBLIC_API_URL/health"
+          headers=$(curl --fail --silent --show-error --dump-header - --output /dev/null \
+            --request OPTIONS --header "Origin: $PRODUCTION_WEB_ORIGIN" \
+            --header 'Access-Control-Request-Method: GET' \
+            --header 'Access-Control-Request-Headers: authorization' \
+            "$NEXT_PUBLIC_API_URL/v1/books")
+          printf '%s\n' "$headers" | tr -d '\r' \
+            | grep -iFx "access-control-allow-origin: $PRODUCTION_WEB_ORIGIN"
+      - name: Check current main revision
+        id: revision
+        run: |
+          main_ref=$(git ls-remote --exit-code origin refs/heads/main)
+          read -r main_sha _ <<< "$main_ref"
+          if [[ "$GITHUB_SHA" == "$main_sha" ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Skipping Hosting deploy because main has advanced.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Authenticate to Google Cloud via Workload Identity
+        if: steps.revision.outputs.deploy == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.HOSTING_DEPLOY_SERVICE_ACCOUNT }}
+      - name: Publish static Web
+        if: steps.revision.outputs.deploy == 'true'
+        run: |
+          npx --yes firebase-tools@15.24.0 deploy --only hosting --project "$GCP_PROJECT_ID" \
+            --config infra/firebase/firebase.json --non-interactive
