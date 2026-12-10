@@ -1,4 +1,7 @@
-import * as React from 'react';
+'use client';
+
+import * as ProgressPrimitive from '@radix-ui/react-progress';
+import type * as React from 'react';
 import { cn } from '@/lib/utils';
 
 export type ProgressTone = 'primary' | 'success' | 'info' | 'warning' | 'feature';
@@ -36,13 +39,11 @@ export function Progress({
 }: ProgressProps) {
   const clamped = Math.max(0, Math.min(100, value));
   return (
-    <div
-      role="progressbar"
+    <ProgressPrimitive.Root
+      data-slot="progress"
+      value={Math.round(clamped)}
       aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(clamped)}
-      aria-valuetext={valueText ?? `${Math.round(clamped)}%`}
+      getValueLabel={(current) => valueText ?? `${current}%`}
       className={cn(
         'relative w-full overflow-hidden rounded-full',
         tone === 'feature' ? 'bg-feature-accent/25' : 'bg-muted',
@@ -51,10 +52,14 @@ export function Progress({
       )}
       {...props}
     >
-      <div
-        className={cn('h-full rounded-full transition-all duration-300 ease-out', TONE_CLASS[tone])}
-        style={{ width: `${clamped}%` }}
+      <ProgressPrimitive.Indicator
+        data-slot="progress-indicator"
+        className={cn(
+          'h-full w-full rounded-full transition-transform duration-300 ease-out',
+          TONE_CLASS[tone],
+        )}
+        style={{ transform: `translateX(-${100 - clamped}%)` }}
       />
-    </div>
+    </ProgressPrimitive.Root>
   );
 }

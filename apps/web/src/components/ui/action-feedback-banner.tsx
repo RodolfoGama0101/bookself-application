@@ -9,10 +9,11 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
+import { Alert, type AlertTone } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-export type ActionFeedbackTone = 'error' | 'warning' | 'success' | 'info';
+export type ActionFeedbackTone = AlertTone;
 
 export interface ActionFeedbackBannerProps {
   tone?: ActionFeedbackTone;
@@ -26,13 +27,6 @@ export interface ActionFeedbackBannerProps {
   onDismiss?: () => void;
   className?: string;
 }
-
-const TONE_STYLES: Record<ActionFeedbackTone, string> = {
-  error: 'border-destructive/35 bg-destructive-subtle text-destructive-foreground',
-  warning: 'border-warning/35 bg-warning-subtle text-warning-foreground',
-  success: 'border-success/35 bg-success-subtle text-success-foreground',
-  info: 'border-info/35 bg-info-subtle text-info-foreground',
-};
 
 const TONE_ICONS: Record<ActionFeedbackTone, typeof Info> = {
   error: AlertCircle,
@@ -56,14 +50,11 @@ export function ActionFeedbackBanner({
   const Icon = TONE_ICONS[tone];
 
   return (
-    <div
-      role={tone === 'error' ? 'alert' : 'status'}
+    <Alert
+      tone={tone}
+      showIcon={false}
       aria-live={tone === 'error' ? 'assertive' : 'polite'}
-      className={cn(
-        'flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs font-medium leading-relaxed shadow-sm',
-        TONE_STYLES[tone],
-        className,
-      )}
+      className={cn('flex flex-wrap items-center justify-between gap-3 shadow-sm', className)}
     >
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
         <Icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
@@ -120,6 +111,6 @@ export function ActionFeedbackBanner({
           </Button>
         ) : null}
       </div>
-    </div>
+    </Alert>
   );
 }

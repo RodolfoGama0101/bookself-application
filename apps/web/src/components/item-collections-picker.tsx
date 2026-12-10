@@ -125,7 +125,9 @@ export function ItemCollectionsPicker({
                 const isMember = collectionIds.includes(col.id);
                 const busy = pendingColId === col.id;
                 return (
-                  <button
+                  <Button
+                    variant="ghost"
+                    size="bare"
                     key={col.id}
                     type="button"
                     disabled={pendingColId !== null}
@@ -140,7 +142,7 @@ export function ItemCollectionsPicker({
                   >
                     {isMember ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
                     <span>{busy ? 'Salvando…' : col.name}</span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>

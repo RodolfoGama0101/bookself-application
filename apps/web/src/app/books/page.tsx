@@ -33,10 +33,11 @@ import { BookCover } from '@/components/book-cover';
 import { BookCsvImport } from '@/components/book-csv-import';
 import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
+import { Field } from '@/components/ui/field';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -44,7 +45,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
-import { Select } from '@/components/ui/select';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 import { Textarea } from '@/components/ui/textarea';
@@ -589,10 +590,12 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Link href="/reading" className={buttonVariants({ size: 'sm', variant: 'outline' })}>
-              <CalendarRange className="h-4 w-4" />
-              Sessões e metas
-            </Link>
+            <Button asChild size="sm" variant="outline">
+              <Link href="/reading">
+                <CalendarRange className="h-4 w-4" />
+                Sessões e metas
+              </Link>
+            </Button>
             <Button
               size="sm"
               variant={showForm ? 'outline' : 'default'}
@@ -741,11 +744,13 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               {!gbLoading && gbSuggestions.length > 0 ? (
                 <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
                   {gbSuggestions.map((item) => (
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="bare"
                       key={item.id}
                       type="button"
                       onClick={() => applySuggestion(item)}
-                      className="flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:border-primary/50 hover:bg-secondary/40"
+                      className="flex min-w-0 items-start justify-start gap-3 rounded-xl border border-border bg-card p-3 text-left text-card-foreground hover:border-primary/50 hover:bg-secondary/40"
                     >
                       <BookCover
                         title={item.title}
@@ -770,7 +775,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                           ) : null}
                         </div>
                       </div>
-                    </button>
+                    </Button>
                   ))}
                 </div>
               ) : null}
@@ -793,7 +798,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="book-title">Título</Label>
                   <Input
                     id="book-title"
@@ -801,9 +806,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                   />
-                </div>
+                </Field>
 
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="book-author">Autor</Label>
                   <Input
                     id="book-author"
@@ -811,9 +816,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     value={author}
                     onChange={(e) => setAuthor(e.target.value)}
                   />
-                </div>
+                </Field>
 
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="book-pages">Total de páginas</Label>
                   <Input
                     id="book-pages"
@@ -822,9 +827,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     value={totalPages}
                     onChange={(e) => setTotalPages(e.target.value)}
                   />
-                </div>
+                </Field>
 
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="book-current">Página atual</Label>
                   <Input
                     id="book-current"
@@ -833,37 +838,37 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     value={currentPage}
                     onChange={(e) => setCurrentPage(e.target.value)}
                   />
-                </div>
+                </Field>
 
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="book-status">Status</Label>
-                  <Select
+                  <NativeSelect
                     id="book-status"
                     value={status}
                     onChange={(e) => setStatus(e.target.value as MediaStatus)}
                   >
-                    <option value="planned">Planejado</option>
-                    <option value="in_progress">Lendo</option>
-                    <option value="completed">Concluído</option>
-                    <option value="paused">Pausado</option>
-                    <option value="dropped">Abandonado</option>
-                  </Select>
-                </div>
+                    <NativeSelectOption value="planned">Planejado</NativeSelectOption>
+                    <NativeSelectOption value="in_progress">Lendo</NativeSelectOption>
+                    <NativeSelectOption value="completed">Concluído</NativeSelectOption>
+                    <NativeSelectOption value="paused">Pausado</NativeSelectOption>
+                    <NativeSelectOption value="dropped">Abandonado</NativeSelectOption>
+                  </NativeSelect>
+                </Field>
 
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="book-format">Formato</Label>
-                  <Select
+                  <NativeSelect
                     id="book-format"
                     value={format}
                     onChange={(e) => setFormat(e.target.value as BookFormat)}
                   >
-                    <option value="physical">Físico</option>
-                    <option value="ebook">E-book</option>
-                    <option value="audiobook">Audiobook</option>
-                  </Select>
-                </div>
+                    <NativeSelectOption value="physical">Físico</NativeSelectOption>
+                    <NativeSelectOption value="ebook">E-book</NativeSelectOption>
+                    <NativeSelectOption value="audiobook">Audiobook</NativeSelectOption>
+                  </NativeSelect>
+                </Field>
 
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="book-publisher">Editora</Label>
                   <Input
                     id="book-publisher"
@@ -871,9 +876,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     value={publisher}
                     onChange={(e) => setPublisher(e.target.value)}
                   />
-                </div>
+                </Field>
 
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="book-isbn">ISBN</Label>
                   <Input
                     id="book-isbn"
@@ -881,9 +886,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     value={isbn}
                     onChange={(e) => setIsbn(e.target.value)}
                   />
-                </div>
+                </Field>
 
-                <div className="space-y-1.5 sm:col-span-2">
+                <Field className="sm:col-span-2">
                   <Label htmlFor="book-cover-url">URL da capa</Label>
                   <Input
                     id="book-cover-url"
@@ -896,9 +901,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                   <p id="book-cover-url-hint" className="text-xs text-muted-foreground">
                     Use um link de imagem do Google Livros ou do Open Library.
                   </p>
-                </div>
+                </Field>
 
-                <div className="space-y-1.5 sm:col-span-2">
+                <Field className="sm:col-span-2">
                   <Label htmlFor="book-tags">Tags (separadas por vírgula)</Label>
                   <Input
                     id="book-tags"
@@ -906,9 +911,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     value={tagsInput}
                     onChange={(e) => setTagsInput(e.target.value)}
                   />
-                </div>
+                </Field>
 
-                <div className="space-y-1.5 sm:col-span-2">
+                <Field className="sm:col-span-2">
                   <Label htmlFor="book-notes">Notas</Label>
                   <Textarea
                     id="book-notes"
@@ -916,7 +921,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                   />
-                </div>
+                </Field>
 
                 {formError ? (
                   <Alert tone="error" className="sm:col-span-2">
@@ -1030,17 +1035,21 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                         <span className="text-xs font-medium text-foreground">
                           Escolha uma capa do Google Books
                         </span>
-                        <button
+                        <Button
+                          variant="ghost"
+                          size="bare"
                           type="button"
                           onClick={() => setCoverLookupResults([])}
-                          className="text-xs text-muted-foreground hover:text-foreground"
+                          className="min-h-8 px-2 text-xs"
                         >
                           Fechar
-                        </button>
+                        </Button>
                       </div>
                       <div className="grid gap-2 sm:grid-cols-3">
                         {coverLookupResults.map((candidate) => (
-                          <button
+                          <Button
+                            variant="ghost"
+                            size="bare"
                             key={candidate.id}
                             type="button"
                             onClick={() => {
@@ -1051,7 +1060,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                               }
                               setCoverLookupResults([]);
                             }}
-                            className="flex items-center gap-2.5 rounded-lg border border-border bg-card p-2 text-left transition-colors hover:border-primary/50"
+                            className="flex min-w-0 items-center justify-start gap-2.5 rounded-lg border border-border bg-card p-2 text-left text-card-foreground hover:border-primary/50"
                           >
                             <BookCover
                               title={candidate.title}
@@ -1067,29 +1076,29 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                                 {candidate.publisher ?? candidate.author}
                               </p>
                             </div>
-                          </button>
+                          </Button>
                         ))}
                       </div>
                     </div>
                   ) : null}
 
-                  <div className="space-y-1.5">
+                  <Field>
                     <Label htmlFor="edit-title">Título</Label>
                     <Input
                       id="edit-title"
                       value={editTitle}
                       onChange={(e) => setEditTitle(e.target.value)}
                     />
-                  </div>
-                  <div className="space-y-1.5">
+                  </Field>
+                  <Field>
                     <Label htmlFor="edit-author">Autor</Label>
                     <Input
                       id="edit-author"
                       value={editAuthor}
                       onChange={(e) => setEditAuthor(e.target.value)}
                     />
-                  </div>
-                  <div className="space-y-1.5">
+                  </Field>
+                  <Field>
                     <Label htmlFor="edit-current-page">Página atual</Label>
                     <Input
                       id="edit-current-page"
@@ -1098,8 +1107,8 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                       value={editCurrentPage}
                       onChange={(e) => setEditCurrentPage(e.target.value)}
                     />
-                  </div>
-                  <div className="space-y-1.5">
+                  </Field>
+                  <Field>
                     <Label htmlFor="edit-total-pages">Total de páginas</Label>
                     <Input
                       id="edit-total-pages"
@@ -1108,50 +1117,50 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                       value={editTotalPages}
                       onChange={(e) => setEditTotalPages(e.target.value)}
                     />
-                  </div>
-                  <div className="space-y-1.5">
+                  </Field>
+                  <Field>
                     <Label htmlFor="edit-status">Status</Label>
-                    <Select
+                    <NativeSelect
                       id="edit-status"
                       value={editStatus}
                       onChange={(e) => setEditStatus(e.target.value as MediaStatus)}
                     >
-                      <option value="planned">Planejado</option>
-                      <option value="in_progress">Lendo</option>
-                      <option value="completed">Concluído</option>
-                      <option value="paused">Pausado</option>
-                      <option value="dropped">Abandonado</option>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
+                      <NativeSelectOption value="planned">Planejado</NativeSelectOption>
+                      <NativeSelectOption value="in_progress">Lendo</NativeSelectOption>
+                      <NativeSelectOption value="completed">Concluído</NativeSelectOption>
+                      <NativeSelectOption value="paused">Pausado</NativeSelectOption>
+                      <NativeSelectOption value="dropped">Abandonado</NativeSelectOption>
+                    </NativeSelect>
+                  </Field>
+                  <Field>
                     <Label htmlFor="edit-format">Formato</Label>
-                    <Select
+                    <NativeSelect
                       id="edit-format"
                       value={editFormat}
                       onChange={(e) => setEditFormat(e.target.value as BookFormat)}
                     >
-                      <option value="physical">Físico</option>
-                      <option value="ebook">E-book</option>
-                      <option value="audiobook">Audiobook</option>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
+                      <NativeSelectOption value="physical">Físico</NativeSelectOption>
+                      <NativeSelectOption value="ebook">E-book</NativeSelectOption>
+                      <NativeSelectOption value="audiobook">Audiobook</NativeSelectOption>
+                    </NativeSelect>
+                  </Field>
+                  <Field>
                     <Label htmlFor="edit-publisher">Editora</Label>
                     <Input
                       id="edit-publisher"
                       value={editPublisher}
                       onChange={(e) => setEditPublisher(e.target.value)}
                     />
-                  </div>
-                  <div className="space-y-1.5">
+                  </Field>
+                  <Field>
                     <Label htmlFor="edit-isbn">ISBN</Label>
                     <Input
                       id="edit-isbn"
                       value={editIsbn}
                       onChange={(e) => setEditIsbn(e.target.value)}
                     />
-                  </div>
-                  <div className="space-y-1.5 sm:col-span-2">
+                  </Field>
+                  <Field className="sm:col-span-2">
                     <Label htmlFor="edit-cover-url">URL da capa</Label>
                     <Input
                       id="edit-cover-url"
@@ -1163,15 +1172,15 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     <p id="edit-cover-url-hint" className="text-xs text-muted-foreground">
                       Use um link de imagem do Google Livros ou do Open Library.
                     </p>
-                  </div>
-                  <div className="space-y-1.5 sm:col-span-2">
+                  </Field>
+                  <Field className="sm:col-span-2">
                     <Label htmlFor="edit-tags">Tags</Label>
                     <Input
                       id="edit-tags"
                       value={editTagsInput}
                       onChange={(e) => setEditTagsInput(e.target.value)}
                     />
-                  </div>
+                  </Field>
                   <div className="space-y-1.5 sm:col-span-2">
                     <span className="text-sm font-medium leading-none">Avaliação</span>
                     <StarRating
@@ -1181,14 +1190,14 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                       clearStyle="text"
                     />
                   </div>
-                  <div className="space-y-1.5 sm:col-span-2">
+                  <Field className="sm:col-span-2">
                     <Label htmlFor="edit-notes">Notas</Label>
                     <Textarea
                       id="edit-notes"
                       value={editNotes}
                       onChange={(e) => setEditNotes(e.target.value)}
                     />
-                  </div>
+                  </Field>
 
                   {editError ? (
                     <Alert tone="error" className="sm:col-span-2">
@@ -1228,22 +1237,22 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
             />
           </div>
 
-          <Select
+          <NativeSelect
             aria-label="Filtrar por estante"
             value={booksFilter.collectionId}
             onChange={(e) => setBooksFilter({ collectionId: e.target.value })}
             className="w-full sm:w-52"
           >
-            <option value="">Todas as estantes</option>
+            <NativeSelectOption value="">Todas as estantes</NativeSelectOption>
             {collections
               .filter((col) => col.allowedTypes.length === 0 || col.allowedTypes.includes('book'))
               .map((col) => (
-                <option key={col.id} value={col.id}>
+                <NativeSelectOption key={col.id} value={col.id}>
                   {col.name}
                   {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
-                </option>
+                </NativeSelectOption>
               ))}
-          </Select>
+          </NativeSelect>
         </div>
 
         <div role="group" aria-label="Filtrar livros por status" className="flex flex-wrap gap-1.5">
@@ -1531,13 +1540,12 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                         </>
                       ) : null}
 
-                      <Link
-                        href={`/reading?book=${book.id}&log=1`}
-                        className={buttonVariants({ size: 'sm', variant: 'ghost' })}
-                      >
-                        <CalendarRange className="h-3.5 w-3.5" />
-                        Sessão
-                      </Link>
+                      <Button asChild size="sm" variant="ghost">
+                        <Link href={`/reading?book=${book.id}&log=1`}>
+                          <CalendarRange className="h-3.5 w-3.5" />
+                          Sessão
+                        </Link>
+                      </Button>
 
                       <Button
                         size="icon"

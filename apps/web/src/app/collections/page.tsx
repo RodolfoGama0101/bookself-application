@@ -26,17 +26,18 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { MediaCover } from '@/components/media-cover';
+import { Field } from '@/components/ui/field';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
-import { Select } from '@/components/ui/select';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -438,7 +439,7 @@ export default function CollectionsPage() {
           <CardContent>
             <form onSubmit={(e) => void handleCreateSubmit(e)} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="create-collection-name">Nome da estante</Label>
                   <Input
                     id="create-collection-name"
@@ -448,8 +449,8 @@ export default function CollectionsPage() {
                     maxLength={80}
                     required
                   />
-                </div>
-                <div className="space-y-1.5">
+                </Field>
+                <Field>
                   <Label htmlFor="create-collection-desc">Descrição (opcional)</Label>
                   <Input
                     id="create-collection-desc"
@@ -458,7 +459,7 @@ export default function CollectionsPage() {
                     onChange={(e) => setCreateDescription(e.target.value)}
                     maxLength={300}
                   />
-                </div>
+                </Field>
               </div>
 
               <div className="space-y-2">
@@ -469,7 +470,9 @@ export default function CollectionsPage() {
                   {MEDIA_TYPE_OPTIONS.map((option) => {
                     const selected = createAllowedTypes.includes(option.value);
                     return (
-                      <button
+                      <Button
+                        variant="ghost"
+                        size="bare"
                         key={option.value}
                         type="button"
                         aria-pressed={selected}
@@ -485,7 +488,7 @@ export default function CollectionsPage() {
                       >
                         {selected ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
                         <span>{option.label}</span>
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -522,7 +525,9 @@ export default function CollectionsPage() {
             const count = collections.filter((c) => (c.status ?? 'active') === tab.value).length;
             const active = statusTab === tab.value;
             return (
-              <button
+              <Button
+                variant="ghost"
+                size="bare"
                 key={tab.value}
                 type="button"
                 aria-pressed={active}
@@ -535,7 +540,7 @@ export default function CollectionsPage() {
                 )}
               >
                 {tab.label} ({count})
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -591,9 +596,11 @@ export default function CollectionsPage() {
                     selected ? 'border-primary ring-2 ring-primary/20' : '',
                   )}
                 >
-                  <CardContent className="p-4 space-y-3">
+                  <CardContent className="space-y-3">
                     <div className="flex items-start justify-between gap-2">
-                      <button
+                      <Button
+                        variant="ghost"
+                        size="bare"
                         type="button"
                         aria-current={selected ? 'true' : undefined}
                         onClick={() => {
@@ -601,7 +608,7 @@ export default function CollectionsPage() {
                           setEditingId(null);
                           setShowAddPicker(false);
                         }}
-                        className="min-w-0 flex-1 text-left focus:outline-none"
+                        className="block min-w-0 flex-1 px-2 py-1.5 text-left"
                       >
                         <p className="font-serif text-base font-bold text-foreground break-words">
                           {col.name}
@@ -611,7 +618,7 @@ export default function CollectionsPage() {
                             {col.description}
                           </p>
                         ) : null}
-                      </button>
+                      </Button>
                       <Badge
                         variant={selected ? 'default' : 'secondary'}
                         className="tabular-nums shrink-0"
@@ -690,7 +697,7 @@ export default function CollectionsPage() {
                   </CardHeader>
                   <CardContent>
                     <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-4">
-                      <div className="space-y-1.5">
+                      <Field>
                         <Label htmlFor="edit-collection-name">Nome da estante</Label>
                         <Input
                           id="edit-collection-name"
@@ -699,8 +706,8 @@ export default function CollectionsPage() {
                           maxLength={80}
                           required
                         />
-                      </div>
-                      <div className="space-y-1.5">
+                      </Field>
+                      <Field>
                         <Label htmlFor="edit-collection-desc">Descrição</Label>
                         <Textarea
                           id="edit-collection-desc"
@@ -709,7 +716,7 @@ export default function CollectionsPage() {
                           onChange={(e) => setEditDescription(e.target.value)}
                           maxLength={300}
                         />
-                      </div>
+                      </Field>
                       <div className="space-y-2">
                         <p className="text-xs font-semibold text-foreground">
                           Tipos aceitos (vazio = estante mista)
@@ -718,7 +725,9 @@ export default function CollectionsPage() {
                           {MEDIA_TYPE_OPTIONS.map((option) => {
                             const selected = editAllowedTypes.includes(option.value);
                             return (
-                              <button
+                              <Button
+                                variant="ghost"
+                                size="bare"
                                 key={option.value}
                                 type="button"
                                 aria-pressed={selected}
@@ -738,7 +747,7 @@ export default function CollectionsPage() {
                                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
                                 ) : null}
                                 <span>{option.label}</span>
-                              </button>
+                              </Button>
                             );
                           })}
                         </div>
@@ -907,7 +916,9 @@ export default function CollectionsPage() {
                         (opt) => {
                           const selected = itemsTypeFilter === opt.value;
                           return (
-                            <button
+                            <Button
+                              variant="ghost"
+                              size="bare"
                               key={opt.value}
                               type="button"
                               aria-pressed={selected}
@@ -920,25 +931,25 @@ export default function CollectionsPage() {
                               )}
                             >
                               {opt.label}
-                            </button>
+                            </Button>
                           );
                         },
                       )}
                     </div>
 
-                    <Select
+                    <NativeSelect
                       aria-label="Filtrar itens da estante por status"
                       value={itemsStatusFilter}
                       onChange={(e) => setItemsStatusFilter(e.target.value as 'all' | MediaStatus)}
                       className="w-44"
                     >
-                      <option value="all">Todos os status</option>
-                      <option value="planned">Planejado</option>
-                      <option value="in_progress">Em andamento</option>
-                      <option value="completed">Concluído</option>
-                      <option value="paused">Pausado</option>
-                      <option value="dropped">Abandonado</option>
-                    </Select>
+                      <NativeSelectOption value="all">Todos os status</NativeSelectOption>
+                      <NativeSelectOption value="planned">Planejado</NativeSelectOption>
+                      <NativeSelectOption value="in_progress">Em andamento</NativeSelectOption>
+                      <NativeSelectOption value="completed">Concluído</NativeSelectOption>
+                      <NativeSelectOption value="paused">Pausado</NativeSelectOption>
+                      <NativeSelectOption value="dropped">Abandonado</NativeSelectOption>
+                    </NativeSelect>
                   </div>
 
                   {memberError ? (
@@ -1031,13 +1042,12 @@ export default function CollectionsPage() {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2">
-                              <Link
-                                href={itemHref}
-                                className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                              >
-                                <span>Abrir</span>
-                                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                              </Link>
+                              <Button asChild variant="outline" size="sm">
+                                <Link href={itemHref}>
+                                  <span>Abrir</span>
+                                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                </Link>
+                              </Button>
                               <Button
                                 type="button"
                                 size="sm"

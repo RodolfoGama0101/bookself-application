@@ -37,10 +37,12 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
+import { Field } from '@/components/ui/field';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -48,7 +50,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
-import { Select } from '@/components/ui/select';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatCard } from '@/components/ui/stat-card';
 import { Textarea } from '@/components/ui/textarea';
@@ -384,10 +386,12 @@ function ReadingWorkspace({
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Link href="/books" className={buttonVariants({ size: 'sm', variant: 'outline' })}>
-              <Layers className="h-4 w-4" />
-              Estante
-            </Link>
+            <Button asChild size="sm" variant="outline">
+              <Link href="/books">
+                <Layers className="h-4 w-4" />
+                Estante
+              </Link>
+            </Button>
             <Button
               type="button"
               size="sm"
@@ -474,35 +478,35 @@ function ReadingWorkspace({
               onSubmit={handleSaveGoal}
               className="grid gap-4 rounded-xl border border-border bg-surface-subtle/60 p-4 sm:grid-cols-3"
             >
-              <div className="space-y-1.5">
+              <Field>
                 <Label htmlFor="goal-metric">Métrica</Label>
-                <Select
+                <NativeSelect
                   id="goal-metric"
                   value={goalMetric}
                   onChange={(e) => setGoalMetric(e.target.value as ReadingGoalMetric)}
                 >
                   {(['pages', 'sessions', 'books_completed'] as const).map((m) => (
-                    <option key={m} value={m}>
+                    <NativeSelectOption key={m} value={m}>
                       {READING_GOAL_METRIC_LABELS[m]}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </Select>
-              </div>
-              <div className="space-y-1.5">
+                </NativeSelect>
+              </Field>
+              <Field>
                 <Label htmlFor="goal-period">Periodicidade</Label>
-                <Select
+                <NativeSelect
                   id="goal-period"
                   value={goalPeriod}
                   onChange={(e) => setGoalPeriod(e.target.value as ReadingGoalPeriod)}
                 >
                   {(['daily', 'weekly', 'monthly'] as const).map((p) => (
-                    <option key={p} value={p}>
+                    <NativeSelectOption key={p} value={p}>
                       {READING_GOAL_PERIOD_LABELS[p]}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </Select>
-              </div>
-              <div className="space-y-1.5">
+                </NativeSelect>
+              </Field>
+              <Field>
                 <Label htmlFor="goal-target">Alvo</Label>
                 <Input
                   id="goal-target"
@@ -512,19 +516,22 @@ function ReadingWorkspace({
                   value={goalTarget}
                   onChange={(e) => setGoalTarget(e.target.value)}
                 />
-              </div>
+              </Field>
 
               <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-3">
-                <label className="flex items-center gap-2 text-xs font-medium text-foreground">
-                  <input
+                <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                  <Checkbox
                     id="goal-active"
-                    type="checkbox"
                     checked={goalActive}
-                    onChange={(e) => setGoalActive(e.target.checked)}
-                    className="h-4 w-4 rounded border-border accent-primary"
+                    onCheckedChange={(checked) => setGoalActive(checked === true)}
                   />
-                  Meta ativa
-                </label>
+                  <Label
+                    htmlFor="goal-active"
+                    className="cursor-pointer text-inherit peer-disabled:cursor-not-allowed peer-disabled:opacity-60"
+                  >
+                    Meta ativa
+                  </Label>
+                </div>
                 <Button type="submit" size="sm" disabled={goalPending}>
                   {goalPending ? 'Salvando...' : 'Salvar meta'}
                 </Button>
@@ -555,46 +562,46 @@ function ReadingWorkspace({
                 title="Cadastre um livro primeiro"
                 description="Para registrar sessões de leitura, adicione ao menos um livro à sua estante."
                 action={
-                  <Link href="/books?new=1" className={buttonVariants({ size: 'sm' })}>
-                    Adicionar livro
-                  </Link>
+                  <Button asChild size="sm">
+                    <Link href="/books?new=1">Adicionar livro</Link>
+                  </Button>
                 }
               />
             ) : (
               <form onSubmit={handleSaveSession} className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="session-book">Livro</Label>
-                  <Select
+                  <NativeSelect
                     id="session-book"
                     value={selectedBookId}
                     onChange={(e) => setSelectedBookId(e.target.value)}
                   >
                     {books.map((book) => (
-                      <option key={book.id} value={book.id}>
+                      <NativeSelectOption key={book.id} value={book.id}>
                         {book.title} ({book.details.currentPage}/{book.details.totalPages} pág.)
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                  </Select>
-                </div>
+                  </NativeSelect>
+                </Field>
 
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="session-kind">Tipo de registro</Label>
-                  <Select
+                  <NativeSelect
                     id="session-kind"
                     value={sessionKind}
                     onChange={(e) => setSessionKind(e.target.value as ReadingSessionKind)}
                   >
                     {(['reading', 'reread', 'correction', 'edition_change'] as const).map((k) => (
-                      <option key={k} value={k}>
+                      <NativeSelectOption key={k} value={k}>
                         {READING_SESSION_KIND_LABELS[k]}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                  </Select>
-                </div>
+                  </NativeSelect>
+                </Field>
 
                 {sessionKind === 'edition_change' ? (
                   <>
-                    <div className="space-y-1.5">
+                    <Field>
                       <Label htmlFor="session-to-total">Novo total de páginas da edição</Label>
                       <Input
                         id="session-to-total"
@@ -604,8 +611,8 @@ function ReadingWorkspace({
                         value={toTotalPagesInput}
                         onChange={(e) => setToTotalPagesInput(e.target.value)}
                       />
-                    </div>
-                    <div className="space-y-1.5">
+                    </Field>
+                    <Field>
                       <Label htmlFor="session-edition-page">Página equivalente atual</Label>
                       <Input
                         id="session-edition-page"
@@ -615,10 +622,10 @@ function ReadingWorkspace({
                         value={toPageInput}
                         onChange={(e) => setToPageInput(e.target.value)}
                       />
-                    </div>
+                    </Field>
                   </>
                 ) : sessionKind === 'correction' ? (
-                  <div className="space-y-1.5 sm:col-span-2">
+                  <Field className="sm:col-span-2">
                     <Label htmlFor="session-correction-page">
                       Página corrigida (atual: {selectedBook ? selectedBook.details.currentPage : 0}
                       )
@@ -631,22 +638,24 @@ function ReadingWorkspace({
                       value={toPageInput}
                       onChange={(e) => setToPageInput(e.target.value)}
                     />
-                  </div>
+                  </Field>
                 ) : (
                   <>
-                    <div className="space-y-1.5">
+                    <Field>
                       <Label htmlFor="session-input-mode">Informar por</Label>
-                      <Select
+                      <NativeSelect
                         id="session-input-mode"
                         value={inputMode}
                         onChange={(e) => setInputMode(e.target.value as 'delta' | 'toPage')}
                       >
-                        <option value="delta">Quantidade de páginas lidas</option>
-                        <option value="toPage">Página em que parei</option>
-                      </Select>
-                    </div>
+                        <NativeSelectOption value="delta">
+                          Quantidade de páginas lidas
+                        </NativeSelectOption>
+                        <NativeSelectOption value="toPage">Página em que parei</NativeSelectOption>
+                      </NativeSelect>
+                    </Field>
                     {inputMode === 'delta' ? (
-                      <div className="space-y-1.5">
+                      <Field>
                         <Label htmlFor="session-pages-delta">Páginas lidas</Label>
                         <Input
                           id="session-pages-delta"
@@ -656,9 +665,9 @@ function ReadingWorkspace({
                           value={pagesDeltaInput}
                           onChange={(e) => setPagesDeltaInput(e.target.value)}
                         />
-                      </div>
+                      </Field>
                     ) : (
-                      <div className="space-y-1.5">
+                      <Field>
                         <Label htmlFor="session-to-page">Página final</Label>
                         <Input
                           id="session-to-page"
@@ -668,12 +677,12 @@ function ReadingWorkspace({
                           value={toPageInput}
                           onChange={(e) => setToPageInput(e.target.value)}
                         />
-                      </div>
+                      </Field>
                     )}
                   </>
                 )}
 
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="session-date">Data da leitura</Label>
                   <Input
                     id="session-date"
@@ -681,9 +690,9 @@ function ReadingWorkspace({
                     value={loggedDateInput}
                     onChange={(e) => setLoggedDateInput(e.target.value)}
                   />
-                </div>
+                </Field>
 
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="session-duration">Duração (minutos, opcional)</Label>
                   <Input
                     id="session-duration"
@@ -694,9 +703,9 @@ function ReadingWorkspace({
                     value={durationInput}
                     onChange={(e) => setDurationInput(e.target.value)}
                   />
-                </div>
+                </Field>
 
-                <div className="space-y-1.5 sm:col-span-2">
+                <Field className="sm:col-span-2">
                   <Label htmlFor="session-note">Observação (opcional)</Label>
                   <Textarea
                     id="session-note"
@@ -704,7 +713,7 @@ function ReadingWorkspace({
                     value={noteInput}
                     onChange={(e) => setNoteInput(e.target.value)}
                   />
-                </div>
+                </Field>
 
                 {previewTransition ? (
                   <div className="rounded-xl border border-border bg-surface-subtle/60 px-3 py-2 text-xs text-muted-foreground sm:col-span-2">
@@ -714,17 +723,20 @@ function ReadingWorkspace({
                 ) : null}
 
                 <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
-                  <label className="flex items-center gap-2 text-xs font-medium text-foreground">
-                    <input
+                  <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                    <Checkbox
                       id="session-sync-book"
-                      type="checkbox"
                       checked={syncBookProgress}
                       disabled={sessionKind === 'edition_change'}
-                      onChange={(e) => setSyncBookProgress(e.target.checked)}
-                      className="h-4 w-4 rounded border-border accent-primary"
+                      onCheckedChange={(checked) => setSyncBookProgress(checked === true)}
                     />
-                    Atualizar página atual do livro na estante
-                  </label>
+                    <Label
+                      htmlFor="session-sync-book"
+                      className="cursor-pointer text-inherit peer-disabled:cursor-not-allowed peer-disabled:opacity-60"
+                    >
+                      Atualizar página atual do livro na estante
+                    </Label>
+                  </div>
                   <div className="flex items-center gap-2">
                     <Button
                       type="button"
@@ -758,7 +770,9 @@ function ReadingWorkspace({
               {(['7d', '28d', 'month', '90d'] as const).map((preset) => {
                 const active = activePreset === preset;
                 return (
-                  <button
+                  <Button
+                    variant="ghost"
+                    size="bare"
                     key={preset}
                     type="button"
                     aria-pressed={active}
@@ -774,7 +788,7 @@ function ReadingWorkspace({
                     )}
                   >
                     {READING_PERIOD_PRESET_LABELS[preset]}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -812,19 +826,19 @@ function ReadingWorkspace({
           </div>
 
           <div className="grid gap-3 md:grid-cols-[260px_1fr] md:items-center">
-            <Select
+            <NativeSelect
               id="filter-book"
               aria-label="Filtrar por livro"
               value={readingFilter.bookId}
               onChange={(e) => setReadingFilter({ bookId: e.target.value })}
             >
-              <option value="">Todos os livros</option>
+              <NativeSelectOption value="">Todos os livros</NativeSelectOption>
               {books.map((book) => (
-                <option key={book.id} value={book.id}>
+                <NativeSelectOption key={book.id} value={book.id}>
                   {book.title}
-                </option>
+                </NativeSelectOption>
               ))}
-            </Select>
+            </NativeSelect>
 
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Tipo de sessão">
               {(['all', 'reading', 'reread', 'correction', 'edition_change'] as const).map(
@@ -833,7 +847,9 @@ function ReadingWorkspace({
                   const label =
                     kind === 'all' ? 'Todos os tipos' : READING_SESSION_KIND_LABELS[kind];
                   return (
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="bare"
                       key={kind}
                       type="button"
                       aria-pressed={active}
@@ -846,7 +862,7 @@ function ReadingWorkspace({
                       )}
                     >
                       {label}
-                    </button>
+                    </Button>
                   );
                 },
               )}
@@ -972,21 +988,19 @@ function ReadingWorkspace({
                 return (
                   <div
                     key={week.weekStart}
-                    className="grid grid-cols-[110px_1fr_auto] items-center gap-3 text-xs"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 text-xs sm:grid-cols-[110px_minmax(0,1fr)_auto]"
                   >
                     <span className="font-medium tabular-nums text-muted-foreground">
                       {week.label}
                     </span>
-                    <div className="h-3 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className={cn(
-                          'h-full rounded-full transition-all',
-                          week.pagesRead < 0 ? 'bg-warning' : 'bg-primary',
-                        )}
-                        style={{ width: `${widthPct}%` }}
-                      />
-                    </div>
-                    <span className="min-w-[115px] text-right font-semibold tabular-nums text-foreground">
+                    <Progress
+                      aria-hidden="true"
+                      label={week.label}
+                      value={widthPct}
+                      tone={week.pagesRead < 0 ? 'warning' : 'primary'}
+                      className="col-span-2 row-start-2 h-3 sm:col-span-1 sm:col-start-2 sm:row-start-1"
+                    />
+                    <span className="text-right font-semibold tabular-nums text-foreground">
                       {week.pagesRead} pág. · {week.sessionsCount}{' '}
                       {week.sessionsCount === 1 ? 'sessão' : 'sessões'}
                     </span>
@@ -1009,16 +1023,19 @@ function ReadingWorkspace({
           <h2 className="font-serif text-lg font-semibold text-foreground">
             Histórico de registros
           </h2>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <input
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Checkbox
               id="revert-on-delete"
-              type="checkbox"
               checked={revertOnDelete}
-              onChange={(e) => setRevertOnDelete(e.target.checked)}
-              className="h-4 w-4 rounded border-border accent-primary"
+              onCheckedChange={(checked) => setRevertOnDelete(checked === true)}
             />
-            Reverter página do livro ao excluir registro
-          </label>
+            <Label
+              htmlFor="revert-on-delete"
+              className="cursor-pointer text-inherit peer-disabled:cursor-not-allowed peer-disabled:opacity-60"
+            >
+              Reverter página do livro ao excluir registro
+            </Label>
+          </div>
         </div>
 
         {readingSessionsLoading && readingSessions.length === 0 ? (

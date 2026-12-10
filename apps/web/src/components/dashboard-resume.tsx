@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { MediaCover } from '@/components/media-cover';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { createWebApiClient } from '@/lib/api';
@@ -184,37 +184,33 @@ export function DashboardResume() {
               />
             ) : null}
           </div>
-          <Link
-            href={activity.href}
-            className={cn(
-              buttonVariants(),
-              FEATURE_ACTION,
-              'col-span-2 w-full md:col-span-1 md:w-auto',
-            )}
+          <Button
+            asChild
+            className={cn(FEATURE_ACTION, 'col-span-2 w-full md:col-span-1 md:w-auto')}
           >
-            {RESUME_LABEL[activity.kind]}
-          </Link>
+            <Link href={activity.href}>{RESUME_LABEL[activity.kind]}</Link>
+          </Button>
         </div>
       ) : (
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          <Link href="/bible?new=1" className={cn(buttonVariants(), FEATURE_ACTION)}>
-            <BookOpen aria-hidden="true" className="h-4 w-4" />
-            Começar um plano
-          </Link>
-          <Link
-            href="/books?new=1"
-            className={cn(buttonVariants({ variant: 'outline' }), FEATURE_OUTLINE)}
-          >
-            <Library aria-hidden="true" className="h-4 w-4" />
-            Adicionar um livro
-          </Link>
-          <Link
-            href="/media"
-            className={cn(buttonVariants({ variant: 'outline' }), FEATURE_OUTLINE)}
-          >
-            <Tv aria-hidden="true" className="h-4 w-4" />
-            Explorar mídias
-          </Link>
+          <Button asChild className={cn(FEATURE_ACTION)}>
+            <Link href="/bible?new=1">
+              <BookOpen aria-hidden="true" className="h-4 w-4" />
+              Começar um plano
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className={cn(FEATURE_OUTLINE)}>
+            <Link href="/books?new=1">
+              <Library aria-hidden="true" className="h-4 w-4" />
+              Adicionar um livro
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className={cn(FEATURE_OUTLINE)}>
+            <Link href="/media">
+              <Tv aria-hidden="true" className="h-4 w-4" />
+              Explorar mídias
+            </Link>
+          </Button>
         </div>
       )}
       {current?.failed ? (

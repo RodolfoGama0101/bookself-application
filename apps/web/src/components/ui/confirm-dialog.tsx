@@ -2,14 +2,17 @@
 
 import type { ActionImpactCopy } from '@bookself/shared';
 import { AlertTriangle, Loader2 } from 'lucide-react';
-import { type RefObject, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type RefObject, useCallback, useRef, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import {
-  type ConfirmFlowState,
-  computeTrappedFocusIndex,
-  createConfirmController,
-} from '@/lib/confirm-action';
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { type ConfirmFlowState, createConfirmController } from '@/lib/confirm-action';
 import { cn } from '@/lib/utils';
 
 export interface ConfirmDialogProps {
@@ -23,21 +26,6 @@ export interface ConfirmDialogProps {
   onConfirm: () => Promise<void> | void;
 }
 
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  const selector = [
-    'button:not([disabled])',
-    '[href]',
-    'input:not([disabled])',
-    'select:not([disabled])',
-    'textarea:not([disabled])',
-    '[tabindex]:not([tabindex="-1"])',
-  ].join(', ');
-
-  return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
-    (el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true',
-  );
-}
-
 export function ConfirmDialog({
   open,
   copy,
@@ -48,90 +36,10 @@ export function ConfirmDialog({
   onCancel,
   onConfirm,
 }: ConfirmDialogProps) {
-  const titleId = useId();
-  const descriptionId = useId();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
   const savedTriggerRef = useRef<HTMLElement | null>(null);
-  const fallbackRef = useRef(fallbackFocusRef);
-  fallbackRef.current = fallbackFocusRef;
   const submittingRef = useRef(false);
-  const pendingRef = useRef(pending);
-  pendingRef.current = pending;
-  const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
 
-  useEffect(() => {
-    if (!pending) {
-      submittingRef.current = false;
-    }
-  }, [pending]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const triggerEl =
-      returnFocusTo ??
-      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    savedTriggerRef.current = triggerEl;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const focusFrame = window.requestAnimationFrame(() => {
-      cancelButtonRef.current?.focus();
-    });
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        if (!pendingRef.current && !submittingRef.current) {
-          onCancelRef.current();
-        }
-        return;
-      }
-
-      if (event.key === 'Tab' && dialogRef.current) {
-        const focusables = getFocusableElements(dialogRef.current);
-        if (focusables.length === 0) {
-          event.preventDefault();
-          return;
-        }
-        const active =
-          document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        const currentIndex = active ? focusables.indexOf(active) : -1;
-        const nextIndex = computeTrappedFocusIndex(currentIndex, focusables.length, event.shiftKey);
-        const nextTarget = focusables[nextIndex];
-        if (nextTarget) {
-          event.preventDefault();
-          nextTarget.focus();
-        }
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      window.cancelAnimationFrame(focusFrame);
-      document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-
-      const targetToRestore = savedTriggerRef.current;
-      savedTriggerRef.current = null;
-      window.requestAnimationFrame(() => {
-        if (targetToRestore && targetToRestore.isConnected) {
-          targetToRestore.focus();
-          return;
-        }
-        const fallback = fallbackRef.current?.current;
-        if (fallback && fallback.isConnected) {
-          fallback.focus();
-        }
-      });
-    };
-  }, [open, returnFocusTo]);
-
-  if (!open || !copy) return null;
+  if (!copy) return null;
 
   const isWarning = copy.tone === 'warning';
 
@@ -146,25 +54,32 @@ export function ConfirmDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 bg-[var(--overlay)] backdrop-blur-sm"
-        onClick={() => {
-          if (!pending && !submittingRef.current) {
-            onCancel();
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !pending && !submittingRef.current) onCancel();
+      }}
+    >
+      <AlertDialogContent
+        aria-busy={pending || undefined}
+        onOverlayClick={() => {
+          if (!pending && !submittingRef.current) onCancel();
+        }}
+        onOpenAutoFocus={() => {
+          savedTriggerRef.current =
+            returnFocusTo ??
+            (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const target = savedTriggerRef.current;
+          savedTriggerRef.current = null;
+          if (target?.isConnected) {
+            target.focus();
+          } else {
+            fallbackFocusRef?.current?.focus();
           }
         }}
-      />
-
-      <div
-        ref={dialogRef}
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descriptionId}
-        aria-busy={pending || undefined}
-        className="relative z-10 max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-lg"
       >
         <div className="flex items-start gap-3.5">
           <div
@@ -179,15 +94,12 @@ export function ConfirmDialog({
           </div>
 
           <div className="min-w-0 flex-1 space-y-1.5">
-            <h2
-              id={titleId}
-              className="font-serif text-lg font-semibold leading-snug tracking-[-0.01em] text-foreground"
-            >
+            <AlertDialogTitle className="font-serif text-lg font-semibold leading-snug tracking-[-0.01em] text-foreground">
               {copy.title}
-            </h2>
-            <p id={descriptionId} className="text-sm leading-relaxed text-muted-foreground">
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-sm leading-relaxed text-muted-foreground">
               {copy.description}
-            </p>
+            </AlertDialogDescription>
           </div>
         </div>
 
@@ -215,16 +127,16 @@ export function ConfirmDialog({
         ) : null}
 
         <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
-          <Button
-            ref={cancelButtonRef}
-            type="button"
-            variant="outline"
-            className="min-h-[44px] sm:min-w-[120px]"
-            disabled={pending}
-            onClick={onCancel}
-          >
-            {copy.cancelLabel}
-          </Button>
+          <AlertDialogCancel asChild>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-[44px] sm:min-w-[120px]"
+              disabled={pending}
+            >
+              {copy.cancelLabel}
+            </Button>
+          </AlertDialogCancel>
           <Button
             type="button"
             variant="ghost"
@@ -247,8 +159,8 @@ export function ConfirmDialog({
             )}
           </Button>
         </div>
-      </div>
-    </div>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

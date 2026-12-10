@@ -16,6 +16,7 @@ import bookselfIcon from '@/app/icon.png';
 import { ApiStatusBadge } from '@/components/api-status-badge';
 import { SyncStatusBanner } from '@/components/sync-status-banner';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth-provider';
 import { cn } from '@/lib/utils';
 
@@ -28,6 +29,8 @@ const NAV_ITEMS = [
   { href: '/collections', label: 'Estantes', icon: Layers, desktopOnly: false },
   { href: '/login', label: 'Conta', icon: UserRound, desktopOnly: false },
 ] as const;
+
+const SHELL_GUTTER = 'px-4 sm:px-7 lg:px-9';
 
 function Brand({ className }: { className?: string }) {
   return (
@@ -70,33 +73,41 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         {NAV_ITEMS.map(({ href, label, icon: Icon, desktopOnly }) => {
           const active = pathname === href;
           return (
-            <Link
+            <Button
               key={href}
-              href={href}
-              aria-label={href === '/login' ? accountLabel : undefined}
-              aria-current={active ? 'page' : undefined}
+              asChild
+              size="bare"
+              variant={active ? 'secondary' : 'ghost'}
               className={cn(
                 desktopOnly ? 'hidden lg:flex' : 'flex',
-                'relative min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10px] font-semibold transition-colors sm:px-1 sm:text-[11px] lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm',
-                active
-                  ? 'bg-secondary text-secondary-foreground'
-                  : 'text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
+                'relative min-h-12 min-w-0 flex-col gap-0.5 px-1 py-1.5 text-[10px] font-semibold sm:text-[11px] lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm',
               )}
             >
-              <Icon aria-hidden="true" className="h-4 w-4 shrink-0 lg:h-[18px] lg:w-[18px]" />
-              <span>{label}</span>
-              {active ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-primary lg:inset-y-2.5 lg:left-0 lg:right-auto lg:h-auto lg:w-[3px]"
-                />
-              ) : null}
-            </Link>
+              <Link
+                href={href}
+                aria-label={href === '/login' ? accountLabel : undefined}
+                aria-current={active ? 'page' : undefined}
+              >
+                <Icon aria-hidden="true" className="h-4 w-4 shrink-0 lg:h-[18px] lg:w-[18px]" />
+                <span>{label}</span>
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-primary lg:inset-y-2.5 lg:left-0 lg:right-auto lg:h-auto lg:w-[3px]"
+                  />
+                ) : null}
+              </Link>
+            </Button>
           );
         })}
       </nav>
       <header className="sticky top-0 z-30 border-b border-border bg-background">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:px-7 lg:justify-end lg:px-9">
+        <div
+          className={cn(
+            'mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 lg:justify-end',
+            SHELL_GUTTER,
+          )}
+        >
           <Brand className="lg:hidden" />
           <div className="flex items-center gap-2">
             <ApiStatusBadge />
@@ -107,7 +118,10 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
       <main
         id="conteudo-principal"
         tabIndex={-1}
-        className="mx-auto max-w-7xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-6 focus:outline-none sm:px-7 sm:pt-8 lg:px-9 lg:pb-14"
+        className={cn(
+          'mx-auto max-w-7xl pb-[calc(6rem+env(safe-area-inset-bottom))] pt-6 focus:outline-none sm:pt-8 lg:pb-14',
+          SHELL_GUTTER,
+        )}
       >
         <SyncStatusBanner />
         {children}

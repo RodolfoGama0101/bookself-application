@@ -32,14 +32,16 @@ export function StarRating({
         const active = (value ?? 0) >= star;
         const selected = value === star;
         return (
-          <button
+          <Button
+            variant="ghost"
+            size="icon"
             key={star}
             type="button"
             disabled={disabled}
             aria-pressed={selected}
             aria-label={getRatingStarLabel(star, value)}
             onClick={() => onChange(selected ? null : star)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            className="h-9 w-9 rounded-md"
           >
             <Star
               aria-hidden="true"
@@ -50,21 +52,23 @@ export function StarRating({
                   : 'text-muted-foreground/50 hover:text-muted-foreground',
               )}
             />
-          </button>
+          </Button>
         );
       })}
 
       {value !== null && clearStyle === 'icon' ? (
-        <button
+        <Button
+          variant="ghost"
+          size="icon"
           type="button"
           disabled={disabled}
           aria-label="Limpar avaliação"
           title="Limpar avaliação"
           onClick={() => onChange(null)}
-          className="ml-0.5 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+          className="ml-0.5 h-9 w-9 rounded-md"
         >
           <X aria-hidden="true" className="h-3.5 w-3.5" />
-        </button>
+        </Button>
       ) : null}
 
       {value !== null && clearStyle === 'text' ? (

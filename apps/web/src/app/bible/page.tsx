@@ -54,6 +54,7 @@ import {
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
+import { Field } from '@/components/ui/field';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -65,7 +66,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
-import { Select } from '@/components/ui/select';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { type BiblePlan, useBookself } from '@/lib/bookself-provider';
 import { createPendingKeyLock } from '@/lib/confirm-action';
@@ -770,7 +771,7 @@ function BibleReader({
           <CardContent>
             <form onSubmit={handleCreatePlan} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-[1fr_200px_auto]">
-                <div className="space-y-1.5">
+                <Field>
                   <Label htmlFor="plan-name">Nome do plano</Label>
                   <Input
                     id="plan-name"
@@ -778,21 +779,21 @@ function BibleReader({
                     value={newPlanName}
                     onChange={(e) => setNewPlanName(e.target.value)}
                   />
-                </div>
-                <div className="space-y-1.5">
+                </Field>
+                <Field>
                   <Label htmlFor="plan-type">Estilo</Label>
-                  <Select
+                  <NativeSelect
                     id="plan-type"
                     value={newPlanType}
                     onChange={(e) =>
                       setNewPlanType(e.target.value as 'free' | 'sequential' | 'chronological')
                     }
                   >
-                    <option value="sequential">Sequencial</option>
-                    <option value="chronological">Cronológico</option>
-                    <option value="free">Livre</option>
-                  </Select>
-                </div>
+                    <NativeSelectOption value="sequential">Sequencial</NativeSelectOption>
+                    <NativeSelectOption value="chronological">Cronológico</NativeSelectOption>
+                    <NativeSelectOption value="free">Livre</NativeSelectOption>
+                  </NativeSelect>
+                </Field>
                 <div className="flex items-end gap-2">
                   <Button type="submit" disabled={planActionPending === 'create'}>
                     {planActionPending === 'create' ? 'Criando...' : 'Criar plano'}
@@ -802,7 +803,7 @@ function BibleReader({
 
               {newPlanType !== 'free' ? (
                 <div className="grid gap-3 rounded-xl border border-border/70 bg-surface-subtle/40 p-3 sm:grid-cols-4">
-                  <div className="space-y-1">
+                  <Field>
                     <Label htmlFor="new-plan-start">Data de início</Label>
                     <Input
                       id="new-plan-start"
@@ -810,8 +811,8 @@ function BibleReader({
                       value={newStartDate}
                       onChange={(e) => setNewStartDate(e.target.value)}
                     />
-                  </div>
-                  <div className="space-y-1">
+                  </Field>
+                  <Field>
                     <Label htmlFor="new-plan-pace">Capítulos/dia</Label>
                     <Input
                       id="new-plan-pace"
@@ -823,31 +824,35 @@ function BibleReader({
                         setNewChaptersPerDay(Math.max(1, Math.min(30, Number(e.target.value) || 1)))
                       }
                     />
-                  </div>
-                  <div className="space-y-1">
+                  </Field>
+                  <Field>
                     <Label htmlFor="new-plan-freq">Frequência</Label>
-                    <Select
+                    <NativeSelect
                       id="new-plan-freq"
                       value={newFrequency}
                       onChange={(e) => setNewFrequency(e.target.value as BibleReadingFrequency)}
                     >
-                      <option value="daily">Todos os dias</option>
-                      <option value="weekdays">Segunda a sexta</option>
-                      <option value="weekends">Fins de semana</option>
-                      <option value="custom">Dias específicos (seg–sex)</option>
-                    </Select>
-                  </div>
-                  <div className="space-y-1">
+                      <NativeSelectOption value="daily">Todos os dias</NativeSelectOption>
+                      <NativeSelectOption value="weekdays">Segunda a sexta</NativeSelectOption>
+                      <NativeSelectOption value="weekends">Fins de semana</NativeSelectOption>
+                      <NativeSelectOption value="custom">
+                        Dias específicos (seg–sex)
+                      </NativeSelectOption>
+                    </NativeSelect>
+                  </Field>
+                  <Field>
                     <Label htmlFor="new-plan-catchup">Em caso de atraso</Label>
-                    <Select
+                    <NativeSelect
                       id="new-plan-catchup"
                       value={newCatchUpPolicy}
                       onChange={(e) => setNewCatchUpPolicy(e.target.value as BibleCatchUpPolicy)}
                     >
-                      <option value="recalculate">Recalcular ritmo</option>
-                      <option value="keep_schedule">Acumular para manter prazo</option>
-                    </Select>
-                  </div>
+                      <NativeSelectOption value="recalculate">Recalcular ritmo</NativeSelectOption>
+                      <NativeSelectOption value="keep_schedule">
+                        Acumular para manter prazo
+                      </NativeSelectOption>
+                    </NativeSelect>
+                  </Field>
                 </div>
               ) : null}
             </form>
@@ -951,7 +956,9 @@ function BibleReader({
                 const isActive = activePlanId === plan.id;
                 const isArchived = plan.status === 'archived';
                 return (
-                  <button
+                  <Button
+                    variant="ghost"
+                    size="bare"
                     key={plan.id}
                     type="button"
                     aria-pressed={isViewing}
@@ -995,7 +1002,7 @@ function BibleReader({
                         Concluído
                       </Badge>
                     ) : null}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -1223,7 +1230,9 @@ function BibleReader({
                           const firstGroup = day.groups[0];
                           const firstChapter = firstGroup?.chapters[0];
                           return (
-                            <button
+                            <Button
+                              variant="ghost"
+                              size="bare"
                               key={day.date}
                               type="button"
                               onClick={() => {
@@ -1245,7 +1254,7 @@ function BibleReader({
                                 {day.chapterCount}{' '}
                                 {day.chapterCount === 1 ? 'capítulo' : 'capítulos'}
                               </span>
-                            </button>
+                            </Button>
                           );
                         })}
                       </div>
@@ -1254,7 +1263,7 @@ function BibleReader({
 
                   <div className="space-y-4 rounded-xl border border-border/80 bg-surface-subtle/30 p-4">
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                      <div className="space-y-1">
+                      <Field>
                         <Label htmlFor="sched-start-date">Data de início</Label>
                         <Input
                           id="sched-start-date"
@@ -1270,9 +1279,9 @@ function BibleReader({
                             })
                           }
                         />
-                      </div>
+                      </Field>
 
-                      <div className="space-y-1">
+                      <Field>
                         <Label htmlFor="sched-chapters-day">Capítulos por dia</Label>
                         <Input
                           id="sched-chapters-day"
@@ -1293,11 +1302,11 @@ function BibleReader({
                             })
                           }
                         />
-                      </div>
+                      </Field>
 
-                      <div className="space-y-1">
+                      <Field>
                         <Label htmlFor="sched-frequency">Frequência</Label>
-                        <Select
+                        <NativeSelect
                           id="sched-frequency"
                           value={activeScheduleDraft.frequency}
                           onChange={(e) => {
@@ -1319,16 +1328,16 @@ function BibleReader({
                           }}
                         >
                           {Object.entries(BIBLE_FREQUENCY_LABELS).map(([key, label]) => (
-                            <option key={key} value={key}>
+                            <NativeSelectOption key={key} value={key}>
                               {label}
-                            </option>
+                            </NativeSelectOption>
                           ))}
-                        </Select>
-                      </div>
+                        </NativeSelect>
+                      </Field>
 
-                      <div className="space-y-1">
+                      <Field>
                         <Label htmlFor="sched-catchup">Em caso de atraso</Label>
-                        <Select
+                        <NativeSelect
                           id="sched-catchup"
                           value={activeScheduleDraft.catchUpPolicy}
                           onChange={(e) =>
@@ -1342,12 +1351,12 @@ function BibleReader({
                           }
                         >
                           {Object.entries(BIBLE_CATCH_UP_LABELS).map(([key, label]) => (
-                            <option key={key} value={key}>
+                            <NativeSelectOption key={key} value={key}>
                               {label}
-                            </option>
+                            </NativeSelectOption>
                           ))}
-                        </Select>
-                      </div>
+                        </NativeSelect>
+                      </Field>
                     </div>
 
                     {activeScheduleDraft.frequency === 'custom' ? (
@@ -1364,7 +1373,9 @@ function BibleReader({
                             const selectedDays = activeScheduleDraft.daysOfWeek ?? [1, 2, 3, 4, 5];
                             const pressed = selectedDays.includes(option.day);
                             return (
-                              <button
+                              <Button
+                                variant="ghost"
+                                size="bare"
                                 key={option.day}
                                 type="button"
                                 aria-pressed={pressed}
@@ -1390,7 +1401,7 @@ function BibleReader({
                                 )}
                               >
                                 {option.short}
-                              </button>
+                              </Button>
                             );
                           })}
                         </div>
@@ -1474,7 +1485,7 @@ function BibleReader({
             </Card>
           ) : null}
 
-          <section className="overflow-hidden rounded-2xl border border-border bg-card">
+          <Card className="overflow-hidden">
             <div className="grid xl:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.6fr)] xl:divide-x xl:divide-border">
               <div className="min-w-0 border-b border-border xl:border-b-0">
                 <div className="space-y-3 border-b border-border/80 bg-surface-subtle/40 p-4">
@@ -1507,7 +1518,9 @@ function BibleReader({
                     ).map((tab) => {
                       const active = filter === tab.key;
                       return (
-                        <button
+                        <Button
+                          variant="ghost"
+                          size="bare"
                           key={tab.key}
                           type="button"
                           aria-pressed={active}
@@ -1520,7 +1533,7 @@ function BibleReader({
                           )}
                         >
                           {tab.label}
-                        </button>
+                        </Button>
                       );
                     })}
                   </div>
@@ -1574,7 +1587,9 @@ function BibleReader({
                             const isDone = readCount === book.chapters;
 
                             return (
-                              <button
+                              <Button
+                                variant="ghost"
+                                size="bare"
                                 key={book.code}
                                 type="button"
                                 aria-pressed={isSelected}
@@ -1583,7 +1598,7 @@ function BibleReader({
                                   setHighlightChapter(null);
                                 }}
                                 className={cn(
-                                  'relative flex w-full flex-col gap-1.5 px-4 py-2.5 text-left transition-colors',
+                                  'relative flex w-full flex-col items-stretch gap-1.5 rounded-none px-4 py-2.5 text-left text-foreground',
                                   isSelected
                                     ? 'bg-secondary text-secondary-foreground'
                                     : 'hover:bg-surface-subtle/70',
@@ -1628,17 +1643,15 @@ function BibleReader({
                                 </div>
 
                                 {readCount > 0 ? (
-                                  <div className="h-0.5 w-full overflow-hidden rounded-full bg-muted">
-                                    <div
-                                      className={cn(
-                                        'h-full rounded-full transition-all',
-                                        isDone ? 'bg-success' : 'bg-primary',
-                                      )}
-                                      style={{ width: `${pct}%` }}
-                                    />
-                                  </div>
+                                  <Progress
+                                    aria-hidden="true"
+                                    label={book.namePt}
+                                    value={pct}
+                                    tone={isDone ? 'success' : 'primary'}
+                                    className="h-0.5"
+                                  />
                                 ) : null}
-                              </button>
+                              </Button>
                             );
                           })}
                         </div>
@@ -1723,7 +1736,9 @@ function BibleReader({
                             chapter === effectiveHighlightChapter &&
                             (highlightChapter !== null || !planId || viewingPlan?.id === planId);
                           return (
-                            <button
+                            <Button
+                              variant="ghost"
+                              size="bare"
                               key={chapter}
                               type="button"
                               ref={isResumeChapter ? targetChapterRef : undefined}
@@ -1747,7 +1762,7 @@ function BibleReader({
                                   className="absolute right-1 top-1 h-2.5 w-2.5 opacity-80"
                                 />
                               ) : null}
-                            </button>
+                            </Button>
                           );
                         },
                       )}
@@ -1794,7 +1809,7 @@ function BibleReader({
                 </div>
               ) : null}
             </div>
-          </section>
+          </Card>
 
           {viewingPlan ? (
             <Card>

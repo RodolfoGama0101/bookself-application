@@ -2,9 +2,14 @@
 
 import { SyncMutationError } from '@bookself/shared';
 import { useId, useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Field } from '@/components/ui/field';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { Select } from '@/components/ui/select';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useBookself } from '@/lib/bookself-provider';
 import {
   CSV_MAX_BYTES,
@@ -119,11 +124,26 @@ export function BookCsvImport() {
   if (syncMode === 'demo') return null;
 
   return (
-    <details className="rounded-lg border p-4">
-      <summary className="cursor-pointer text-sm font-medium">Importar livros por CSV</summary>
-      <div className="mt-4 space-y-4">
-        <label className="block space-y-1 text-sm" htmlFor={id + '-file'}>
-          Arquivo CSV com cabeçalho
+    <Collapsible className="rounded-xl border border-border bg-card">
+      <CollapsibleTrigger asChild>
+        <Button
+          variant="ghost"
+          size="bare"
+          className="group w-full justify-between gap-3 px-4 py-3 text-left text-foreground sm:px-5"
+        >
+          Importar livros por CSV
+          <ChevronDown
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
+          />
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent
+        forceMount
+        className="space-y-4 border-t border-border px-4 py-4 data-[state=closed]:hidden sm:px-5 sm:pb-5"
+      >
+        <Field>
+          <Label htmlFor={id + '-file'}>Arquivo CSV com cabeçalho</Label>
           <Input
             id={id + '-file'}
             type="file"
@@ -134,7 +154,7 @@ export function BookCsvImport() {
               if (selected) void load(selected);
             }}
           />
-        </label>
+        </Field>
         {problem ? (
           <p className="text-sm text-destructive" role="alert">
             {problem}
@@ -144,25 +164,28 @@ export function BookCsvImport() {
           <>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {importFields.map(({ name, label }) => (
-                <label className="block space-y-1 text-sm" key={name}>
-                  {label}
-                  <Select
-                    aria-label={label}
+                <Field key={name}>
+                  <Label htmlFor={`${id}-${name}`}>{label}</Label>
+                  <NativeSelect
+                    id={`${id}-${name}`}
                     value={mapping[name]}
                     disabled={busy}
                     onChange={(event) => {
                       setReviewed([]);
-                      setMapping((current) => ({ ...current, [name]: Number(event.target.value) }));
+                      setMapping((current) => ({
+                        ...current,
+                        [name]: Number(event.target.value),
+                      }));
                     }}
                   >
-                    <option value={-1}>Sem coluna</option>
+                    <NativeSelectOption value={-1}>Sem coluna</NativeSelectOption>
                     {headers.map((header, index) => (
-                      <option key={index} value={index}>
+                      <NativeSelectOption key={index} value={index}>
                         {header || 'Coluna ' + (index + 1)}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                  </Select>
-                </label>
+                  </NativeSelect>
+                </Field>
               ))}
             </div>
             <ul className="max-h-80 divide-y overflow-auto rounded-md border">
@@ -171,14 +194,13 @@ export function BookCsvImport() {
                   <strong>Linha {index + 2}</strong>
                   <span> {row.book ? row.book.title + ' · ' + row.book.author : row.error}</span>
                   {row.book && !row.book.isbn ? (
-                    <label className="mt-1 flex items-center gap-2">
-                      <input
+                    <div className="mt-1 flex items-center gap-2">
+                      <Checkbox
                         id={id + '-row-' + index}
-                        type="checkbox"
                         checked={reviewed.includes(index)}
                         disabled={busy}
-                        onChange={(event) => {
-                          const accept = event.currentTarget.checked;
+                        onCheckedChange={(checked) => {
+                          const accept = checked === true;
                           setReviewed((current) =>
                             accept
                               ? [...current, index]
@@ -186,8 +208,13 @@ export function BookCsvImport() {
                           );
                         }}
                       />
-                      Importar esta edição sem ISBN
-                    </label>
+                      <Label
+                        htmlFor={id + '-row-' + index}
+                        className="cursor-pointer text-inherit peer-disabled:cursor-not-allowed peer-disabled:opacity-60"
+                      >
+                        Importar esta edição sem ISBN
+                      </Label>
+                    </div>
                   ) : null}
                 </li>
               ))}
@@ -209,7 +236,7 @@ export function BookCsvImport() {
             {report}
           </p>
         ) : null}
-      </div>
-    </details>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
