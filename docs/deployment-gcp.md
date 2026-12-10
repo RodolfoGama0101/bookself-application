@@ -2,6 +2,8 @@
 
 Este guia detalha como provisionar e publicar todo o monorepo **Bookself** operando dentro das cotas gratuitas.
 
+Veja também o [guia de deploy de regras e índices do Firestore](./deployment-firestore.md).
+
 ---
 
 ## 1. Pré-requisitos Locais (Windows)
@@ -49,7 +51,6 @@ Os workflows ficam em `.github/workflows/deploy-api.yml` e `.github/workflows/de
 - **GitHub Repository Secrets**:
   - `GCP_WORKLOAD_IDENTITY_PROVIDER`: recurso completo do Workload Identity Pool/Provider.
   - `GCP_SERVICE_ACCOUNT`: e-mail da Service Account autorizada a fazer push no Artifact Registry e deploy no Cloud Run.
-  - `FIREBASE_SERVICE_ACCOUNT`: credencial para deploy das regras e índices de `infra/firebase/`.
 
 > **Dica Always Free**: O workflow de Cloud Run limita `--min-instances=0`, `--max-instances=2`, `--memory=256Mi` e `--cpu=1` na região `us-central1`. Lembre-se de definir uma política de limpeza no Artifact Registry mantendo apenas as 2–3 últimas imagens para ficar abaixo de 0,5 GB/mês.
 

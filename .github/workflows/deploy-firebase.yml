@@ -2,24 +2,72 @@ name: Deploy Firebase Rules & Indexes
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'infra/firebase/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-firestore-production
+  cancel-in-progress: false
+
+env:
+  FIREBASE_CLI_VERSION: '15.24.0'
 
 jobs:
-  deploy-firebase:
-    name: Deploy Firestore Rules & Indexes
+  validate:
+    name: Validate Firestore configuration
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: FirebaseExtended/action-hosting-deploy@v0
-        if: false
-
-      - name: Deploy Firestore Rules and Indexes
-        uses: w9jds/firebase-action@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          args: deploy --only firestore:rules,firestore:indexes --project ${{ vars.GCP_PROJECT_ID }} --config infra/firebase/firebase.json
+          node-version: 24
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Validate configuration in the emulator
+        run: |
+          npx --yes "firebase-tools@${FIREBASE_CLI_VERSION}" emulators:exec \
+            --only auth,firestore --project bookself-local --config infra/firebase/firebase.json \
+            "node scripts/firestore-rules-smoke.mjs"
+
+  deploy:
+    name: Deploy Firestore rules and indexes
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Validate deployment target
         env:
-          GCP_SA_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          ACCOUNT: ${{ vars.FIRESTORE_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          if [[ ! "$GCP_PROJECT_ID" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ || "$GCP_PROJECT_ID" == bookself-local ]]; then
+            echo "::error::Set the real GCP_PROJECT_ID in the production environment."
+            exit 1
+          fi
+          if [[ -z "$PROVIDER" || "$ACCOUNT" != *"@${GCP_PROJECT_ID}.iam.gserviceaccount.com" ]]; then
+            echo "::error::Configure the Workload Identity provider and dedicated Firestore service account."
+            exit 1
+          fi
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.FIRESTORE_DEPLOY_SERVICE_ACCOUNT }}
+      - name: Publish Firestore rules and indexes
+        run: |
+          npx --yes "firebase-tools@${FIREBASE_CLI_VERSION}" deploy \
+            --only firestore:rules,firestore:indexes --project "$GCP_PROJECT_ID" \
+            --config infra/firebase/firebase.json --non-interactive
