@@ -580,7 +580,7 @@ paths:
         - name: q
           in: query
           required: true
-          description: Termo de busca (título, autor ou ISBN)
+          description: Título, autor ou ISBN-10/13. Use o prefixo isbn seguido do número para exigir um ISBN válido.
           schema:
             type: string
             minLength: 2
