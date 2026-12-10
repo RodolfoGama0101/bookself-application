@@ -1,0 +1,35 @@
+appId: com.bookself.smoke
+---
+- extendedWaitUntil:
+    visible: Criar conta
+    timeout: 30000
+- tapOn: Criar conta
+- tapOn:
+    id: auth-email
+- inputText: ${READER_EMAIL}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: auth-password
+    direction: DOWN
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: Mostrar senha
+- tapOn:
+    id: auth-password
+- inputText: SyntheticAccount-13!
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: auth-password-confirmation
+    direction: DOWN
+- tapOn:
+    id: auth-password-confirmation
+- inputText: SyntheticAccount-13!
+- hideKeyboard
+- tapOn: Criar conta e entrar
+- extendedWaitUntil:
+    visible: Livros
+    timeout: 30000

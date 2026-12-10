@@ -466,6 +466,7 @@ export default function BibleTabScreen() {
 
     return (
       <Pressable
+        testID={'bible-book-' + item.code}
         onPress={() => {
           setHighlightedChapter(null);
           setSelectedBook(item);
@@ -588,6 +589,7 @@ export default function BibleTabScreen() {
 
               <Button
                 label={showPlanForm ? 'Fechar' : 'Novo plano'}
+                testID="bible-new-plan"
                 icon={showPlanForm ? 'close' : 'add'}
                 variant={showPlanForm ? 'outline' : 'primary'}
                 onPress={() => setShowPlanForm((prev) => !prev)}
@@ -616,6 +618,7 @@ export default function BibleTabScreen() {
                 </Text>
                 <InputField
                   placeholder="Nome do plano (ex: Leitura 2026)"
+                  testID="bible-plan-title"
                   value={newPlanName}
                   onChangeText={setNewPlanName}
                 />
@@ -671,6 +674,7 @@ export default function BibleTabScreen() {
                 ) : null}
                 <Button
                   label={planBusy ? 'Criando...' : 'Criar plano'}
+                  testID="bible-save-plan"
                   disabled={planBusy}
                   onPress={() => void handleCreatePlan()}
                 />
@@ -1363,6 +1367,7 @@ export default function BibleTabScreen() {
                 </View>
 
                 <Pressable
+                  testID="bible-close-chapters"
                   onPress={() => setSelectedBook(null)}
                   accessibilityRole="button"
                   accessibilityLabel="Fechar capítulos"
@@ -1445,6 +1450,7 @@ export default function BibleTabScreen() {
                       return (
                         <Pressable
                           key={chapter}
+                          testID={'bible-chapter-' + chapter}
                           disabled={batchBusy}
                           accessibilityRole="checkbox"
                           accessibilityState={{ checked: isRead, disabled: batchBusy }}

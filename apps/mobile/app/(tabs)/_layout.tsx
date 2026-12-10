@@ -59,6 +59,7 @@ export default function TabsLayout() {
         name="bible"
         options={{
           title: 'Bíblia',
+          tabBarButtonTestID: 'nav-bible',
           tabBarAccessibilityLabel: 'Bíblia',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'book' : 'book-outline'} size={size - 2} color={color} />
@@ -69,6 +70,7 @@ export default function TabsLayout() {
         name="books"
         options={{
           title: 'Livros',
+          tabBarButtonTestID: 'nav-books',
           tabBarAccessibilityLabel: 'Livros',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
@@ -83,6 +85,7 @@ export default function TabsLayout() {
         name="media"
         options={{
           title: 'Mídias',
+          tabBarButtonTestID: 'nav-media',
           tabBarAccessibilityLabel: 'Mídias',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'film' : 'film-outline'} size={size - 2} color={color} />
@@ -93,6 +96,7 @@ export default function TabsLayout() {
         name="account"
         options={{
           title: 'Conta',
+          tabBarButtonTestID: 'nav-account',
           tabBarAccessibilityLabel: 'Conta',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'person' : 'person-outline'} size={size - 2} color={color} />

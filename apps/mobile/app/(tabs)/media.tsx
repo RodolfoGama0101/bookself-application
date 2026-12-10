@@ -530,6 +530,7 @@ export default function MediaTabScreen() {
             <>
               <Button
                 label={item.type === 'music' ? 'Quero ouvir' : 'Quero ver'}
+                testID="media-save-catalog-item"
                 variant="outline"
                 icon="bookmark-outline"
                 onPress={() => void handleSaveFromLive(item, 'planned')}
