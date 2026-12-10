@@ -36,6 +36,7 @@ import {
   Trash2,
   UserCog,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ThemeSegmentedControl } from '@/components/theme-toggle';
 import { Field } from '@/components/ui/field';
@@ -671,6 +672,24 @@ export default function LoginPage() {
                       Continuar com Google
                     </Button>
                   ) : null}
+
+                  <p className="text-center text-xs leading-relaxed text-muted-foreground">
+                    Ao entrar ou criar uma conta, você concorda com os{' '}
+                    <Link
+                      href="/termos"
+                      className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
+                    >
+                      Termos de Uso
+                    </Link>{' '}
+                    e a{' '}
+                    <Link
+                      href="/privacidade"
+                      className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
+                    >
+                      Política de Privacidade
+                    </Link>
+                    .
+                  </p>
                 </>
               )}
               {error ? <Alert tone="error">{error}</Alert> : null}
