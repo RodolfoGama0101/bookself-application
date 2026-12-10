@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  computeTrappedFocusIndex,
   createConfirmController,
   createPendingKeyLock,
   type FocusableElementLike,
@@ -26,18 +25,6 @@ function createMockFocusable(connected = true): FocusableElementLike & {
   };
   return el;
 }
-
-describe('computeTrappedFocusIndex', () => {
-  it('wraps forward and backward focus inside dialog boundaries', () => {
-    assert.equal(computeTrappedFocusIndex(-1, 0, false), -1);
-    assert.equal(computeTrappedFocusIndex(0, 3, false), 1);
-    assert.equal(computeTrappedFocusIndex(2, 3, false), 0);
-    assert.equal(computeTrappedFocusIndex(0, 3, true), 2);
-    assert.equal(computeTrappedFocusIndex(2, 3, true), 1);
-    assert.equal(computeTrappedFocusIndex(-1, 3, false), 0);
-    assert.equal(computeTrappedFocusIndex(-1, 3, true), 2);
-  });
-});
 
 describe('createPendingKeyLock', () => {
   it('prevents concurrent duplicate submissions and releases cleanly', () => {

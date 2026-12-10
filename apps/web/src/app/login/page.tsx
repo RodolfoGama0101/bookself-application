@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ThemeSegmentedControl } from '@/components/theme-toggle';
+import { Field } from '@/components/ui/field';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -45,7 +46,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
-import { Select } from '@/components/ui/select';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { createWebApiClient } from '@/lib/api';
 import { useAuth } from '@/lib/auth-provider';
 import { useBookself } from '@/lib/bookself-provider';
@@ -594,7 +595,7 @@ export default function LoginPage() {
                   </div>
 
                   <form onSubmit={handleSubmit} className="space-y-3">
-                    <div className="space-y-1.5">
+                    <Field>
                       <Label htmlFor="auth-email">E-mail</Label>
                       <Input
                         id="auth-email"
@@ -605,16 +606,18 @@ export default function LoginPage() {
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                       />
-                    </div>
+                    </Field>
 
                     {mode !== 'reset' ? (
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <Label htmlFor="auth-password">Senha</Label>
                           {mode === 'login' ? (
-                            <button
+                            <Button
+                              variant="link"
+                              size="bare"
                               type="button"
-                              className="text-xs font-medium text-primary hover:underline"
+                              className="min-h-8 px-1.5 text-xs"
                               onClick={() => {
                                 setMode('reset');
                                 setError(null);
@@ -622,7 +625,7 @@ export default function LoginPage() {
                               }}
                             >
                               Esqueci minha senha
-                            </button>
+                            </Button>
                           ) : null}
                         </div>
                         <Input
@@ -695,7 +698,7 @@ export default function LoginPage() {
                   <p className="text-sm text-muted-foreground">Carregando dados do perfil...</p>
                 ) : (
                   <form onSubmit={handleSaveProfile} className="space-y-4">
-                    <div className="space-y-1.5">
+                    <Field>
                       <Label htmlFor="profile-display-name">Nome de exibição</Label>
                       <Input
                         id="profile-display-name"
@@ -704,51 +707,53 @@ export default function LoginPage() {
                         placeholder="Como você quer ser chamado"
                         onChange={(e) => setDisplayNameInput(e.target.value)}
                       />
-                    </div>
+                    </Field>
 
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <Label htmlFor="profile-timezone">Fuso horário (calendário e metas)</Label>
-                        <button
+                        <Button
+                          variant="link"
+                          size="bare"
                           type="button"
-                          className="text-xs font-medium text-primary hover:underline"
+                          className="min-h-8 px-1.5 text-xs"
                           onClick={() => setTimezoneInput(detectDeviceTimezone())}
                         >
                           Usar fuso do dispositivo
-                        </button>
+                        </Button>
                       </div>
-                      <Select
+                      <NativeSelect
                         id="profile-timezone"
                         value={timezoneInput}
                         onChange={(e) => setTimezoneInput(e.target.value)}
                       >
                         {timezoneOptions.map((tz) => (
-                          <option key={tz.value} value={tz.value}>
+                          <NativeSelectOption key={tz.value} value={tz.value}>
                             {tz.label}
-                          </option>
+                          </NativeSelectOption>
                         ))}
-                      </Select>
+                      </NativeSelect>
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-3">
-                      <div className="space-y-1.5">
+                      <Field>
                         <Label htmlFor="profile-locale">Idioma</Label>
-                        <Select
+                        <NativeSelect
                           id="profile-locale"
                           value={localeInput}
                           onChange={(e) => setLocaleInput(e.target.value as UserLocale)}
                         >
                           {USER_LOCALE_VALUES.map((loc) => (
-                            <option key={loc} value={loc}>
+                            <NativeSelectOption key={loc} value={loc}>
                               {USER_LOCALE_LABELS[loc]}
-                            </option>
+                            </NativeSelectOption>
                           ))}
-                        </Select>
-                      </div>
+                        </NativeSelect>
+                      </Field>
 
-                      <div className="space-y-1.5">
+                      <Field>
                         <Label htmlFor="profile-bible-translation">Tradução bíblica</Label>
-                        <Select
+                        <NativeSelect
                           id="profile-bible-translation"
                           value={translationInput}
                           onChange={(e) =>
@@ -756,25 +761,25 @@ export default function LoginPage() {
                           }
                         >
                           {BIBLE_TRANSLATION_VALUES.map((tr) => (
-                            <option key={tr} value={tr}>
+                            <NativeSelectOption key={tr} value={tr}>
                               {BIBLE_TRANSLATION_LABELS[tr]}
-                            </option>
+                            </NativeSelectOption>
                           ))}
-                        </Select>
-                      </div>
+                        </NativeSelect>
+                      </Field>
 
-                      <div className="space-y-1.5">
+                      <Field>
                         <Label htmlFor="profile-theme">Tema da conta</Label>
-                        <Select
+                        <NativeSelect
                           id="profile-theme"
                           value={themePrefInput}
                           onChange={(e) => setThemePrefInput(e.target.value as ThemeMode)}
                         >
-                          <option value="system">Sistema</option>
-                          <option value="light">Claro</option>
-                          <option value="dark">Escuro</option>
-                        </Select>
-                      </div>
+                          <NativeSelectOption value="system">Sistema</NativeSelectOption>
+                          <NativeSelectOption value="light">Claro</NativeSelectOption>
+                          <NativeSelectOption value="dark">Escuro</NativeSelectOption>
+                        </NativeSelect>
+                      </Field>
                     </div>
 
                     {profileError ? <Alert tone="error">{profileError}</Alert> : null}
@@ -901,7 +906,7 @@ export default function LoginPage() {
 
                     {authMode === 'firebase' &&
                     (profile?.authProvider ?? 'password') === 'password' ? (
-                      <div className="space-y-1.5">
+                      <Field>
                         <Label htmlFor="delete-account-password">
                           Confirme sua senha atual (reautenticação)
                         </Label>
@@ -914,7 +919,7 @@ export default function LoginPage() {
                           value={deletePassword}
                           onChange={(e) => setDeletePassword(e.target.value)}
                         />
-                      </div>
+                      </Field>
                     ) : null}
 
                     {authMode === 'firebase' && profile?.authProvider === 'google.com' ? (
@@ -933,7 +938,7 @@ export default function LoginPage() {
                       </div>
                     ) : null}
 
-                    <div className="space-y-1.5">
+                    <Field>
                       <Label htmlFor="delete-account-confirmation">
                         Digite <strong>{ACCOUNT_DELETE_CONFIRMATION}</strong> para confirmar
                       </Label>
@@ -943,7 +948,7 @@ export default function LoginPage() {
                         placeholder={ACCOUNT_DELETE_CONFIRMATION}
                         onChange={(e) => setDeleteConfirmation(e.target.value)}
                       />
-                    </div>
+                    </Field>
 
                     {deleteReauthNeeded ? (
                       <Alert tone="info">
@@ -1003,7 +1008,7 @@ export default function LoginPage() {
 
               <CardContent className="space-y-4">
                 <form onSubmit={handleSaveDevUid} className="space-y-3">
-                  <div className="space-y-1.5">
+                  <Field>
                     <Label htmlFor="dev-uid">UID de desenvolvimento</Label>
                     <Input
                       id="dev-uid"
@@ -1011,7 +1016,7 @@ export default function LoginPage() {
                       onChange={(e) => setDevInput(e.target.value)}
                       placeholder="demo-user"
                     />
-                  </div>
+                  </Field>
                   <Button type="submit" variant="secondary" className="w-full">
                     Aplicar UID local
                   </Button>

@@ -15,7 +15,7 @@ import { BookCover } from '@/components/book-cover';
 import { DashboardResume } from '@/components/dashboard-resume';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/ui/page-header';
@@ -212,16 +212,11 @@ export default function DashboardPage() {
                       Leitura bíblica ({BIBLE_TRANSLATION.name})
                     </h2>
                   </div>
-                  <Link
-                    href="/bible"
-                    className={buttonVariants({
-                      variant: 'ghost',
-                      size: 'sm',
-                      className: 'px-2.5',
-                    })}
-                  >
-                    {activePlanLabel ? 'Abrir plano' : 'Gerenciar planos'}
-                  </Link>
+                  <Button asChild variant="ghost" size="sm" className={'px-2.5'}>
+                    <Link href="/bible">
+                      {activePlanLabel ? 'Abrir plano' : 'Gerenciar planos'}
+                    </Link>
+                  </Button>
                 </div>
 
                 <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
@@ -407,9 +402,9 @@ export default function DashboardPage() {
                   <span className="text-xs text-muted-foreground">
                     Histórico, metas e evolução semanal
                   </span>
-                  <Link href="/reading" className={buttonVariants({ variant: 'soft', size: 'sm' })}>
-                    Sessões e metas
-                  </Link>
+                  <Button asChild variant="soft" size="sm">
+                    <Link href="/reading">Sessões e metas</Link>
+                  </Button>
                 </div>
               </div>
             </Card>
@@ -424,12 +419,9 @@ export default function DashboardPage() {
               <CardTitle>Lendo agora</CardTitle>
               <CardDescription>Livros em andamento na sua estante</CardDescription>
             </div>
-            <Link
-              href="/books"
-              className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'px-2.5' })}
-            >
-              Ver todos
-            </Link>
+            <Button asChild variant="ghost" size="sm" className={'px-2.5'}>
+              <Link href="/books">Ver todos</Link>
+            </Button>
           </CardHeader>
 
           <CardContent className="space-y-3">
@@ -460,9 +452,9 @@ export default function DashboardPage() {
                 title="Nenhum livro em andamento"
                 description="Adicione um título ou marque um livro como Lendo para acompanhar seu progresso por páginas."
                 action={
-                  <Link href="/books" className={buttonVariants({ size: 'sm', variant: 'soft' })}>
-                    Ir para estante
-                  </Link>
+                  <Button asChild size="sm" variant="soft">
+                    <Link href="/books">Ir para estante</Link>
+                  </Button>
                 }
               />
             ) : (
@@ -526,12 +518,9 @@ export default function DashboardPage() {
               <CardTitle>Catálogo de mídias</CardTitle>
               <CardDescription>Filmes, séries e álbuns</CardDescription>
             </div>
-            <Link
-              href="/media"
-              className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'px-2.5' })}
-            >
-              Abrir catálogo
-            </Link>
+            <Button asChild variant="ghost" size="sm" className={'px-2.5'}>
+              <Link href="/media">Abrir catálogo</Link>
+            </Button>
           </CardHeader>
 
           <CardContent className="space-y-4">

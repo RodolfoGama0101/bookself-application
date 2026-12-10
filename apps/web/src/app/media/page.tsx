@@ -14,6 +14,7 @@ import {
   SyncMutationError,
 } from '@bookself/shared';
 import {
+  ChevronDown,
   Bookmark,
   CheckCircle2,
   Clapperboard,
@@ -39,20 +40,23 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Label } from '@/components/ui/label';
 import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { MediaCover, type MediaCoverProps } from '@/components/media-cover';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
-import { Select } from '@/components/ui/select';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 import { Textarea } from '@/components/ui/textarea';
@@ -111,7 +115,7 @@ function MediaCardHeader({
   ...cover
 }: Pick<MediaCoverProps, 'type' | 'title' | 'creator' | 'coverUrl'> & { children: ReactNode }) {
   return (
-    <CardHeader className="p-3 sm:p-5">
+    <CardHeader className="pb-3 sm:pb-4">
       <div className="flex items-start gap-3">
         <MediaCover {...cover} size="sm" />
         <div className="min-w-0 flex-1 space-y-1">
@@ -134,7 +138,7 @@ function MediaGridSkeleton({ label, type }: { label: string; type: 'all' | Catal
       </p>
       {[0, 1].map((slot) => (
         <Card key={slot} aria-hidden="true">
-          <CardHeader className="p-3 sm:p-5">
+          <CardHeader className="pb-3 sm:pb-4">
             <div className="flex items-start gap-3">
               <Skeleton
                 className={cn(
@@ -933,67 +937,85 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
           </h2>
 
           {!focusedItem ? (
-            <details className="mb-4 border-b pb-3">
-              <summary className="cursor-pointer text-sm font-medium">
-                Adicionar mídia manualmente
-              </summary>
-              <form
-                className="mt-3 flex flex-wrap items-end gap-2"
-                onSubmit={async (event) => {
-                  event.preventDefault();
-                  const form = event.currentTarget;
-                  const fields = new FormData(form);
-                  const parsed = createMediaItemSchema.safeParse({
-                    title: fields.get('title'),
-                    type: fields.get('type'),
-                  });
-                  if (!parsed.success) {
-                    setFeedback({ tone: 'error', message: 'Informe o título e o tipo da mídia.' });
-                    return;
-                  }
-                  try {
-                    const saved = await addMediaItem(parsed.data);
-                    form.reset();
-                    setFeedback({
-                      tone: 'success',
-                      message:
-                        saved.status === 'queued'
-                          ? 'Mídia na fila de sincronização.'
-                          : 'Mídia adicionada.',
-                    });
-                  } catch (error) {
-                    setFeedback({
-                      tone: 'error',
-                      message: extractApiErrorMessage(error, 'Não foi possível adicionar a mídia.'),
-                    });
-                  }
-                }}
-              >
-                <label className="grow space-y-1 text-sm">
-                  Título
-                  <Input aria-label="Título" name="title" required maxLength={200} />
-                </label>
-                <label className="space-y-1 text-sm">
-                  Tipo
-                  <Select aria-label="Tipo" name="type">
-                    <option value="movie">Filme</option>
-                    <option value="series">Série</option>
-                    <option value="music">Música</option>
-                  </Select>
-                </label>
-                <Button type="submit" size="sm">
-                  Adicionar
+            <Collapsible className="rounded-xl border border-border bg-card">
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="bare"
+                  className="group w-full justify-between gap-3 px-4 py-3 text-left text-foreground sm:px-5"
+                >
+                  Adicionar mídia manualmente
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
+                  />
                 </Button>
-              </form>
-            </details>
+              </CollapsibleTrigger>
+              <CollapsibleContent
+                forceMount
+                className="border-t border-border px-4 py-4 data-[state=closed]:hidden sm:px-5 sm:pb-5"
+              >
+                <form
+                  className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(8rem,auto)_auto]"
+                  onSubmit={async (event) => {
+                    event.preventDefault();
+                    const form = event.currentTarget;
+                    const fields = new FormData(form);
+                    const parsed = createMediaItemSchema.safeParse({
+                      title: fields.get('title'),
+                      type: fields.get('type'),
+                    });
+                    if (!parsed.success) {
+                      setFeedback({
+                        tone: 'error',
+                        message: 'Informe o título e o tipo da mídia.',
+                      });
+                      return;
+                    }
+                    try {
+                      const saved = await addMediaItem(parsed.data);
+                      form.reset();
+                      setFeedback({
+                        tone: 'success',
+                        message:
+                          saved.status === 'queued'
+                            ? 'Mídia na fila de sincronização.'
+                            : 'Mídia adicionada.',
+                      });
+                    } catch (error) {
+                      setFeedback({
+                        tone: 'error',
+                        message: extractApiErrorMessage(
+                          error,
+                          'Não foi possível adicionar a mídia.',
+                        ),
+                      });
+                    }
+                  }}
+                >
+                  <Field>
+                    <Label htmlFor="new-media-title">Título</Label>
+                    <Input id="new-media-title" name="title" required maxLength={200} />
+                  </Field>
+                  <Field>
+                    <Label htmlFor="new-media-type">Tipo</Label>
+                    <NativeSelect id="new-media-type" name="type">
+                      <NativeSelectOption value="movie">Filme</NativeSelectOption>
+                      <NativeSelectOption value="series">Série</NativeSelectOption>
+                      <NativeSelectOption value="music">Música</NativeSelectOption>
+                    </NativeSelect>
+                  </Field>
+                  <Button type="submit" size="sm" className="h-10">
+                    Adicionar
+                  </Button>
+                </form>
+              </CollapsibleContent>
+            </Collapsible>
           ) : null}
           {focusedItem ? (
-            <Link
-              href="/media?saved=1"
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-            >
-              Ver lista completa
-            </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/media?saved=1">Ver lista completa</Link>
+            </Button>
           ) : (
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="relative w-full sm:max-w-md">
@@ -1012,7 +1034,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
               </div>
 
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:w-auto">
-                <Select
+                <NativeSelect
                   aria-label="Filtrar minha lista por tipo"
                   value={mediaFilter.type}
                   onChange={(event) =>
@@ -1020,44 +1042,44 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                   }
                 >
                   {(['all', 'movie', 'music', 'series'] as const).map((type) => (
-                    <option key={type} value={type}>
+                    <NativeSelectOption key={type} value={type}>
                       {type === 'all' ? 'Todos os tipos' : TYPE_PLURAL_LABELS[type]}
                       {savedTypeCounts[type] !== null ? ` (${savedTypeCounts[type]})` : ''}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </Select>
-                <Select
+                </NativeSelect>
+                <NativeSelect
                   aria-label="Filtrar minha lista por status"
                   value={mediaFilter.status}
                   onChange={(event) =>
                     setMediaFilter({ status: event.target.value as typeof mediaFilter.status })
                   }
                 >
-                  <option value="all">Todos os status</option>
+                  <NativeSelectOption value="all">Todos os status</NativeSelectOption>
                   {Object.entries(STATUS_LABELS).map(([status, label]) => (
-                    <option key={status} value={status}>
+                    <NativeSelectOption key={status} value={status}>
                       {label}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </Select>
-                <Select
+                </NativeSelect>
+                <NativeSelect
                   aria-label="Filtrar mídias por estante"
                   value={mediaFilter.collectionId}
                   onChange={(event) => setMediaFilter({ collectionId: event.target.value })}
                 >
-                  <option value="">Todas as estantes</option>
+                  <NativeSelectOption value="">Todas as estantes</NativeSelectOption>
                   {collections
                     .filter(
                       (col) =>
                         col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
                     )
                     .map((col) => (
-                      <option key={col.id} value={col.id}>
+                      <NativeSelectOption key={col.id} value={col.id}>
                         {col.name}
                         {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                </Select>
+                </NativeSelect>
               </div>
             </div>
           )}
@@ -1226,67 +1248,73 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                             );
                           }}
                         >
-                          <label className="block space-y-1 text-sm">
-                            Título
+                          <Field>
+                            <Label htmlFor={`media-title-${item.id}`}>Título</Label>
                             <Input
-                              aria-label="Título"
+                              id={`media-title-${item.id}`}
                               name="title"
                               defaultValue={item.title}
                               required
                               maxLength={200}
                             />
-                          </label>
-                          <label className="block space-y-1 text-sm">
-                            Tags separadas por vírgula
+                          </Field>
+                          <Field>
+                            <Label htmlFor={`media-tags-${item.id}`}>
+                              Tags separadas por vírgula
+                            </Label>
                             <Input
-                              aria-label="Tags separadas por vírgula"
+                              id={`media-tags-${item.id}`}
                               name="tags"
                               defaultValue={item.tags.join(', ')}
                             />
-                          </label>
-                          <label className="block space-y-1 text-sm">
-                            Notas
+                          </Field>
+                          <Field>
+                            <Label htmlFor={`media-notes-${item.id}`}>Notas</Label>
                             <Textarea
-                              aria-label="Notas"
+                              id={`media-notes-${item.id}`}
                               name="notes"
                               defaultValue={item.notes}
                               maxLength={5000}
                             />
-                          </label>
-                          <label className="block space-y-1 text-sm">
-                            Status
-                            <Select aria-label="Status" name="status" defaultValue={item.status}>
+                          </Field>
+                          <Field>
+                            <Label htmlFor={`media-status-${item.id}`}>Status</Label>
+                            <NativeSelect
+                              id={`media-status-${item.id}`}
+                              name="status"
+                              defaultValue={item.status}
+                            >
                               {(Object.keys(STATUS_LABELS) as MediaStatus[]).map((status) => (
-                                <option key={status} value={status}>
+                                <NativeSelectOption key={status} value={status}>
                                   {STATUS_LABELS[status]}
-                                </option>
+                                </NativeSelectOption>
                               ))}
-                            </Select>
-                          </label>
+                            </NativeSelect>
+                          </Field>
                           {item.type === 'series' ? (
                             <div className="grid grid-cols-2 gap-2">
-                              <label className="block space-y-1 text-sm">
-                                Temporada
+                              <Field>
+                                <Label htmlFor={`media-season-${item.id}`}>Temporada</Label>
                                 <Input
-                                  aria-label="Temporada"
+                                  id={`media-season-${item.id}`}
                                   name="season"
                                   type="number"
                                   min={0}
                                   max={5000}
                                   defaultValue={item.details.seriesProgress?.season}
                                 />
-                              </label>
-                              <label className="block space-y-1 text-sm">
-                                Episódio
+                              </Field>
+                              <Field>
+                                <Label htmlFor={`media-episode-${item.id}`}>Episódio</Label>
                                 <Input
-                                  aria-label="Episódio"
+                                  id={`media-episode-${item.id}`}
                                   name="episode"
                                   type="number"
                                   min={1}
                                   max={5000}
                                   defaultValue={item.details.seriesProgress?.episode}
                                 />
-                              </label>
+                              </Field>
                             </div>
                           ) : null}
                           <Button type="submit" size="sm">
@@ -1294,12 +1322,11 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                           </Button>
                         </form>
                       ) : (
-                        <Link
-                          href={'/media?item=' + encodeURIComponent(item.id)}
-                          className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                        >
-                          Ver detalhes
-                        </Link>
+                        <Button asChild variant="outline" size="sm">
+                          <Link href={'/media?item=' + encodeURIComponent(item.id)}>
+                            Ver detalhes
+                          </Link>
+                        </Button>
                       )}
                       {item.type === 'series' && totalEp > 0 ? (
                         <div className="space-y-1.5">

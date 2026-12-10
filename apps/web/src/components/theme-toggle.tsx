@@ -3,6 +3,7 @@
 import type { ThemeMode } from '@bookself/shared';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useTheme } from '@/lib/theme-provider';
 import { cn } from '@/lib/utils';
 
@@ -39,8 +40,13 @@ export function ThemeSegmentedControl() {
   const { theme, setTheme } = useTheme();
 
   return (
-    <div
-      role="radiogroup"
+    <ToggleGroup
+      type="single"
+      value={theme}
+      onValueChange={(value) => {
+        const option = THEME_OPTIONS.find(({ value: mode }) => mode === value);
+        if (option) setTheme(option.value);
+      }}
       aria-label="Selecionar tema da interface"
       className="inline-flex flex-wrap gap-1 rounded-xl border border-border bg-muted/60 p-1"
     >
@@ -48,24 +54,12 @@ export function ThemeSegmentedControl() {
         const Icon = option.icon;
         const active = theme === option.value;
         return (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => setTheme(option.value)}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all',
-              active
-                ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
+          <ToggleGroupItem key={option.value} value={option.value} className="gap-1.5">
             <Icon className={cn('h-3.5 w-3.5', active && 'text-primary')} />
             <span>{option.label}</span>
-          </button>
+          </ToggleGroupItem>
         );
       })}
-    </div>
+    </ToggleGroup>
   );
 }

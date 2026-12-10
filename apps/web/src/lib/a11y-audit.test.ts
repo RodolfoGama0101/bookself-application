@@ -55,7 +55,15 @@ describe('web TSX accessibility audit', () => {
         }
       }
 
-      for (const controlTag of ['Input', 'Select', 'Textarea', 'input', 'select', 'textarea']) {
+      for (const controlTag of [
+        'Input',
+        'NativeSelect',
+        'Checkbox',
+        'Textarea',
+        'input',
+        'select',
+        'textarea',
+      ]) {
         for (const tag of findJsxOpeningTags(source, controlTag)) {
           if (hasJsxSpread(tag.text)) continue;
           if (
