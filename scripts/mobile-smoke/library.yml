@@ -107,8 +107,12 @@ appId: com.bookself.smoke
     element:
       id: bible-book-GEN
     direction: DOWN
+    # iOS can report the row's bounds even when it sits behind the tab bar.
+    centerElement: true
 - tapOn:
     id: bible-book-GEN
+- assertVisible:
+    id: bible-close-chapters
 - tapOn:
     id: bible-chapter-1
 - extendedWaitUntil:
