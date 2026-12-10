@@ -1,0 +1,168 @@
+appId: com.bookself.smoke
+---
+- launchApp:
+    clearState: true
+- runFlow:
+    file: register.yml
+    env:
+      READER_EMAIL: first-native-smoke@example.test
+- tapOn:
+    id: nav-books
+- tapOn:
+    id: book-new
+- scrollUntilVisible:
+    element:
+      id: book-title
+    direction: DOWN
+- tapOn:
+    id: book-title
+- inputText: Android smoke book
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - pressKey: Enter
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: book-author
+    direction: DOWN
+- tapOn:
+    id: book-author
+- inputText: Synthetic author
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - pressKey: Enter
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: book-save
+    direction: DOWN
+- tapOn:
+    id: book-save
+- scrollUntilVisible:
+    element: Android smoke book
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: book-advance-pages
+    direction: DOWN
+- tapOn:
+    id: book-advance-pages
+- scrollUntilVisible:
+    element: 'Pág\. 10 de 250'
+    direction: UP
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: Livros
+    timeout: 30000
+- tapOn:
+    id: nav-books
+- scrollUntilVisible:
+    element: Android smoke book
+    direction: DOWN
+- assertVisible: Android smoke book
+- scrollUntilVisible:
+    element: 'Pág\. 10 de 250'
+    direction: DOWN
+- tapOn:
+    id: nav-bible
+- tapOn:
+    id: bible-new-plan
+- scrollUntilVisible:
+    element:
+      id: bible-plan-title
+    direction: DOWN
+- tapOn:
+    id: bible-plan-title
+- inputText: Synthetic native Bible plan
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - pressKey: Enter
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: bible-save-plan
+    direction: DOWN
+- tapOn:
+    id: bible-save-plan
+- scrollUntilVisible:
+    element:
+      id: bible-book-GEN
+    direction: DOWN
+- tapOn:
+    id: bible-book-GEN
+- tapOn:
+    id: bible-chapter-1
+- extendedWaitUntil:
+    visible: '.*1 de 50 capítulos.*'
+    timeout: 15000
+- tapOn:
+    id: bible-close-chapters
+- tapOn:
+    id: nav-media
+- extendedWaitUntil:
+    visible: Explorar mídias
+    timeout: 15000
+- extendedWaitUntil:
+    visible: Synthetic native catalog movie
+    timeout: 20000
+- runFlow:
+    when:
+      notVisible:
+        id: media-save-catalog-item
+    commands:
+      - swipe:
+          start: 50%,84%
+          end: 50%,53%
+          duration: 500
+- tapOn:
+    id: media-save-catalog-item
+- runFlow:
+    when:
+      notVisible: Remover
+    commands:
+      - swipe:
+          start: 50%,84%
+          end: 50%,53%
+          duration: 500
+- extendedWaitUntil:
+    visible: Remover
+    timeout: 15000
+- tapOn:
+    id: nav-account
+- scrollUntilVisible:
+    element:
+      id: account-sign-out
+    direction: DOWN
+- tapOn:
+    id: account-sign-out
+- tapOn:
+    id: account-confirm-sign-out
+- runFlow:
+    file: register.yml
+    env:
+      READER_EMAIL: second-native-smoke@example.test
+- tapOn:
+    id: nav-books
+- scrollUntilVisible:
+    element: Nenhum livro encontrado
+    direction: DOWN
+- assertNotVisible: Android smoke book
