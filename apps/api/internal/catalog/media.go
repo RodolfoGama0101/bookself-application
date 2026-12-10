@@ -82,29 +82,49 @@ type BookItem struct {
 	UpdatedAt     time.Time   `json:"updatedAt"`
 }
 
+type SeriesProgress struct {
+	Season  int `json:"season" firestore:"season"`
+	Episode int `json:"episode" firestore:"episode"`
+}
+
+func cloneSeriesProgress(progress *SeriesProgress) *SeriesProgress {
+	if progress == nil {
+		return nil
+	}
+	copy := *progress
+	return &copy
+}
+
 type MediaDetails struct {
-	Creator        *string `json:"creator"`
-	ReleaseYear    *int    `json:"releaseYear"`
-	RuntimeMinutes *int    `json:"runtimeMinutes"`
-	TotalEpisodes  *int    `json:"totalEpisodes"`
-	CurrentEpisode *int    `json:"currentEpisode"`
-	Album          *string `json:"album"`
-	TotalTracks    *int    `json:"totalTracks"`
+	SeriesProgress *SeriesProgress `json:"seriesProgress,omitempty"`
+	Creator        *string         `json:"creator"`
+	ReleaseYear    *int            `json:"releaseYear"`
+	RuntimeMinutes *int            `json:"runtimeMinutes"`
+	TotalEpisodes  *int            `json:"totalEpisodes"`
+	CurrentEpisode *int            `json:"currentEpisode"`
+	Album          *string         `json:"album"`
+	TotalTracks    *int            `json:"totalTracks"`
+}
+
+type ExternalMediaSource struct {
+	Provider string `json:"provider" firestore:"provider"`
+	ID       string `json:"id" firestore:"id"`
 }
 
 type MediaItem struct {
-	ID            string       `json:"id"`
-	Type          MediaType    `json:"type"`
-	Title         string       `json:"title"`
-	CoverURL      *string      `json:"coverUrl"`
-	Status        MediaStatus  `json:"status"`
-	Rating        *int         `json:"rating"`
-	Tags          []string     `json:"tags"`
-	CollectionIDs []string     `json:"collectionIds"`
-	Notes         string       `json:"notes"`
-	Details       MediaDetails `json:"details"`
-	CreatedAt     time.Time    `json:"createdAt"`
-	UpdatedAt     time.Time    `json:"updatedAt"`
+	ExternalSource *ExternalMediaSource `json:"externalSource,omitempty"`
+	ID             string               `json:"id"`
+	Type           MediaType            `json:"type"`
+	Title          string               `json:"title"`
+	CoverURL       *string              `json:"coverUrl"`
+	Status         MediaStatus          `json:"status"`
+	Rating         *int                 `json:"rating"`
+	Tags           []string             `json:"tags"`
+	CollectionIDs  []string             `json:"collectionIds"`
+	Notes          string               `json:"notes"`
+	Details        MediaDetails         `json:"details"`
+	CreatedAt      time.Time            `json:"createdAt"`
+	UpdatedAt      time.Time            `json:"updatedAt"`
 }
 
 // Summary holds aggregated per-user counters for non-book catalog media items.

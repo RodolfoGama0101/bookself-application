@@ -55,6 +55,7 @@ import { Progress } from '@/components/ui/progress';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
+import { Textarea } from '@/components/ui/textarea';
 import { type MediaItem, useBookself } from '@/lib/bookself-provider';
 import { readResumeMedia, useResumeTarget } from '@/lib/use-resume-target';
 import { cn } from '@/lib/utils';
@@ -396,7 +397,9 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
   const savedLookup = useMemo(() => {
     const map = new Map<string, MediaItem>();
     for (const item of mediaItems) {
-      map.set(`${item.type}|${item.title.trim().toLowerCase()}`, item);
+      if (item.externalSource) {
+        map.set([item.type, item.externalSource.provider, item.externalSource.id].join('|'), item);
+      }
     }
     return map;
   }, [mediaItems]);
@@ -456,7 +459,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
     targetStatus: MediaStatus,
     rating?: number,
   ) {
-    const existing = savedLookup.get(`${suggestion.type}|${suggestion.title.trim().toLowerCase()}`);
+    const existing = savedLookup.get([suggestion.type, suggestion.source, suggestion.id].join('|'));
     try {
       if (existing) {
         const outcome = await updateMediaItem(existing.id, {
@@ -478,6 +481,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
       const parsed = createMediaItemSchema.safeParse({
         title: suggestion.title,
         type: suggestion.type,
+        externalSource: { provider: suggestion.source, id: suggestion.id },
         coverUrl: suggestion.coverUrl,
         status: targetStatus,
         creator: suggestion.creator,
@@ -754,7 +758,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
           ) : (
             <div className={MEDIA_GRID}>
               {currentResult.items.map((item) => {
-                const saved = savedLookup.get(`${item.type}|${item.title.trim().toLowerCase()}`);
+                const saved = savedLookup.get([item.type, item.source, item.id].join('|'));
                 const isPlaying = playingId === item.id;
                 const tone = saved ? getStatusTone(saved.status) : null;
 
@@ -927,6 +931,62 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
           <h2 id="saved-media-heading" className="sr-only">
             Minha lista de mídias
           </h2>
+
+          {!focusedItem ? (
+            <details className="mb-4 border-b pb-3">
+              <summary className="cursor-pointer text-sm font-medium">
+                Adicionar mídia manualmente
+              </summary>
+              <form
+                className="mt-3 flex flex-wrap items-end gap-2"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  const form = event.currentTarget;
+                  const fields = new FormData(form);
+                  const parsed = createMediaItemSchema.safeParse({
+                    title: fields.get('title'),
+                    type: fields.get('type'),
+                  });
+                  if (!parsed.success) {
+                    setFeedback({ tone: 'error', message: 'Informe o título e o tipo da mídia.' });
+                    return;
+                  }
+                  try {
+                    const saved = await addMediaItem(parsed.data);
+                    form.reset();
+                    setFeedback({
+                      tone: 'success',
+                      message:
+                        saved.status === 'queued'
+                          ? 'Mídia na fila de sincronização.'
+                          : 'Mídia adicionada.',
+                    });
+                  } catch (error) {
+                    setFeedback({
+                      tone: 'error',
+                      message: extractApiErrorMessage(error, 'Não foi possível adicionar a mídia.'),
+                    });
+                  }
+                }}
+              >
+                <label className="grow space-y-1 text-sm">
+                  Título
+                  <Input aria-label="Título" name="title" required maxLength={200} />
+                </label>
+                <label className="space-y-1 text-sm">
+                  Tipo
+                  <Select aria-label="Tipo" name="type">
+                    <option value="movie">Filme</option>
+                    <option value="series">Série</option>
+                    <option value="music">Música</option>
+                  </Select>
+                </label>
+                <Button type="submit" size="sm">
+                  Adicionar
+                </Button>
+              </form>
+            </details>
+          ) : null}
           {focusedItem ? (
             <Link
               href="/media?saved=1"
@@ -1135,6 +1195,112 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                     </MediaCardHeader>
 
                     <CardContent className="space-y-3 px-3 pb-3 sm:px-5 sm:pb-5">
+                      {focusedItem ? (
+                        <form
+                          className="space-y-3"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const fields = new FormData(event.currentTarget);
+                            const season = fields.get('season');
+                            const episode = fields.get('episode');
+                            void runQuickMediaUpdate(
+                              item,
+                              {
+                                title: String(fields.get('title')).trim(),
+                                notes: String(fields.get('notes')),
+                                status: fields.get('status') as MediaStatus,
+                                tags: String(fields.get('tags'))
+                                  .split(',')
+                                  .map((tag) => tag.trim())
+                                  .filter(Boolean),
+                                ...(season !== null && episode !== null
+                                  ? {
+                                      seriesProgress:
+                                        season === '' || episode === ''
+                                          ? null
+                                          : { season: Number(season), episode: Number(episode) },
+                                    }
+                                  : {}),
+                              },
+                              'Detalhes atualizados',
+                            );
+                          }}
+                        >
+                          <label className="block space-y-1 text-sm">
+                            Título
+                            <Input
+                              aria-label="Título"
+                              name="title"
+                              defaultValue={item.title}
+                              required
+                              maxLength={200}
+                            />
+                          </label>
+                          <label className="block space-y-1 text-sm">
+                            Tags separadas por vírgula
+                            <Input
+                              aria-label="Tags separadas por vírgula"
+                              name="tags"
+                              defaultValue={item.tags.join(', ')}
+                            />
+                          </label>
+                          <label className="block space-y-1 text-sm">
+                            Notas
+                            <Textarea
+                              aria-label="Notas"
+                              name="notes"
+                              defaultValue={item.notes}
+                              maxLength={5000}
+                            />
+                          </label>
+                          <label className="block space-y-1 text-sm">
+                            Status
+                            <Select aria-label="Status" name="status" defaultValue={item.status}>
+                              {(Object.keys(STATUS_LABELS) as MediaStatus[]).map((status) => (
+                                <option key={status} value={status}>
+                                  {STATUS_LABELS[status]}
+                                </option>
+                              ))}
+                            </Select>
+                          </label>
+                          {item.type === 'series' ? (
+                            <div className="grid grid-cols-2 gap-2">
+                              <label className="block space-y-1 text-sm">
+                                Temporada
+                                <Input
+                                  aria-label="Temporada"
+                                  name="season"
+                                  type="number"
+                                  min={0}
+                                  max={5000}
+                                  defaultValue={item.details.seriesProgress?.season}
+                                />
+                              </label>
+                              <label className="block space-y-1 text-sm">
+                                Episódio
+                                <Input
+                                  aria-label="Episódio"
+                                  name="episode"
+                                  type="number"
+                                  min={1}
+                                  max={5000}
+                                  defaultValue={item.details.seriesProgress?.episode}
+                                />
+                              </label>
+                            </div>
+                          ) : null}
+                          <Button type="submit" size="sm">
+                            Salvar detalhes
+                          </Button>
+                        </form>
+                      ) : (
+                        <Link
+                          href={'/media?item=' + encodeURIComponent(item.id)}
+                          className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                        >
+                          Ver detalhes
+                        </Link>
+                      )}
                       {item.type === 'series' && totalEp > 0 ? (
                         <div className="space-y-1.5">
                           <div className="flex justify-between text-xs tabular-nums text-muted-foreground">

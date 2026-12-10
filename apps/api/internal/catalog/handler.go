@@ -50,35 +50,37 @@ type searchMediaResponse struct {
 }
 
 type createMediaRequest struct {
-	Title          string      `json:"title"`
-	Type           MediaType   `json:"type"`
-	CoverURL       *string     `json:"coverUrl"`
-	Status         MediaStatus `json:"status"`
-	Creator        *string     `json:"creator"`
-	ReleaseYear    *int        `json:"releaseYear"`
-	RuntimeMinutes *int        `json:"runtimeMinutes"`
-	TotalEpisodes  *int        `json:"totalEpisodes"`
-	CurrentEpisode *int        `json:"currentEpisode"`
-	Album          *string     `json:"album"`
-	TotalTracks    *int        `json:"totalTracks"`
-	Tags           []string    `json:"tags"`
-	Notes          string      `json:"notes"`
+	ExternalSource *ExternalMediaSource `json:"externalSource"`
+	Title          string               `json:"title"`
+	Type           MediaType            `json:"type"`
+	CoverURL       *string              `json:"coverUrl"`
+	Status         MediaStatus          `json:"status"`
+	Creator        *string              `json:"creator"`
+	ReleaseYear    *int                 `json:"releaseYear"`
+	RuntimeMinutes *int                 `json:"runtimeMinutes"`
+	TotalEpisodes  *int                 `json:"totalEpisodes"`
+	CurrentEpisode *int                 `json:"currentEpisode"`
+	Album          *string              `json:"album"`
+	TotalTracks    *int                 `json:"totalTracks"`
+	Tags           []string             `json:"tags"`
+	Notes          string               `json:"notes"`
 }
 
 type updateMediaRequest struct {
-	Title          httpapi.Optional[string]      `json:"title"`
-	CoverURL       httpapi.Optional[string]      `json:"coverUrl"`
-	Status         httpapi.Optional[MediaStatus] `json:"status"`
-	Rating         httpapi.Optional[int]         `json:"rating"`
-	Creator        httpapi.Optional[string]      `json:"creator"`
-	ReleaseYear    httpapi.Optional[int]         `json:"releaseYear"`
-	RuntimeMinutes httpapi.Optional[int]         `json:"runtimeMinutes"`
-	TotalEpisodes  httpapi.Optional[int]         `json:"totalEpisodes"`
-	CurrentEpisode httpapi.Optional[int]         `json:"currentEpisode"`
-	Album          httpapi.Optional[string]      `json:"album"`
-	TotalTracks    httpapi.Optional[int]         `json:"totalTracks"`
-	Tags           httpapi.Optional[[]string]    `json:"tags"`
-	Notes          httpapi.Optional[string]      `json:"notes"`
+	SeriesProgress httpapi.Optional[SeriesProgress] `json:"seriesProgress"`
+	Title          httpapi.Optional[string]         `json:"title"`
+	CoverURL       httpapi.Optional[string]         `json:"coverUrl"`
+	Status         httpapi.Optional[MediaStatus]    `json:"status"`
+	Rating         httpapi.Optional[int]            `json:"rating"`
+	Creator        httpapi.Optional[string]         `json:"creator"`
+	ReleaseYear    httpapi.Optional[int]            `json:"releaseYear"`
+	RuntimeMinutes httpapi.Optional[int]            `json:"runtimeMinutes"`
+	TotalEpisodes  httpapi.Optional[int]            `json:"totalEpisodes"`
+	CurrentEpisode httpapi.Optional[int]            `json:"currentEpisode"`
+	Album          httpapi.Optional[string]         `json:"album"`
+	TotalTracks    httpapi.Optional[int]            `json:"totalTracks"`
+	Tags           httpapi.Optional[[]string]       `json:"tags"`
+	Notes          httpapi.Optional[string]         `json:"notes"`
 }
 
 func (h *Handler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -271,7 +273,12 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.ExternalSource != nil && !validExternalMediaSource(*req.ExternalSource) {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid externalSource")
+		return
+	}
 	item, err := h.repo.Create(r.Context(), uid, CreateMediaInput{
+		ExternalSource: req.ExternalSource,
 		Title:          req.Title,
 		Type:           req.Type,
 		CoverURL:       req.CoverURL,
@@ -288,7 +295,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		switch {
-		case errors.Is(err, ErrInvalidEpisodeProgress):
+		case errors.Is(err, ErrInvalidEpisodeProgress), errors.Is(err, ErrInvalidSeriesProgress):
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
 		case errors.Is(err, idempotency.ErrConflict):
 			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
@@ -320,6 +327,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var input UpdateMediaInput
+	input.SeriesProgress = req.SeriesProgress
 	if req.Title.Set {
 		if req.Title.Value == nil {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "title cannot be null")
@@ -488,7 +496,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	item, err := h.repo.Update(r.Context(), uid, itemID, input)
 	if err != nil {
 		switch {
-		case errors.Is(err, ErrInvalidEpisodeProgress):
+		case errors.Is(err, ErrInvalidEpisodeProgress), errors.Is(err, ErrInvalidSeriesProgress):
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", err.Error())
 		case errors.Is(err, ErrMediaNotFound):
 			httpapi.WriteError(w, http.StatusNotFound, "not_found", "media item not found")

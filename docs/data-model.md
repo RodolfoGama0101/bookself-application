@@ -195,3 +195,11 @@ Os índices compostos iniciais ficam declarados em `infra/firebase/firestore.ind
 18. `consumptionLogs`: `(mediaItemId ASC, kind ASC, loggedDate DESC, createdAt DESC)` — filtro combinado por livro e tipo de evento.
 
 Todas as listagens usam paginação por cursor opaco versionado (`startAfter` em `(updatedAt DESC, __name__ DESC)`), vinculado ao filtro ativo (`400 invalid_cursor` em divergências), com `limit` padrão de `20` e máximo de `50`. Consultas que exigem pós-filtragem (múltiplos termos em `q`, `tag` + `q` ou busca sem `type`) limitam a varredura por página a no máximo `100` leituras e emitem `nextCursor` para continuar na fatia seguinte sem duplicações ou omissões.
+
+### Posição de retomada de séries
+
+Uma mídia do tipo série pode ter um mapa opcional details.seriesProgress
+com os campos season e episode. O contador details.currentEpisode mantém a
+semântica de progresso absoluto para clientes e documentos anteriores. Uma
+edição feita pelo campo legado limpa a posição anterior por temporada, a menos
+que a mesma requisição indique uma posição atualizada.

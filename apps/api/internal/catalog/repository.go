@@ -17,6 +17,7 @@ import (
 )
 
 var (
+	ErrInvalidSeriesProgress    = errors.New("series progress requires a series, a nonnegative season and a positive episode")
 	ErrMediaNotFound            = errors.New("media item not found")
 	ErrInvalidEpisodeProgress   = errors.New("currentEpisode cannot exceed totalEpisodes")
 	ErrInvalidCursor            = pagination.ErrInvalidCursor
@@ -39,6 +40,7 @@ type ListResult struct {
 }
 
 type CreateMediaInput struct {
+	ExternalSource *ExternalMediaSource
 	Title          string
 	Type           MediaType
 	CoverURL       *string
@@ -55,6 +57,7 @@ type CreateMediaInput struct {
 }
 
 type UpdateMediaInput struct {
+	SeriesProgress httpapi.Optional[SeriesProgress]
 	Title          *string
 	CoverURL       httpapi.Optional[string]
 	Status         *MediaStatus
@@ -328,6 +331,20 @@ func (r *MemoryRepository) Create(ctx context.Context, uid string, input CreateM
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	id := fmt.Sprintf("media-%d", r.seq.Add(1))
+	if input.ExternalSource != nil {
+		id = externalMediaID(input.Type, *input.ExternalSource)
+		if existing, found := r.items[uid][id]; found {
+			cloned := cloneMediaItem(existing)
+			if hasKey && r.idemp != nil {
+				if err := r.idemp.Save(uid, "media.create", key, reqHash, id, cloned, now); err != nil {
+					r.mu.Unlock()
+					return MediaItem{}, err
+				}
+			}
+			r.mu.Unlock()
+			return cloned, nil
+		}
+	}
 
 	tags := slices.Clone(input.Tags)
 	if tags == nil {
@@ -335,15 +352,16 @@ func (r *MemoryRepository) Create(ctx context.Context, uid string, input CreateM
 	}
 
 	item := MediaItem{
-		ID:            id,
-		Type:          input.Type,
-		Title:         input.Title,
-		CoverURL:      normalizeOptionalString(input.CoverURL),
-		Status:        input.Status,
-		Rating:        nil,
-		Tags:          tags,
-		CollectionIDs: []string{},
-		Notes:         input.Notes,
+		ID:             id,
+		ExternalSource: input.ExternalSource,
+		Type:           input.Type,
+		Title:          input.Title,
+		CoverURL:       normalizeOptionalString(input.CoverURL),
+		Status:         input.Status,
+		Rating:         nil,
+		Tags:           tags,
+		CollectionIDs:  []string{},
+		Notes:          input.Notes,
 		Details: MediaDetails{
 			Creator:        normalizeOptionalString(input.Creator),
 			ReleaseYear:    cloneIntPtr(input.ReleaseYear),
@@ -435,6 +453,13 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, itemID string, input
 	}
 	if input.CurrentEpisode.Set {
 		item.Details.CurrentEpisode = cloneIntPtr(input.CurrentEpisode.Value)
+		item.Details.SeriesProgress = nil
+	}
+	if input.SeriesProgress.Set {
+		if err := validateSeriesProgress(item.Type, input.SeriesProgress.Value); err != nil {
+			return MediaItem{}, err
+		}
+		item.Details.SeriesProgress = cloneSeriesProgress(input.SeriesProgress.Value)
 	}
 	if item.Details.CurrentEpisode != nil && item.Details.TotalEpisodes != nil &&
 		*item.Details.CurrentEpisode > *item.Details.TotalEpisodes {
@@ -659,6 +684,10 @@ func normalizeOptionalString(v *string) *string {
 }
 
 func cloneMediaItem(item MediaItem) MediaItem {
+	if item.ExternalSource != nil {
+		source := *item.ExternalSource
+		item.ExternalSource = &source
+	}
 	item.CoverURL = cloneStringPtr(item.CoverURL)
 	item.Rating = cloneIntPtr(item.Rating)
 	item.Tags = slices.Clone(item.Tags)
@@ -668,6 +697,7 @@ func cloneMediaItem(item MediaItem) MediaItem {
 	item.Details.RuntimeMinutes = cloneIntPtr(item.Details.RuntimeMinutes)
 	item.Details.TotalEpisodes = cloneIntPtr(item.Details.TotalEpisodes)
 	item.Details.CurrentEpisode = cloneIntPtr(item.Details.CurrentEpisode)
+	item.Details.SeriesProgress = cloneSeriesProgress(item.Details.SeriesProgress)
 	item.Details.Album = cloneStringPtr(item.Details.Album)
 	item.Details.TotalTracks = cloneIntPtr(item.Details.TotalTracks)
 	return item

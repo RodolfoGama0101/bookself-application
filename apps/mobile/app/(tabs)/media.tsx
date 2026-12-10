@@ -8,6 +8,8 @@ import {
   MEDIA_SEARCH_SOURCE_LABELS,
   type MediaSearchSuggestion,
   type MediaStatus,
+  type UpdateMediaItemInput,
+  updateMediaItemSchema,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { type Href, useRouter } from 'expo-router';
@@ -58,6 +60,149 @@ const TYPE_ICON: Record<CatalogMediaType, ComponentProps<typeof Ionicons>['name'
   series: 'tv-outline',
 };
 
+function MobileSeriesEditor({
+  item,
+  onSave,
+}: {
+  item: MediaItem;
+  onSave: (progress: { season: number; episode: number } | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [season, setSeason] = useState(String(item.details.seriesProgress?.season ?? ''));
+  const [episode, setEpisode] = useState(String(item.details.seriesProgress?.episode ?? ''));
+  const [invalid, setInvalid] = useState(false);
+
+  function save() {
+    if (season === '' && episode === '') {
+      onSave(null);
+      return;
+    }
+    if (
+      !/^\d+$/.test(season) ||
+      !/^\d+$/.test(episode) ||
+      Number(season) > 5000 ||
+      Number(episode) < 1 ||
+      Number(episode) > 5000
+    ) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    onSave({ season: Number(season), episode: Number(episode) });
+  }
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Button
+        label={
+          item.details.seriesProgress
+            ? 'Temporada ' +
+              item.details.seriesProgress.season +
+              ', episódio ' +
+              item.details.seriesProgress.episode
+            : 'Registrar temporada e episódio'
+        }
+        variant="outline"
+        onPress={() => setOpen((value) => !value)}
+      />
+      {open ? (
+        <>
+          <InputField
+            label="Temporada"
+            value={season}
+            onChangeText={setSeason}
+            keyboardType="number-pad"
+          />
+          <InputField
+            label="Episódio"
+            value={episode}
+            onChangeText={setEpisode}
+            keyboardType="number-pad"
+            error={invalid ? 'Informe uma temporada e um episódio válidos.' : null}
+          />
+          <Button label="Salvar posição" onPress={save} />
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+function MobileMediaDetails({
+  item,
+  onSave,
+}: {
+  item: MediaItem;
+  onSave: (patch: UpdateMediaItemInput) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState(item.title);
+  const [notes, setNotes] = useState(item.notes);
+  const [tags, setTags] = useState(item.tags.join(', '));
+  const [rating, setRating] = useState(String(item.rating ?? ''));
+  const [status, setStatus] = useState(item.status);
+  const [error, setError] = useState<string | null>(null);
+
+  function save() {
+    const result = updateMediaItemSchema.safeParse({
+      title,
+      notes,
+      tags: tags
+        .split(',')
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+      rating: rating === '' ? null : Number(rating),
+      status,
+    });
+    if (!result.success) {
+      setError('Confira o título, as tags e a nota de 1 a 5.');
+      return;
+    }
+    setError(null);
+    onSave(result.data);
+  }
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Button
+        label={open ? 'Fechar detalhes' : 'Editar detalhes'}
+        variant="outline"
+        onPress={() => setOpen((value) => !value)}
+      />
+      {open ? (
+        <>
+          <InputField label="Título" value={title} onChangeText={setTitle} maxLength={200} />
+          <InputField label="Tags separadas por vírgula" value={tags} onChangeText={setTags} />
+          <InputField
+            label="Notas"
+            value={notes}
+            onChangeText={setNotes}
+            maxLength={5000}
+            multiline
+          />
+          <InputField
+            label="Nota de 1 a 5"
+            value={rating}
+            onChangeText={setRating}
+            keyboardType="number-pad"
+            error={error}
+          />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {(Object.keys(STATUS_LABELS) as MediaStatus[]).map((choice) => (
+              <FilterChip
+                key={choice}
+                label={STATUS_LABELS[choice]}
+                active={status === choice}
+                onPress={() => setStatus(choice)}
+              />
+            ))}
+          </View>
+          <Button label="Salvar detalhes" onPress={save} />
+        </>
+      ) : null}
+    </View>
+  );
+}
+
 export default function MediaTabScreen() {
   const router = useRouter();
   const {
@@ -75,6 +220,7 @@ export default function MediaTabScreen() {
     retryMedia,
     addMediaItem,
     advanceEpisode,
+    updateMediaPatch,
     markMediaCompleted,
     deleteMediaItem,
     getItemSyncState,
@@ -89,6 +235,10 @@ export default function MediaTabScreen() {
   const { colors } = useMobileTheme();
 
   const [viewMode, setViewMode] = useState<ViewMode>('explore');
+  const [manual, setManual] = useState(false);
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualType, setManualType] = useState<CatalogMediaType>('movie');
+  const [manualSaving, setManualSaving] = useState(false);
   const [exploreType, setExploreType] = useState<CatalogMediaType>('movie');
   const [exploreQuery, setExploreQuery] = useState('');
   const [liveResult, setLiveResult] = useState<{
@@ -207,7 +357,9 @@ export default function MediaTabScreen() {
   const savedLookup = useMemo(() => {
     const map = new Map<string, MediaItem>();
     for (const item of mediaItems) {
-      map.set(`${item.type}|${item.title.trim().toLowerCase()}`, item);
+      if (item.externalSource) {
+        map.set([item.type, item.externalSource.provider, item.externalSource.id].join('|'), item);
+      }
     }
     return map;
   }, [mediaItems]);
@@ -245,6 +397,7 @@ export default function MediaTabScreen() {
     const parsed = createMediaItemSchema.safeParse({
       title: item.title,
       type: item.type,
+      externalSource: { provider: item.source, id: item.id },
       coverUrl: item.coverUrl,
       status,
       creator: item.creator,
@@ -266,7 +419,7 @@ export default function MediaTabScreen() {
   }
 
   function renderLiveItem({ item }: { item: MediaSearchSuggestion }) {
-    const saved = savedLookup.get(`${item.type}|${item.title.trim().toLowerCase()}`);
+    const saved = savedLookup.get([item.type, item.source, item.id].join('|'));
     const tone = saved ? getStatusTone(saved.status) : null;
 
     return (
@@ -489,6 +642,22 @@ export default function MediaTabScreen() {
           </View>
         </View>
 
+        {item.type === 'series' ? (
+          <MobileSeriesEditor
+            item={item}
+            onSave={(seriesProgress) =>
+              void runMediaAction(item.title, () => updateMediaPatch(item.id, { seriesProgress }))
+            }
+          />
+        ) : null}
+        <MobileMediaDetails
+          key={item.id + item.updatedAt}
+          item={item}
+          onSave={(patch) =>
+            void runMediaAction(item.title, () => updateMediaPatch(item.id, patch))
+          }
+        />
+
         {item.type === 'series' && totalEp > 0 ? (
           <View style={{ gap: 6 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -646,6 +815,55 @@ export default function MediaTabScreen() {
             onPress={() => setViewMode('saved')}
           />
         </View>
+
+        {viewMode === 'saved' ? (
+          <View style={{ gap: 8 }}>
+            <Button
+              label={manual ? 'Fechar cadastro manual' : 'Adicionar mídia manualmente'}
+              variant="outline"
+              onPress={() => setManual((value) => !value)}
+            />
+            {manual ? (
+              <>
+                <InputField
+                  label="Título da mídia"
+                  value={manualTitle}
+                  onChangeText={setManualTitle}
+                  maxLength={200}
+                />
+                <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                  {(['movie', 'series', 'music'] as const).map((type) => (
+                    <FilterChip
+                      key={type}
+                      label={TYPE_LABELS[type]}
+                      active={manualType === type}
+                      onPress={() => setManualType(type)}
+                    />
+                  ))}
+                </View>
+                <Button
+                  label="Adicionar mídia"
+                  disabled={manualSaving || manualTitle.trim() === ''}
+                  onPress={async () => {
+                    const input = createMediaItemSchema.safeParse({
+                      title: manualTitle,
+                      type: manualType,
+                    });
+                    if (!input.success) return;
+                    setManualSaving(true);
+                    await runMediaAction(input.data.title, async () => {
+                      const result = await addMediaItem(input.data);
+                      setManualTitle('');
+                      setManual(false);
+                      return result;
+                    });
+                    setManualSaving(false);
+                  }}
+                />
+              </>
+            ) : null}
+          </View>
+        ) : null}
 
         {viewMode === 'explore' ? (
           <>

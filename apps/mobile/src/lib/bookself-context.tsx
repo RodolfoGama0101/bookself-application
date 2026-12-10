@@ -457,6 +457,7 @@ function buildLocalMediaItem(id: string, input: CreateMediaItemInput, now: strin
     id,
     type: input.type,
     title: input.title,
+    ...(input.externalSource ? { externalSource: input.externalSource } : {}),
     coverUrl: input.coverUrl ?? null,
     status: input.status,
     rating: null,
@@ -507,6 +508,12 @@ function applyMediaPatchLocally(
         patch.runtimeMinutes !== undefined ? patch.runtimeMinutes : item.details.runtimeMinutes,
       totalEpisodes: totalEp,
       currentEpisode: nextEp,
+      seriesProgress:
+        patch.seriesProgress !== undefined
+          ? patch.seriesProgress
+          : patch.currentEpisode !== undefined
+            ? null
+            : (item.details.seriesProgress ?? null),
       album: patch.album !== undefined ? patch.album : item.details.album,
       totalTracks: patch.totalTracks !== undefined ? patch.totalTracks : item.details.totalTracks,
     },
@@ -674,6 +681,10 @@ interface BookselfContextValue {
   ) => Promise<MediaSearchSuggestion[]>;
   addMediaItem: (input: CreateMediaItemInput) => Promise<MutationOutcome<MediaItem>>;
   advanceEpisode: (itemId: string) => Promise<MutationOutcome<MediaItem>>;
+  updateMediaPatch: (
+    itemId: string,
+    patch: UpdateMediaItemInput,
+  ) => Promise<MutationOutcome<MediaItem>>;
   markMediaCompleted: (itemId: string) => Promise<MutationOutcome<MediaItem>>;
   deleteMediaItem: (itemId: string) => Promise<MutationOutcome>;
   ensureReadingLoaded: () => Promise<void>;
@@ -5125,6 +5136,7 @@ function SessionBookselfProvider({
       searchExternalMedia,
       addMediaItem,
       advanceEpisode,
+      updateMediaPatch,
       markMediaCompleted,
       deleteMediaItem,
       readingSessions: visibleReadingSessions,
@@ -5150,6 +5162,7 @@ function SessionBookselfProvider({
       addItemToCollection,
       addMediaItem,
       advanceEpisode,
+      updateMediaPatch,
       advancePages,
       apiOnline,
       archivePlan,
