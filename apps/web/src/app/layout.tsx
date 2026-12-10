@@ -9,10 +9,31 @@ import { ThemeProvider } from '@/lib/theme-provider';
 import { WEB_THEME_STORAGE_KEY } from '@/lib/theme-storage';
 import './globals.css';
 
+const SITE_TITLE = 'Bookself — Biblioteca Pessoal, Bíblia ARC e Mídias';
+const SITE_DESCRIPTION =
+  'Acompanhe seus livros com capas do Google Books, progresso na Bíblia Almeida Revista e Corrigida (ARC) e coleções pessoais.';
+
 export const metadata: Metadata = {
-  title: 'Bookself — Biblioteca Pessoal, Bíblia ARC e Mídias',
-  description:
-    'Acompanhe seus livros com capas do Google Books, progresso na Bíblia Almeida Revista e Corrigida (ARC) e coleções pessoais.',
+  title: {
+    default: SITE_TITLE,
+    template: '%s | Bookself',
+  },
+  description: SITE_DESCRIPTION,
+  ...(process.env.PRODUCTION_WEB_ORIGIN
+    ? { metadataBase: new URL(process.env.PRODUCTION_WEB_ORIGIN) }
+    : {}),
+  openGraph: {
+    type: 'website',
+    locale: 'pt_BR',
+    siteName: 'Bookself',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
+  twitter: {
+    card: 'summary',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var k='${WEB_THEME_STORAGE_KEY}';var t=localStorage.getItem(k);var d=t==='dark'||((!t||t==='system')&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`;

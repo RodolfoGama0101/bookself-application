@@ -119,13 +119,29 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         id="conteudo-principal"
         tabIndex={-1}
         className={cn(
-          'mx-auto max-w-7xl pb-[calc(6rem+env(safe-area-inset-bottom))] pt-6 focus:outline-none sm:pt-8 lg:pb-14',
+          'mx-auto max-w-7xl pb-8 pt-6 focus:outline-none sm:pt-8 lg:pb-10',
           SHELL_GUTTER,
         )}
       >
         <SyncStatusBanner />
         {children}
       </main>
+      <footer
+        className={cn(
+          'mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-5 text-xs text-muted-foreground pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-8',
+          SHELL_GUTTER,
+        )}
+      >
+        <span>Bookself — Biblioteca pessoal e leitura bíblica</span>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link href="/privacidade" className="hover:text-foreground hover:underline">
+            Privacidade
+          </Link>
+          <Link href="/termos" className="hover:text-foreground hover:underline">
+            Termos de Uso
+          </Link>
+        </div>
+      </footer>
     </div>
   );
 }
