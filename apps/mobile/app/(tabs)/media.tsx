@@ -14,11 +14,16 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { type Href, useRouter } from 'expo-router';
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemCollections } from '../../src/components/mobile-item-collections';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
+  AlertBanner,
+  FilterList,
+  Screen,
+  showAlertDialog,
+  ScreenList,
   Badge,
   Button,
   Card,
@@ -306,14 +311,7 @@ export default function MediaTabScreen() {
       rating: item.rating ?? null,
       hasNotes: item.notes.trim().length > 0,
     });
-    Alert.alert(copy.title, `${copy.description}\n\n${copy.details.join('\n')}`, [
-      { text: copy.cancelLabel, style: 'cancel' },
-      {
-        text: copy.confirmLabel,
-        style: 'destructive',
-        onPress: () => void executeDeleteMedia(item.id),
-      },
-    ]);
+    showAlertDialog(copy, () => void executeDeleteMedia(item.id));
   }
 
   useEffect(() => {
@@ -743,347 +741,321 @@ export default function MediaTabScreen() {
     );
   }
 
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingHorizontal: 20 }}>
-      <View style={{ paddingTop: 16, gap: 12, marginBottom: 12 }}>
-        <PageHeader
-          title={viewMode === 'explore' ? 'Explorar mídias' : 'Minha lista'}
-          description={viewMode === 'explore' ? 'Encontre filmes, séries e músicas.' : undefined}
-          action={
-            <Button
-              label="Estantes"
-              icon="layers-outline"
-              variant="outline"
-              onPress={() => router.push('/collections' as unknown as Href)}
-            />
-          }
+  const listHeader = (
+    <View style={{ gap: 12, marginBottom: 12 }}>
+      <PageHeader
+        title={viewMode === 'explore' ? 'Explorar mídias' : 'Minha lista'}
+        description={viewMode === 'explore' ? 'Encontre filmes, séries e músicas.' : undefined}
+        action={
+          <Button
+            label="Estantes"
+            icon="layers-outline"
+            variant="outline"
+            onPress={() => router.push('/collections' as unknown as Href)}
+          />
+        }
+      />
+
+      {actionBanner ? (
+        <AlertBanner
+          tone={actionBanner.tone === 'destructive' ? 'error' : actionBanner.tone}
+          message={actionBanner.message}
+          onDismiss={() => setActionBanner(null)}
         />
+      ) : null}
 
-        {actionBanner ? (
-          <Card style={{ gap: 6 }}>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <Text
-                style={{
-                  flex: 1,
-                  fontSize: 12,
-                  color:
-                    actionBanner.tone === 'destructive'
-                      ? colors.destructive
-                      : actionBanner.tone === 'warning'
-                        ? colors.warningForeground
-                        : colors.successForeground,
-                }}
-              >
-                {actionBanner.message}
-              </Text>
-              <Button label="Fechar" variant="ghost" onPress={() => setActionBanner(null)} />
-            </View>
-          </Card>
-        ) : null}
+      <SyncStatusCard compact />
 
-        <SyncStatusCard compact />
-
-        <View
-          style={{
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: 8,
-            backgroundColor: colors.card,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: colors.border,
-            padding: 6,
-          }}
-        >
-          <FilterChip
-            label="Explorar"
-            icon="compass-outline"
-            active={viewMode === 'explore'}
-            onPress={() => setViewMode('explore')}
-          />
-          <FilterChip
-            label={`Minha lista (${mediaItems.length})`}
-            icon="bookmark-outline"
-            active={viewMode === 'saved'}
-            onPress={() => setViewMode('saved')}
-          />
-        </View>
-
-        {viewMode === 'saved' ? (
-          <View style={{ gap: 8 }}>
-            <Button
-              label={manual ? 'Fechar cadastro manual' : 'Adicionar mídia manualmente'}
-              variant="outline"
-              onPress={() => setManual((value) => !value)}
-            />
-            {manual ? (
-              <>
-                <InputField
-                  label="Título da mídia"
-                  value={manualTitle}
-                  onChangeText={setManualTitle}
-                  maxLength={200}
-                />
-                <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                  {(['movie', 'series', 'music'] as const).map((type) => (
-                    <FilterChip
-                      key={type}
-                      label={TYPE_LABELS[type]}
-                      active={manualType === type}
-                      onPress={() => setManualType(type)}
-                    />
-                  ))}
-                </View>
-                <Button
-                  label="Adicionar mídia"
-                  disabled={manualSaving || manualTitle.trim() === ''}
-                  onPress={async () => {
-                    const input = createMediaItemSchema.safeParse({
-                      title: manualTitle,
-                      type: manualType,
-                    });
-                    if (!input.success) return;
-                    setManualSaving(true);
-                    await runMediaAction(input.data.title, async () => {
-                      const result = await addMediaItem(input.data);
-                      setManualTitle('');
-                      setManual(false);
-                      return result;
-                    });
-                    setManualSaving(false);
-                  }}
-                />
-              </>
-            ) : null}
-          </View>
-        ) : null}
-
-        {viewMode === 'explore' ? (
-          <>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}
-            >
-              {(['movie', 'music', 'series'] as const).map((t) => (
-                <FilterChip
-                  key={t}
-                  label={TYPE_PLURAL_LABELS[t]}
-                  icon={TYPE_ICON[t]}
-                  active={exploreType === t}
-                  onPress={() => setExploreType(t)}
-                />
-              ))}
-            </ScrollView>
-
-            <InputField
-              icon="search-outline"
-              placeholder={
-                exploreType === 'movie'
-                  ? 'Buscar filmes ao vivo...'
-                  : exploreType === 'music'
-                    ? 'Buscar músicas ou álbuns...'
-                    : 'Buscar séries ao vivo...'
-              }
-              maxLength={200}
-              value={exploreQuery}
-              onChangeText={setExploreQuery}
-            />
-          </>
-        ) : (
-          <>
-            <InputField
-              icon="search-outline"
-              placeholder="Buscar por título, criador ou álbum..."
-              value={savedSearchInput}
-              onChangeText={setSavedSearchInput}
-            />
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}
-            >
-              {(['all', 'movie', 'music', 'series'] as const).map((t) => (
-                <FilterChip
-                  key={t}
-                  label={t === 'all' ? 'Todos' : TYPE_PLURAL_LABELS[t]}
-                  icon={t === 'all' ? undefined : TYPE_ICON[t]}
-                  active={mediaFilter.type === t}
-                  onPress={() => setMediaFilter({ type: t })}
-                />
-              ))}
-            </ScrollView>
-
-            {collections.length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8 }}
-              >
-                <FilterChip
-                  label="Todas as estantes"
-                  icon="layers-outline"
-                  active={mediaFilter.collectionId === ''}
-                  onPress={() => setMediaFilter({ collectionId: '' })}
-                />
-                {collections
-                  .filter(
-                    (col) =>
-                      col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
-                  )
-                  .map((col) => (
-                    <FilterChip
-                      key={col.id}
-                      label={`${col.name} (${col.itemCount})`}
-                      active={mediaFilter.collectionId === col.id}
-                      onPress={() => setMediaFilter({ collectionId: col.id })}
-                    />
-                  ))}
-              </ScrollView>
-            ) : null}
-          </>
-        )}
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          gap: 8,
+          backgroundColor: colors.card,
+          borderRadius: 16,
+          borderWidth: 1,
+          borderColor: colors.border,
+          padding: 6,
+        }}
+      >
+        <FilterChip
+          label="Explorar"
+          icon="compass-outline"
+          active={viewMode === 'explore'}
+          onPress={() => setViewMode('explore')}
+        />
+        <FilterChip
+          label={`Minha lista (${mediaItems.length})`}
+          icon="bookmark-outline"
+          active={viewMode === 'saved'}
+          onPress={() => setViewMode('saved')}
+        />
       </View>
 
-      {viewMode === 'explore' ? (
-        queryLength === 1 ? (
-          <Text accessibilityLiveRegion="polite" style={{ color: colors.mutedForeground }}>
-            Digite pelo menos 2 caracteres para buscar.
-          </Text>
-        ) : !currentResult ? (
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-            <ActivityIndicator color={colors.primary} size="large" />
-            <Text style={{ fontSize: 13, color: colors.mutedForeground }}>
-              Carregando {TYPE_PLURAL_LABELS[exploreType].toLowerCase()} ao vivo...
-            </Text>
-          </View>
-        ) : (
-          <FlatList
-            data={currentResult.items}
-            initialNumToRender={6}
-            windowSize={5}
-            keyExtractor={(item) => item.id}
-            renderItem={renderLiveItem}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingBottom: 24 }}
-            ListEmptyComponent={
-              currentResult.failed ? (
-                <EmptyState
-                  icon="cloud-offline-outline"
-                  title={MEDIA_CATALOG_UNAVAILABLE}
-                  description="Tente consultar o catálogo novamente."
-                  actionLabel="Tentar novamente"
-                  onAction={() => setReloadNonce((value) => value + 1)}
-                />
-              ) : (
-                <EmptyState
-                  icon="film-outline"
-                  title={query ? 'Nenhum resultado' : 'Nenhum título disponível'}
-                  description={
-                    query
-                      ? 'Tente outro termo ou tipo de mídia.'
-                      : 'Busque por um título ou escolha outro tipo de mídia.'
-                  }
-                  {...(query
-                    ? { actionLabel: 'Ver catálogo', onAction: () => setExploreQuery('') }
-                    : {})}
-                />
-              )
-            }
+      {viewMode === 'saved' ? (
+        <Card style={{ gap: 12 }}>
+          <Button
+            label={manual ? 'Fechar cadastro manual' : 'Adicionar mídia manualmente'}
+            variant="outline"
+            onPress={() => setManual((value) => !value)}
           />
-        )
+          {manual ? (
+            <>
+              <InputField
+                label="Título da mídia"
+                value={manualTitle}
+                onChangeText={setManualTitle}
+                maxLength={200}
+              />
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                {(['movie', 'series', 'music'] as const).map((type) => (
+                  <FilterChip
+                    key={type}
+                    label={TYPE_LABELS[type]}
+                    active={manualType === type}
+                    onPress={() => setManualType(type)}
+                  />
+                ))}
+              </View>
+              <Button
+                label="Adicionar mídia"
+                disabled={manualSaving || manualTitle.trim() === ''}
+                onPress={async () => {
+                  const input = createMediaItemSchema.safeParse({
+                    title: manualTitle,
+                    type: manualType,
+                  });
+                  if (!input.success) return;
+                  setManualSaving(true);
+                  await runMediaAction(input.data.title, async () => {
+                    const result = await addMediaItem(input.data);
+                    setManualTitle('');
+                    setManual(false);
+                    return result;
+                  });
+                  setManualSaving(false);
+                }}
+              />
+            </>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {viewMode === 'explore' ? (
+        <>
+          <FilterList>
+            {(['movie', 'music', 'series'] as const).map((t) => (
+              <FilterChip
+                key={t}
+                label={TYPE_PLURAL_LABELS[t]}
+                icon={TYPE_ICON[t]}
+                active={exploreType === t}
+                onPress={() => setExploreType(t)}
+              />
+            ))}
+          </FilterList>
+
+          <InputField
+            icon="search-outline"
+            placeholder={
+              exploreType === 'movie'
+                ? 'Buscar filmes ao vivo...'
+                : exploreType === 'music'
+                  ? 'Buscar músicas ou álbuns...'
+                  : 'Buscar séries ao vivo...'
+            }
+            maxLength={200}
+            value={exploreQuery}
+            onChangeText={setExploreQuery}
+          />
+        </>
       ) : (
         <>
-          {mediaError ? (
-            <Card style={{ marginBottom: 12, gap: 10 }}>
-              <Text style={{ fontSize: 13, color: colors.destructive }}>{mediaError}</Text>
-              <Button label="Tentar novamente" variant="outline" onPress={retryMedia} />
-            </Card>
-          ) : null}
-          <FlatList
-            data={mediaItems}
-            initialNumToRender={6}
-            windowSize={5}
-            keyExtractor={(item) => item.id}
-            renderItem={renderSavedMedia}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingBottom: 24 }}
-            ListEmptyComponent={
-              mediaLoading ? (
-                <View style={{ gap: 12, paddingVertical: 8 }}>
-                  <SkeletonBox height={108} borderRadius={16} />
-                  <SkeletonBox height={108} borderRadius={16} />
-                </View>
-              ) : mediaError ? (
-                <EmptyState
-                  icon="bookmark-outline"
-                  title="Não foi possível carregar sua lista"
-                  description={mediaError}
-                  actionLabel="Tentar novamente"
-                  onAction={retryMedia}
-                />
-              ) : mediaHasMore ? (
-                <EmptyState
-                  icon="bookmark-outline"
-                  title="Nenhum item nesta fatia"
-                  description="Continue a busca para verificar os próximos registros salvos."
-                  actionLabel={mediaLoadingMore ? 'Buscando...' : 'Continuar busca'}
-                  onAction={() => void loadMoreMedia()}
-                />
-              ) : (
-                <EmptyState
-                  icon="bookmark-outline"
-                  title={
-                    !hasSavedFilter ? 'Sua lista está vazia' : 'Nenhum item combina com os filtros'
-                  }
-                  description="Explore o catálogo ao vivo e marque apenas o que quiser guardar."
-                  actionLabel={!hasSavedFilter ? 'Explorar catálogo' : 'Limpar filtros'}
-                  onAction={() => {
-                    if (!hasSavedFilter) {
-                      setViewMode('explore');
-                    } else {
-                      setSavedSearchInput('');
-                      setMediaFilter({ type: 'all', status: 'all', query: '', collectionId: '' });
-                    }
-                  }}
-                />
-              )
-            }
-            ListFooterComponent={
-              mediaItems.length > 0 ? (
-                <View style={{ paddingTop: 8, alignItems: 'center', gap: 8 }}>
-                  {mediaHasMore ? (
-                    <Button
-                      label={mediaLoadingMore ? 'Carregando...' : 'Carregar mais mídias'}
-                      variant="outline"
-                      disabled={mediaLoadingMore}
-                      onPress={() => void loadMoreMedia()}
-                    />
-                  ) : (
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: colors.mutedForeground,
-                        fontVariant: ['tabular-nums'],
-                      }}
-                    >
-                      Fim da lista • {mediaItems.length}{' '}
-                      {mediaItems.length === 1 ? 'item carregado' : 'itens carregados'}
-                    </Text>
-                  )}
-                </View>
-              ) : null
-            }
+          <InputField
+            icon="search-outline"
+            placeholder="Buscar por título, criador ou álbum..."
+            value={savedSearchInput}
+            onChangeText={setSavedSearchInput}
           />
+          <FilterList>
+            {(['all', 'movie', 'music', 'series'] as const).map((t) => (
+              <FilterChip
+                key={t}
+                label={t === 'all' ? 'Todos' : TYPE_PLURAL_LABELS[t]}
+                icon={t === 'all' ? undefined : TYPE_ICON[t]}
+                active={mediaFilter.type === t}
+                onPress={() => setMediaFilter({ type: t })}
+              />
+            ))}
+          </FilterList>
+
+          {collections.length > 0 ? (
+            <FilterList>
+              <FilterChip
+                label="Todas as estantes"
+                icon="layers-outline"
+                active={mediaFilter.collectionId === ''}
+                onPress={() => setMediaFilter({ collectionId: '' })}
+              />
+              {collections
+                .filter(
+                  (col) =>
+                    col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
+                )
+                .map((col) => (
+                  <FilterChip
+                    key={col.id}
+                    label={`${col.name} (${col.itemCount})`}
+                    active={mediaFilter.collectionId === col.id}
+                    onPress={() => setMediaFilter({ collectionId: col.id })}
+                  />
+                ))}
+            </FilterList>
+          ) : null}
         </>
       )}
     </View>
+  );
+
+  return (
+    <Screen>
+      {viewMode === 'explore' ? (
+        <ScreenList
+          data={queryLength === 1 ? [] : (currentResult?.items ?? [])}
+          initialNumToRender={6}
+          windowSize={5}
+          keyExtractor={(item) => item.id}
+          renderItem={renderLiveItem}
+          ListHeaderComponent={listHeader}
+
+          ListEmptyComponent={
+            queryLength === 1 ? (
+              <AlertBanner tone="info" message="Digite pelo menos 2 caracteres para buscar." />
+            ) : !currentResult ? (
+              <View style={{ alignItems: 'center', gap: 10, paddingVertical: 24 }}>
+                <ActivityIndicator color={colors.primary} size="large" />
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={{ fontSize: 13, color: colors.mutedForeground }}
+                >
+                  Carregando {TYPE_PLURAL_LABELS[exploreType].toLowerCase()} ao vivo...
+                </Text>
+              </View>
+            ) : currentResult.failed ? (
+              <EmptyState
+                icon="cloud-offline-outline"
+                title={MEDIA_CATALOG_UNAVAILABLE}
+                description="Tente consultar o catálogo novamente."
+                actionLabel="Tentar novamente"
+                onAction={() => setReloadNonce((value) => value + 1)}
+              />
+            ) : (
+              <EmptyState
+                icon="film-outline"
+                title={query ? 'Nenhum resultado' : 'Nenhum título disponível'}
+                description={
+                  query
+                    ? 'Tente outro termo ou tipo de mídia.'
+                    : 'Busque por um título ou escolha outro tipo de mídia.'
+                }
+                {...(query
+                  ? { actionLabel: 'Ver catálogo', onAction: () => setExploreQuery('') }
+                  : {})}
+              />
+            )
+          }
+        />
+      ) : (
+        <ScreenList
+          data={mediaItems}
+          initialNumToRender={6}
+          windowSize={5}
+          keyExtractor={(item) => item.id}
+          renderItem={renderSavedMedia}
+          ListHeaderComponent={
+            <>
+              {listHeader}
+              {mediaError ? (
+                <View style={{ marginBottom: 12 }}>
+                  <AlertBanner
+                    tone="error"
+                    message={mediaError}
+                    actionLabel="Tentar novamente"
+                    onAction={retryMedia}
+                  />
+                </View>
+              ) : null}
+            </>
+          }
+
+          ListEmptyComponent={
+            mediaLoading ? (
+              <View style={{ gap: 12, paddingVertical: 8 }}>
+                <SkeletonBox height={108} borderRadius={16} />
+                <SkeletonBox height={108} borderRadius={16} />
+              </View>
+            ) : mediaError ? (
+              <EmptyState
+                icon="bookmark-outline"
+                title="Não foi possível carregar sua lista"
+                description={mediaError}
+                actionLabel="Tentar novamente"
+                onAction={retryMedia}
+              />
+            ) : mediaHasMore ? (
+              <EmptyState
+                icon="bookmark-outline"
+                title="Nenhum item nesta fatia"
+                description="Continue a busca para verificar os próximos registros salvos."
+                actionLabel={mediaLoadingMore ? 'Buscando...' : 'Continuar busca'}
+                onAction={() => void loadMoreMedia()}
+              />
+            ) : (
+              <EmptyState
+                icon="bookmark-outline"
+                title={
+                  !hasSavedFilter ? 'Sua lista está vazia' : 'Nenhum item combina com os filtros'
+                }
+                description="Explore o catálogo ao vivo e marque apenas o que quiser guardar."
+                actionLabel={!hasSavedFilter ? 'Explorar catálogo' : 'Limpar filtros'}
+                onAction={() => {
+                  if (!hasSavedFilter) {
+                    setViewMode('explore');
+                  } else {
+                    setSavedSearchInput('');
+                    setMediaFilter({ type: 'all', status: 'all', query: '', collectionId: '' });
+                  }
+                }}
+              />
+            )
+          }
+          ListFooterComponent={
+            mediaItems.length > 0 ? (
+              <View style={{ paddingTop: 8, alignItems: 'center', gap: 8 }}>
+                {mediaHasMore ? (
+                  <Button
+                    label={mediaLoadingMore ? 'Carregando...' : 'Carregar mais mídias'}
+                    variant="outline"
+                    disabled={mediaLoadingMore}
+                    onPress={() => void loadMoreMedia()}
+                  />
+                ) : (
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: colors.mutedForeground,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    Fim da lista • {mediaItems.length}{' '}
+                    {mediaItems.length === 1 ? 'item carregado' : 'itens carregados'}
+                  </Text>
+                )}
+              </View>
+            ) : null
+          }
+        />
+      )}
+    </Screen>
   );
 }

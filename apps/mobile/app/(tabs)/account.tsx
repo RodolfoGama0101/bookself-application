@@ -18,9 +18,11 @@ import {
   type UserLocale,
 } from '@bookself/shared';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { Share, Text, View } from 'react-native';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
 import {
+  ScreenScrollView,
+  SegmentedControl,
   AlertBanner,
   Badge,
   Button,
@@ -352,11 +354,7 @@ export default function AccountTabScreen() {
     Boolean(user?.providerData.some((item) => item.providerId === 'password'));
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: 20, paddingBottom: 36, gap: 16 }}
-      showsVerticalScrollIndicator={false}
-    >
+    <ScreenScrollView>
       <PageHeader
         title="Conta e preferências"
         description="Sua sessão, perfil, exportação de dados e aparência."
@@ -556,14 +554,11 @@ export default function AccountTabScreen() {
                     <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
                       Fuso horário ({timezoneInput})
                     </Text>
-                    <Pressable
-                      accessibilityRole="button"
+                    <Button
+                      label="Detectar do aparelho"
+                      variant="link"
                       onPress={() => setTimezoneInput(detectDeviceTimezone())}
-                    >
-                      <Text style={{ fontSize: 12, fontWeight: '600', color: colors.primary }}>
-                        Detectar do aparelho
-                      </Text>
-                    </Pressable>
+                    />
                   </View>
 
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -788,50 +783,13 @@ export default function AccountTabScreen() {
           </Text>
         </View>
 
-        <View
-          accessibilityRole="radiogroup"
-          style={{
-            flexDirection: 'row',
-            borderRadius: 10,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.surfaceSubtle,
-            padding: 4,
-            gap: 4,
-          }}
-        >
-          {THEME_OPTIONS.map((option) => {
-            const selected = mode === option.value;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="radio"
-                aria-checked={selected}
-                accessibilityState={{ checked: selected }}
-                onPress={() => setMode(option.value)}
-                style={{
-                  flex: 1,
-                  minHeight: 38,
-                  borderRadius: 8,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: selected ? colors.primary : 'transparent',
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    color: selected ? colors.primaryForeground : colors.mutedForeground,
-                  }}
-                >
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <SegmentedControl
+          label="Tema da interface"
+          value={mode}
+          options={THEME_OPTIONS}
+          onValueChange={setMode}
+        />
       </Card>
-    </ScrollView>
+    </ScreenScrollView>
   );
 }

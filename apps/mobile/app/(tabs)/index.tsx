@@ -8,10 +8,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
 import {
+  ScreenScrollView,
   AlertBanner,
   Badge,
   Button,
@@ -94,11 +95,7 @@ export default function HomeTabScreen() {
   const longestStreak = bibleSummary?.longestStreakDays ?? 0;
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: 20, paddingBottom: 36, gap: 16 }}
-      showsVerticalScrollIndicator={false}
-    >
+    <ScreenScrollView>
       <PageHeader
         title="Sua biblioteca"
         action={<Badge label={syncSummary.label} tone={syncSummary.tone} />}
@@ -456,7 +453,11 @@ export default function HomeTabScreen() {
               />
             </View>
             <Text
-              style={{ fontSize: 12, color: colors.mutedForeground, fontVariant: ['tabular-nums'] }}
+              style={{
+                fontSize: 12,
+                color: colors.mutedForeground,
+                fontVariant: ['tabular-nums'],
+              }}
             >
               {mediaStats.movies} filmes · {mediaStats.series} séries · {mediaStats.music} músicas
             </Text>
@@ -566,6 +567,6 @@ export default function HomeTabScreen() {
           })
         )}
       </Card>
-    </ScrollView>
+    </ScreenScrollView>
   );
 }

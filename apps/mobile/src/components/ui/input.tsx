@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { type ComponentProps, type ReactNode, useState } from 'react';
 import { Text, TextInput, type TextInputProps, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
+import { Field, FieldLabel } from './field';
 
 export interface InputFieldProps extends TextInputProps {
   label?: string;
@@ -28,10 +29,8 @@ export function InputField({
   const borderColor = error ? colors.destructive : focused ? colors.ring : colors.input;
 
   return (
-    <View style={{ gap: 6 }}>
-      {label ? (
-        <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>{label}</Text>
-      ) : null}
+    <Field>
+      {label ? <FieldLabel>{label}</FieldLabel> : null}
       <View
         style={{
           flexDirection: 'row',
@@ -41,7 +40,8 @@ export function InputField({
           borderColor,
           borderWidth: 1,
           borderRadius: 10,
-          paddingHorizontal: 12,
+          paddingStart: 12,
+          paddingEnd: rightAdornment ? 4 : 12,
           minHeight: 44,
         }}
       >
@@ -60,9 +60,12 @@ export function InputField({
           style={[
             {
               flex: 1,
+              minWidth: 0,
               color: colors.foreground,
-              fontSize: 14,
-              paddingVertical: 8,
+              fontSize: 16,
+              paddingVertical: 10,
+              minHeight: props.multiline ? 88 : 44,
+              textAlignVertical: props.multiline ? 'top' : 'center',
             },
             style,
           ]}
@@ -81,6 +84,6 @@ export function InputField({
       ) : helperText ? (
         <Text style={{ fontSize: 11, color: colors.mutedForeground }}>{helperText}</Text>
       ) : null}
-    </View>
+    </Field>
   );
 }

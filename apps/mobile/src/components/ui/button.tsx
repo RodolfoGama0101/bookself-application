@@ -1,38 +1,36 @@
 import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import type { ComponentProps } from 'react';
-import { Pressable, type StyleProp, Text, type ViewStyle } from 'react-native';
+import type { ComponentProps, ReactNode } from 'react';
+import { Pressable, type PressableProps, type StyleProp, Text, type ViewStyle } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'destructive';
-export type ButtonSize = 'sm' | 'md';
+export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'destructive' | 'link';
+export type ButtonSize = 'sm' | 'md' | 'icon' | 'bare';
 
-export interface ButtonProps {
-  label: string;
-  onPress: () => void;
+export type ButtonProps = Omit<PressableProps, 'children' | 'accessibilityLabel' | 'style'> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
   icon?: ComponentProps<typeof Ionicons>['name'];
-  disabled?: boolean;
   fullWidth?: boolean;
   style?: StyleProp<ViewStyle>;
-  accessibilityLabel?: string;
-  accessibilityHint?: string;
-  testID?: string;
-}
+} & (
+    | { label: string; accessibilityLabel?: string; children?: never }
+    | { accessibilityLabel: string; label?: never; children?: ReactNode }
+  );
 
 export function Button({
   label,
-  onPress,
+  children,
   variant = 'primary',
   size = 'sm',
   icon,
   disabled = false,
   fullWidth = false,
   style,
+  accessibilityRole = 'button',
   accessibilityLabel,
-  accessibilityHint,
-  testID,
+  accessibilityState,
+  ...props
 }: ButtonProps) {
   const { colors } = useMobileTheme();
 
@@ -40,7 +38,8 @@ export function Button({
     primary: { bg: colors.primary, text: colors.primaryForeground, border: 'transparent' },
     secondary: { bg: colors.secondary, text: colors.secondaryForeground, border: 'transparent' },
     outline: { bg: colors.card, text: colors.foreground, border: colors.border },
-    ghost: { bg: colors.muted, text: colors.mutedForeground, border: 'transparent' },
+    ghost: { bg: 'transparent', text: colors.mutedForeground, border: 'transparent' },
+    link: { bg: 'transparent', text: colors.primary, border: 'transparent' },
     destructive: {
       bg: colors.destructiveSubtle,
       text: colors.destructiveForeground,
@@ -50,42 +49,59 @@ export function Button({
 
   return (
     <Pressable
-      testID={testID}
-      onPress={onPress}
+      {...props}
+      className="active:opacity-75"
       disabled={disabled}
-      accessibilityRole="button"
+      accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled }}
-      style={({ pressed }) => [
+      accessibilityState={{
+        ...accessibilityState,
+        disabled: disabled || accessibilityState?.disabled,
+      }}
+      style={[
         {
           flexDirection: 'row',
+          flexShrink: 1,
+          minWidth: 0,
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 6,
+          gap: DESIGN_TOKENS.spacing.sm,
           backgroundColor: palette.bg,
           borderColor: palette.border,
           borderWidth: variant === 'outline' ? 1 : 0,
           borderRadius: DESIGN_TOKENS.radius.md,
-          paddingHorizontal: size === 'sm' ? 12 : 16,
-          paddingVertical: size === 'sm' ? 8 : 11,
+          paddingHorizontal: size === 'sm' ? 12 : size === 'md' ? 16 : 0,
+          paddingVertical: size === 'md' ? 11 : size === 'sm' ? 8 : 0,
           minHeight: 44,
-          opacity: disabled ? 0.5 : pressed ? 0.82 : 1,
-          width: fullWidth ? '100%' : undefined,
+          opacity: disabled ? 0.5 : undefined,
+          width: size === 'icon' ? 44 : fullWidth ? '100%' : undefined,
         },
         style,
       ]}
     >
-      {icon ? <Ionicons name={icon} size={size === 'sm' ? 14 : 16} color={palette.text} /> : null}
-      <Text
-        style={{
-          color: palette.text,
-          fontSize: size === 'sm' ? 12 : 14,
-          fontWeight: '600',
-        }}
-      >
-        {label}
-      </Text>
+      {icon ? (
+        <Ionicons
+          accessible={false}
+          name={icon}
+          size={size === 'icon' ? 18 : size === 'sm' ? 14 : 16}
+          color={palette.text}
+        />
+      ) : null}
+      {label ? (
+        <Text
+          style={{
+            color: palette.text,
+            fontSize: size === 'md' ? 14 : 12,
+            fontWeight: '600',
+            flexShrink: 1,
+            textAlign: 'center',
+          }}
+        >
+          {label}
+        </Text>
+      ) : (
+        children
+      )}
     </Pressable>
   );
 }

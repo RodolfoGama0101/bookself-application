@@ -10,11 +10,16 @@ import {
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { type Href, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, FlatList, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Platform, ScrollView, Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemCollections } from '../../src/components/mobile-item-collections';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
+  AlertBanner,
+  FilterList,
+  Screen,
+  showAlertDialog,
+  ScreenList,
   Badge,
   Button,
   Card,
@@ -136,14 +141,7 @@ export default function BooksTabScreen() {
       rating: item.rating ?? null,
       hasNotes: item.notes.trim().length > 0,
     });
-    Alert.alert(copy.title, `${copy.description}\n\n${copy.details.join('\n')}`, [
-      { text: copy.cancelLabel, style: 'cancel' },
-      {
-        text: copy.confirmLabel,
-        style: 'destructive',
-        onPress: () => void executeDeleteBook(item.id),
-      },
-    ]);
+    showAlertDialog(copy, () => void executeDeleteBook(item.id));
   }
 
   const totalBooksCount = booksSummary?.total ?? books.length;
@@ -403,19 +401,19 @@ export default function BooksTabScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingHorizontal: 20 }}>
-      <FlatList
+    <Screen>
+      <ScreenList
         data={books}
         initialNumToRender={6}
         windowSize={5}
         keyExtractor={(item) => item.id}
         renderItem={renderBook}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 24 }}
+
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         ListHeaderComponent={
-          <View style={{ paddingTop: 16, gap: 12, marginBottom: 12 }}>
+          <View style={{ gap: 12, marginBottom: 12 }}>
             <PageHeader
               title="Estante de livros"
               description={
@@ -448,32 +446,11 @@ export default function BooksTabScreen() {
               }
             />
             {actionBanner ? (
-              <Card style={{ gap: 6 }}>
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                  }}
-                >
-                  <Text
-                    style={{
-                      flex: 1,
-                      fontSize: 12,
-                      color:
-                        actionBanner.tone === 'destructive'
-                          ? colors.destructive
-                          : actionBanner.tone === 'warning'
-                            ? colors.warningForeground
-                            : colors.successForeground,
-                    }}
-                  >
-                    {actionBanner.message}
-                  </Text>
-                  <Button label="Fechar" variant="ghost" onPress={() => setActionBanner(null)} />
-                </View>
-              </Card>
+              <AlertBanner
+                tone={actionBanner.tone === 'destructive' ? 'error' : actionBanner.tone}
+                message={actionBanner.message}
+                onDismiss={() => setActionBanner(null)}
+              />
             ) : null}
 
             <SyncStatusCard compact />
@@ -536,7 +513,9 @@ export default function BooksTabScreen() {
                     >
                       <View style={{ gap: 8 }}>
                         {gbResults.map((item) => (
-                          <Pressable
+                          <Button
+                            variant="outline"
+                            size="bare"
                             key={item.id}
                             accessibilityRole="button"
                             accessibilityLabel={`${item.title}, ${item.author}`}
@@ -583,7 +562,7 @@ export default function BooksTabScreen() {
                                 </Text>
                               ) : null}
                             </View>
-                          </Pressable>
+                          </Button>
                         ))}
                       </View>
                     </ScrollView>
@@ -650,11 +629,7 @@ export default function BooksTabScreen() {
               onChangeText={setSearchInput}
             />
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}
-            >
+            <FilterList>
               {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
                 (status) => (
                   <FilterChip
@@ -665,14 +640,10 @@ export default function BooksTabScreen() {
                   />
                 ),
               )}
-            </ScrollView>
+            </FilterList>
 
             {collections.length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8 }}
-              >
+              <FilterList>
                 <FilterChip
                   label="Todas as estantes"
                   icon="layers-outline"
@@ -691,7 +662,7 @@ export default function BooksTabScreen() {
                       onPress={() => setBooksFilter({ collectionId: col.id })}
                     />
                   ))}
-              </ScrollView>
+              </FilterList>
             ) : null}
 
             {booksError ? (
@@ -767,6 +738,6 @@ export default function BooksTabScreen() {
           ) : null
         }
       />
-    </View>
+    </Screen>
   );
 }

@@ -30,7 +30,7 @@ describe('mobile TSX accessibility audit', () => {
     assert.ok(files.length > 0, 'Expected at least one TSX file under apps/mobile');
   });
 
-  it('enforces accessibilityRole on Pressable and label on ProgressBar', () => {
+  it('checks accessibility roles and labels on native controls', () => {
     const violations: string[] = [];
 
     for (const filePath of files) {
@@ -44,10 +44,18 @@ describe('mobile TSX accessibility audit', () => {
         }
       }
 
-      for (const tag of findJsxOpeningTags(source, 'ProgressBar')) {
-        if (hasJsxSpread(tag.text)) continue;
-        if (!hasJsxAttribute(tag.text, 'label')) {
-          violations.push(`${relPath}:${tag.line} <ProgressBar> missing required label prop`);
+      for (const [component, attribute] of [
+        ['ProgressBar', 'label'],
+        ['SwitchField', 'label'],
+        ['Checkbox', 'accessibilityLabel'],
+      ] as const) {
+        for (const tag of findJsxOpeningTags(source, component)) {
+          if (hasJsxSpread(tag.text)) continue;
+          if (!hasJsxAttribute(tag.text, attribute)) {
+            violations.push(
+              `${relPath}:${tag.line} <${component}> missing required ${attribute} prop`,
+            );
+          }
         }
       }
     }
