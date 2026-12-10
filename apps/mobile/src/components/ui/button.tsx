@@ -18,6 +18,7 @@ export interface ButtonProps {
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   accessibilityHint?: string;
+  testID?: string;
 }
 
 export function Button({
@@ -31,6 +32,7 @@ export function Button({
   style,
   accessibilityLabel,
   accessibilityHint,
+  testID,
 }: ButtonProps) {
   const { colors } = useMobileTheme();
 
@@ -48,6 +50,7 @@ export function Button({
 
   return (
     <Pressable
+      testID={testID}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"

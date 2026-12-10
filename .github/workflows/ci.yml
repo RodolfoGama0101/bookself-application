@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   commitlint:
     name: Conventional Commits
@@ -42,6 +45,14 @@ jobs:
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Report high-severity dependency advisories
+        continue-on-error: true
+        run: pnpm audit --audit-level high
+      - run: pnpm web:build:hosting
+      - name: Check generated OpenAPI client
+        run: |
+          pnpm api:generate
+          git diff --exit-code -- packages/api-client/src/generated/schema.ts
 
   go-api:
     name: Go Vet & Test
@@ -55,5 +66,41 @@ jobs:
         with:
           go-version: '1.24'
           cache-dependency-path: apps/api/go.mod
+      - name: Check Go formatting
+        run: test -z "$(gofmt -l .)"
       - run: go vet ./...
-      - run: go test -race ./...
+      - name: Start Firebase emulators
+        working-directory: .
+        run: docker compose up --build --wait firebase-emulators
+      - name: Check Firestore denies direct client access
+        working-directory: .
+        run: node scripts/firestore-rules-smoke.mjs
+      - run: go test -race -count=1 ./...
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8081
+          FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+      - name: Stop Firebase emulators
+        if: always()
+        working-directory: .
+        run: docker compose down --volumes
+
+  web-smoke:
+    name: Web smoke with Firebase emulators
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: docker compose up --build --wait
+      - run: node scripts/web-smoke.mjs
+      - name: Stop test services
+        if: always()
+        run: docker compose down --volumes
