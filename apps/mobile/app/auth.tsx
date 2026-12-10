@@ -243,6 +243,7 @@ export default function AuthScreen() {
 
             <InputField
               label="E-mail"
+              testID="auth-email"
               icon="mail-outline"
               placeholder="voce@exemplo.com"
               value={email}
@@ -265,6 +266,7 @@ export default function AuthScreen() {
             {mode !== 'reset' ? (
               <InputField
                 label="Senha"
+                testID="auth-password"
                 icon="lock-closed-outline"
                 placeholder={mode === 'sign_up' ? 'Mínimo de 6 caracteres' : 'Sua senha'}
                 value={password}
@@ -307,6 +309,7 @@ export default function AuthScreen() {
             {mode === 'sign_up' ? (
               <InputField
                 label="Confirmar senha"
+                testID="auth-password-confirmation"
                 icon="shield-checkmark-outline"
                 placeholder="Repita sua senha"
                 value={confirmPassword}

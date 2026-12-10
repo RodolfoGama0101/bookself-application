@@ -348,6 +348,7 @@ export default function BooksTabScreen() {
             <>
               <Button
                 label="+10 pág."
+                testID="book-advance-pages"
                 variant="outline"
                 onPress={() =>
                   void runBookAction('Avanço de páginas', () => advancePages(item.id, 10))
@@ -408,6 +409,7 @@ export default function BooksTabScreen() {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   <Button
                     label={showForm ? 'Fechar formulário' : 'Novo livro'}
+                    testID="book-new"
                     icon={showForm ? 'close' : 'add'}
                     variant={showForm ? 'outline' : 'primary'}
                     onPress={() => setShowForm((prev) => !prev)}
@@ -549,12 +551,14 @@ export default function BooksTabScreen() {
 
                 <InputField
                   label="Título"
+                  testID="book-title"
                   placeholder="Ex: O Peregrino"
                   value={title}
                   onChangeText={setTitle}
                 />
                 <InputField
                   label="Autor"
+                  testID="book-author"
                   placeholder="Ex: John Bunyan"
                   value={author}
                   onChangeText={setAuthor}
@@ -589,6 +593,7 @@ export default function BooksTabScreen() {
                 ) : null}
                 <Button
                   label={savingBook ? 'Salvando...' : 'Salvar Livro'}
+                  testID="book-save"
                   size="md"
                   fullWidth
                   disabled={savingBook}

@@ -1,0 +1,96 @@
+name: Android smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/**'
+      - 'apps/api/**'
+      - 'scripts/mobile-smoke/**'
+      - '.github/workflows/android-smoke.yml'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android smoke with Firebase emulators
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      EXPO_PUBLIC_API_URL: http://10.0.2.2:8086
+      EXPO_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
+      EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: http://10.0.2.2:9099
+      EXPO_PUBLIC_FIREBASE_PROJECT_ID: bookself-local
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - name: Build synthetic Android app
+        working-directory: apps/mobile
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const config = JSON.parse(readFileSync('app.json', 'utf8'));
+          config.expo.android.package = 'com.bookself.smoke';
+          writeFileSync('app.json', JSON.stringify(config, null, 2));
+          JS
+          pnpm exec expo prebuild --platform android --no-install
+          sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
+          cd android
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+      - name: Start Firebase and Go API
+        run: |
+          docker compose up --build --wait firebase-emulators api
+          node scripts/mobile-smoke/catalog-fixture.mjs > "$RUNNER_TEMP/catalog-fixture.log" 2>&1 &
+          curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:8086/health
+          curl --fail --silent --show-error 'http://127.0.0.1:8086/v1/media/discover?type=movie&limit=12' |
+            node -e 'const {items} = JSON.parse(require("node:fs").readFileSync(0, "utf8")); if (items[0]?.id !== "tmdb-native-smoke") process.exit(1)'
+      - name: Install Maestro
+        env:
+          MAESTRO_VERSION: '1.39.0'
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev -o "$RUNNER_TEMP/install-maestro.sh"
+          bash "$RUNNER_TEMP/install-maestro.sh"
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Android smoke
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            maestro test --debug-output "$RUNNER_TEMP/maestro" scripts/mobile-smoke/library.yml
+      - name: Upload Android smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke-diagnostics
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/maestro
+            ${{ runner.temp }}/catalog-fixture.log
+      - name: Stop services
+        if: always()
+        run: docker compose down --volumes
