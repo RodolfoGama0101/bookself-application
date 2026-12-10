@@ -10,10 +10,13 @@ import {
 } from '@bookself/shared';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert, Text, View } from 'react-native';
 import { MobileCover } from '../src/components/mobile-cover';
 import {
+  AlertBanner,
+  FilterList,
+  showAlertDialog,
+  ScreenScrollView,
   Badge,
   Button,
   Card,
@@ -55,7 +58,6 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
 
 export default function CollectionsScreen() {
   const router = useRouter();
-  const { top, bottom } = useSafeAreaInsets();
   const { colors } = useMobileTheme();
   const {
     collections,
@@ -238,25 +240,19 @@ export default function CollectionsScreen() {
 
   function confirmArchive(col: Collection) {
     const copy = buildArchiveCollectionCopy({ name: col.name, itemCount: col.itemCount });
-    Alert.alert(copy.title, `${copy.description}\n\n${copy.details.join('\n')}`, [
-      { text: copy.cancelLabel, style: 'cancel' },
-      {
-        text: copy.confirmLabel,
-        onPress: () => {
-          void (async () => {
-            try {
-              await updateCollection(col.id, { status: 'archived' });
-              setBanner({
-                tone: 'warning',
-                message: `Estante "${col.name}" arquivada.`,
-              });
-            } catch (err) {
-              Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível arquivar.'));
-            }
-          })();
-        },
-      },
-    ]);
+    showAlertDialog(copy, () => {
+      void (async () => {
+        try {
+          await updateCollection(col.id, { status: 'archived' });
+          setBanner({
+            tone: 'warning',
+            message: `Estante "${col.name}" arquivada.`,
+          });
+        } catch (err) {
+          Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível arquivar.'));
+        }
+      })();
+    });
   }
 
   function confirmDelete(col: Collection) {
@@ -265,29 +261,22 @@ export default function CollectionsScreen() {
       itemCount: col.itemCount,
       status: col.status,
     });
-    Alert.alert(copy.title, `${copy.description}\n\n${copy.details.join('\n')}`, [
-      { text: copy.cancelLabel, style: 'cancel' },
-      {
-        text: copy.confirmLabel,
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            try {
-              await deleteCollection(col.id);
-              if (selectedId === col.id) {
-                setSelectedId(null);
-              }
-              setBanner({
-                tone: 'success',
-                message: `Estante "${col.name}" excluída. Todos os itens foram preservados.`,
-              });
-            } catch (err) {
-              Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível excluir.'));
-            }
-          })();
-        },
-      },
-    ]);
+    showAlertDialog(copy, () => {
+      void (async () => {
+        try {
+          await deleteCollection(col.id);
+          if (selectedId === col.id) {
+            setSelectedId(null);
+          }
+          setBanner({
+            tone: 'success',
+            message: `Estante "${col.name}" excluída. Todos os itens foram preservados.`,
+          });
+        } catch (err) {
+          Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível excluir.'));
+        }
+      })();
+    });
   }
 
   async function handleAddMember(itemId: string, itemTitle: string) {
@@ -356,16 +345,7 @@ export default function CollectionsScreen() {
   }, [activeCollection, books, mediaItems, pickerQuery]);
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{
-        paddingTop: top + 12,
-        paddingBottom: bottom + 32,
-        paddingHorizontal: 20,
-        gap: 14,
-      }}
-      keyboardShouldPersistTaps="handled"
-    >
+    <ScreenScrollView standalone>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Button label="Voltar" icon="arrow-back" variant="ghost" onPress={() => router.back()} />
         <Badge
@@ -391,32 +371,11 @@ export default function CollectionsScreen() {
       />
 
       {banner ? (
-        <Card style={{ gap: 6 }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-            }}
-          >
-            <Text
-              style={{
-                flex: 1,
-                fontSize: 12,
-                color:
-                  banner.tone === 'destructive'
-                    ? colors.destructive
-                    : banner.tone === 'warning'
-                      ? colors.warningForeground
-                      : colors.successForeground,
-              }}
-            >
-              {banner.message}
-            </Text>
-            <Button label="Fechar" variant="ghost" onPress={() => setBanner(null)} />
-          </View>
-        </Card>
+        <AlertBanner
+          tone={banner.tone === 'destructive' ? 'error' : banner.tone}
+          message={banner.message}
+          onDismiss={() => setBanner(null)}
+        />
       ) : null}
 
       {collectionsError ? (
@@ -497,11 +456,7 @@ export default function CollectionsScreen() {
         />
       ) : (
         <View style={{ gap: 12 }}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 8 }}
-          >
+          <FilterList>
             {filteredCollections.map((col) => (
               <FilterChip
                 key={col.id}
@@ -514,7 +469,7 @@ export default function CollectionsScreen() {
                 }}
               />
             ))}
-          </ScrollView>
+          </FilterList>
 
           {collectionsHasMore ? (
             <Button
@@ -691,7 +646,9 @@ export default function CollectionsScreen() {
                       const alreadyIn = cand.collectionIds.includes(activeCollection.id);
                       const busy = busyItemId === cand.id;
                       return (
-                        <Pressable
+                        <Button
+                          variant="outline"
+                          size="bare"
                           key={cand.id}
                           accessibilityRole="button"
                           accessibilityLabel={`${alreadyIn ? 'Remover' : 'Adicionar'} ${cand.title}`}
@@ -716,7 +673,11 @@ export default function CollectionsScreen() {
                           <View style={{ flex: 1, gap: 2 }}>
                             <Text
                               numberOfLines={1}
-                              style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}
+                              style={{
+                                fontSize: 13,
+                                fontWeight: '700',
+                                color: colors.foreground,
+                              }}
                             >
                               [{MEDIA_TYPE_SINGULAR[cand.type]}] {cand.title}
                             </Text>
@@ -733,18 +694,14 @@ export default function CollectionsScreen() {
                             label={busy ? '...' : alreadyIn ? 'Na estante' : 'Adicionar'}
                             tone={alreadyIn ? 'success' : 'info'}
                           />
-                        </Pressable>
+                        </Button>
                       );
                     })
                   )}
                 </View>
               ) : null}
 
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 6 }}
-              >
+              <FilterList>
                 {([{ value: 'all', label: 'Todos' }, ...MEDIA_TYPE_OPTIONS] as const).map((opt) => (
                   <FilterChip
                     key={opt.value}
@@ -753,7 +710,7 @@ export default function CollectionsScreen() {
                     onPress={() => setItemsTypeFilter(opt.value)}
                   />
                 ))}
-              </ScrollView>
+              </FilterList>
 
               {memberError ? (
                 <Text style={{ fontSize: 12, color: colors.destructive }}>{memberError}</Text>
@@ -838,6 +795,6 @@ export default function CollectionsScreen() {
           ) : null}
         </View>
       )}
-    </ScrollView>
+    </ScreenScrollView>
   );
 }

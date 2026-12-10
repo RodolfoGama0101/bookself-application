@@ -17,10 +17,15 @@ import {
 } from '@bookself/shared';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, ScrollView, Switch, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text, View } from 'react-native';
 import { MobileItemSyncBadge } from '../src/components/sync-status-card';
 import {
+  AlertBanner,
+  FilterList,
+  Screen,
+  showAlertDialog,
+  ScreenList,
+  SwitchField,
   Badge,
   Button,
   Card,
@@ -51,7 +56,6 @@ export default function ReadingScreen() {
   const params = useLocalSearchParams<{ bookId?: string }>();
   const initialBookId = typeof params.bookId === 'string' ? params.bookId : '';
 
-  const { top, bottom } = useSafeAreaInsets();
   const { colors } = useMobileTheme();
 
   const {
@@ -254,23 +258,16 @@ export default function ReadingScreen() {
       toPage: item.toPage,
       revertProgress: revertOnDelete,
     });
-    Alert.alert(copy.title, `${copy.description}\n\n${copy.details.join('\n')}`, [
-      { text: copy.cancelLabel, style: 'cancel' },
-      {
-        text: copy.confirmLabel,
-        style: 'destructive',
-        onPress: () => {
-          void deleteReadingSession(item.id, revertOnDelete)
-            .then(() => setBanner({ tone: 'success', message: 'Registro removido.' }))
-            .catch((err) =>
-              setBanner({
-                tone: 'destructive',
-                message: extractApiErrorMessage(err, 'Falha ao remover registro.'),
-              }),
-            );
-        },
-      },
-    ]);
+    showAlertDialog(copy, () => {
+      void deleteReadingSession(item.id, revertOnDelete)
+        .then(() => setBanner({ tone: 'success', message: 'Registro removido.' }))
+        .catch((err) =>
+          setBanner({
+            tone: 'destructive',
+            message: extractApiErrorMessage(err, 'Falha ao remover registro.'),
+          }),
+        );
+    });
   }
 
   const period = readingSummary?.period;
@@ -328,23 +325,16 @@ export default function ReadingScreen() {
   }
 
   return (
-    <View
-      style={{
-        flex: 1,
-        backgroundColor: colors.background,
-        paddingTop: top,
-        paddingHorizontal: 20,
-      }}
-    >
-      <FlatList
+    <Screen standalone>
+      <ScreenList
         data={readingSessions}
         keyExtractor={(item) => item.id}
         renderItem={renderSession}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 24 + bottom }}
+
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
-          <View style={{ paddingTop: 12, gap: 12, marginBottom: 12 }}>
+          <View style={{ gap: 12, marginBottom: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Button
                 label="Voltar"
@@ -368,25 +358,11 @@ export default function ReadingScreen() {
             />
 
             {banner ? (
-              <Card style={{ gap: 6 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Text
-                    style={{
-                      flex: 1,
-                      fontSize: 12,
-                      color:
-                        banner.tone === 'destructive'
-                          ? colors.destructive
-                          : banner.tone === 'warning'
-                            ? colors.warningForeground
-                            : colors.successForeground,
-                    }}
-                  >
-                    {banner.message}
-                  </Text>
-                  <Button label="Fechar" variant="ghost" onPress={() => setBanner(null)} />
-                </View>
-              </Card>
+              <AlertBanner
+                tone={banner.tone === 'destructive' ? 'error' : banner.tone}
+                message={banner.message}
+                onDismiss={() => setBanner(null)}
+              />
             ) : null}
 
             {/* Goal Card */}
@@ -439,11 +415,7 @@ export default function ReadingScreen() {
 
               {showGoalEditor ? (
                 <View style={{ gap: 10, paddingTop: 6 }}>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 8 }}
-                  >
+                  <FilterList>
                     {(['pages', 'sessions', 'books_completed'] as const).map((m) => (
                       <FilterChip
                         key={m}
@@ -452,12 +424,8 @@ export default function ReadingScreen() {
                         onPress={() => setGoalMetric(m)}
                       />
                     ))}
-                  </ScrollView>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 8 }}
-                  >
+                  </FilterList>
+                  <FilterList>
                     {(['daily', 'weekly', 'monthly'] as const).map((p) => (
                       <FilterChip
                         key={p}
@@ -466,23 +434,18 @@ export default function ReadingScreen() {
                         onPress={() => setGoalPeriod(p)}
                       />
                     ))}
-                  </ScrollView>
+                  </FilterList>
                   <InputField
                     label="Alvo"
                     keyboardType="numeric"
                     value={goalTarget}
                     onChangeText={setGoalTarget}
                   />
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <Text style={{ fontSize: 13, color: colors.foreground }}>Meta ativa</Text>
-                    <Switch value={goalActive} onValueChange={setGoalActive} />
-                  </View>
+                  <SwitchField
+                    label="Meta ativa"
+                    checked={goalActive}
+                    onCheckedChange={setGoalActive}
+                  />
                   {goalError ? (
                     <Text style={{ fontSize: 12, color: colors.destructive }}>{goalError}</Text>
                   ) : null}
@@ -501,11 +464,7 @@ export default function ReadingScreen() {
                 <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
                   Registrar evento de leitura
                 </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8 }}
-                >
+                <FilterList>
                   {books.map((b) => (
                     <FilterChip
                       key={b.id}
@@ -514,12 +473,8 @@ export default function ReadingScreen() {
                       onPress={() => setSelectedBookId(b.id)}
                     />
                   ))}
-                </ScrollView>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8 }}
-                >
+                </FilterList>
+                <FilterList>
                   {(['reading', 'reread', 'correction', 'edition_change'] as const).map((k) => (
                     <FilterChip
                       key={k}
@@ -528,7 +483,7 @@ export default function ReadingScreen() {
                       onPress={() => setKind(k)}
                     />
                   ))}
-                </ScrollView>
+                </FilterList>
 
                 {kind === 'edition_change' ? (
                   <>
@@ -578,18 +533,11 @@ export default function ReadingScreen() {
                   onChangeText={setNoteInput}
                 />
                 {kind !== 'edition_change' ? (
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <Text style={{ fontSize: 12, color: colors.foreground }}>
-                      Atualizar página do livro
-                    </Text>
-                    <Switch value={syncBookProgress} onValueChange={setSyncBookProgress} />
-                  </View>
+                  <SwitchField
+                    label="Atualizar página do livro"
+                    checked={syncBookProgress}
+                    onCheckedChange={setSyncBookProgress}
+                  />
                 ) : null}
                 {formError ? (
                   <Text style={{ fontSize: 12, color: colors.destructive }}>{formError}</Text>
@@ -603,11 +551,7 @@ export default function ReadingScreen() {
             ) : null}
 
             {/* Filters */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}
-            >
+            <FilterList>
               {(['7d', '28d', 'month', '90d'] as const).map((preset) => (
                 <FilterChip
                   key={preset}
@@ -619,13 +563,9 @@ export default function ReadingScreen() {
                   }}
                 />
               ))}
-            </ScrollView>
+            </FilterList>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}
-            >
+            <FilterList>
               <FilterChip
                 label="Todos os livros"
                 active={readingFilter.bookId === ''}
@@ -639,7 +579,7 @@ export default function ReadingScreen() {
                   onPress={() => setReadingFilter({ bookId: b.id })}
                 />
               ))}
-            </ScrollView>
+            </FilterList>
 
             {/* Period KPIs + Weekly Evolution */}
             <Card style={{ gap: 8 }}>
@@ -704,18 +644,11 @@ export default function ReadingScreen() {
               </Text>
             </Card>
 
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                Reverter página ao excluir
-              </Text>
-              <Switch value={revertOnDelete} onValueChange={setRevertOnDelete} />
-            </View>
+            <SwitchField
+              label="Reverter página ao excluir"
+              checked={revertOnDelete}
+              onCheckedChange={setRevertOnDelete}
+            />
 
             {readingSessionsError ? (
               <Card style={{ gap: 8 }}>
@@ -756,6 +689,6 @@ export default function ReadingScreen() {
           ) : null
         }
       />
-    </View>
+    </Screen>
   );
 }

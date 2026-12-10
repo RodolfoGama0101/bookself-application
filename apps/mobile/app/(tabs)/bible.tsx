@@ -26,11 +26,16 @@ import {
   shouldConfirmClearBibleBook,
   type Testament,
 } from '@bookself/shared';
-import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, ScrollView, Text, View } from 'react-native';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
+  FilterList,
+  Screen,
+  showAlertDialog,
+  ScreenList,
+  Sheet,
+  Checkbox,
   Badge,
   Button,
   Card,
@@ -277,27 +282,18 @@ export default function BibleTabScreen() {
       isActive,
       remainingActiveFallbackName: fallback?.name ?? null,
     });
-    Alert.alert(copy.title, `${copy.description}\n\n${copy.details.join('\n')}`, [
-      { text: copy.cancelLabel, style: 'cancel' },
-      {
-        text: copy.confirmLabel,
-        onPress: () => {
-          void (async () => {
-            setPlanBusy(true);
-            try {
-              await archivePlan(plan.id);
-            } catch (err) {
-              Alert.alert(
-                'Erro',
-                extractApiErrorMessage(err, 'Não foi possível arquivar o plano.'),
-              );
-            } finally {
-              setPlanBusy(false);
-            }
-          })();
-        },
-      },
-    ]);
+    showAlertDialog(copy, () => {
+      void (async () => {
+        setPlanBusy(true);
+        try {
+          await archivePlan(plan.id);
+        } catch (err) {
+          Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível arquivar o plano.'));
+        } finally {
+          setPlanBusy(false);
+        }
+      })();
+    });
   }
 
   function handleDeletePlan(plan: BiblePlan) {
@@ -312,25 +308,18 @@ export default function BibleTabScreen() {
       isActive,
       remainingActiveFallbackName: fallback?.name ?? null,
     });
-    Alert.alert(copy.title, `${copy.description}\n\n${copy.details.join('\n')}`, [
-      { text: copy.cancelLabel, style: 'cancel' },
-      {
-        text: copy.confirmLabel,
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            setPlanBusy(true);
-            try {
-              await deletePlan(plan.id);
-            } catch (err) {
-              Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível excluir o plano.'));
-            } finally {
-              setPlanBusy(false);
-            }
-          })();
-        },
-      },
-    ]);
+    showAlertDialog(copy, () => {
+      void (async () => {
+        setPlanBusy(true);
+        try {
+          await deletePlan(plan.id);
+        } catch (err) {
+          Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível excluir o plano.'));
+        } finally {
+          setPlanBusy(false);
+        }
+      })();
+    });
   }
 
   async function runMarkWholeBook(book: BibleBook) {
@@ -397,14 +386,7 @@ export default function BibleTabScreen() {
         totalChapters: book.chapters,
         planName: viewingPlan.name,
       });
-      Alert.alert(copy.title, `${copy.description}\n\n${copy.details.join('\n')}`, [
-        { text: copy.cancelLabel, style: 'cancel' },
-        {
-          text: copy.confirmLabel,
-          style: 'destructive',
-          onPress: () => void executeClearBook(viewingPlan.id, book, chaptersToClear),
-        },
-      ]);
+      showAlertDialog(copy, () => void executeClearBook(viewingPlan.id, book, chaptersToClear));
       return;
     }
 
@@ -465,7 +447,9 @@ export default function BibleTabScreen() {
     const tone = isDone ? 'success' : readCount > 0 ? 'secondary' : 'muted';
 
     return (
-      <Pressable
+      <Button
+        variant="outline"
+        size="bare"
         testID={'bible-book-' + item.code}
         onPress={() => {
           setHighlightedChapter(null);
@@ -474,7 +458,9 @@ export default function BibleTabScreen() {
         accessibilityRole="button"
         accessibilityLabel={`${item.namePt}: ${readCount} de ${item.chapters} capítulos lidos`}
         accessibilityHint="Abre os capítulos"
-        style={({ pressed }) => ({
+        style={{
+          flexDirection: 'column',
+          alignItems: 'stretch',
           marginBottom: 10,
           borderRadius: 14,
           borderWidth: 1,
@@ -482,8 +468,7 @@ export default function BibleTabScreen() {
           backgroundColor: colors.card,
           padding: 14,
           gap: 10,
-          opacity: pressed ? 0.85 : 1,
-        })}
+        }}
       >
         <View
           style={{
@@ -531,7 +516,7 @@ export default function BibleTabScreen() {
           tone={isDone ? 'success' : 'primary'}
           height={5}
         />
-      </Pressable>
+      </Button>
     );
   }
 
@@ -541,17 +526,17 @@ export default function BibleTabScreen() {
     : 0;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingHorizontal: 20 }}>
-      <FlatList
+    <Screen>
+      <ScreenList
         data={viewingPlan ? books : []}
         keyExtractor={(item) => item.code}
         renderItem={renderBook}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 24 }}
+
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         ListHeaderComponent={
-          <View style={{ paddingTop: 16, gap: 12, marginBottom: 12 }}>
+          <View style={{ gap: 12, marginBottom: 12 }}>
             <PageHeader title="Leitura bíblica" description="Almeida Revista e Corrigida" />
             <View
               style={{
@@ -561,11 +546,7 @@ export default function BibleTabScreen() {
                 gap: 8,
               }}
             >
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8, paddingRight: 8 }}
-              >
+              <FilterList>
                 {plans.map((plan) => {
                   const isViewing = viewingPlan?.id === plan.id;
                   const isActive = plan.id === activePlanId;
@@ -585,7 +566,7 @@ export default function BibleTabScreen() {
                     />
                   );
                 })}
-              </ScrollView>
+              </FilterList>
 
               <Button
                 label={showPlanForm ? 'Fechar' : 'Novo plano'}
@@ -622,11 +603,7 @@ export default function BibleTabScreen() {
                   value={newPlanName}
                   onChangeText={setNewPlanName}
                 />
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8 }}
-                >
+                <FilterList>
                   {(
                     [
                       { key: 'sequential', label: 'Sequencial' },
@@ -641,7 +618,7 @@ export default function BibleTabScreen() {
                       onPress={() => setNewPlanType(item.key)}
                     />
                   ))}
-                </ScrollView>
+                </FilterList>
                 {newPlanType !== 'free' ? (
                   <View style={{ gap: 8 }}>
                     <InputField
@@ -650,11 +627,7 @@ export default function BibleTabScreen() {
                       value={newChaptersPerDay}
                       onChangeText={setNewChaptersPerDay}
                     />
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={{ gap: 8 }}
-                    >
+                    <FilterList>
                       {(
                         [
                           { key: 'daily', label: 'Todos os dias' },
@@ -669,7 +642,7 @@ export default function BibleTabScreen() {
                           onPress={() => setNewFrequency(freq.key)}
                         />
                       ))}
-                    </ScrollView>
+                    </FilterList>
                   </View>
                 ) : null}
                 <Button
@@ -951,16 +924,14 @@ export default function BibleTabScreen() {
                             >
                               Próximos dias
                             </Text>
-                            <ScrollView
-                              horizontal
-                              showsHorizontalScrollIndicator={false}
-                              contentContainerStyle={{ gap: 8 }}
-                            >
+                            <FilterList>
                               {guidance.upcomingDays.map((day) => {
                                 const firstGroup = day.groups[0];
                                 const firstChapter = firstGroup?.chapters[0];
                                 return (
-                                  <Pressable
+                                  <Button
+                                    variant="outline"
+                                    size="bare"
                                     key={day.date}
                                     accessibilityRole="button"
                                     accessibilityLabel={`Leitura de ${formatShortCivilDatePt(day.date)}: ${day.summaryLabel}`}
@@ -978,6 +949,9 @@ export default function BibleTabScreen() {
                                       paddingHorizontal: 10,
                                       paddingVertical: 8,
                                       minWidth: 130,
+                                      flexDirection: 'column',
+                                      alignItems: 'flex-start',
+                                      flexShrink: 0,
                                       gap: 2,
                                     }}
                                   >
@@ -1002,10 +976,10 @@ export default function BibleTabScreen() {
                                     >
                                       {day.summaryLabel}
                                     </Text>
-                                  </Pressable>
+                                  </Button>
                                 );
                               })}
-                            </ScrollView>
+                            </FilterList>
                           </View>
                         ) : null}
 
@@ -1032,11 +1006,7 @@ export default function BibleTabScreen() {
                           }}
                         />
 
-                        <ScrollView
-                          horizontal
-                          showsHorizontalScrollIndicator={false}
-                          contentContainerStyle={{ gap: 8 }}
-                        >
+                        <FilterList>
                           {(
                             Object.entries(BIBLE_FREQUENCY_LABELS) as Array<
                               [BibleReadingFrequency, string]
@@ -1064,14 +1034,10 @@ export default function BibleTabScreen() {
                               }
                             />
                           ))}
-                        </ScrollView>
+                        </FilterList>
 
                         {activeScheduleDraft.frequency === 'custom' ? (
-                          <ScrollView
-                            horizontal
-                            showsHorizontalScrollIndicator={false}
-                            contentContainerStyle={{ gap: 6 }}
-                          >
+                          <FilterList>
                             {BIBLE_WEEKDAY_OPTIONS.map((option) => {
                               const days = activeScheduleDraft.daysOfWeek ?? [1, 2, 3, 4, 5];
                               const active = days.includes(option.day);
@@ -1093,14 +1059,10 @@ export default function BibleTabScreen() {
                                 />
                               );
                             })}
-                          </ScrollView>
+                          </FilterList>
                         ) : null}
 
-                        <ScrollView
-                          horizontal
-                          showsHorizontalScrollIndicator={false}
-                          contentContainerStyle={{ gap: 8 }}
-                        >
+                        <FilterList>
                           {(
                             Object.entries(BIBLE_CATCH_UP_LABELS) as Array<
                               [BibleCatchUpPolicy, string]
@@ -1118,7 +1080,7 @@ export default function BibleTabScreen() {
                               }
                             />
                           ))}
-                        </ScrollView>
+                        </FilterList>
 
                         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                           <Button
@@ -1179,11 +1141,7 @@ export default function BibleTabScreen() {
                   onChangeText={setSearch}
                 />
 
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8 }}
-                >
+                <FilterList>
                   {(
                     [
                       { key: 'ALL', label: 'Todos (66)' },
@@ -1198,7 +1156,7 @@ export default function BibleTabScreen() {
                       onPress={() => setFilter(tab.key)}
                     />
                   ))}
-                </ScrollView>
+                </FilterList>
               </>
             ) : null}
           </View>
@@ -1302,199 +1260,142 @@ export default function BibleTabScreen() {
         }
       />
 
-      <Modal
-        visible={selectedBook !== null}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setSelectedBook(null)}
-      >
-        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }}>
-          {selectedBook ? (
+      <Sheet open={selectedBook !== null} onClose={() => setSelectedBook(null)}>
+        {selectedBook ? (
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingTop: 4, paddingBottom: 8 }}
+          >
             <View
-              accessibilityViewIsModal
               style={{
-                maxHeight: '82%',
-                borderTopLeftRadius: 24,
-                borderTopRightRadius: 24,
-                backgroundColor: colors.card,
-                borderTopWidth: 1,
-                borderColor: colors.border,
-                paddingHorizontal: 20,
-                paddingBottom: 28,
-                paddingTop: 12,
+                flexDirection: 'row',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: 12,
+                marginBottom: 12,
               }}
             >
-              <View
-                style={{
-                  alignSelf: 'center',
-                  height: 4,
-                  width: 40,
-                  borderRadius: 9999,
-                  backgroundColor: colors.border,
-                  marginBottom: 14,
-                }}
-              />
+              <View style={{ flex: 1, gap: 4 }}>
+                <View
+                  style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
+                >
+                  <Text
+                    accessibilityRole="header"
+                    style={{ fontSize: 20, fontWeight: '700', color: colors.foreground }}
+                  >
+                    {selectedBook.namePt}
+                  </Text>
+                  <Badge label={selectedBook.abbrPt} tone="muted" />
+                  <Badge
+                    label={selectedBook.testament === 'OT' ? 'AT' : 'NT'}
+                    tone={selectedBook.testament === 'OT' ? 'secondary' : 'info'}
+                  />
+                </View>
+                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                  {selectedBook.division} — {selectedReadCount} de {selectedBook.chapters} capítulos
+                  ({selectedPct}%)
+                </Text>
+              </View>
 
+              <Button
+                testID="bible-close-chapters"
+                onPress={() => setSelectedBook(null)}
+                accessibilityLabel="Fechar capítulos"
+                variant="outline"
+                size="icon"
+                icon="close"
+              />
+            </View>
+
+            <ProgressBar
+              value={selectedPct}
+              label={`Progresso em ${selectedBook.namePt}`}
+              valueText={`${selectedReadCount} de ${selectedBook.chapters} capítulos (${selectedPct}%)`}
+              tone={selectedReadCount === selectedBook.chapters ? 'success' : 'primary'}
+              height={6}
+            />
+
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                gap: 8,
+                marginTop: 14,
+                marginBottom: 16,
+              }}
+            >
+              <Button
+                label="Marcar livro inteiro"
+                icon="checkmark-done-outline"
+                disabled={batchBusy || selectedReadCount === selectedBook.chapters}
+                onPress={() => void runMarkWholeBook(selectedBook)}
+              />
+              <Button
+                label="Limpar"
+                variant="outline"
+                icon="refresh-outline"
+                disabled={batchBusy || selectedReadCount === 0}
+                onPress={() => handleClearBook(selectedBook)}
+              />
+            </View>
+
+            {undoBar &&
+            undoBar.kind === 'single' &&
+            viewingPlan &&
+            undoBar.planId === viewingPlan.id &&
+            undoBar.bookCode === selectedBook.code ? (
               <View
                 style={{
                   flexDirection: 'row',
-                  alignItems: 'flex-start',
+                  alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: 12,
+                  gap: 10,
                   marginBottom: 12,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.surfaceSubtle,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
                 }}
               >
-                <View style={{ flex: 1, gap: 4 }}>
-                  <View
-                    style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
-                  >
-                    <Text
-                      accessibilityRole="header"
-                      style={{ fontSize: 20, fontWeight: '700', color: colors.foreground }}
-                    >
-                      {selectedBook.namePt}
-                    </Text>
-                    <Badge label={selectedBook.abbrPt} tone="muted" />
-                    <Badge
-                      label={selectedBook.testament === 'OT' ? 'AT' : 'NT'}
-                      tone={selectedBook.testament === 'OT' ? 'secondary' : 'info'}
-                    />
-                  </View>
-                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                    {selectedBook.division} — {selectedReadCount} de {selectedBook.chapters}{' '}
-                    capítulos ({selectedPct}%)
-                  </Text>
-                </View>
-
-                <Pressable
-                  testID="bible-close-chapters"
-                  onPress={() => setSelectedBook(null)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Fechar capítulos"
-                  style={{
-                    height: 44,
-                    width: 44,
-                    borderRadius: 10,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: colors.muted,
-                  }}
-                >
-                  <Ionicons name="close" size={18} color={colors.foreground} />
-                </Pressable>
-              </View>
-
-              <ProgressBar
-                value={selectedPct}
-                label={`Progresso em ${selectedBook.namePt}`}
-                valueText={`${selectedReadCount} de ${selectedBook.chapters} capítulos (${selectedPct}%)`}
-                tone={selectedReadCount === selectedBook.chapters ? 'success' : 'primary'}
-                height={6}
-              />
-
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 14, marginBottom: 16 }}>
+                <Text style={{ flex: 1, fontSize: 12, color: colors.foreground }}>
+                  {undoBar.message}
+                </Text>
                 <Button
-                  label="Marcar livro inteiro"
-                  icon="checkmark-done-outline"
-                  disabled={batchBusy || selectedReadCount === selectedBook.chapters}
-                  onPress={() => void runMarkWholeBook(selectedBook)}
-                />
-                <Button
-                  label="Limpar"
-                  variant="outline"
-                  icon="refresh-outline"
-                  disabled={batchBusy || selectedReadCount === 0}
-                  onPress={() => handleClearBook(selectedBook)}
+                  label="Desfazer"
+                  variant="secondary"
+                  icon="arrow-undo-outline"
+                  disabled={batchBusy}
+                  onPress={() => void handleUndoBatch()}
                 />
               </View>
+            ) : null}
 
-              {undoBar &&
-              undoBar.kind === 'single' &&
-              viewingPlan &&
-              undoBar.planId === viewingPlan.id &&
-              undoBar.bookCode === selectedBook.code ? (
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    marginBottom: 12,
-                    borderRadius: 12,
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                    backgroundColor: colors.surfaceSubtle,
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                  }}
-                >
-                  <Text style={{ flex: 1, fontSize: 12, color: colors.foreground }}>
-                    {undoBar.message}
-                  </Text>
-                  <Button
-                    label="Desfazer"
-                    variant="secondary"
-                    icon="arrow-undo-outline"
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 12 }}>
+              {Array.from({ length: selectedBook.chapters }, (_, idx) => idx + 1).map((chapter) => {
+                const isRead = (completedMap[selectedBook.code] ?? []).includes(chapter);
+                const isHighlighted = highlightedChapter === chapter;
+                return (
+                  <Checkbox
+                    key={chapter}
+                    testID={'bible-chapter-' + chapter}
+                    label={String(chapter)}
                     disabled={batchBusy}
-                    onPress={() => void handleUndoBatch()}
+                    checked={isRead}
+                    highlighted={isHighlighted}
+                    accessibilityLabel={getChapterButtonLabel(selectedBook.namePt, chapter)}
+                    onCheckedChange={(checked) =>
+                      void handleSingleChapterToggle(selectedBook.code, chapter, checked)
+                    }
+                    style={{ width: '14.6%' }}
                   />
-                </View>
-              ) : null}
-
-              <ScrollView showsVerticalScrollIndicator={false}>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 12 }}>
-                  {Array.from({ length: selectedBook.chapters }, (_, idx) => idx + 1).map(
-                    (chapter) => {
-                      const isRead = (completedMap[selectedBook.code] ?? []).includes(chapter);
-                      const isHighlighted = highlightedChapter === chapter;
-                      return (
-                        <Pressable
-                          key={chapter}
-                          testID={'bible-chapter-' + chapter}
-                          disabled={batchBusy}
-                          accessibilityRole="checkbox"
-                          accessibilityState={{ checked: isRead, disabled: batchBusy }}
-                          accessibilityLabel={getChapterButtonLabel(selectedBook.namePt, chapter)}
-                          onPress={() =>
-                            void handleSingleChapterToggle(selectedBook.code, chapter, !isRead)
-                          }
-                          style={({ pressed }) => ({
-                            height: 44,
-                            width: '14.6%',
-                            minWidth: 44,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            borderRadius: 10,
-                            borderWidth: isHighlighted ? 2 : 1,
-                            borderColor: isHighlighted
-                              ? colors.ring
-                              : isRead
-                                ? colors.primary
-                                : colors.border,
-                            backgroundColor: isRead ? colors.primary : colors.surfaceSubtle,
-                            opacity: pressed ? 0.8 : 1,
-                          })}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              fontWeight: '700',
-                              fontVariant: ['tabular-nums'],
-                              color: isRead ? colors.primaryForeground : colors.foreground,
-                            }}
-                          >
-                            {chapter}
-                          </Text>
-                        </Pressable>
-                      );
-                    },
-                  )}
-                </View>
-              </ScrollView>
+                );
+              })}
             </View>
-          ) : null}
-        </View>
-      </Modal>
-    </View>
+          </ScrollView>
+        ) : null}
+      </Sheet>
+    </Screen>
   );
 }

@@ -13,6 +13,7 @@ export interface AlertBannerProps {
   actionLabel?: string;
   onAction?: () => void;
   actionDisabled?: boolean;
+  onDismiss?: () => void;
 }
 
 export function AlertBanner({
@@ -22,6 +23,7 @@ export function AlertBanner({
   actionLabel,
   onAction,
   actionDisabled = false,
+  onDismiss,
 }: AlertBannerProps) {
   const { colors } = useMobileTheme();
 
@@ -70,9 +72,6 @@ export function AlertBanner({
 
   return (
     <View
-      accessible
-      accessibilityRole={isAlert ? 'alert' : 'text'}
-      accessibilityLiveRegion={isAlert ? 'assertive' : 'polite'}
       style={{
         borderRadius: 12,
         borderWidth: 1,
@@ -89,12 +88,25 @@ export function AlertBanner({
           color={selected.iconColor}
           style={{ marginTop: 1 }}
         />
-        <View style={{ flex: 1, gap: 2 }}>
+        <View
+          accessibilityRole={isAlert ? 'alert' : undefined}
+          accessibilityLiveRegion={isAlert ? 'assertive' : 'polite'}
+          style={{ flex: 1, gap: 2 }}
+        >
           {title ? (
             <Text style={{ fontSize: 13, fontWeight: '700', color: selected.text }}>{title}</Text>
           ) : null}
           <Text style={{ fontSize: 12, lineHeight: 17, color: selected.text }}>{message}</Text>
         </View>
+        {onDismiss ? (
+          <Button
+            accessibilityLabel="Fechar aviso"
+            variant="ghost"
+            size="icon"
+            icon="close"
+            onPress={onDismiss}
+          />
+        ) : null}
       </View>
 
       {actionLabel && onAction ? (
