@@ -370,7 +370,7 @@ export default function MediaTabScreen() {
 
   async function runMediaAction(
     label: string,
-    action: () => Promise<{ status: 'saved' | 'queued' | 'local' }>,
+    action: () => Promise<{ status: 'saved' | 'queued' }>,
   ) {
     try {
       const outcome = await action();

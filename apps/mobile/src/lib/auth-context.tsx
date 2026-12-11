@@ -36,7 +36,6 @@ interface MobileAuthContextValue {
   user: User | null;
   authReady: boolean;
   authMode: MobileAuthMode;
-  demoActive: boolean;
   firebaseConfigured: boolean;
   emulatorMode: boolean;
   persistenceKind: MobileAuthPersistenceKind;
@@ -50,8 +49,6 @@ interface MobileAuthContextValue {
   reauthenticateWithPassword: (password: string) => Promise<void>;
   completeAccountDeletionCleanup: (uid: string) => Promise<void>;
   signOutAccount: (options?: { notice?: MobileSessionNotice }) => Promise<void>;
-  enterDemoMode: () => void;
-  exitDemoMode: () => void;
   reauthenticateExpiredSession: () => Promise<void>;
   clearSessionNotice: () => void;
   getAuthToken: (forceRefresh?: boolean) => Promise<string>;
@@ -72,7 +69,6 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
   });
   const user = userState.user;
   const [authReady, setAuthReady] = useState(false);
-  const [demoActive, setDemoActive] = useState(false);
   const [authInitError, setAuthInitError] = useState<string | null>(null);
   const [sessionNotice, setSessionNotice] = useState<MobileSessionNotice | null>(null);
   const [persistenceKind, setPersistenceKind] = useState<MobileAuthPersistenceKind>(() =>
@@ -103,9 +99,6 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       auth,
       (nextUser) => {
         setUserState((prev) => ({ user: nextUser, rev: prev.rev + 1 }));
-        if (nextUser) {
-          setDemoActive(false);
-        }
         setAuthInitError(null);
         setAuthReady(true);
       },
@@ -119,7 +112,7 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
     return () => unsubscribe();
   }, []);
 
-  const authMode: MobileAuthMode = user ? 'firebase' : demoActive ? 'demo' : 'unauthenticated';
+  const authMode: MobileAuthMode = user ? 'firebase' : 'unauthenticated';
 
   const signInWithEmail = useCallback(async (email: string, password: string) => {
     let auth: Auth | null = null;
@@ -135,7 +128,6 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
 
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
-      setDemoActive(false);
       setSessionNotice(null);
       setAuthInitError(null);
     } catch (err) {
@@ -160,7 +152,6 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       await sendEmailVerification(credential.user).catch(() => {
         // Verificação opcional na criação não bloqueia o acesso inicial
       });
-      setDemoActive(false);
       setSessionNotice(null);
       setAuthInitError(null);
     } catch (err) {
@@ -247,7 +238,6 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       });
     }
     setUserState((prev) => ({ user: null, rev: prev.rev + 1 }));
-    setDemoActive(false);
     setSessionNotice({
       tone: 'info',
       message: 'Sua conta e todos os dados associados foram excluídos permanentemente.',
@@ -272,7 +262,6 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
         await mobilePersistence.clearSession(libraryKey, queueKey);
       }
 
-      setDemoActive(false);
       setSessionNotice(
         options?.notice ?? {
           tone: 'info',
@@ -282,18 +271,6 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
     },
     [user?.uid],
   );
-
-  const enterDemoMode = useCallback(() => {
-    if (user) {
-      return;
-    }
-    setDemoActive(true);
-    setSessionNotice(null);
-  }, [user]);
-
-  const exitDemoMode = useCallback(() => {
-    setDemoActive(false);
-  }, []);
 
   const reauthenticateExpiredSession = useCallback(async () => {
     await signOutAccount({
@@ -334,7 +311,6 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       user: userState.user,
       authReady,
       authMode,
-      demoActive,
       firebaseConfigured,
       emulatorMode,
       persistenceKind,
@@ -348,8 +324,6 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       reauthenticateWithPassword,
       completeAccountDeletionCleanup,
       signOutAccount,
-      enterDemoMode,
-      exitDemoMode,
       reauthenticateExpiredSession,
       clearSessionNotice,
       getAuthToken,
@@ -360,10 +334,7 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       authReady,
       clearSessionNotice,
       completeAccountDeletionCleanup,
-      demoActive,
       emulatorMode,
-      enterDemoMode,
-      exitDemoMode,
       firebaseConfigured,
       getAuthToken,
       persistenceKind,

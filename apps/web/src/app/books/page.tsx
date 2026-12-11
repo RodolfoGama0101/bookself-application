@@ -246,9 +246,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         message:
           outcome.status === 'queued'
             ? `Exclusão de "${book.title}" salva na fila pendente para envio ao reconectar.`
-            : outcome.status === 'local'
-              ? `Livro "${book.title}" removido do modo demonstração local.`
-              : `Livro "${book.title}" excluído permanentemente.`,
+            : `Livro "${book.title}" excluído permanentemente.`,
       });
     }, 'Não foi possível excluir o livro da estante.');
   }
@@ -413,9 +411,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         message:
           outcome.status === 'queued'
             ? `Livro "${savedTitle}" salvo na fila pendente e será sincronizado ao reconectar.`
-            : outcome.status === 'local'
-              ? `Livro "${savedTitle}" salvo apenas no modo demonstração local.`
-              : `Livro "${savedTitle}" salvo na sua estante.`,
+            : `Livro "${savedTitle}" salvo na sua estante.`,
       });
     } catch (err) {
       setFormError(extractApiErrorMessage(err, 'Não foi possível adicionar o livro.'));
@@ -508,9 +504,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         message:
           outcome.status === 'queued'
             ? `Alterações em "${savedTitle}" salvas na fila pendente para envio posterior.`
-            : outcome.status === 'local'
-              ? `Alterações em "${savedTitle}" salvas no modo demonstração local.`
-              : `Alterações em "${savedTitle}" confirmadas no servidor.`,
+            : `Alterações em "${savedTitle}" confirmadas no servidor.`,
       });
     } catch (err) {
       setEditError(extractApiErrorMessage(err, 'Não foi possível salvar as alterações do livro.'));
@@ -531,9 +525,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         message:
           outcome.status === 'queued'
             ? `${successLabel} em "${book.title}" salvo como pendente (aguardando rede).`
-            : outcome.status === 'local'
-              ? `${successLabel} em "${book.title}" salvo localmente (demonstração).`
-              : `${successLabel} em "${book.title}" confirmado.`,
+            : `${successLabel} em "${book.title}" confirmado.`,
       });
     } catch (err) {
       const recoverable = err instanceof SyncMutationError ? err.recoverable : true;
@@ -562,9 +554,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         message:
           outcome.status === 'queued'
             ? `${successLabel} em "${book.title}" salvo como pendente (aguardando rede).`
-            : outcome.status === 'local'
-              ? `${successLabel} em "${book.title}" registrado localmente (demonstração).`
-              : `${successLabel} e sessão de leitura confirmados para "${book.title}".`,
+            : `${successLabel} e sessão de leitura confirmados para "${book.title}".`,
       });
     } catch (err) {
       const recoverable = err instanceof SyncMutationError ? err.recoverable : true;

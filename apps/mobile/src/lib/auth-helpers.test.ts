@@ -109,7 +109,6 @@ describe('resolveMobileAuthRouteDecision', () => {
       resolveMobileAuthRouteDecision({
         authReady: false,
         userUid: null,
-        demoActive: false,
         currentSegment: '(tabs)',
       }),
       'loading',
@@ -121,7 +120,6 @@ describe('resolveMobileAuthRouteDecision', () => {
       resolveMobileAuthRouteDecision({
         authReady: true,
         userUid: null,
-        demoActive: false,
         currentSegment: '(tabs)',
       }),
       'redirect_to_auth',
@@ -130,28 +128,17 @@ describe('resolveMobileAuthRouteDecision', () => {
       resolveMobileAuthRouteDecision({
         authReady: true,
         userUid: null,
-        demoActive: false,
         currentSegment: 'auth',
       }),
       'allow',
     );
   });
 
-  it('redirects authenticated or demo users away from /auth to tabs', () => {
+  it('redirects authenticated users away from /auth to tabs', () => {
     assert.equal(
       resolveMobileAuthRouteDecision({
         authReady: true,
         userUid: 'uid-123',
-        demoActive: false,
-        currentSegment: 'auth',
-      }),
-      'redirect_to_tabs',
-    );
-    assert.equal(
-      resolveMobileAuthRouteDecision({
-        authReady: true,
-        userUid: null,
-        demoActive: true,
         currentSegment: 'auth',
       }),
       'redirect_to_tabs',
@@ -160,7 +147,6 @@ describe('resolveMobileAuthRouteDecision', () => {
       resolveMobileAuthRouteDecision({
         authReady: true,
         userUid: 'uid-123',
-        demoActive: false,
         currentSegment: '(tabs)',
       }),
       'allow',

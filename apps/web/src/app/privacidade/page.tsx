@@ -85,14 +85,17 @@ export default function PrivacyPolicyPage() {
               Você pode baixar uma cópia completa dos seus dados em formato JSON e solicitar a
               exclusão definitiva da sua conta — removendo registros do Cloud Firestore e o usuário
               do Firebase Authentication — diretamente na página{' '}
-              <Link href="/login" className="font-medium text-primary underline underline-offset-4">
+              <Link
+                href="/account"
+                className="font-medium text-primary underline underline-offset-4"
+              >
                 Conta e preferências
               </Link>
               .
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Button asChild size="sm">
-                <Link href="/login">Gerenciar conta e dados</Link>
+                <Link href="/account">Gerenciar conta e dados</Link>
               </Button>
               <Button asChild size="sm" variant="outline">
                 <Link href="/termos">Ler Termos de Uso</Link>

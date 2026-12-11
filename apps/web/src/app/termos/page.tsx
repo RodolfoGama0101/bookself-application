@@ -74,7 +74,10 @@ export default function TermsOfUsePage() {
             <p>
               Você pode encerrar o uso e excluir permanentemente sua conta e dados associados a
               qualquer momento em{' '}
-              <Link href="/login" className="font-medium text-primary underline underline-offset-4">
+              <Link
+                href="/account"
+                className="font-medium text-primary underline underline-offset-4"
+              >
                 Conta e preferências
               </Link>
               . O tratamento de dados segue a nossa{' '}

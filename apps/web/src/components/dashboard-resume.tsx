@@ -45,12 +45,11 @@ export function DashboardResume() {
     pendingOperations,
     queries,
     recentBooks,
-    syncMode,
   } = useBookself();
   const [details, setDetails] = useState<ResumeDetails | null>(null);
   const [retry, setRetry] = useState(0);
 
-  const remote = syncMode === 'remote' && connectivity !== 'offline';
+  const remote = connectivity !== 'offline';
   const bible = dashboardSummary?.bible;
   const media = dashboardSummary?.media;
   const planId = bible && bible.chaptersRead < bible.totalChapters ? bible.activePlanId : null;

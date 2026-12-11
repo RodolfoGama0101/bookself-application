@@ -35,7 +35,7 @@ describe('Web sync storage', () => {
     const storage = createMemoryStorage();
     const keysA = getWebStorageKeys('firebase', 'user-a');
     const keysB = getWebStorageKeys('firebase', 'user-b');
-    const keysDemo = getWebStorageKeys('demo', '');
+    const keysDev = getWebStorageKeys('dev', 'dev-user');
 
     const tempBookId = createPendingEntityId('book');
     const snapshotA = {
@@ -107,11 +107,11 @@ describe('Web sync storage', () => {
       (plan) => plan,
     );
     const reloadedQueueB = readPersistedQueue(storage, keysB.queueKey);
-    const reloadedDemoQueue = readPersistedQueue(storage, keysDemo.queueKey);
+    const reloadedDevQueue = readPersistedQueue(storage, keysDev.queueKey);
 
     assert.equal(reloadedB.books.length, 0);
     assert.equal(reloadedQueueB.length, 0);
-    assert.equal(reloadedDemoQueue.length, 0);
+    assert.equal(reloadedDevQueue.length, 0);
   });
 
   it('recovers gracefully from corrupted storage JSON', () => {

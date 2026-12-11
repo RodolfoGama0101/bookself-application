@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
+import { URL } from 'node:url';
 import { chromium } from 'playwright';
 
 const web = process.env.BOOKSELF_SMOKE_WEB_URL ?? 'http://localhost:3000';
@@ -14,7 +15,8 @@ async function signUp() {
   await page.getByLabel('E-mail', { exact: true }).fill('smoke-' + randomUUID() + '@example.test');
   await page.getByLabel('Senha', { exact: true }).fill('SyntheticAccount-13!');
   await page.locator('form').getByRole('button', { name: 'Criar conta', exact: true }).click();
-  await page.getByRole('button', { name: 'Sair da conta Firebase' }).waitFor();
+  await page.waitForURL((url) => new URL(url).pathname === '/');
+  await page.getByRole('heading', { name: 'Sua biblioteca' }).waitFor();
   const request = page.waitForRequest(
     (candidate) =>
       candidate.url().startsWith(api + '/v1/books') &&
@@ -40,6 +42,9 @@ async function signUp() {
 }
 
 try {
+  await page.goto(web + '/');
+  await page.waitForURL((url) => new URL(url).pathname === '/login');
+  assert.equal(await page.getByText('Modo demonstração').count(), 0);
   const request = await signUp();
   const book = await request(
     '/v1/books',
@@ -88,8 +93,9 @@ try {
   await page.goto(web + '/media?saved');
   await page.getByText(media.title, { exact: true }).first().waitFor();
 
-  await page.goto(web + '/login');
+  await page.goto(web + '/account');
   await page.getByRole('button', { name: 'Sair da conta Firebase' }).click();
+  await page.waitForURL((url) => new URL(url).pathname === '/login');
   await page.getByRole('button', { name: 'Criar conta', exact: true }).waitFor();
   const secondAccount = await signUp();
   await secondAccount('/v1/books/' + book.id, 'GET', undefined, 404);

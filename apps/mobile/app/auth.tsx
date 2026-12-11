@@ -29,7 +29,6 @@ export default function AuthScreen() {
     signInWithEmail,
     signUpWithEmail,
     sendPasswordReset,
-    enterDemoMode,
     clearSessionNotice,
   } = useMobileAuth();
   const { colors } = useMobileTheme();
@@ -153,7 +152,7 @@ export default function AuthScreen() {
         <AlertBanner
           tone="warning"
           title="Firebase não configurado neste build"
-          message="As variáveis EXPO_PUBLIC_FIREBASE_* não estão definidas. Você ainda pode testar o app usando o modo demonstração local abaixo."
+          message="As variáveis EXPO_PUBLIC_FIREBASE_* não estão definidas. Configure as variáveis do Firebase para entrar na sua conta."
         />
       ) : null}
 
@@ -316,35 +315,6 @@ export default function AuthScreen() {
         <Text style={{ fontSize: 11, lineHeight: 16, color: colors.mutedForeground }}>
           Sua sessão permanece salva com segurança no aparelho até você sair da conta.
         </Text>
-      </Card>
-
-      <Card style={{ gap: 10 }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-            Demonstração local
-          </Text>
-          <Badge label="Offline · Sem conta" tone="muted" />
-        </View>
-        <Text style={{ fontSize: 12, lineHeight: 18, color: colors.mutedForeground }}>
-          Explore o aplicativo com dados de exemplo salvos apenas neste aparelho. Alterações no modo
-          demonstração não são enviadas para nenhuma conta na nuvem.
-        </Text>
-        <Button
-          label="Explorar em modo demonstração"
-          variant="outline"
-          size="md"
-          icon="compass-outline"
-          fullWidth
-          disabled={submitting}
-          onPress={enterDemoMode}
-        />
       </Card>
     </ScreenScrollView>
   );

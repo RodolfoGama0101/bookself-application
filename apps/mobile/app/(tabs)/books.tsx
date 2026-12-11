@@ -245,7 +245,7 @@ export default function BooksTabScreen() {
 
   async function runBookAction(
     label: string,
-    action: () => Promise<{ status: 'saved' | 'queued' | 'local' }>,
+    action: () => Promise<{ status: 'saved' | 'queued' }>,
   ) {
     try {
       const outcome = await action();

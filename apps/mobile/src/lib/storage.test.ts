@@ -149,11 +149,10 @@ describe('Mobile AsyncStorage persistence', () => {
     assert.deepEqual(queue, []);
   });
 
-  it('clears signed-out Firebase session data without affecting other accounts or local demo', async () => {
+  it('clears signed-out Firebase session data without affecting other accounts', async () => {
     const backingStore = new Map<string, string>();
     const keysA = getMobileStorageKeys('firebase', 'mobile-uid-1');
     const keysB = getMobileStorageKeys('firebase', 'mobile-uid-2');
-    const keysDemo = getMobileStorageKeys('demo', 'local-demo');
     const persistence = createMobilePersistence(createMemoryAsyncStorage(backingStore));
 
     const emptyFallback = {
@@ -182,10 +181,6 @@ describe('Mobile AsyncStorage persistence', () => {
       ...emptyFallback,
       books: [{ id: 'b-2', title: 'Conta B' }],
     });
-    await persistence.writeLibrary(keysDemo.libraryKey, {
-      ...emptyFallback,
-      books: [{ id: 'demo-1', title: 'Demonstração' }],
-    });
 
     await persistence.clearSession(keysA.libraryKey, keysA.queueKey);
 
@@ -196,11 +191,8 @@ describe('Mobile AsyncStorage persistence', () => {
     assert.deepEqual(afterQueueA, []);
 
     const afterB = await persistence.readLibrary(keysB.libraryKey, emptyFallback, (p) => p);
-    const afterDemo = await persistence.readLibrary(keysDemo.libraryKey, emptyFallback, (p) => p);
     assert.equal(afterB.hadPersistedData, true);
     assert.equal(afterB.snapshot.books[0]?.title, 'Conta B');
-    assert.equal(afterDemo.hadPersistedData, true);
-    assert.equal(afterDemo.snapshot.books[0]?.title, 'Demonstração');
   });
 
   it('persists optional dashboardSummary and recentBooks cleanly', async () => {

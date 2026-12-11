@@ -7,9 +7,9 @@ import type {
   UpdateMediaItemInput,
 } from './schemas.ts';
 
-export type SyncMode = 'demo' | 'remote';
+export type SyncMode = 'remote';
 export type ConnectivityState = 'checking' | 'online' | 'offline';
-export type SessionAuthState = 'local' | 'checking' | 'authenticated' | 'expired';
+export type SessionAuthState = 'checking' | 'authenticated' | 'expired';
 
 export type SyncErrorKind =
   'network' | 'auth' | 'validation' | 'conflict' | 'rate_limit' | 'server' | 'unknown';
@@ -28,8 +28,8 @@ export interface QueryState {
 
 export type QueriesState = Record<QueryDomain, QueryState>;
 
-export type ItemSyncState = 'saved' | 'saving' | 'pending' | 'conflict' | 'error' | 'local';
-export type MutationResultStatus = 'saved' | 'queued' | 'local';
+export type ItemSyncState = 'saved' | 'saving' | 'pending' | 'conflict' | 'error';
+export type MutationResultStatus = 'saved' | 'queued';
 
 export interface MutationOutcome<T = void> {
   status: MutationResultStatus;
@@ -80,7 +80,6 @@ export interface OfflineQueueOperation {
 }
 
 export type OverallSyncCode =
-  | 'local'
   | 'checking'
   | 'synced'
   | 'syncing'
@@ -703,16 +702,12 @@ export async function flushOfflineQueue(
 }
 
 export function getItemSyncState(params: {
-  mode: SyncMode;
+  mode?: SyncMode;
   entityKind: SyncEntityKind;
   entityId: string;
   queue: readonly OfflineQueueOperation[];
   savingKeys?: ReadonlySet<string>;
 }): ItemSyncState {
-  if (params.mode === 'demo') {
-    return 'local';
-  }
-
   const key = `${params.entityKind}:${params.entityId}`;
   if (params.savingKeys?.has(key)) {
     return 'saving';
@@ -751,15 +746,13 @@ export function getItemSyncBadgeCopy(state: ItemSyncState): {
       return { label: 'Conflito', tone: 'destructive' };
     case 'error':
       return { label: 'Erro ao sincronizar', tone: 'destructive' };
-    case 'local':
-      return { label: 'Local', tone: 'muted' };
     case 'saved':
       return null;
   }
 }
 
 export function deriveOverallSyncStatus(input: {
-  mode: SyncMode;
+  mode?: SyncMode;
   connectivity: ConnectivityState;
   authState: SessionAuthState;
   queries: QueriesState;
@@ -775,19 +768,6 @@ export function deriveOverallSyncStatus(input: {
     .filter(([, query]) => query.status === 'error')
     .map(([domain]) => domain);
   const anyLoading = Object.values(input.queries).some((query) => query.status === 'loading');
-
-  if (input.mode === 'demo') {
-    return {
-      code: 'local',
-      label: 'Local',
-      detail: 'Modo demonstração salvo apenas neste dispositivo.',
-      tone: 'muted',
-      pendingCount: 0,
-      failedCount: 0,
-      conflictCount: 0,
-      failedQueries: [],
-    };
-  }
 
   if (input.authState === 'expired') {
     return {

@@ -160,7 +160,6 @@ function BibleReader({
   create: boolean;
 }) {
   const {
-    syncMode,
     plans,
     activePlanId,
     bibleSummary,
@@ -752,9 +751,7 @@ function BibleReader({
         }
       />
 
-      {planId &&
-      (syncMode === 'demo' || queries.plans.status === 'ready') &&
-      !plans.some((plan) => plan.id === planId) ? (
+      {planId && queries.plans.status === 'ready' && !plans.some((plan) => plan.id === planId) ? (
         <Alert tone="info">O plano indicado neste link não está disponível.</Alert>
       ) : null}
 
@@ -905,7 +902,7 @@ function BibleReader({
         />
       ) : null}
 
-      {plans.length === 0 && syncMode === 'remote' && queries.plans.status === 'loading' ? (
+      {plans.length === 0 && queries.plans.status === 'loading' ? (
         <Card className="space-y-4 p-6" aria-busy="true" aria-label="Carregando planos bíblicos">
           <div className="flex flex-wrap gap-2">
             <Skeleton className="h-9 w-40 rounded-xl" />
@@ -916,7 +913,7 @@ function BibleReader({
             <Skeleton className="h-80 w-full rounded-2xl" />
           </div>
         </Card>
-      ) : plans.length === 0 && syncMode === 'remote' && queries.plans.status === 'error' ? (
+      ) : plans.length === 0 && queries.plans.status === 'error' ? (
         <Card className="p-6">
           <EmptyState
             icon={BookOpen}

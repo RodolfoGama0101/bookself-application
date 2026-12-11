@@ -2,11 +2,10 @@ import type { Metadata } from 'next';
 import { DESIGN_TOKENS } from '@bookself/shared';
 import '@fontsource-variable/open-sans';
 import '@fontsource-variable/lora';
-import { AppShell } from '@/components/app-shell';
 import { AuthProvider } from '@/lib/auth-provider';
-import { BookselfProvider } from '@/lib/bookself-provider';
 import { ThemeProvider } from '@/lib/theme-provider';
 import { WEB_THEME_STORAGE_KEY } from '@/lib/theme-storage';
+import { WebAuthGate } from '@/components/web-auth-gate';
 import './globals.css';
 
 const SITE_TITLE = 'Bookself — Biblioteca Pessoal, Bíblia ARC e Mídias';
@@ -62,9 +61,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className="min-h-screen font-sans">
         <ThemeProvider>
           <AuthProvider>
-            <BookselfProvider>
-              <AppShell>{children}</AppShell>
-            </BookselfProvider>
+            <WebAuthGate>{children}</WebAuthGate>
           </AuthProvider>
         </ThemeProvider>
       </body>

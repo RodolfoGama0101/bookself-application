@@ -22,7 +22,12 @@ import { clearPersistedSession, getWebStorageKeys } from '@/lib/sync-storage';
 
 const DEV_UID_STORAGE_KEY = 'bookself.dev.uid';
 
-export type AuthMode = 'firebase' | 'dev' | 'demo';
+export type AuthMode = 'firebase' | 'dev' | 'unauthenticated';
+
+export interface WebSessionNotice {
+  tone: 'info' | 'warning' | 'error';
+  message: string;
+}
 
 interface AuthContextValue {
   user: User | null;
@@ -31,6 +36,8 @@ interface AuthContextValue {
   firebaseConfigured: boolean;
   emulatorMode: boolean;
   devUid: string;
+  sessionNotice: WebSessionNotice | null;
+  clearSessionNotice: () => void;
   setDevUid: (uid: string) => void;
   getToken: (forceRefresh?: boolean) => Promise<string | null>;
   signInEmail: (email: string, password: string) => Promise<void>;
@@ -42,6 +49,7 @@ interface AuthContextValue {
   reauthenticateWithPassword: (password: string) => Promise<void>;
   reauthenticateWithGoogle: () => Promise<void>;
   completeAccountDeletionCleanup: (uid: string) => Promise<void>;
+  reauthenticateExpiredSession: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -67,6 +75,11 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
   const [devUid, setDevUidState] = useState('');
   const [firebaseConfigured, setFirebaseConfigured] = useState(false);
   const [emulatorMode, setEmulatorMode] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState<WebSessionNotice | null>(null);
+
+  const clearSessionNotice = useCallback(() => {
+    setSessionNotice(null);
+  }, []);
 
   useEffect(() => {
     setFirebaseConfigured(isFirebaseAuthConfigured());
@@ -98,14 +111,25 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
   const setDevUid = useCallback((uid: string) => {
     const cleaned = uid.trim();
     setDevUidState(cleaned);
+    if (cleaned) {
+      setSessionNotice(null);
+    }
     try {
-      window.localStorage.setItem(DEV_UID_STORAGE_KEY, cleaned);
+      if (cleaned) {
+        window.localStorage.setItem(DEV_UID_STORAGE_KEY, cleaned);
+      } else {
+        window.localStorage.removeItem(DEV_UID_STORAGE_KEY);
+      }
     } catch {
       // Ignora erro de localStorage
     }
   }, []);
 
-  const authMode: AuthMode = user ? 'firebase' : !firebaseConfigured && devUid ? 'dev' : 'demo';
+  const authMode: AuthMode = user
+    ? 'firebase'
+    : !firebaseConfigured && devUid
+      ? 'dev'
+      : 'unauthenticated';
 
   const getToken = useCallback(
     async (forceRefresh = false): Promise<string | null> => {
@@ -133,6 +157,7 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
     }
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
+      setSessionNotice(null);
     } catch (err) {
       throw toSafeAuthError(err, 'sign_in');
     }
@@ -148,6 +173,7 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
       await sendEmailVerification(credential.user).catch(() => {
         // E-mail de verificação opcional na criação não bloqueia a conta
       });
+      setSessionNotice(null);
     } catch (err) {
       throw toSafeAuthError(err, 'sign_up');
     }
@@ -161,6 +187,7 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
     try {
       const provider = new GoogleAuthProvider();
       await signInWithPopup(auth, provider);
+      setSessionNotice(null);
     } catch (err) {
       throw toSafeAuthError(err, 'sign_in');
     }
@@ -247,26 +274,51 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
     }
   }, []);
 
-  const completeAccountDeletionCleanup = useCallback(async (uid: string) => {
-    if (typeof window !== 'undefined') {
-      const { libraryKey, queueKey } = getWebStorageKeys('firebase', uid);
-      clearPersistedSession(window.localStorage, libraryKey, queueKey);
-    }
-    const auth = getFirebaseAuth();
-    if (auth?.currentUser) {
-      await signOut(auth).catch(() => {
-        // O usuário pode já ter sido removido no servidor
+  const completeAccountDeletionCleanup = useCallback(
+    async (uid: string) => {
+      if (typeof window !== 'undefined') {
+        const { libraryKey, queueKey } = getWebStorageKeys(user ? 'firebase' : 'dev', uid);
+        clearPersistedSession(window.localStorage, libraryKey, queueKey);
+      }
+      const auth = getFirebaseAuth();
+      if (auth?.currentUser) {
+        await signOut(auth).catch(() => {
+          // O usuário pode já ter sido removido no servidor
+        });
+      }
+      setDevUid('');
+      setUserState((prev) => ({ user: null, rev: prev.rev + 1 }));
+      setSessionNotice({
+        tone: 'info',
+        message: 'Sua conta e todos os dados associados foram excluídos permanentemente.',
       });
-    }
-    setUserState((prev) => ({ user: null, rev: prev.rev + 1 }));
-  }, []);
+    },
+    [setDevUid, user],
+  );
 
   const logout = useCallback(async () => {
     const auth = getFirebaseAuth();
     if (auth && user) {
       await signOut(auth);
     }
-  }, [user]);
+    setDevUid('');
+    setSessionNotice(null);
+  }, [setDevUid, user]);
+
+  const reauthenticateExpiredSession = useCallback(async () => {
+    const auth = getFirebaseAuth();
+    if (auth && user) {
+      await signOut(auth).catch(() => {
+        // Ignora erro caso a sessão já tenha sido encerrada
+      });
+    }
+    setDevUid('');
+    setUserState((prev) => ({ user: null, rev: prev.rev + 1 }));
+    setSessionNotice({
+      tone: 'warning',
+      message: 'Sua sessão expirou. Entre novamente para continuar sincronizando sua estante.',
+    });
+  }, [setDevUid, user]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -276,6 +328,8 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
       firebaseConfigured,
       emulatorMode,
       devUid,
+      sessionNotice,
+      clearSessionNotice,
       setDevUid,
       getToken,
       signInEmail,
@@ -287,10 +341,12 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
       reauthenticateWithPassword,
       reauthenticateWithGoogle,
       completeAccountDeletionCleanup,
+      reauthenticateExpiredSession,
       logout,
     }),
     [
       authMode,
+      clearSessionNotice,
       completeAccountDeletionCleanup,
       devUid,
       emulatorMode,
@@ -298,11 +354,13 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
       getToken,
       loading,
       logout,
+      reauthenticateExpiredSession,
       reauthenticateWithGoogle,
       reauthenticateWithPassword,
       refreshAuthUser,
       sendPasswordReset,
       sendVerificationEmail,
+      sessionNotice,
       setDevUid,
       signInEmail,
       signInGoogle,

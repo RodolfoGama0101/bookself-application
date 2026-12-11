@@ -27,7 +27,7 @@ const NAV_ITEMS = [
   { href: '/reading', label: 'Leituras', icon: CalendarRange, desktopOnly: true },
   { href: '/media', label: 'Mídias', icon: Clapperboard, desktopOnly: false },
   { href: '/collections', label: 'Estantes', icon: Layers, desktopOnly: false },
-  { href: '/login', label: 'Conta', icon: UserRound, desktopOnly: false },
+  { href: '/account', label: 'Conta', icon: UserRound, desktopOnly: false },
 ] as const;
 
 const SHELL_GUTTER = 'px-4 sm:px-7 lg:px-9';
@@ -85,7 +85,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             >
               <Link
                 href={href}
-                aria-label={href === '/login' ? accountLabel : undefined}
+                aria-label={href === '/account' ? accountLabel : undefined}
                 aria-current={active ? 'page' : undefined}
               >
                 <Icon aria-hidden="true" className="h-4 w-4 shrink-0 lg:h-[18px] lg:w-[18px]" />

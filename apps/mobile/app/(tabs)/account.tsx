@@ -58,7 +58,6 @@ export default function AccountTabScreen() {
     reauthenticateWithPassword,
     completeAccountDeletionCleanup,
     signOutAccount,
-    exitDemoMode,
     reauthenticateExpiredSession,
   } = useMobileAuth();
   const {
@@ -739,39 +738,7 @@ export default function AccountTabScreen() {
             )}
           </Card>
         </>
-      ) : (
-        <Card style={{ gap: 12 }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-            }}
-          >
-            <Text
-              accessibilityRole="header"
-              style={{ fontSize: 17, fontWeight: '700', color: colors.foreground }}
-            >
-              Modo demonstração local
-            </Text>
-            <Badge label="Sem sincronização" tone="warning" />
-          </View>
-
-          <Text style={{ fontSize: 13, lineHeight: 19, color: colors.mutedForeground }}>
-            Você está navegando com dados locais de demonstração. Eles ficam isolados neste aparelho
-            e não aparecem na sua conta Web ou em outros dispositivos.
-          </Text>
-
-          <Button
-            label="Entrar ou criar conta Firebase"
-            icon="log-in-outline"
-            size="md"
-            fullWidth
-            onPress={exitDemoMode}
-          />
-        </Card>
-      )}
+      ) : null}
 
       <Card style={{ gap: 12 }}>
         <View>
