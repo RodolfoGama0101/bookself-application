@@ -1,17 +1,17 @@
 'use client';
 
 import { RefreshCw, Trash2 } from 'lucide-react';
-import Link from 'next/link';
 import { useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { useAuth } from '@/lib/auth-provider';
 import { useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
 
 export function SyncStatusBanner() {
+  const { reauthenticateExpiredSession } = useAuth();
   const {
-    syncMode,
     authState,
     syncSummary,
     pendingOperations,
@@ -23,8 +23,6 @@ export function SyncStatusBanner() {
 
   const [expanded, setExpanded] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  if (syncMode === 'demo') return null;
 
   const needsAttention =
     authState === 'expired' ||
@@ -54,8 +52,13 @@ export function SyncStatusBanner() {
 
           <div className="flex flex-wrap items-center gap-2">
             {authState === 'expired' ? (
-              <Button asChild size="sm" variant="default">
-                <Link href="/login">Entrar novamente</Link>
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                onClick={() => void reauthenticateExpiredSession()}
+              >
+                Entrar novamente
               </Button>
             ) : null}
 

@@ -9,7 +9,7 @@ import { BookselfProvider } from '../src/lib/bookself-context';
 import { MobileThemeProvider, useMobileTheme } from '../src/lib/theme-provider';
 
 function AuthNavigationGate() {
-  const { authReady, user, demoActive } = useMobileAuth();
+  const { authReady, user } = useMobileAuth();
   const { resolvedTheme, colors } = useMobileTheme();
   const segments = useSegments();
   const router = useRouter();
@@ -18,7 +18,6 @@ function AuthNavigationGate() {
   const decision = resolveMobileAuthRouteDecision({
     authReady,
     userUid: user?.uid ?? null,
-    demoActive,
     currentSegment,
   });
 

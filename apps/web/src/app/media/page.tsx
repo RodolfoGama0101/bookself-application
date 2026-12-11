@@ -296,9 +296,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
         message:
           outcome.status === 'queued'
             ? `Remoção de "${item.title}" salva na fila pendente para envio ao reconectar.`
-            : outcome.status === 'local'
-              ? `"${item.title}" removido do modo demonstração local.`
-              : `"${item.title}" removido permanentemente da sua lista.`,
+            : `"${item.title}" removido permanentemente da sua lista.`,
       });
     }, 'Não foi possível remover este item da sua lista.');
   }
@@ -475,9 +473,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
           message:
             outcome.status === 'queued'
               ? `"${suggestion.title}" atualizado na fila pendente (aguardando rede).`
-              : outcome.status === 'local'
-                ? `"${suggestion.title}" atualizado no modo demonstração local.`
-                : `"${suggestion.title}" atualizado na sua lista.`,
+              : `"${suggestion.title}" atualizado na sua lista.`,
         });
         return;
       }
@@ -512,9 +508,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
         message:
           outcome.status === 'queued'
             ? `"${suggestion.title}" salvo na fila pendente para sincronizar ao reconectar.`
-            : outcome.status === 'local'
-              ? `"${suggestion.title}" salvo apenas no modo demonstração local.`
-              : `"${suggestion.title}" salvo na sua lista.`,
+            : `"${suggestion.title}" salvo na sua lista.`,
       });
     } catch (err) {
       const recoverable = err instanceof SyncMutationError ? err.recoverable : true;
@@ -556,9 +550,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
         message:
           outcome.status === 'queued'
             ? `${successLabel} de "${item.title}" salvo na fila pendente.`
-            : outcome.status === 'local'
-              ? `${successLabel} de "${item.title}" salvo localmente (demonstração).`
-              : `${successLabel} de "${item.title}" confirmado.`,
+            : `${successLabel} de "${item.title}" confirmado.`,
       });
     } catch (err) {
       const recoverable = err instanceof SyncMutationError ? err.recoverable : true;

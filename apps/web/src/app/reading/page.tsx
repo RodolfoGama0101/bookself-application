@@ -314,9 +314,7 @@ function ReadingWorkspace({
         message:
           outcome.status === 'queued'
             ? 'Registro salvo na fila pendente para envio ao reconectar.'
-            : outcome.status === 'local'
-              ? 'Registro salvo no modo demonstração local.'
-              : 'Sessão de leitura confirmada e sincronizada com a estante.',
+            : 'Sessão de leitura confirmada e sincronizada com a estante.',
       });
     } catch (err) {
       setSessionFormError(
@@ -359,13 +357,10 @@ function ReadingWorkspace({
 
   async function handleConfirmDelete() {
     await deleteDialog.confirm(async (target) => {
-      const outcome = await deleteReadingSession(target.id, revertOnDelete);
+      await deleteReadingSession(target.id, revertOnDelete);
       setFeedback({
-        tone: outcome.status === 'queued' ? 'warning' : 'success',
-        message:
-          outcome.status === 'local'
-            ? 'Registro removido do modo demonstração.'
-            : 'Registro de leitura removido e totais recalculados.',
+        tone: 'success',
+        message: 'Registro de leitura removido e totais recalculados.',
       });
     }, 'Não foi possível remover o registro de leitura.');
   }

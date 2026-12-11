@@ -13,9 +13,8 @@ export function MobileItemSyncBadge({ state }: Readonly<{ state: ItemSyncState }
 }
 
 export function SyncStatusCard({ compact = false }: Readonly<{ compact?: boolean }>) {
-  const { reauthenticateExpiredSession, exitDemoMode } = useMobileAuth();
+  const { reauthenticateExpiredSession } = useMobileAuth();
   const {
-    syncMode,
     connectivity,
     authState,
     syncSummary,
@@ -27,41 +26,6 @@ export function SyncStatusCard({ compact = false }: Readonly<{ compact?: boolean
   } = useBookselfMobile();
   const { colors } = useMobileTheme();
   const [busyOpId, setBusyOpId] = useState<string | null>(null);
-
-  if (syncMode === 'demo') {
-    if (compact) {
-      return null;
-    }
-    return (
-      <Card style={{ gap: 10 }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <Text style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}>
-            Sincronização · Demonstração local
-          </Text>
-          <Badge label="Local" tone="muted" />
-        </View>
-        <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-          No modo demonstração, todas as alterações ficam salvas apenas neste aparelho e não
-          sincronizam com a API.
-        </Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <Button
-            label="Entrar com conta Firebase"
-            variant="outline"
-            icon="log-in-outline"
-            onPress={exitDemoMode}
-          />
-        </View>
-      </Card>
-    );
-  }
 
   const needsAttention =
     authState === 'expired' ||

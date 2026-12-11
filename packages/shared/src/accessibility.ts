@@ -55,7 +55,7 @@ export function getChapterButtonLabel(bookName: string, chapter: number): string
 }
 
 export interface AccountLinkLabelInput {
-  authMode: 'firebase' | 'dev' | 'demo';
+  authMode: 'firebase' | 'dev' | 'unauthenticated';
   email?: string | null;
   uid?: string | null;
   devUid?: string | null;
@@ -70,7 +70,7 @@ export function getAccountLinkLabel(input: AccountLinkLabelInput): string {
     const devUid = input.devUid?.trim() || 'local';
     return `Conta em modo de desenvolvimento (${devUid})`;
   }
-  return 'Entrar na conta (modo demonstração)';
+  return 'Entrar na conta';
 }
 
 export interface JsxOpeningTagMatch {

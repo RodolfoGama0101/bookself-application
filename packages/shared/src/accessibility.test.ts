@@ -51,7 +51,7 @@ describe('accessibility helpers', () => {
       getAccountLinkLabel({ authMode: 'dev', devUid: 'dev-user' }),
       'Conta em modo de desenvolvimento (dev-user)',
     );
-    assert.equal(getAccountLinkLabel({ authMode: 'demo' }), 'Entrar na conta (modo demonstração)');
+    assert.equal(getAccountLinkLabel({ authMode: 'unauthenticated' }), 'Entrar na conta');
   });
 
   it('parses multiline JSX opening tags with arrow functions and > inside strings', () => {

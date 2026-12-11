@@ -133,17 +133,6 @@ describe('Overall sync summary', () => {
     });
     assert.equal(expired.code, 'auth_expired');
     assert.equal(expired.tone, 'destructive');
-
-    const demo = deriveOverallSyncStatus({
-      mode: 'demo',
-      connectivity: 'offline',
-      authState: 'local',
-      queries,
-      queue: [],
-      syncingQueue: false,
-    });
-    assert.equal(demo.code, 'local');
-    assert.equal(demo.tone, 'muted');
   });
 });
 

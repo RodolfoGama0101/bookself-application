@@ -1,6 +1,6 @@
 import { type AccountAuthErrorContext, translateFirebaseAuthError } from '@bookself/shared';
 
-export type MobileAuthMode = 'firebase' | 'demo' | 'unauthenticated';
+export type MobileAuthMode = 'firebase' | 'unauthenticated';
 export type MobileAuthPersistenceKind = 'react-native-async-storage' | 'browser-local' | 'memory';
 export type MobileAuthErrorKind =
   'credentials' | 'validation' | 'network' | 'unavailable' | 'rate_limit' | 'session' | 'unknown';
@@ -98,15 +98,13 @@ export function validateAuthCredentials(
 export function resolveMobileAuthRouteDecision(input: {
   authReady: boolean;
   userUid: string | null;
-  demoActive: boolean;
   currentSegment: string | undefined;
 }): MobileAuthRouteDecision {
   if (!input.authReady) {
     return 'loading';
   }
 
-  const hasAccess = input.userUid !== null || input.demoActive;
-  if (hasAccess) {
+  if (input.userUid !== null) {
     return input.currentSegment === 'auth' ? 'redirect_to_tabs' : 'allow';
   }
 

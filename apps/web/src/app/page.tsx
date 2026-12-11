@@ -29,7 +29,6 @@ const WEEKDAY_INITIALS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'] as const;
 
 export default function DashboardPage() {
   const {
-    syncMode,
     activePlan,
     bibleSummary,
     booksSummary,
@@ -46,20 +45,12 @@ export default function DashboardPage() {
   }, [ensureDashboardLoaded]);
 
   const summaryLoading =
-    syncMode === 'remote' &&
-    queries.summary.status === 'loading' &&
-    !bibleSummary &&
-    !booksSummary &&
-    !mediaSummary;
-  const summaryError =
-    syncMode === 'remote' && queries.summary.status === 'error' ? queries.summary.error : null;
+    queries.summary.status === 'loading' && !bibleSummary && !booksSummary && !mediaSummary;
+  const summaryError = queries.summary.status === 'error' ? queries.summary.error : null;
 
-  const recentBooksLoading =
-    syncMode === 'remote' && queries.recentBooks.status === 'loading' && recentBooks.length === 0;
+  const recentBooksLoading = queries.recentBooks.status === 'loading' && recentBooks.length === 0;
   const recentBooksError =
-    syncMode === 'remote' && queries.recentBooks.status === 'error'
-      ? queries.recentBooks.error
-      : null;
+    queries.recentBooks.status === 'error' ? queries.recentBooks.error : null;
 
   const bibleMetrics = useMemo(
     () => calculateBibleSummaryMetrics(bibleSummary, activePlan),
@@ -119,11 +110,7 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        title="Sua biblioteca"
-        className="border-0 pb-0"
-        badge={syncMode === 'demo' ? <Badge variant="secondary">Modo demonstração</Badge> : null}
-      />
+      <PageHeader title="Sua biblioteca" className="border-0 pb-0" />
 
       <DashboardResume />
 

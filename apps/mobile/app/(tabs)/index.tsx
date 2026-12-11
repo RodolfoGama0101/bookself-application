@@ -22,17 +22,13 @@ import {
   ProgressBar,
   SkeletonBox,
 } from '../../src/components/ui';
-import { useMobileAuth } from '../../src/lib/auth-context';
 import { useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
 export default function HomeTabScreen() {
   const router = useRouter();
-  const { exitDemoMode } = useMobileAuth();
   const {
-    syncMode,
     syncSummary,
-    isDemoMode,
     activePlan,
     bibleSummary,
     booksSummary,
@@ -50,20 +46,12 @@ export default function HomeTabScreen() {
   }, [ensureDashboardLoaded]);
 
   const summaryLoading =
-    syncMode === 'remote' &&
-    queries.summary.status === 'loading' &&
-    !bibleSummary &&
-    !booksSummary &&
-    !mediaSummary;
-  const summaryError =
-    syncMode === 'remote' && queries.summary.status === 'error' ? queries.summary.error : null;
+    queries.summary.status === 'loading' && !bibleSummary && !booksSummary && !mediaSummary;
+  const summaryError = queries.summary.status === 'error' ? queries.summary.error : null;
 
-  const recentBooksLoading =
-    syncMode === 'remote' && queries.recentBooks.status === 'loading' && recentBooks.length === 0;
+  const recentBooksLoading = queries.recentBooks.status === 'loading' && recentBooks.length === 0;
   const recentBooksError =
-    syncMode === 'remote' && queries.recentBooks.status === 'error'
-      ? queries.recentBooks.error
-      : null;
+    queries.recentBooks.status === 'error' ? queries.recentBooks.error : null;
 
   const bibleProgress = useMemo(
     () => calculateBibleSummaryMetrics(bibleSummary, activePlan),
@@ -142,16 +130,6 @@ export default function HomeTabScreen() {
           onPress={() => router.navigate(activePlanLabel ? '/bible' : '/books')}
         />
       </Card>
-
-      {isDemoMode ? (
-        <AlertBanner
-          tone="info"
-          title="Você está no modo demonstração"
-          message="Os livros e planos exibidos agora ficam salvos apenas neste aparelho. Entre com sua conta para sincronizar com a Web."
-          actionLabel="Entrar na conta"
-          onAction={exitDemoMode}
-        />
-      ) : null}
 
       {summaryError ? (
         <AlertBanner

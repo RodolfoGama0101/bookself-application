@@ -367,7 +367,7 @@ export function translateFirebaseAuthError(
         title: 'Serviço indisponível',
         message:
           code === 'auth/not-configured'
-            ? 'A autenticação Firebase não está configurada neste build. Use o modo demonstração local ou configure as variáveis EXPO_PUBLIC_FIREBASE_*.'
+            ? 'A autenticação Firebase não está configurada neste build. Configure as variáveis de ambiente do Firebase para entrar.'
             : 'O serviço de autenticação está temporariamente indisponível. Tente novamente em instantes.',
         kind: 'unavailable',
         code,

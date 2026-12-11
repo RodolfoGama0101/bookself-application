@@ -23,7 +23,7 @@ import {
 } from '@/lib/book-csv';
 
 export function BookCsvImport() {
-  const { addBook, readBooksForImport, syncMode } = useBookself();
+  const { addBook, readBooksForImport } = useBookself();
   const id = useId();
   const [file, setFile] = useState<string[][]>([]);
   const [mapping, setMapping] = useState<CsvMapping>(mapBookHeaders([]));
@@ -120,8 +120,6 @@ export function BookCsvImport() {
       setBusy(false);
     }
   }
-
-  if (syncMode === 'demo') return null;
 
   return (
     <Collapsible className="rounded-xl border border-border bg-card">

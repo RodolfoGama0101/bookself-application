@@ -2,11 +2,11 @@
 
 import type { OverallSyncTone, QueryDomain } from '@bookself/shared';
 import { RefreshCw, Trash2, X } from 'lucide-react';
-import Link from 'next/link';
 import { useState } from 'react';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useAuth } from '@/lib/auth-provider';
 import { useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
 
@@ -38,8 +38,8 @@ const QUERY_LABELS: Record<QueryDomain, string> = {
 };
 
 export function ApiStatusBadge() {
+  const { reauthenticateExpiredSession } = useAuth();
   const {
-    syncMode,
     connectivity,
     authState,
     queries,
@@ -54,22 +54,18 @@ export function ApiStatusBadge() {
   const [open, setOpen] = useState(false);
   const [busyOpId, setBusyOpId] = useState<string | null>(null);
   const connectivityLabel =
-    syncMode === 'demo'
-      ? 'Modo local'
-      : connectivity === 'online'
-        ? 'API acessível'
-        : connectivity === 'offline'
-          ? 'Sem conexão'
-          : 'Verificando…';
+    connectivity === 'online'
+      ? 'API acessível'
+      : connectivity === 'offline'
+        ? 'Sem conexão'
+        : 'Verificando…';
 
   const authLabel =
-    authState === 'local'
-      ? 'Demonstração'
-      : authState === 'authenticated'
-        ? 'Autenticada'
-        : authState === 'expired'
-          ? 'Expirada / recusada'
-          : 'Verificando…';
+    authState === 'authenticated'
+      ? 'Autenticada'
+      : authState === 'expired'
+        ? 'Expirada / recusada'
+        : 'Verificando…';
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -125,52 +121,56 @@ export function ApiStatusBadge() {
           </div>
         </dl>
 
-        {syncMode === 'remote' ? (
-          <div className="mt-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Consultas
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={syncingQueue || connectivity === 'checking'}
-                onClick={() => void syncNow()}
-                className="h-7 px-2 text-xs"
-              >
-                <RefreshCw className={cn('h-3 w-3', syncingQueue && 'animate-spin')} />
-                <span>Sincronizar</span>
-              </Button>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {(Object.keys(QUERY_LABELS) as QueryDomain[]).map((domain) => {
-                const q = queries[domain];
-                const variant: BadgeProps['variant'] =
-                  q.status === 'error'
-                    ? 'destructive'
-                    : q.status === 'ready'
-                      ? 'success'
-                      : q.status === 'loading'
-                        ? 'info'
-                        : 'muted';
-                return (
-                  <Badge key={domain} variant={variant} className="text-[11px]">
-                    {QUERY_LABELS[domain]}
-                    {q.status === 'error' ? ' (falha)' : q.fromCache ? ' (cache)' : ''}
-                  </Badge>
-                );
-              })}
-            </div>
+        <div className="mt-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Consultas
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={syncingQueue || connectivity === 'checking'}
+              onClick={() => void syncNow()}
+              className="h-7 px-2 text-xs"
+            >
+              <RefreshCw className={cn('h-3 w-3', syncingQueue && 'animate-spin')} />
+              <span>Sincronizar</span>
+            </Button>
           </div>
-        ) : null}
+          <div className="flex flex-wrap gap-1.5">
+            {(Object.keys(QUERY_LABELS) as QueryDomain[]).map((domain) => {
+              const q = queries[domain];
+              const variant: BadgeProps['variant'] =
+                q.status === 'error'
+                  ? 'destructive'
+                  : q.status === 'ready'
+                    ? 'success'
+                    : q.status === 'loading'
+                      ? 'info'
+                      : 'muted';
+              return (
+                <Badge key={domain} variant={variant} className="text-[11px]">
+                  {QUERY_LABELS[domain]}
+                  {q.status === 'error' ? ' (falha)' : q.fromCache ? ' (cache)' : ''}
+                </Badge>
+              );
+            })}
+          </div>
+        </div>
 
         {authState === 'expired' ? (
           <div className="mt-3">
-            <Button asChild size="sm" className={'w-full'}>
-              <Link href="/login" onClick={() => setOpen(false)}>
-                Entrar novamente
-              </Link>
+            <Button
+              type="button"
+              size="sm"
+              className="w-full"
+              onClick={() => {
+                setOpen(false);
+                void reauthenticateExpiredSession();
+              }}
+            >
+              Entrar novamente
             </Button>
           </div>
         ) : null}

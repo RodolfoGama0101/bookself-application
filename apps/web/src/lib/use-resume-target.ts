@@ -26,15 +26,12 @@ export function useResumeTarget<T>(
   cached: (id: string) => T | undefined,
 ) {
   const { getToken } = useAuth();
-  const { syncMode, pendingOperations } = useBookself();
+  const { pendingOperations } = useBookself();
   const client = useMemo(() => createWebApiClient(getToken), [getToken]);
   const [target, setTarget] = useState<T | null>();
   const [retryCount, setRetryCount] = useState(0);
   const isLocal =
-    id !== null &&
-    (syncMode === 'demo' ||
-      isPendingEntityId(id) ||
-      pendingOperations.some((op) => op.entityId === id));
+    id !== null && (isPendingEntityId(id) || pendingOperations.some((op) => op.entityId === id));
 
   useEffect(() => {
     if (!id) return;

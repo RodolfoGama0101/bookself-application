@@ -22,7 +22,6 @@ import {
   type CreateBookInput,
   type CreateCollectionInput,
   createInitialQueriesState,
-  createInitialQueryState,
   type CreateMediaItemInput,
   createPendingEntityId,
   type CreateReadingSessionInput,
@@ -39,7 +38,6 @@ import {
   type GoogleBookSuggestion,
   isPendingEntityId,
   type ItemSyncState,
-  localBibleActivity,
   matchesSearchTokens,
   type MediaSearchSuggestion,
   type MediaStatus,
@@ -85,8 +83,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { createWebApiClient, isApiConfigured } from '@/lib/api';
-import { type AuthMode, useAuth } from '@/lib/auth-provider';
+import { createWebApiClient } from '@/lib/api';
+import { useAuth } from '@/lib/auth-provider';
 import { searchGoogleBooks } from '@/lib/google-books';
 import {
   getWebStorageKeys,
@@ -244,12 +242,6 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function shiftIsoDays(baseIso: string, deltaDays: number): string {
-  const dt = new Date(`${baseIso}T00:00:00Z`);
-  dt.setUTCDate(dt.getUTCDate() + deltaDays);
-  return dt.toISOString().slice(0, 10);
-}
-
 function getDefaultReadingFilter(): ReadingFilter {
   const preset = getReadingPeriodPreset('28d', todayIso());
   return {
@@ -285,223 +277,6 @@ function matchesReadingFilter(session: ReadingSession, filter: ReadingFilter): b
     return false;
   }
   return true;
-}
-
-function createDemoLibrary(): PersistedState {
-  const now = new Date().toISOString();
-  const today = now.slice(0, 10);
-
-  return {
-    plans: [
-      {
-        id: 'local-plan-1',
-        name: 'Leitura Anual ARC',
-        translation: 'ARC',
-        planType: 'sequential',
-        status: 'active',
-        completedCount: 12,
-        completedChapters: {
-          GEN: [1, 2, 3, 4, 5],
-          PSA: [1, 23, 91, 119],
-          JHN: [1, 2, 3],
-        },
-        lastRead: {
-          bookCode: 'GEN',
-          chapter: 5,
-          readAt: now,
-        },
-        schedule: {
-          startDate: today,
-          chaptersPerDay: 3,
-          frequency: 'daily',
-          catchUpPolicy: 'recalculate',
-          pausedAt: null,
-        },
-        startedAt: now,
-        finishedAt: null,
-        updatedAt: now,
-      },
-    ],
-    activePlanId: 'local-plan-1',
-    activity: localBibleActivity('local-plan-1', today, { [today]: 3 }),
-    books: [
-      {
-        id: 'local-book-1',
-        type: 'book',
-        title: 'Confissões',
-        coverUrl: null,
-        status: 'in_progress',
-        rating: null,
-        tags: ['clássicos', 'teologia'],
-        collectionIds: ['local-col-1'],
-        notes: 'Leitura comentada dos primeiros livros.',
-        details: {
-          author: 'Agostinho de Hipona',
-          isbn: null,
-          publisher: 'Penguin-Companhia',
-          totalPages: 416,
-          currentPage: 164,
-          format: 'physical',
-        },
-        startedAt: now,
-        finishedAt: null,
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: 'local-book-2',
-        type: 'book',
-        title: 'Cristianismo Puro e Simples',
-        coverUrl: null,
-        status: 'completed',
-        rating: 5,
-        tags: ['apologética'],
-        collectionIds: [],
-        notes: 'Excelente clareza argumentativa.',
-        details: {
-          author: 'C. S. Lewis',
-          isbn: null,
-          publisher: 'Thomas Nelson Brasil',
-          totalPages: 288,
-          currentPage: 288,
-          format: 'ebook',
-        },
-        startedAt: now,
-        finishedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      },
-    ],
-    mediaItems: [],
-    collections: [
-      {
-        id: 'local-col-1',
-        name: 'Favoritos',
-        description: 'Estante mista de livros, filmes, séries e músicas.',
-        status: 'active',
-        allowedTypes: [],
-        itemCount: 1,
-        createdAt: now,
-        updatedAt: now,
-      },
-    ],
-    readingSessions: [
-      {
-        id: 'local-rsess-5',
-        bookId: 'local-book-1',
-        bookTitle: 'Confissões',
-        bookAuthor: 'Agostinho de Hipona',
-        mediaType: 'book',
-        kind: 'reading',
-        source: 'progress_advance',
-        amount: 24,
-        unit: 'pages',
-        fromPage: 140,
-        toPage: 164,
-        fromTotalPages: null,
-        toTotalPages: null,
-        durationMinutes: 30,
-        completedBook: false,
-        loggedDate: today,
-        timezone: 'America/Sao_Paulo',
-        note: 'Livro VII — Providência e graça.',
-        createdAt: `${today}T20:15:00.000Z`,
-      },
-      {
-        id: 'local-rsess-4',
-        bookId: 'local-book-1',
-        bookTitle: 'Confissões',
-        bookAuthor: 'Agostinho de Hipona',
-        mediaType: 'book',
-        kind: 'reading',
-        source: 'manual',
-        amount: 20,
-        unit: 'pages',
-        fromPage: 120,
-        toPage: 140,
-        fromTotalPages: null,
-        toTotalPages: null,
-        durationMinutes: 25,
-        completedBook: false,
-        loggedDate: today,
-        timezone: 'America/Sao_Paulo',
-        note: 'Leitura da manhã.',
-        createdAt: `${today}T08:30:00.000Z`,
-      },
-      {
-        id: 'local-rsess-3',
-        bookId: 'local-book-1',
-        bookTitle: 'Confissões',
-        bookAuthor: 'Agostinho de Hipona',
-        mediaType: 'book',
-        kind: 'reading',
-        source: 'manual',
-        amount: 32,
-        unit: 'pages',
-        fromPage: 88,
-        toPage: 120,
-        fromTotalPages: null,
-        toTotalPages: null,
-        durationMinutes: 40,
-        completedBook: false,
-        loggedDate: shiftIsoDays(today, -4),
-        timezone: 'America/Sao_Paulo',
-        note: '',
-        createdAt: `${shiftIsoDays(today, -4)}T19:00:00.000Z`,
-      },
-      {
-        id: 'local-rsess-2',
-        bookId: 'local-book-2',
-        bookTitle: 'Cristianismo Puro e Simples',
-        bookAuthor: 'C. S. Lewis',
-        mediaType: 'book',
-        kind: 'reading',
-        source: 'progress_advance',
-        amount: 48,
-        unit: 'pages',
-        fromPage: 240,
-        toPage: 288,
-        fromTotalPages: null,
-        toTotalPages: null,
-        durationMinutes: 55,
-        completedBook: true,
-        loggedDate: shiftIsoDays(today, -10),
-        timezone: 'America/Sao_Paulo',
-        note: 'Conclusão do capítulo final.',
-        createdAt: `${shiftIsoDays(today, -10)}T21:00:00.000Z`,
-      },
-      {
-        id: 'local-rsess-1',
-        bookId: 'local-book-1',
-        bookTitle: 'Confissões',
-        bookAuthor: 'Agostinho de Hipona',
-        mediaType: 'book',
-        kind: 'reading',
-        source: 'manual',
-        amount: 38,
-        unit: 'pages',
-        fromPage: 50,
-        toPage: 88,
-        fromTotalPages: null,
-        toTotalPages: null,
-        durationMinutes: 42,
-        completedBook: false,
-        loggedDate: shiftIsoDays(today, -18),
-        timezone: 'America/Sao_Paulo',
-        note: '',
-        createdAt: `${shiftIsoDays(today, -18)}T18:20:00.000Z`,
-      },
-    ],
-    readingGoal: {
-      metric: 'pages',
-      period: 'weekly',
-      target: 120,
-      active: true,
-      updatedAt: now,
-    },
-    dashboardSummary: null,
-    recentBooks: [],
-  };
 }
 
 function buildLocalBook(id: string, input: CreateBookInput, now: string): BookItem {
@@ -863,16 +638,18 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
   if (loading) {
     return <LibraryLoading>Identificando a sessão…</LibraryLoading>;
   }
+  if (authMode === 'unauthenticated') {
+    return null;
+  }
 
-  const identity = authMode === 'firebase' ? user?.uid : authMode === 'dev' ? devUid : '';
-  const { libraryKey, queueKey } = getWebStorageKeys(authMode, identity ?? '');
+  const identity = authMode === 'firebase' ? (user?.uid ?? '') : devUid;
+  const { libraryKey, queueKey } = getWebStorageKeys(authMode, identity);
 
   return (
     <SessionLibrary
       key={libraryKey}
       libraryKey={libraryKey}
       queueKey={queueKey}
-      authMode={authMode}
       getToken={getToken}
     >
       {children}
@@ -894,42 +671,22 @@ function SessionLibrary({
   children,
   libraryKey,
   queueKey,
-  authMode,
   getToken,
 }: Readonly<{
   children: React.ReactNode;
   libraryKey: string;
   queueKey: string;
-  authMode: AuthMode;
   getToken: () => Promise<string | null>;
 }>) {
-  const apiConfigured = isApiConfigured();
-  const syncMode: SyncMode = authMode === 'demo' || !apiConfigured ? 'demo' : 'remote';
+  const syncMode: SyncMode = 'remote';
 
   const [state, setState] = useState<PersistedState>(EMPTY_LIBRARY);
   const [queue, setQueue] = useState<OfflineQueueOperation[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
-  const [connectivity, setConnectivity] = useState<ConnectivityState>(
-    syncMode === 'demo' ? 'offline' : 'checking',
-  );
-  const [authState, setAuthState] = useState<SessionAuthState>(
-    syncMode === 'demo' ? 'local' : 'checking',
-  );
-  const [queries, setQueries] = useState<QueriesState>(() =>
-    syncMode === 'demo'
-      ? {
-          plans: createInitialQueryState({ status: 'ready', fromCache: true }),
-          activity: createInitialQueryState({ status: 'ready', fromCache: true }),
-          summary: createInitialQueryState({ status: 'ready', fromCache: true }),
-          recentBooks: createInitialQueryState({ status: 'ready', fromCache: true }),
-          books: createInitialQueryState({ status: 'ready', fromCache: true }),
-          media: createInitialQueryState({ status: 'ready', fromCache: true }),
-          collections: createInitialQueryState({ status: 'ready', fromCache: true }),
-          reading: createInitialQueryState({ status: 'ready', fromCache: true }),
-        }
-      : createInitialQueriesState(),
-  );
+  const [connectivity, setConnectivity] = useState<ConnectivityState>('checking');
+  const [authState, setAuthState] = useState<SessionAuthState>('checking');
+  const [queries, setQueries] = useState<QueriesState>(() => createInitialQueriesState());
   const [syncingQueue, setSyncingQueue] = useState(false);
   const [savingKeys, setSavingKeys] = useState<Set<string>>(() => new Set());
 
@@ -965,7 +722,7 @@ function SessionLibrary({
   const [booksLoadingMore, setBooksLoadingMore] = useState(false);
   const [booksError, setBooksError] = useState<string | null>(null);
   const [booksReloadNonce, setBooksReloadNonce] = useState(0);
-  const [demoBooksPages, setDemoBooksPages] = useState(1);
+  const [localBooksPages, setLocalBooksPages] = useState(1);
   const booksSeqRef = useRef(0);
   const booksAbortRef = useRef<AbortController | null>(null);
 
@@ -976,7 +733,7 @@ function SessionLibrary({
   const [mediaLoadingMore, setMediaLoadingMore] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [mediaReloadNonce, setMediaReloadNonce] = useState(0);
-  const [demoMediaPages, setDemoMediaPages] = useState(1);
+  const [localMediaPages, setLocalMediaPages] = useState(1);
   const mediaSeqRef = useRef(0);
   const mediaAbortRef = useRef<AbortController | null>(null);
 
@@ -998,15 +755,14 @@ function SessionLibrary({
   const [readingSummaryLoading, setReadingSummaryLoading] = useState(false);
   const [readingSummaryError, setReadingSummaryError] = useState<string | null>(null);
   const [readingReloadNonce, setReadingReloadNonce] = useState(0);
-  const [demoReadingPages, setDemoReadingPages] = useState(1);
+  const [localReadingPages, setLocalReadingPages] = useState(1);
   const readingSeqRef = useRef(0);
   const readingSummarySeqRef = useRef(0);
   const readingAbortRef = useRef<AbortController | null>(null);
 
   const client = useMemo(() => createWebApiClient(getToken), [getToken]);
 
-  const apiOnline: boolean | null =
-    syncMode === 'demo' ? false : connectivity === 'checking' ? null : connectivity === 'online';
+  const apiOnline: boolean | null = connectivity === 'checking' ? null : connectivity === 'online';
 
   const setQueryState = useCallback(
     (domain: QueryDomain, next: Partial<QueriesState[QueryDomain]>) => {
@@ -1067,7 +823,6 @@ function SessionLibrary({
   );
 
   useEffect(() => {
-    const initial = authMode === 'demo' ? createDemoLibrary() : EMPTY_LIBRARY;
     const storage = typeof window !== 'undefined' ? window.localStorage : null;
     const loaded = readPersistedLibrary<
       BiblePlan,
@@ -1078,35 +833,25 @@ function SessionLibrary({
       Collection,
       ReadingSession,
       ReadingGoal
-    >(
-      storage,
-      libraryKey,
-      initial,
-      (plan) => ({
-        ...plan,
-        translation: plan.translation ?? 'ARC',
-      }),
-      authMode === 'demo'
-        ? (activePlanId, days) =>
-            activePlanId ? localBibleActivity(activePlanId, todayIso(), days) : null
-        : undefined,
-    );
+    >(storage, libraryKey, EMPTY_LIBRARY, (plan) => ({
+      ...plan,
+      translation: plan.translation ?? 'ARC',
+    }));
     const nextState: PersistedState = {
       ...loaded,
-      collections: loaded.collections ?? initial.collections ?? [],
-      readingSessions: loaded.readingSessions ?? initial.readingSessions ?? [],
-      readingGoal:
-        loaded.readingGoal !== undefined ? loaded.readingGoal : (initial.readingGoal ?? null),
+      collections: loaded.collections ?? [],
+      readingSessions: loaded.readingSessions ?? [],
+      readingGoal: loaded.readingGoal !== undefined ? loaded.readingGoal : null,
       dashboardSummary: loaded.dashboardSummary ?? null,
       recentBooks: loaded.recentBooks ?? [],
     };
-    const nextQueue = authMode === 'demo' ? [] : readPersistedQueue(storage, queueKey);
+    const nextQueue = readPersistedQueue(storage, queueKey);
     stateRef.current = nextState;
     queueRef.current = nextQueue;
     setState(nextState);
     setQueue(nextQueue);
     setHydrated(true);
-  }, [authMode, libraryKey, queueKey]);
+  }, [libraryKey, queueKey]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -1118,13 +863,13 @@ function SessionLibrary({
   }, [hydrated, libraryKey, state]);
 
   useEffect(() => {
-    if (!hydrated || syncMode === 'demo') return;
+    if (!hydrated) return;
     writePersistedQueue(
       typeof window !== 'undefined' ? window.localStorage : null,
       queueKey,
       queue,
     );
-  }, [hydrated, queue, queueKey, syncMode]);
+  }, [hydrated, queue, queueKey]);
 
   const executeRemoteOperation = useCallback(
     async (
@@ -1338,7 +1083,6 @@ function SessionLibrary({
 
   const fetchSummaryInternal = useCallback(
     async (signal: AbortSignal): Promise<DashboardSummary | null> => {
-      if (syncMode === 'demo') return null;
       if (summaryInFlightRef.current) {
         return summaryInFlightRef.current;
       }
@@ -1418,12 +1162,11 @@ function SessionLibrary({
       summaryInFlightRef.current = run;
       return run;
     },
-    [client, setQueryState, syncMode],
+    [client, setQueryState],
   );
 
   const fetchRecentBooksInternal = useCallback(
     async (signal: AbortSignal, summaryData?: DashboardSummary | null) => {
-      if (syncMode === 'demo') return;
       if (recentBooksInFlightRef.current) {
         return recentBooksInFlightRef.current;
       }
@@ -1515,12 +1258,11 @@ function SessionLibrary({
       recentBooksInFlightRef.current = run;
       return run;
     },
-    [client, setQueryState, syncMode],
+    [client, setQueryState],
   );
 
   const fetchPlansInternal = useCallback(
     async (signal: AbortSignal) => {
-      if (syncMode === 'demo') return;
       if (plansInFlightRef.current) {
         return plansInFlightRef.current;
       }
@@ -1610,12 +1352,12 @@ function SessionLibrary({
       plansInFlightRef.current = run;
       return run;
     },
-    [client, setQueryState, syncMode],
+    [client, setQueryState],
   );
 
   const fetchActivityInternal = useCallback(
     async (signal: AbortSignal, planId: string) => {
-      if (syncMode === 'demo' || !planId) return;
+      if (!planId) return;
       if (activityInFlightRef.current) {
         return activityInFlightRef.current;
       }
@@ -1685,14 +1427,14 @@ function SessionLibrary({
       activityInFlightRef.current = run;
       return run;
     },
-    [client, setQueryState, syncMode],
+    [client, setQueryState],
   );
 
   const flushQueueInternal = useCallback(
     async (
       signal: AbortSignal,
     ): Promise<{ authExpired: boolean; offline: boolean; synced: boolean }> => {
-      if (syncMode === 'demo' || syncingQueueRef.current || queueRef.current.length === 0) {
+      if (syncingQueueRef.current || queueRef.current.length === 0) {
         return { authExpired: false, offline: false, synced: false };
       }
 
@@ -1800,12 +1542,11 @@ function SessionLibrary({
         setSyncingQueue(false);
       }
     },
-    [executeRemoteOperation, syncMode],
+    [executeRemoteOperation],
   );
 
   const fetchBooksPage = useCallback(
     async (filter: BooksFilter, cursor: string | null, append: boolean) => {
-      if (syncMode === 'demo') return;
       const sessionSignal = session.current?.signal;
       if (!sessionSignal || sessionSignal.aborted) return;
 
@@ -1909,12 +1650,11 @@ function SessionLibrary({
         }
       }
     },
-    [client, setQueryState, syncMode],
+    [client, setQueryState],
   );
 
   const fetchMediaPage = useCallback(
     async (filter: MediaFilter, cursor: string | null, append: boolean) => {
-      if (syncMode === 'demo') return;
       const sessionSignal = session.current?.signal;
       if (!sessionSignal || sessionSignal.aborted) return;
 
@@ -2018,12 +1758,11 @@ function SessionLibrary({
         }
       }
     },
-    [client, setQueryState, syncMode],
+    [client, setQueryState],
   );
 
   const fetchCollectionsPage = useCallback(
     async (cursor: string | null, append: boolean) => {
-      if (syncMode === 'demo') return;
       const sessionSignal = session.current?.signal;
       if (!sessionSignal || sessionSignal.aborted) return;
 
@@ -2125,12 +1864,11 @@ function SessionLibrary({
         }
       }
     },
-    [client, setQueryState, syncMode],
+    [client, setQueryState],
   );
 
   const fetchReadingSummaryInternal = useCallback(
     async (filter: ReadingFilter, signal: AbortSignal) => {
-      if (syncMode === 'demo') return;
       const seq = ++readingSummarySeqRef.current;
       setReadingSummaryLoading(true);
       setReadingSummaryError(null);
@@ -2186,12 +1924,11 @@ function SessionLibrary({
         }
       }
     },
-    [client, syncMode],
+    [client],
   );
 
   const fetchReadingSessionsPage = useCallback(
     async (filter: ReadingFilter, cursor: string | null, append: boolean) => {
-      if (syncMode === 'demo') return;
       const sessionSignal = session.current?.signal;
       if (!sessionSignal || sessionSignal.aborted) return;
 
@@ -2308,7 +2045,7 @@ function SessionLibrary({
         }
       }
     },
-    [client, setQueryState, syncMode],
+    [client, setQueryState],
   );
 
   const flushIfNeeded = useCallback(
@@ -2326,7 +2063,7 @@ function SessionLibrary({
   const refreshActiveDomains = useCallback(
     async (domainsToRefresh: Iterable<QueryDomain>, force = false) => {
       const requestSignal = session.current?.signal;
-      if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+      if (!hydrated || !requestSignal || requestSignal.aborted) return;
 
       const set = new Set(domainsToRefresh);
       const tasks: Promise<unknown>[] = [];
@@ -2388,13 +2125,11 @@ function SessionLibrary({
       hydrated,
       mediaFilter,
       readingFilter,
-      syncMode,
     ],
   );
 
   const invalidateDomains = useCallback(
     async (kind: MutationInvalidationKind) => {
-      if (syncMode === 'demo') return;
       const targets = getInvalidatedDomainsForMutation(kind);
       for (const domain of targets) {
         invalidatedDomainsRef.current.add(domain);
@@ -2412,12 +2147,12 @@ function SessionLibrary({
         await refreshActiveDomains(immediate, true);
       }
     },
-    [refreshActiveDomains, syncMode],
+    [refreshActiveDomains],
   );
 
   const ensureDashboardLoaded = useCallback(async () => {
     const requestSignal = session.current?.signal;
-    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+    if (!hydrated || !requestSignal || requestSignal.aborted) return;
 
     const firstRequest =
       !requestedDomainsRef.current.has('summary') ||
@@ -2445,11 +2180,11 @@ function SessionLibrary({
     } else if (needRecent && stateRef.current.dashboardSummary) {
       await fetchRecentBooksInternal(requestSignal, stateRef.current.dashboardSummary);
     }
-  }, [fetchRecentBooksInternal, fetchSummaryInternal, flushIfNeeded, hydrated, syncMode]);
+  }, [fetchRecentBooksInternal, fetchSummaryInternal, flushIfNeeded, hydrated]);
 
   const ensureBooksLoaded = useCallback(async () => {
     const requestSignal = session.current?.signal;
-    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+    if (!hydrated || !requestSignal || requestSignal.aborted) return;
 
     const firstRequest = !requestedDomainsRef.current.has('books');
     requestedDomainsRef.current.add('books');
@@ -2468,11 +2203,11 @@ function SessionLibrary({
       needSummary ? fetchSummaryInternal(requestSignal) : Promise.resolve(null),
       needBooks ? fetchBooksPage(booksFilter, null, false) : Promise.resolve(),
     ]);
-  }, [booksFilter, fetchBooksPage, fetchSummaryInternal, flushIfNeeded, hydrated, syncMode]);
+  }, [booksFilter, fetchBooksPage, fetchSummaryInternal, flushIfNeeded, hydrated]);
 
   const ensureMediaLoaded = useCallback(async () => {
     const requestSignal = session.current?.signal;
-    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+    if (!hydrated || !requestSignal || requestSignal.aborted) return;
 
     const firstRequest = !requestedDomainsRef.current.has('media');
     requestedDomainsRef.current.add('media');
@@ -2489,11 +2224,11 @@ function SessionLibrary({
       needSummary ? fetchSummaryInternal(requestSignal) : Promise.resolve(null),
       needMedia ? fetchMediaPage(mediaFilter, null, false) : Promise.resolve(),
     ]);
-  }, [fetchMediaPage, fetchSummaryInternal, flushIfNeeded, hydrated, mediaFilter, syncMode]);
+  }, [fetchMediaPage, fetchSummaryInternal, flushIfNeeded, hydrated, mediaFilter]);
 
   const ensureCollectionsLoaded = useCallback(async () => {
     const requestSignal = session.current?.signal;
-    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+    if (!hydrated || !requestSignal || requestSignal.aborted) return;
 
     const firstRequest = !requestedDomainsRef.current.has('collections');
     requestedDomainsRef.current.add('collections');
@@ -2508,11 +2243,11 @@ function SessionLibrary({
     const ok = await flushIfNeeded(requestSignal);
     if (!ok || requestSignal.aborted) return;
     await fetchCollectionsPage(null, false);
-  }, [fetchCollectionsPage, flushIfNeeded, hydrated, syncMode]);
+  }, [fetchCollectionsPage, flushIfNeeded, hydrated]);
 
   const ensureReadingLoaded = useCallback(async () => {
     const requestSignal = session.current?.signal;
-    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+    if (!hydrated || !requestSignal || requestSignal.aborted) return;
 
     const firstRequest = !requestedDomainsRef.current.has('reading');
     requestedDomainsRef.current.add('reading');
@@ -2537,12 +2272,11 @@ function SessionLibrary({
     flushIfNeeded,
     hydrated,
     readingFilter,
-    syncMode,
   ]);
 
   const ensurePlansLoaded = useCallback(async () => {
     const requestSignal = session.current?.signal;
-    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+    if (!hydrated || !requestSignal || requestSignal.aborted) return;
 
     const firstRequest = !requestedDomainsRef.current.has('plans');
     requestedDomainsRef.current.add('plans');
@@ -2557,12 +2291,12 @@ function SessionLibrary({
     const ok = await flushIfNeeded(requestSignal);
     if (!ok || requestSignal.aborted) return;
     await fetchPlansInternal(requestSignal);
-  }, [fetchPlansInternal, flushIfNeeded, hydrated, syncMode]);
+  }, [fetchPlansInternal, flushIfNeeded, hydrated]);
 
   const ensureActivityLoaded = useCallback(
     async (planId?: string) => {
       const requestSignal = session.current?.signal;
-      if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+      if (!hydrated || !requestSignal || requestSignal.aborted) return;
 
       const targetPlanId = planId ?? stateRef.current.activePlanId;
       if (!targetPlanId) return;
@@ -2580,12 +2314,12 @@ function SessionLibrary({
       if (!ok || requestSignal.aborted) return;
       await fetchActivityInternal(requestSignal, targetPlanId);
     },
-    [fetchActivityInternal, flushIfNeeded, hydrated, syncMode],
+    [fetchActivityInternal, flushIfNeeded, hydrated],
   );
 
   const syncFromApi = useCallback(async () => {
     const requestSignal = session.current?.signal;
-    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+    if (!hydrated || !requestSignal || requestSignal.aborted) return;
     if (syncInFlightRef.current) {
       return syncInFlightRef.current;
     }
@@ -2610,17 +2344,17 @@ function SessionLibrary({
 
     syncInFlightRef.current = run;
     return run;
-  }, [flushQueueInternal, hydrated, refreshActiveDomains, syncMode]);
+  }, [flushQueueInternal, hydrated, refreshActiveDomains]);
 
   useEffect(() => {
-    if (syncMode === 'demo' || !hydrated) return;
+    if (!hydrated) return;
     if (queueRef.current.length > 0) {
       void syncFromApi();
     }
-  }, [hydrated, syncFromApi, syncMode]);
+  }, [hydrated, syncFromApi]);
 
   useEffect(() => {
-    if (syncMode === 'demo' || typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return;
 
     const handleOffline = () => {
       setConnectivity('offline');
@@ -2637,33 +2371,30 @@ function SessionLibrary({
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [syncFromApi, syncMode]);
+  }, [syncFromApi]);
 
   const syncNow = useCallback(async () => {
-    if (syncMode === 'demo') return;
     await syncFromApi();
-  }, [syncFromApi, syncMode]);
+  }, [syncFromApi]);
 
   const retryDashboard = useCallback(async () => {
-    if (syncMode === 'demo') return;
     invalidatedDomainsRef.current.add('summary');
     invalidatedDomainsRef.current.add('recentBooks');
     await ensureDashboardLoaded();
-  }, [ensureDashboardLoaded, syncMode]);
+  }, [ensureDashboardLoaded]);
 
   const retryRecentBooks = useCallback(async () => {
     const requestSignal = session.current?.signal;
-    if (syncMode === 'demo' || !requestSignal || requestSignal.aborted) return;
+    if (!requestSignal || requestSignal.aborted) return;
     requestedDomainsRef.current.add('recentBooks');
     invalidatedDomainsRef.current.add('recentBooks');
     await fetchRecentBooksInternal(requestSignal);
-  }, [fetchRecentBooksInternal, syncMode]);
+  }, [fetchRecentBooksInternal]);
 
   const retryPlans = useCallback(async () => {
-    if (syncMode === 'demo') return;
     invalidatedDomainsRef.current.add('plans');
     await ensurePlansLoaded();
-  }, [ensurePlansLoaded, syncMode]);
+  }, [ensurePlansLoaded]);
 
   const retryOperation = useCallback(
     async (opId: string, options?: { regenerateIdempotencyKey?: boolean }) => {
@@ -2708,30 +2439,28 @@ function SessionLibrary({
         return;
       }
 
-      if (syncMode === 'remote') {
-        await syncFromApi();
-      }
+      await syncFromApi();
     },
-    [syncFromApi, syncMode],
+    [syncFromApi],
   );
 
   useEffect(() => {
-    if (syncMode === 'demo' || !hydrated) return;
+    if (!hydrated) return;
     if (!requestedDomainsRef.current.has('books')) return;
     if (!booksLoadedOnceRef.current && booksReloadNonce === 0) return;
     void fetchBooksPage(booksFilter, null, false);
-  }, [booksFilter, booksReloadNonce, fetchBooksPage, hydrated, syncMode]);
+  }, [booksFilter, booksReloadNonce, fetchBooksPage, hydrated]);
 
   useEffect(() => {
-    if (syncMode === 'demo' || !hydrated) return;
+    if (!hydrated) return;
     if (!requestedDomainsRef.current.has('media')) return;
     if (!mediaLoadedOnceRef.current && mediaReloadNonce === 0) return;
     void fetchMediaPage(mediaFilter, null, false);
-  }, [fetchMediaPage, hydrated, mediaFilter, mediaReloadNonce, syncMode]);
+  }, [fetchMediaPage, hydrated, mediaFilter, mediaReloadNonce]);
 
   useEffect(() => {
     const requestSignal = session.current?.signal;
-    if (syncMode === 'demo' || !hydrated || !requestSignal || requestSignal.aborted) return;
+    if (!hydrated || !requestSignal || requestSignal.aborted) return;
     if (!requestedDomainsRef.current.has('reading')) return;
     if (!readingLoadedOnceRef.current && readingReloadNonce === 0) return;
     void fetchReadingSessionsPage(readingFilter, null, false);
@@ -2742,7 +2471,6 @@ function SessionLibrary({
     hydrated,
     readingFilter,
     readingReloadNonce,
-    syncMode,
   ]);
 
   const setBooksFilter = useCallback((next: Partial<BooksFilter>) => {
@@ -2761,7 +2489,7 @@ function SessionLibrary({
       ) {
         return prev;
       }
-      setDemoBooksPages(1);
+      setLocalBooksPages(1);
       setBooksNextCursor(null);
       setBooksError(null);
       return merged;
@@ -2784,7 +2512,7 @@ function SessionLibrary({
       ) {
         return prev;
       }
-      setDemoMediaPages(1);
+      setLocalMediaPages(1);
       setMediaNextCursor(null);
       setMediaError(null);
       return merged;
@@ -2792,41 +2520,24 @@ function SessionLibrary({
   }, []);
 
   const loadMoreBooks = useCallback(async () => {
-    if (syncMode === 'remote' && connectivity !== 'offline') {
+    if (connectivity !== 'offline') {
       if (!booksNextCursor || booksLoading || booksLoadingMore) return;
       await fetchBooksPage(booksFilter, booksNextCursor, true);
       return;
     }
-    setDemoBooksPages((prev) => prev + 1);
-  }, [
-    booksFilter,
-    booksLoading,
-    booksLoadingMore,
-    booksNextCursor,
-    connectivity,
-    fetchBooksPage,
-    syncMode,
-  ]);
+    setLocalBooksPages((prev) => prev + 1);
+  }, [booksFilter, booksLoading, booksLoadingMore, booksNextCursor, connectivity, fetchBooksPage]);
 
   const loadMoreMedia = useCallback(async () => {
-    if (syncMode === 'remote' && connectivity !== 'offline') {
+    if (connectivity !== 'offline') {
       if (!mediaNextCursor || mediaLoading || mediaLoadingMore) return;
       await fetchMediaPage(mediaFilter, mediaNextCursor, true);
       return;
     }
-    setDemoMediaPages((prev) => prev + 1);
-  }, [
-    connectivity,
-    fetchMediaPage,
-    mediaFilter,
-    mediaLoading,
-    mediaLoadingMore,
-    mediaNextCursor,
-    syncMode,
-  ]);
+    setLocalMediaPages((prev) => prev + 1);
+  }, [connectivity, fetchMediaPage, mediaFilter, mediaLoading, mediaLoadingMore, mediaNextCursor]);
 
   const retryBooks = useCallback(() => {
-    if (syncMode === 'demo') return;
     requestedDomainsRef.current.add('books');
     invalidatedDomainsRef.current.add('books');
     if (booksNextCursor && state.books.length > 0) {
@@ -2834,10 +2545,9 @@ function SessionLibrary({
       return;
     }
     setBooksReloadNonce((n) => n + 1);
-  }, [booksFilter, booksNextCursor, fetchBooksPage, state.books.length, syncMode]);
+  }, [booksFilter, booksNextCursor, fetchBooksPage, state.books.length]);
 
   const retryMedia = useCallback(() => {
-    if (syncMode === 'demo') return;
     requestedDomainsRef.current.add('media');
     invalidatedDomainsRef.current.add('media');
     if (mediaNextCursor && state.mediaItems.length > 0) {
@@ -2845,10 +2555,10 @@ function SessionLibrary({
       return;
     }
     setMediaReloadNonce((n) => n + 1);
-  }, [fetchMediaPage, mediaFilter, mediaNextCursor, state.mediaItems.length, syncMode]);
+  }, [fetchMediaPage, mediaFilter, mediaNextCursor, state.mediaItems.length]);
 
   const loadMoreCollections = useCallback(async () => {
-    if (syncMode === 'demo' || connectivity === 'offline') return;
+    if (connectivity === 'offline') return;
     if (!collectionsNextCursor || collectionsLoading || collectionsLoadingMore) return;
     await fetchCollectionsPage(collectionsNextCursor, true);
   }, [
@@ -2857,11 +2567,9 @@ function SessionLibrary({
     collectionsNextCursor,
     connectivity,
     fetchCollectionsPage,
-    syncMode,
   ]);
 
   const retryCollections = useCallback(() => {
-    if (syncMode === 'demo') return;
     requestedDomainsRef.current.add('collections');
     invalidatedDomainsRef.current.add('collections');
     if (collectionsNextCursor && state.collections.length > 0) {
@@ -2869,7 +2577,7 @@ function SessionLibrary({
       return;
     }
     void fetchCollectionsPage(null, false);
-  }, [collectionsNextCursor, fetchCollectionsPage, state.collections.length, syncMode]);
+  }, [collectionsNextCursor, fetchCollectionsPage, state.collections.length]);
 
   const setReadingFilter = useCallback((next: Partial<ReadingFilter>) => {
     setReadingFilterState((prev) => {
@@ -2887,7 +2595,7 @@ function SessionLibrary({
       ) {
         return prev;
       }
-      setDemoReadingPages(1);
+      setLocalReadingPages(1);
       setReadingNextCursor(null);
       setReadingSessionsError(null);
       setReadingSummaryError(null);
@@ -2896,12 +2604,12 @@ function SessionLibrary({
   }, []);
 
   const loadMoreReadingSessions = useCallback(async () => {
-    if (syncMode === 'remote' && connectivity !== 'offline') {
+    if (connectivity !== 'offline') {
       if (!readingNextCursor || readingSessionsLoading || readingSessionsLoadingMore) return;
       await fetchReadingSessionsPage(readingFilter, readingNextCursor, true);
       return;
     }
-    setDemoReadingPages((prev) => prev + 1);
+    setLocalReadingPages((prev) => prev + 1);
   }, [
     connectivity,
     fetchReadingSessionsPage,
@@ -2909,11 +2617,9 @@ function SessionLibrary({
     readingNextCursor,
     readingSessionsLoading,
     readingSessionsLoadingMore,
-    syncMode,
   ]);
 
   const retryReading = useCallback(() => {
-    if (syncMode === 'demo') return;
     requestedDomainsRef.current.add('reading');
     invalidatedDomainsRef.current.add('reading');
     if (readingNextCursor && state.readingSessions.length > 0) {
@@ -2921,13 +2627,7 @@ function SessionLibrary({
       return;
     }
     setReadingReloadNonce((n) => n + 1);
-  }, [
-    fetchReadingSessionsPage,
-    readingFilter,
-    readingNextCursor,
-    state.readingSessions.length,
-    syncMode,
-  ]);
+  }, [fetchReadingSessionsPage, readingFilter, readingNextCursor, state.readingSessions.length]);
 
   const activePlan = useMemo(
     () =>
@@ -2964,59 +2664,51 @@ function SessionLibrary({
         throw new Error('Planos arquivados não podem ser definidos como ativos.');
       }
 
-      if (syncMode === 'remote') {
-        requireRemoteOnline('definir o plano ativo');
-        const idempotencyKey = generateIdempotencyKey('active-plan');
-        const endSaving = beginSaving('bible_plan', planId);
-        try {
-          const result = await requestForSession((signal) =>
-            client.PUT('/v1/bible/active-plan', {
-              params: { header: { 'Idempotency-Key': idempotencyKey } },
-              body: { planId },
-              signal,
-            }),
-          );
-          if (!result) return;
-          if (result.error || !result.response.ok) {
-            const err = classifyHttpError({
-              status: result.response.status,
-              error: result.error,
-              responseHeaders: result.response.headers,
-              fallbackMessage: 'Não foi possível definir o plano ativo na API.',
-              isUpdateOrDelete: true,
-            });
-            if (err.kind === 'auth') setAuthState('expired');
-            throw err;
-          }
-          setAuthState('authenticated');
-          activityLoadedPlanIdRef.current = null;
-          setState((prev) => ({
-            ...prev,
-            activePlanId: planId,
-            activity: null,
-          }));
-          if (requestedDomainsRef.current.has('activity')) {
-            await requestForSession((signal) => fetchActivityInternal(signal, planId));
-          }
-          void invalidateDomains('bible:plan_change');
-          return;
-        } catch (err) {
-          const classified = classifyThrownError(
-            err,
-            'Não foi possível definir o plano ativo na API.',
-          );
-          if (classified.kind === 'auth') setAuthState('expired');
-          if (classified.kind === 'network') setConnectivity('offline');
-          throw classified;
-        } finally {
-          endSaving();
+      requireRemoteOnline('definir o plano ativo');
+      const idempotencyKey = generateIdempotencyKey('active-plan');
+      const endSaving = beginSaving('bible_plan', planId);
+      try {
+        const result = await requestForSession((signal) =>
+          client.PUT('/v1/bible/active-plan', {
+            params: { header: { 'Idempotency-Key': idempotencyKey } },
+            body: { planId },
+            signal,
+          }),
+        );
+        if (!result) return;
+        if (result.error || !result.response.ok) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível definir o plano ativo na API.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
         }
+        setAuthState('authenticated');
+        activityLoadedPlanIdRef.current = null;
+        setState((prev) => ({
+          ...prev,
+          activePlanId: planId,
+          activity: null,
+        }));
+        if (requestedDomainsRef.current.has('activity')) {
+          await requestForSession((signal) => fetchActivityInternal(signal, planId));
+        }
+        void invalidateDomains('bible:plan_change');
+      } catch (err) {
+        const classified = classifyThrownError(
+          err,
+          'Não foi possível definir o plano ativo na API.',
+        );
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      } finally {
+        endSaving();
       }
-
-      setState((prev) => ({
-        ...prev,
-        activePlanId: planId,
-      }));
     },
     [
       beginSaving,
@@ -3025,105 +2717,55 @@ function SessionLibrary({
       invalidateDomains,
       requestForSession,
       requireRemoteOnline,
-      syncMode,
     ],
   );
 
   const createPlan = useCallback(
     async (input: CreateBiblePlanInput): Promise<BiblePlan | null> => {
-      if (syncMode === 'remote') {
-        requireRemoteOnline('criar o plano de leitura');
-        const idempotencyKey = generateIdempotencyKey('plan-create');
-        try {
-          const result = await requestForSession((signal) =>
-            client.POST('/v1/bible/plans', {
-              params: { header: { 'Idempotency-Key': idempotencyKey } },
-              body: input,
-              signal,
-            }),
-          );
-          if (!result) return null;
-          if (result.error || !result.response.ok || !result.data) {
-            const err = classifyHttpError({
-              status: result.response.status,
-              error: result.error,
-              responseHeaders: result.response.headers,
-              fallbackMessage: 'Não foi possível criar o plano de leitura.',
-            });
-            if (err.kind === 'auth') setAuthState('expired');
-            throw err;
-          }
-          const created = result.data;
-          setAuthState('authenticated');
-          activityLoadedPlanIdRef.current = null;
-          setState((prev) => ({
-            ...prev,
-            plans: [created, ...prev.plans],
-            activePlanId: created.id,
-            activity: null,
-          }));
-          void invalidateDomains('bible:plan_change');
-          return created;
-        } catch (err) {
-          const classified = classifyThrownError(err, 'Não foi possível criar o plano de leitura.');
-          if (classified.kind === 'auth') setAuthState('expired');
-          if (classified.kind === 'network') setConnectivity('offline');
-          throw classified;
+      requireRemoteOnline('criar o plano de leitura');
+      const idempotencyKey = generateIdempotencyKey('plan-create');
+      try {
+        const result = await requestForSession((signal) =>
+          client.POST('/v1/bible/plans', {
+            params: { header: { 'Idempotency-Key': idempotencyKey } },
+            body: input,
+            signal,
+          }),
+        );
+        if (!result) return null;
+        if (result.error || !result.response.ok || !result.data) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível criar o plano de leitura.',
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
         }
+        const created = result.data;
+        setAuthState('authenticated');
+        activityLoadedPlanIdRef.current = null;
+        setState((prev) => ({
+          ...prev,
+          plans: [created, ...prev.plans],
+          activePlanId: created.id,
+          activity: null,
+        }));
+        void invalidateDomains('bible:plan_change');
+        return created;
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível criar o plano de leitura.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
       }
-
-      const now = new Date().toISOString();
-      const defaultSchedule: BiblePlanSchedule | undefined =
-        input.schedule ??
-        (input.planType !== 'free'
-          ? {
-              startDate: now.slice(0, 10),
-              chaptersPerDay: 3,
-              frequency: 'daily',
-              catchUpPolicy: 'recalculate',
-              pausedAt: null,
-            }
-          : undefined);
-      const newPlan: BiblePlan = {
-        id: `local-plan-${Date.now()}`,
-        name: input.name,
-        translation: 'ARC',
-        planType: input.planType,
-        status: 'active',
-        completedCount: 0,
-        completedChapters: {},
-        ...(defaultSchedule ? { schedule: defaultSchedule } : {}),
-        startedAt: now,
-        finishedAt: null,
-        updatedAt: now,
-      };
-      setState((prev) => ({
-        ...prev,
-        plans: [newPlan, ...prev.plans],
-        activePlanId: newPlan.id,
-        activity: null,
-      }));
-      return newPlan;
     },
-    [client, invalidateDomains, requestForSession, requireRemoteOnline, syncMode],
+    [client, invalidateDomains, requestForSession, requireRemoteOnline],
   );
 
   const updatePlanSchedule = useCallback(
     async (planId: string, schedule: BiblePlanSchedule): Promise<BiblePlan | null> => {
-      if (syncMode === 'demo') {
-        const now = new Date().toISOString();
-        let updated: BiblePlan | null = null;
-        setState((prev) => {
-          const nextPlans = prev.plans.map((p) => {
-            if (p.id !== planId) return p;
-            updated = { ...p, schedule, updatedAt: now };
-            return updated;
-          });
-          return { ...prev, plans: nextPlans };
-        });
-        return updated;
-      }
-
       requireRemoteOnline('atualizar o calendário do plano');
       const idempotencyKey = generateIdempotencyKey('plan-schedule');
       const endSaving = beginSaving('bible_plan', planId);
@@ -3170,7 +2812,7 @@ function SessionLibrary({
         endSaving();
       }
     },
-    [beginSaving, client, invalidateDomains, requestForSession, requireRemoteOnline, syncMode],
+    [beginSaving, client, invalidateDomains, requestForSession, requireRemoteOnline],
   );
 
   const archivePlan = useCallback(
@@ -3178,46 +2820,44 @@ function SessionLibrary({
       const wasActive = activePlan?.id === planId;
       let updatedPlan: BiblePlan | undefined;
 
-      if (syncMode === 'remote') {
-        requireRemoteOnline('arquivar o plano de leitura');
-        const idempotencyKey = generateIdempotencyKey('plan-archive');
-        const endSaving = beginSaving('bible_plan', planId);
-        try {
-          const result = await requestForSession((signal) =>
-            client.PATCH('/v1/bible/plans/{planId}', {
-              params: {
-                path: { planId },
-                header: { 'Idempotency-Key': idempotencyKey },
-              },
-              body: { status: 'archived' },
-              signal,
-            }),
-          );
-          if (!result) return;
-          if (result.error || !result.response.ok || !result.data) {
-            const err = classifyHttpError({
-              status: result.response.status,
-              error: result.error,
-              responseHeaders: result.response.headers,
-              fallbackMessage: 'Não foi possível arquivar o plano de leitura.',
-              isUpdateOrDelete: true,
-            });
-            if (err.kind === 'auth') setAuthState('expired');
-            throw err;
-          }
-          updatedPlan = result.data;
-          setAuthState('authenticated');
-        } catch (err) {
-          const classified = classifyThrownError(
-            err,
-            'Não foi possível arquivar o plano de leitura.',
-          );
-          if (classified.kind === 'auth') setAuthState('expired');
-          if (classified.kind === 'network') setConnectivity('offline');
-          throw classified;
-        } finally {
-          endSaving();
+      requireRemoteOnline('arquivar o plano de leitura');
+      const idempotencyKey = generateIdempotencyKey('plan-archive');
+      const endSaving = beginSaving('bible_plan', planId);
+      try {
+        const result = await requestForSession((signal) =>
+          client.PATCH('/v1/bible/plans/{planId}', {
+            params: {
+              path: { planId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            body: { status: 'archived' },
+            signal,
+          }),
+        );
+        if (!result) return;
+        if (result.error || !result.response.ok || !result.data) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível arquivar o plano de leitura.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
         }
+        updatedPlan = result.data;
+        setAuthState('authenticated');
+      } catch (err) {
+        const classified = classifyThrownError(
+          err,
+          'Não foi possível arquivar o plano de leitura.',
+        );
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      } finally {
+        endSaving();
       }
 
       const fallback = wasActive
@@ -3228,7 +2868,7 @@ function SessionLibrary({
         : null;
 
       let fallbackActivity: BibleActivity | null = null;
-      if (syncMode === 'remote' && fallback && requestedDomainsRef.current.has('activity')) {
+      if (fallback && requestedDomainsRef.current.has('activity')) {
         const actRes = await requestForSession((signal) =>
           client.GET('/v1/bible/plans/{planId}/activity', {
             params: { path: { planId: fallback.id } },
@@ -3259,9 +2899,7 @@ function SessionLibrary({
           activity: prev.activePlanId === planId ? fallbackActivity : prev.activity,
         };
       });
-      if (syncMode === 'remote') {
-        void invalidateDomains('bible:plan_change');
-      }
+      void invalidateDomains('bible:plan_change');
     },
     [
       activePlan?.id,
@@ -3270,7 +2908,6 @@ function SessionLibrary({
       invalidateDomains,
       requestForSession,
       requireRemoteOnline,
-      syncMode,
     ],
   );
 
@@ -3279,50 +2916,48 @@ function SessionLibrary({
       const willPromote = activePlan === null;
       let updatedPlan: BiblePlan | undefined;
 
-      if (syncMode === 'remote') {
-        requireRemoteOnline('restaurar o plano de leitura');
-        const idempotencyKey = generateIdempotencyKey('plan-restore');
-        const endSaving = beginSaving('bible_plan', planId);
-        try {
-          const result = await requestForSession((signal) =>
-            client.PATCH('/v1/bible/plans/{planId}', {
-              params: {
-                path: { planId },
-                header: { 'Idempotency-Key': idempotencyKey },
-              },
-              body: { status: 'active' },
-              signal,
-            }),
-          );
-          if (!result) return;
-          if (result.error || !result.response.ok || !result.data) {
-            const err = classifyHttpError({
-              status: result.response.status,
-              error: result.error,
-              responseHeaders: result.response.headers,
-              fallbackMessage: 'Não foi possível restaurar o plano de leitura.',
-              isUpdateOrDelete: true,
-            });
-            if (err.kind === 'auth') setAuthState('expired');
-            throw err;
-          }
-          updatedPlan = result.data;
-          setAuthState('authenticated');
-        } catch (err) {
-          const classified = classifyThrownError(
-            err,
-            'Não foi possível restaurar o plano de leitura.',
-          );
-          if (classified.kind === 'auth') setAuthState('expired');
-          if (classified.kind === 'network') setConnectivity('offline');
-          throw classified;
-        } finally {
-          endSaving();
+      requireRemoteOnline('restaurar o plano de leitura');
+      const idempotencyKey = generateIdempotencyKey('plan-restore');
+      const endSaving = beginSaving('bible_plan', planId);
+      try {
+        const result = await requestForSession((signal) =>
+          client.PATCH('/v1/bible/plans/{planId}', {
+            params: {
+              path: { planId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            body: { status: 'active' },
+            signal,
+          }),
+        );
+        if (!result) return;
+        if (result.error || !result.response.ok || !result.data) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível restaurar o plano de leitura.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
         }
+        updatedPlan = result.data;
+        setAuthState('authenticated');
+      } catch (err) {
+        const classified = classifyThrownError(
+          err,
+          'Não foi possível restaurar o plano de leitura.',
+        );
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      } finally {
+        endSaving();
       }
 
       let promotedActivity: BibleActivity | null = null;
-      if (syncMode === 'remote' && willPromote && requestedDomainsRef.current.has('activity')) {
+      if (willPromote && requestedDomainsRef.current.has('activity')) {
         const actRes = await requestForSession((signal) =>
           client.GET('/v1/bible/plans/{planId}/activity', {
             params: { path: { planId } },
@@ -3355,63 +2990,48 @@ function SessionLibrary({
           activity: prev.activePlanId === null ? promotedActivity : prev.activity,
         };
       });
-      if (syncMode === 'remote') {
-        void invalidateDomains('bible:plan_change');
-      }
+      void invalidateDomains('bible:plan_change');
     },
-    [
-      activePlan,
-      beginSaving,
-      client,
-      invalidateDomains,
-      requestForSession,
-      requireRemoteOnline,
-      syncMode,
-    ],
+    [activePlan, beginSaving, client, invalidateDomains, requestForSession, requireRemoteOnline],
   );
 
   const deletePlan = useCallback(
     async (planId: string) => {
       const wasActive = activePlan?.id === planId;
 
-      if (syncMode === 'remote') {
-        requireRemoteOnline('excluir o plano de leitura');
-        const idempotencyKey = generateIdempotencyKey('plan-delete');
-        const endSaving = beginSaving('bible_plan', planId);
-        try {
-          const result = await requestForSession((signal) =>
-            client.DELETE('/v1/bible/plans/{planId}', {
-              params: {
-                path: { planId },
-                header: { 'Idempotency-Key': idempotencyKey },
-              },
-              signal,
-            }),
-          );
-          if (!result) return;
-          if (result.error || !result.response.ok) {
-            const err = classifyHttpError({
-              status: result.response.status,
-              error: result.error,
-              responseHeaders: result.response.headers,
-              fallbackMessage: 'Não foi possível excluir o plano de leitura.',
-              isUpdateOrDelete: true,
-            });
-            if (err.kind === 'auth') setAuthState('expired');
-            throw err;
-          }
-          setAuthState('authenticated');
-        } catch (err) {
-          const classified = classifyThrownError(
-            err,
-            'Não foi possível excluir o plano de leitura.',
-          );
-          if (classified.kind === 'auth') setAuthState('expired');
-          if (classified.kind === 'network') setConnectivity('offline');
-          throw classified;
-        } finally {
-          endSaving();
+      requireRemoteOnline('excluir o plano de leitura');
+      const idempotencyKey = generateIdempotencyKey('plan-delete');
+      const endSaving = beginSaving('bible_plan', planId);
+      try {
+        const result = await requestForSession((signal) =>
+          client.DELETE('/v1/bible/plans/{planId}', {
+            params: {
+              path: { planId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            signal,
+          }),
+        );
+        if (!result) return;
+        if (result.error || !result.response.ok) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível excluir o plano de leitura.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
         }
+        setAuthState('authenticated');
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível excluir o plano de leitura.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      } finally {
+        endSaving();
       }
 
       const fallback = wasActive
@@ -3422,7 +3042,7 @@ function SessionLibrary({
         : null;
 
       let fallbackActivity: BibleActivity | null = null;
-      if (syncMode === 'remote' && fallback && requestedDomainsRef.current.has('activity')) {
+      if (fallback && requestedDomainsRef.current.has('activity')) {
         const actRes = await requestForSession((signal) =>
           client.GET('/v1/bible/plans/{planId}/activity', {
             params: { path: { planId: fallback.id } },
@@ -3454,9 +3074,7 @@ function SessionLibrary({
           activity: prev.activePlanId === planId ? fallbackActivity : prev.activity,
         };
       });
-      if (syncMode === 'remote') {
-        void invalidateDomains('bible:plan_change');
-      }
+      void invalidateDomains('bible:plan_change');
     },
     [
       activePlan?.id,
@@ -3465,7 +3083,6 @@ function SessionLibrary({
       invalidateDomains,
       requestForSession,
       requireRemoteOnline,
-      syncMode,
     ],
   );
 
@@ -3474,12 +3091,8 @@ function SessionLibrary({
       targetPlanId: string,
       items: ReadonlyArray<{ bookCode: string; chapters: readonly number[] }>,
       completed: boolean,
-      isEditingActive: boolean,
-      trackDemoActivity: boolean,
     ) => {
-      const today = todayIso();
       setState((prev) => {
-        let addedCount = 0;
         const nextPlans = prev.plans.map((plan) => {
           if (plan.id !== targetPlanId) return plan;
 
@@ -3497,7 +3110,6 @@ function SessionLibrary({
               if (completed) {
                 if (!set.has(chapter)) {
                   set.add(chapter);
-                  addedCount += 1;
                   bookMaxAdded = Math.max(bookMaxAdded, chapter);
                 }
               } else {
@@ -3546,16 +3158,7 @@ function SessionLibrary({
           };
         });
 
-        const days = prev.activity?.planId === targetPlanId ? prev.activity.days : {};
-        const activity =
-          trackDemoActivity && isEditingActive && addedCount > 0
-            ? localBibleActivity(targetPlanId, today, {
-                ...days,
-                [today]: (days[today] ?? 0) + addedCount,
-              })
-            : prev.activity;
-
-        return { ...prev, plans: nextPlans, activity };
+        return { ...prev, plans: nextPlans };
       });
     },
     [],
@@ -3571,11 +3174,6 @@ function SessionLibrary({
       idempotencyKey: string,
     ): Promise<MutationOutcome> => {
       const isEditingActive = targetPlan.id === activePlan?.id && targetPlan.status !== 'archived';
-
-      if (syncMode === 'demo') {
-        applyLocalChapterItems(targetPlan.id, items, completed, isEditingActive, true);
-        return { status: 'local' };
-      }
 
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError(
@@ -3594,7 +3192,7 @@ function SessionLibrary({
         });
         queueRef.current = enq.queue;
         setQueue(enq.queue);
-        applyLocalChapterItems(targetPlan.id, items, completed, isEditingActive, false);
+        applyLocalChapterItems(targetPlan.id, items, completed);
         return {
           status: 'queued' as const,
           ...(enq.operation ? { operationId: enq.operation.id } : {}),
@@ -3662,7 +3260,6 @@ function SessionLibrary({
       executeRemoteOperation,
       invalidateDomains,
       requestForSession,
-      syncMode,
     ],
   );
 
@@ -3676,7 +3273,7 @@ function SessionLibrary({
       const targetPlan =
         (planId ? stateRef.current.plans.find((p) => p.id === planId) : activePlan) ?? null;
       if (!targetPlan || chapters.length === 0) {
-        return { status: syncMode === 'demo' ? 'local' : 'saved' };
+        return { status: 'saved' };
       }
       const bookLabel = BIBLE_BOOKS.find((b) => b.code === bookCode)?.namePt ?? bookCode;
       const opLabel = `${completed ? 'Marcar' : 'Desmarcar'} ${chapters.length} cap. em ${bookLabel}`;
@@ -3695,7 +3292,7 @@ function SessionLibrary({
         generateIdempotencyKey('bible-ch'),
       );
     },
-    [activePlan, executeChapterMutation, syncMode],
+    [activePlan, executeChapterMutation],
   );
 
   const toggleChaptersBatch = useCallback(
@@ -3708,7 +3305,7 @@ function SessionLibrary({
         (planId ? stateRef.current.plans.find((p) => p.id === planId) : activePlan) ?? null;
       const validItems = items.filter((item) => item.chapters.length > 0);
       if (!targetPlan || validItems.length === 0) {
-        return { status: syncMode === 'demo' ? 'local' : 'saved' };
+        return { status: 'saved' };
       }
       const totalChapters = validItems.reduce((sum, item) => sum + item.chapters.length, 0);
       const opLabel = `${completed ? 'Concluir' : 'Desmarcar'} leitura em lote (${totalChapters} cap.)`;
@@ -3729,19 +3326,19 @@ function SessionLibrary({
         generateIdempotencyKey('bible-batch'),
       );
     },
-    [activePlan, executeChapterMutation, syncMode],
+    [activePlan, executeChapterMutation],
   );
 
   const toggleWholeBook = useCallback(
     async (bookCode: string, completed: boolean, planId?: string): Promise<MutationOutcome> => {
       const total = bookChapterCountMap.get(bookCode);
       if (!total) {
-        return { status: syncMode === 'demo' ? 'local' : 'saved' };
+        return { status: 'saved' };
       }
       const chapters = Array.from({ length: total }, (_, idx) => idx + 1);
       return toggleChapters(bookCode, chapters, completed, planId);
     },
-    [syncMode, toggleChapters],
+    [toggleChapters],
   );
 
   const readBooksForImport = useCallback(
@@ -3768,12 +3365,6 @@ function SessionLibrary({
   const addBook = useCallback(
     async (input: CreateBookInput, importKey?: string): Promise<MutationOutcome<BookItem>> => {
       const now = new Date().toISOString();
-      if (syncMode === 'demo') {
-        const created = buildLocalBook(`local-book-${Date.now()}`, input, now);
-        setState((prev) => ({ ...prev, books: [created, ...prev.books] }));
-        return { status: 'local', data: created };
-      }
-
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError('Sessão expirada. Entre novamente para salvar o livro.', {
           kind: 'auth',
@@ -3868,19 +3459,6 @@ function SessionLibrary({
   const updateBook = useCallback(
     async (bookId: string, patch: UpdateBookInput): Promise<MutationOutcome<BookItem>> => {
       const now = new Date().toISOString();
-      if (syncMode === 'demo') {
-        let updatedBook: BookItem | undefined;
-        setState((prev) => ({
-          ...prev,
-          books: prev.books.map((book) => {
-            if (book.id !== bookId) return book;
-            updatedBook = applyBookPatchLocally(book, patch, now);
-            return updatedBook;
-          }),
-        }));
-        return { status: 'local', ...(updatedBook ? { data: updatedBook } : {}) };
-      }
-
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError(
           'Sessão expirada. Entre novamente para salvar as alterações do livro.',
@@ -3966,14 +3544,7 @@ function SessionLibrary({
         endSaving();
       }
     },
-    [
-      beginSaving,
-      booksFilter,
-      executeRemoteOperation,
-      invalidateDomains,
-      requestForSession,
-      syncMode,
-    ],
+    [beginSaving, booksFilter, executeRemoteOperation, invalidateDomains, requestForSession],
   );
 
   const deleteBook = useCallback(
@@ -3993,11 +3564,6 @@ function SessionLibrary({
                   : col,
               ),
       });
-
-      if (syncMode === 'demo') {
-        setState(applyBookDeletion);
-        return { status: 'local' };
-      }
 
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError('Sessão expirada. Entre novamente para excluir este livro.', {
@@ -4062,7 +3628,7 @@ function SessionLibrary({
         endSaving();
       }
     },
-    [beginSaving, executeRemoteOperation, invalidateDomains, requestForSession, syncMode],
+    [beginSaving, executeRemoteOperation, invalidateDomains, requestForSession],
   );
 
   const searchExternalBooks = useCallback(
@@ -4076,28 +3642,21 @@ function SessionLibrary({
     [apiOnline, client],
   );
 
-  const catalogClient = syncMode === 'remote' ? client : null;
   const discoverExternalMediaItems = useCallback(
     (type: CatalogMediaType, options?: MediaCatalogOptions) =>
-      discoverMediaCatalog(catalogClient, type, options),
-    [catalogClient],
+      discoverMediaCatalog(client, type, options),
+    [client],
   );
 
   const searchExternalMediaItems = useCallback(
     (type: CatalogMediaType, query: string, options?: MediaCatalogOptions) =>
-      searchMediaCatalog(catalogClient, type, query, options),
-    [catalogClient],
+      searchMediaCatalog(client, type, query, options),
+    [client],
   );
 
   const addMediaItem = useCallback(
     async (input: CreateMediaItemInput): Promise<MutationOutcome<MediaItem>> => {
       const now = new Date().toISOString();
-      if (syncMode === 'demo') {
-        const created = buildLocalMediaItem(`local-media-${Date.now()}`, input, now);
-        setState((prev) => ({ ...prev, mediaItems: [created, ...prev.mediaItems] }));
-        return { status: 'local', data: created };
-      }
-
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError('Sessão expirada. Entre novamente para salvar a mídia.', {
           kind: 'auth',
@@ -4179,32 +3738,12 @@ function SessionLibrary({
         endSaving();
       }
     },
-    [
-      beginSaving,
-      executeRemoteOperation,
-      invalidateDomains,
-      mediaFilter,
-      requestForSession,
-      syncMode,
-    ],
+    [beginSaving, executeRemoteOperation, invalidateDomains, mediaFilter, requestForSession],
   );
 
   const updateMediaItem = useCallback(
     async (itemId: string, patch: UpdateMediaItemInput): Promise<MutationOutcome<MediaItem>> => {
       const now = new Date().toISOString();
-      if (syncMode === 'demo') {
-        let updatedItem: MediaItem | undefined;
-        setState((prev) => ({
-          ...prev,
-          mediaItems: prev.mediaItems.map((item) => {
-            if (item.id !== itemId) return item;
-            updatedItem = applyMediaPatchLocally(item, patch, now);
-            return updatedItem;
-          }),
-        }));
-        return { status: 'local', ...(updatedItem ? { data: updatedItem } : {}) };
-      }
-
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError('Sessão expirada. Entre novamente para atualizar esta mídia.', {
           kind: 'auth',
@@ -4291,14 +3830,7 @@ function SessionLibrary({
         endSaving();
       }
     },
-    [
-      beginSaving,
-      executeRemoteOperation,
-      invalidateDomains,
-      mediaFilter,
-      requestForSession,
-      syncMode,
-    ],
+    [beginSaving, executeRemoteOperation, invalidateDomains, mediaFilter, requestForSession],
   );
 
   const deleteMediaItem = useCallback(
@@ -4317,11 +3849,6 @@ function SessionLibrary({
                   : col,
               ),
       });
-
-      if (syncMode === 'demo') {
-        setState(applyMediaDeletion);
-        return { status: 'local' };
-      }
 
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError('Sessão expirada. Entre novamente para remover esta mídia.', {
@@ -4386,133 +3913,93 @@ function SessionLibrary({
         endSaving();
       }
     },
-    [beginSaving, executeRemoteOperation, invalidateDomains, requestForSession, syncMode],
+    [beginSaving, executeRemoteOperation, invalidateDomains, requestForSession],
   );
 
   const createCollection = useCallback(
     async (input: CreateCollectionInput): Promise<Collection | null> => {
-      if (syncMode === 'remote') {
-        requireRemoteOnline('criar a estante');
-        const idempotencyKey = generateIdempotencyKey('col-create');
-        try {
-          const result = await requestForSession((signal) =>
-            client.POST('/v1/collections', {
-              params: { header: { 'Idempotency-Key': idempotencyKey } },
-              body: input,
-              signal,
-            }),
-          );
-          if (!result) return null;
-          if (result.error || !result.response.ok || !result.data) {
-            const err = classifyHttpError({
-              status: result.response.status,
-              error: result.error,
-              responseHeaders: result.response.headers,
-              fallbackMessage: 'Não foi possível criar a estante.',
-            });
-            if (err.kind === 'auth') setAuthState('expired');
-            throw err;
-          }
-          const created = result.data;
-          setAuthState('authenticated');
-          setState((prev) => ({
-            ...prev,
-            collections: mergeUniqueById([created], prev.collections),
-          }));
-          void invalidateDomains('collection:change');
-          return created;
-        } catch (err) {
-          const classified = classifyThrownError(err, 'Não foi possível criar a estante.');
-          if (classified.kind === 'auth') setAuthState('expired');
-          if (classified.kind === 'network') setConnectivity('offline');
-          throw classified;
+      requireRemoteOnline('criar a estante');
+      const idempotencyKey = generateIdempotencyKey('col-create');
+      try {
+        const result = await requestForSession((signal) =>
+          client.POST('/v1/collections', {
+            params: { header: { 'Idempotency-Key': idempotencyKey } },
+            body: input,
+            signal,
+          }),
+        );
+        if (!result) return null;
+        if (result.error || !result.response.ok || !result.data) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível criar a estante.',
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
         }
+        const created = result.data;
+        setAuthState('authenticated');
+        setState((prev) => ({
+          ...prev,
+          collections: mergeUniqueById([created], prev.collections),
+        }));
+        void invalidateDomains('collection:change');
+        return created;
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível criar a estante.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
       }
-
-      const now = new Date().toISOString();
-      const created: Collection = {
-        id: `local-col-${Date.now()}`,
-        name: input.name,
-        description: input.description ?? '',
-        status: 'active',
-        allowedTypes: input.allowedTypes ?? [],
-        itemCount: 0,
-        createdAt: now,
-        updatedAt: now,
-      };
-      setState((prev) => ({
-        ...prev,
-        collections: [created, ...prev.collections],
-      }));
-      return created;
     },
-    [client, invalidateDomains, requestForSession, requireRemoteOnline, syncMode],
+    [client, invalidateDomains, requestForSession, requireRemoteOnline],
   );
 
   const updateCollection = useCallback(
     async (collectionId: string, patch: UpdateCollectionInput): Promise<Collection | null> => {
-      if (syncMode === 'remote') {
-        requireRemoteOnline('atualizar a estante');
-        const idempotencyKey = generateIdempotencyKey('col-patch');
-        try {
-          const result = await requestForSession((signal) =>
-            client.PATCH('/v1/collections/{collectionId}', {
-              params: {
-                path: { collectionId },
-                header: { 'Idempotency-Key': idempotencyKey },
-              },
-              body: patch,
-              signal,
-            }),
-          );
-          if (!result) return null;
-          if (result.error || !result.response.ok || !result.data) {
-            const err = classifyHttpError({
-              status: result.response.status,
-              error: result.error,
-              responseHeaders: result.response.headers,
-              fallbackMessage: 'Não foi possível atualizar a estante.',
-              isUpdateOrDelete: true,
-            });
-            if (err.kind === 'auth') setAuthState('expired');
-            throw err;
-          }
-          const updated = result.data;
-          setAuthState('authenticated');
-          setState((prev) => ({
-            ...prev,
-            collections: prev.collections.map((c) => (c.id === collectionId ? updated : c)),
-          }));
-          void invalidateDomains('collection:change');
-          return updated;
-        } catch (err) {
-          const classified = classifyThrownError(err, 'Não foi possível atualizar a estante.');
-          if (classified.kind === 'auth') setAuthState('expired');
-          if (classified.kind === 'network') setConnectivity('offline');
-          throw classified;
+      requireRemoteOnline('atualizar a estante');
+      const idempotencyKey = generateIdempotencyKey('col-patch');
+      try {
+        const result = await requestForSession((signal) =>
+          client.PATCH('/v1/collections/{collectionId}', {
+            params: {
+              path: { collectionId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            body: patch,
+            signal,
+          }),
+        );
+        if (!result) return null;
+        if (result.error || !result.response.ok || !result.data) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível atualizar a estante.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
         }
+        const updated = result.data;
+        setAuthState('authenticated');
+        setState((prev) => ({
+          ...prev,
+          collections: prev.collections.map((c) => (c.id === collectionId ? updated : c)),
+        }));
+        void invalidateDomains('collection:change');
+        return updated;
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível atualizar a estante.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
       }
-
-      const now = new Date().toISOString();
-      let updated: Collection | null = null;
-      setState((prev) => ({
-        ...prev,
-        collections: prev.collections.map((c) => {
-          if (c.id !== collectionId) return c;
-          updated = {
-            ...c,
-            ...(patch.name !== undefined ? { name: patch.name } : {}),
-            ...(patch.description !== undefined ? { description: patch.description } : {}),
-            ...(patch.status !== undefined ? { status: patch.status } : {}),
-            ...(patch.allowedTypes !== undefined ? { allowedTypes: patch.allowedTypes } : {}),
-            updatedAt: now,
-          };
-          return updated;
-        }),
-      }));
-      return updated;
     },
-    [client, invalidateDomains, requestForSession, requireRemoteOnline, syncMode],
+    [client, invalidateDomains, requestForSession, requireRemoteOnline],
   );
 
   const deleteCollection = useCallback(
@@ -4537,58 +4024,47 @@ function SessionLibrary({
         ),
       });
 
-      if (syncMode === 'remote') {
-        requireRemoteOnline('excluir a estante');
-        const idempotencyKey = generateIdempotencyKey('col-del');
-        try {
-          const result = await requestForSession((signal) =>
-            client.DELETE('/v1/collections/{collectionId}', {
-              params: {
-                path: { collectionId },
-                header: { 'Idempotency-Key': idempotencyKey },
-              },
-              signal,
-            }),
-          );
-          if (!result) return;
-          if (result.error || !result.response.ok) {
-            const err = classifyHttpError({
-              status: result.response.status,
-              error: result.error,
-              responseHeaders: result.response.headers,
-              fallbackMessage: 'Não foi possível excluir a estante.',
-              isUpdateOrDelete: true,
-            });
-            if (err.kind === 'auth') setAuthState('expired');
-            throw err;
-          }
-          setAuthState('authenticated');
-          setState(stripCollection);
-          setBooksFilterState((prev) =>
-            prev.collectionId === collectionId ? { ...prev, collectionId: '' } : prev,
-          );
-          setMediaFilterState((prev) =>
-            prev.collectionId === collectionId ? { ...prev, collectionId: '' } : prev,
-          );
-          void invalidateDomains('collection:membership');
-          return;
-        } catch (err) {
-          const classified = classifyThrownError(err, 'Não foi possível excluir a estante.');
-          if (classified.kind === 'auth') setAuthState('expired');
-          if (classified.kind === 'network') setConnectivity('offline');
-          throw classified;
+      requireRemoteOnline('excluir a estante');
+      const idempotencyKey = generateIdempotencyKey('col-del');
+      try {
+        const result = await requestForSession((signal) =>
+          client.DELETE('/v1/collections/{collectionId}', {
+            params: {
+              path: { collectionId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            signal,
+          }),
+        );
+        if (!result) return;
+        if (result.error || !result.response.ok) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível excluir a estante.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
         }
+        setAuthState('authenticated');
+        setState(stripCollection);
+        setBooksFilterState((prev) =>
+          prev.collectionId === collectionId ? { ...prev, collectionId: '' } : prev,
+        );
+        setMediaFilterState((prev) =>
+          prev.collectionId === collectionId ? { ...prev, collectionId: '' } : prev,
+        );
+        void invalidateDomains('collection:membership');
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível excluir a estante.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
       }
-
-      setState(stripCollection);
-      setBooksFilterState((prev) =>
-        prev.collectionId === collectionId ? { ...prev, collectionId: '' } : prev,
-      );
-      setMediaFilterState((prev) =>
-        prev.collectionId === collectionId ? { ...prev, collectionId: '' } : prev,
-      );
     },
-    [client, invalidateDomains, requestForSession, requireRemoteOnline, syncMode],
+    [client, invalidateDomains, requestForSession, requireRemoteOnline],
   );
 
   const fetchCollectionItems = useCallback(
@@ -4601,100 +4077,46 @@ function SessionLibrary({
       nextCursor: string | null;
     }> => {
       const limit = params?.limit ?? DEFAULT_LIBRARY_PAGE_SIZE;
-      if (syncMode === 'remote') {
-        const res = await requestForSession((signal) =>
-          client.GET('/v1/collections/{collectionId}/items', {
-            params: {
-              path: { collectionId },
-              query: {
-                limit,
-                ...(params?.type ? { type: params.type } : {}),
-                ...(params?.status ? { status: params.status } : {}),
-                ...(params?.cursor ? { cursor: params.cursor } : {}),
-              },
+      const res = await requestForSession((signal) =>
+        client.GET('/v1/collections/{collectionId}/items', {
+          params: {
+            path: { collectionId },
+            query: {
+              limit,
+              ...(params?.type ? { type: params.type } : {}),
+              ...(params?.status ? { status: params.status } : {}),
+              ...(params?.cursor ? { cursor: params.cursor } : {}),
             },
-            signal,
-          }),
-        );
-        if (!res) {
-          const fallbackCol = stateRef.current.collections.find((c) => c.id === collectionId);
-          if (!fallbackCol) {
-            throw new Error('Estante não encontrada.');
-          }
-          return { collection: fallbackCol, items: [], nextCursor: null };
+          },
+          signal,
+        }),
+      );
+      if (!res) {
+        const fallbackCol = stateRef.current.collections.find((c) => c.id === collectionId);
+        if (!fallbackCol) {
+          throw new Error('Estante não encontrada.');
         }
-        if (res.error || !res.response.ok || !res.data) {
-          const classified = classifyHttpError({
-            status: res.response.status,
-            error: res.error,
-            responseHeaders: res.response.headers,
-            fallbackMessage: 'Não foi possível carregar os itens da estante.',
-            isUpdateOrDelete: true,
-          });
-          if (classified.kind === 'auth') setAuthState('expired');
-          throw classified;
-        }
-        setAuthState('authenticated');
-        return {
-          collection: res.data.collection,
-          items: res.data.items,
-          nextCursor: res.data.nextCursor ?? null,
-        };
+        return { collection: fallbackCol, items: [], nextCursor: null };
       }
-
-      const col = stateRef.current.collections.find((c) => c.id === collectionId);
-      if (!col) {
-        throw new Error('Estante não encontrada.');
+      if (res.error || !res.response.ok || !res.data) {
+        const classified = classifyHttpError({
+          status: res.response.status,
+          error: res.error,
+          responseHeaders: res.response.headers,
+          fallbackMessage: 'Não foi possível carregar os itens da estante.',
+          isUpdateOrDelete: true,
+        });
+        if (classified.kind === 'auth') setAuthState('expired');
+        throw classified;
       }
-      const memberBooks: CollectionMemberItem[] = stateRef.current.books
-        .filter((b) => b.collectionIds.includes(collectionId))
-        .map((b) => ({
-          id: b.id,
-          type: 'book',
-          title: b.title,
-          subtitle: b.details.author || null,
-          coverUrl: b.coverUrl ?? null,
-          status: b.status,
-          rating: b.rating ?? null,
-          tags: b.tags,
-          collectionIds: b.collectionIds,
-          notes: b.notes,
-          bookDetails: b.details,
-          mediaDetails: null,
-          createdAt: b.createdAt,
-          updatedAt: b.updatedAt,
-        }));
-      const memberMedia: CollectionMemberItem[] = stateRef.current.mediaItems
-        .filter((m) => m.collectionIds.includes(collectionId))
-        .map((m) => ({
-          id: m.id,
-          type: m.type,
-          title: m.title,
-          subtitle: m.details.creator ?? m.details.album ?? null,
-          coverUrl: m.coverUrl ?? null,
-          status: m.status,
-          rating: m.rating ?? null,
-          tags: m.tags,
-          collectionIds: m.collectionIds,
-          notes: m.notes,
-          bookDetails: null,
-          mediaDetails: m.details,
-          createdAt: m.createdAt,
-          updatedAt: m.updatedAt,
-        }));
-      const filtered = sortLibraryItemsDesc([...memberBooks, ...memberMedia]).filter((item) => {
-        if (params?.type && item.type !== params.type) return false;
-        if (params?.status && item.status !== params.status) return false;
-        return true;
-      });
-      const paged = paginateLocalSlice(filtered, limit, params?.cursor ?? null);
+      setAuthState('authenticated');
       return {
-        collection: col,
-        items: paged.items,
-        nextCursor: paged.nextCursor,
+        collection: res.data.collection,
+        items: res.data.items,
+        nextCursor: res.data.nextCursor ?? null,
       };
     },
-    [client, requestForSession, syncMode],
+    [client, requestForSession],
   );
 
   const applyMembershipChange = useCallback(
@@ -4723,86 +4145,49 @@ function SessionLibrary({
       collectionId: string,
       itemId: string,
     ): Promise<{ collection: Collection; collectionIds: string[] } | null> => {
-      if (syncMode === 'remote') {
-        requireRemoteOnline('adicionar item à estante');
-        const idempotencyKey = generateIdempotencyKey('col-add-item');
-        try {
-          const result = await requestForSession((signal) =>
-            client.PUT('/v1/collections/{collectionId}/items/{itemId}', {
-              params: {
-                path: { collectionId, itemId },
-                header: { 'Idempotency-Key': idempotencyKey },
-              },
-              signal,
-            }),
-          );
-          if (!result) return null;
-          if (result.error || !result.response.ok || !result.data) {
-            const err = classifyHttpError({
-              status: result.response.status,
-              error: result.error,
-              responseHeaders: result.response.headers,
-              fallbackMessage: 'Não foi possível adicionar o item à estante.',
-              isUpdateOrDelete: true,
-            });
-            if (err.kind === 'auth') setAuthState('expired');
-            throw err;
-          }
-          setAuthState('authenticated');
-          applyMembershipChange(
-            result.data.collection,
-            result.data.itemId,
-            result.data.collectionIds,
-          );
-          void invalidateDomains('collection:membership');
-          return {
-            collection: result.data.collection,
-            collectionIds: result.data.collectionIds,
-          };
-        } catch (err) {
-          const classified = classifyThrownError(
-            err,
-            'Não foi possível adicionar o item à estante.',
-          );
-          if (classified.kind === 'auth') setAuthState('expired');
-          if (classified.kind === 'network') setConnectivity('offline');
-          throw classified;
+      requireRemoteOnline('adicionar item à estante');
+      const idempotencyKey = generateIdempotencyKey('col-add-item');
+      try {
+        const result = await requestForSession((signal) =>
+          client.PUT('/v1/collections/{collectionId}/items/{itemId}', {
+            params: {
+              path: { collectionId, itemId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            signal,
+          }),
+        );
+        if (!result) return null;
+        if (result.error || !result.response.ok || !result.data) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível adicionar o item à estante.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
         }
+        setAuthState('authenticated');
+        applyMembershipChange(
+          result.data.collection,
+          result.data.itemId,
+          result.data.collectionIds,
+        );
+        void invalidateDomains('collection:membership');
+        return {
+          collection: result.data.collection,
+          collectionIds: result.data.collectionIds,
+        };
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível adicionar o item à estante.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
       }
-
-      const col = stateRef.current.collections.find((c) => c.id === collectionId);
-      if (!col) throw new Error('Estante não encontrada.');
-      if (col.status === 'archived') {
-        throw new Error('Estantes arquivadas não aceitam novos itens até serem restauradas.');
-      }
-      const targetBook = stateRef.current.books.find((b) => b.id === itemId);
-      const targetMedia = stateRef.current.mediaItems.find((m) => m.id === itemId);
-      const itemType: MediaType | null = targetBook ? 'book' : (targetMedia?.type ?? null);
-      if (!itemType) throw new Error('Item não encontrado na biblioteca.');
-      if (col.allowedTypes.length > 0 && !col.allowedTypes.includes(itemType)) {
-        throw new Error('Este tipo de mídia não é permitido nesta estante.');
-      }
-      const currentIds = targetBook?.collectionIds ?? targetMedia?.collectionIds ?? [];
-      if (currentIds.includes(collectionId)) {
-        return { collection: col, collectionIds: currentIds };
-      }
-      const nextIds = [...currentIds, collectionId];
-      const updatedCol: Collection = {
-        ...col,
-        itemCount: col.itemCount + 1,
-        updatedAt: new Date().toISOString(),
-      };
-      applyMembershipChange(updatedCol, itemId, nextIds);
-      return { collection: updatedCol, collectionIds: nextIds };
     },
-    [
-      applyMembershipChange,
-      client,
-      invalidateDomains,
-      requestForSession,
-      requireRemoteOnline,
-      syncMode,
-    ],
+    [applyMembershipChange, client, invalidateDomains, requestForSession, requireRemoteOnline],
   );
 
   const removeItemFromCollection = useCallback(
@@ -4810,79 +4195,49 @@ function SessionLibrary({
       collectionId: string,
       itemId: string,
     ): Promise<{ collection: Collection; collectionIds: string[] } | null> => {
-      if (syncMode === 'remote') {
-        requireRemoteOnline('remover item da estante');
-        const idempotencyKey = generateIdempotencyKey('col-rem-item');
-        try {
-          const result = await requestForSession((signal) =>
-            client.DELETE('/v1/collections/{collectionId}/items/{itemId}', {
-              params: {
-                path: { collectionId, itemId },
-                header: { 'Idempotency-Key': idempotencyKey },
-              },
-              signal,
-            }),
-          );
-          if (!result) return null;
-          if (result.error || !result.response.ok || !result.data) {
-            const err = classifyHttpError({
-              status: result.response.status,
-              error: result.error,
-              responseHeaders: result.response.headers,
-              fallbackMessage: 'Não foi possível remover o item da estante.',
-              isUpdateOrDelete: true,
-            });
-            if (err.kind === 'auth') setAuthState('expired');
-            throw err;
-          }
-          setAuthState('authenticated');
-          applyMembershipChange(
-            result.data.collection,
-            result.data.itemId,
-            result.data.collectionIds,
-          );
-          void invalidateDomains('collection:membership');
-          return {
-            collection: result.data.collection,
-            collectionIds: result.data.collectionIds,
-          };
-        } catch (err) {
-          const classified = classifyThrownError(
-            err,
-            'Não foi possível remover o item da estante.',
-          );
-          if (classified.kind === 'auth') setAuthState('expired');
-          if (classified.kind === 'network') setConnectivity('offline');
-          throw classified;
+      requireRemoteOnline('remover item da estante');
+      const idempotencyKey = generateIdempotencyKey('col-rem-item');
+      try {
+        const result = await requestForSession((signal) =>
+          client.DELETE('/v1/collections/{collectionId}/items/{itemId}', {
+            params: {
+              path: { collectionId, itemId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            signal,
+          }),
+        );
+        if (!result) return null;
+        if (result.error || !result.response.ok || !result.data) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível remover o item da estante.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
         }
+        setAuthState('authenticated');
+        applyMembershipChange(
+          result.data.collection,
+          result.data.itemId,
+          result.data.collectionIds,
+        );
+        void invalidateDomains('collection:membership');
+        return {
+          collection: result.data.collection,
+          collectionIds: result.data.collectionIds,
+        };
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível remover o item da estante.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
       }
-
-      const col = stateRef.current.collections.find((c) => c.id === collectionId);
-      if (!col) throw new Error('Estante não encontrada.');
-      const targetBook = stateRef.current.books.find((b) => b.id === itemId);
-      const targetMedia = stateRef.current.mediaItems.find((m) => m.id === itemId);
-      const currentIds = targetBook?.collectionIds ?? targetMedia?.collectionIds;
-      if (!currentIds) throw new Error('Item não encontrado na biblioteca.');
-      if (!currentIds.includes(collectionId)) {
-        return { collection: col, collectionIds: currentIds };
-      }
-      const nextIds = currentIds.filter((id) => id !== collectionId);
-      const updatedCol: Collection = {
-        ...col,
-        itemCount: Math.max(0, col.itemCount - 1),
-        updatedAt: new Date().toISOString(),
-      };
-      applyMembershipChange(updatedCol, itemId, nextIds);
-      return { collection: updatedCol, collectionIds: nextIds };
     },
-    [
-      applyMembershipChange,
-      client,
-      invalidateDomains,
-      requestForSession,
-      requireRemoteOnline,
-      syncMode,
-    ],
+    [applyMembershipChange, client, invalidateDomains, requestForSession, requireRemoteOnline],
   );
 
   const logReadingSession = useCallback(
@@ -4893,28 +4248,6 @@ function SessionLibrary({
       const targetBook =
         stateRef.current.books.find((book) => book.id === input.bookId) ??
         stateRef.current.recentBooks.find((book) => book.id === input.bookId);
-
-      if (syncMode === 'demo') {
-        if (!targetBook) {
-          throw new Error('Livro não encontrado na estante.');
-        }
-        const applied = applyReadingSessionToBookLocally(
-          targetBook,
-          input,
-          `local-rsess-${Date.now()}`,
-          now,
-        );
-        setState((prev) => ({
-          ...prev,
-          books: prev.books.map((b) => (b.id === applied.book.id ? applied.book : b)),
-          recentBooks: prev.recentBooks.map((b) => (b.id === applied.book.id ? applied.book : b)),
-          readingSessions: sortReadingSessionsDesc([applied.session, ...prev.readingSessions]),
-        }));
-        return {
-          status: 'local',
-          data: { session: applied.session, book: applied.book },
-        };
-      }
 
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError(
@@ -5033,63 +4366,11 @@ function SessionLibrary({
       invalidateDomains,
       readingFilter,
       requestForSession,
-      syncMode,
     ],
   );
 
   const deleteReadingSession = useCallback(
     async (sessionId: string, revertProgress = false): Promise<MutationOutcome> => {
-      const target = stateRef.current.readingSessions.find((s) => s.id === sessionId);
-      if (syncMode === 'demo') {
-        const now = new Date().toISOString();
-        setState((prev) => ({
-          ...prev,
-          readingSessions: prev.readingSessions.filter((s) => s.id !== sessionId),
-          books:
-            revertProgress && target
-              ? prev.books.map((b) => {
-                  if (b.id !== target.bookId) return b;
-                  if (
-                    target.kind === 'edition_change' &&
-                    target.fromTotalPages &&
-                    target.toTotalPages &&
-                    b.details.totalPages === target.toTotalPages &&
-                    b.details.currentPage === target.toPage
-                  ) {
-                    return {
-                      ...b,
-                      details: {
-                        ...b.details,
-                        totalPages: target.fromTotalPages,
-                        currentPage: Math.min(target.fromPage, target.fromTotalPages),
-                      },
-                      updatedAt: now,
-                    };
-                  }
-                  if (b.details.currentPage === target.toPage) {
-                    return {
-                      ...b,
-                      status:
-                        target.fromPage < b.details.totalPages && b.status === 'completed'
-                          ? 'in_progress'
-                          : target.fromPage === 0 && b.status === 'in_progress'
-                            ? 'planned'
-                            : b.status,
-                      finishedAt:
-                        target.fromPage < b.details.totalPages && b.status === 'completed'
-                          ? null
-                          : b.finishedAt,
-                      details: { ...b.details, currentPage: target.fromPage },
-                      updatedAt: now,
-                    };
-                  }
-                  return b;
-                })
-              : prev.books,
-        }));
-        return { status: 'local' };
-      }
-
       if (isPendingEntityId(sessionId)) {
         const nextQueue = queueRef.current.filter((op) => op.entityId !== sessionId);
         queueRef.current = nextQueue;
@@ -5165,25 +4446,11 @@ function SessionLibrary({
       readingFilter,
       requestForSession,
       requireRemoteOnline,
-      syncMode,
     ],
   );
 
   const saveReadingGoal = useCallback(
     async (input: UpsertReadingGoalInput): Promise<ReadingGoal | null> => {
-      const now = new Date().toISOString();
-      if (syncMode === 'demo') {
-        const saved: ReadingGoal = {
-          metric: input.metric,
-          period: input.period,
-          target: input.target,
-          active: input.active ?? true,
-          updatedAt: now,
-        };
-        setState((prev) => ({ ...prev, readingGoal: saved }));
-        return saved;
-      }
-
       requireRemoteOnline('salvar a meta de leitura');
       const idempotencyKey = generateIdempotencyKey('rgoal-put');
       try {
@@ -5230,36 +4497,35 @@ function SessionLibrary({
       readingFilter,
       requestForSession,
       requireRemoteOnline,
-      syncMode,
     ],
   );
 
   const localBooksPage = useMemo(() => {
-    if (syncMode === 'remote' && connectivity === 'online') return null;
+    if (connectivity === 'online') return null;
     const filtered = state.books.filter((book) => matchesBookFilter(book, booksFilter));
-    return paginateAccumulatedLocal(filtered, demoBooksPages);
-  }, [booksFilter, connectivity, demoBooksPages, state.books, syncMode]);
+    return paginateAccumulatedLocal(filtered, localBooksPages);
+  }, [booksFilter, connectivity, localBooksPages, state.books]);
 
   const localMediaPage = useMemo(() => {
-    if (syncMode === 'remote' && connectivity === 'online') return null;
+    if (connectivity === 'online') return null;
     const filtered = state.mediaItems.filter((item) => matchesMediaFilter(item, mediaFilter));
-    return paginateAccumulatedLocal(filtered, demoMediaPages);
-  }, [connectivity, demoMediaPages, mediaFilter, state.mediaItems, syncMode]);
+    return paginateAccumulatedLocal(filtered, localMediaPages);
+  }, [connectivity, localMediaPages, mediaFilter, state.mediaItems]);
 
   const localReadingPage = useMemo(() => {
-    if (syncMode === 'remote' && connectivity === 'online') return null;
+    if (connectivity === 'online') return null;
     const filtered = sortReadingSessionsDesc(
       state.readingSessions.filter((s) => matchesReadingFilter(s, readingFilter)),
     );
-    const totalShown = demoReadingPages * DEFAULT_LIBRARY_PAGE_SIZE;
+    const totalShown = localReadingPages * DEFAULT_LIBRARY_PAGE_SIZE;
     return {
       items: filtered.slice(0, totalShown),
       hasMore: filtered.length > totalShown,
     };
-  }, [connectivity, demoReadingPages, readingFilter, state.readingSessions, syncMode]);
+  }, [connectivity, localReadingPages, readingFilter, state.readingSessions]);
 
   const effectiveReadingSummary = useMemo<ReadingSummary | null>(() => {
-    if (syncMode === 'remote' && connectivity === 'online' && readingSummaryRemote) {
+    if (connectivity === 'online' && readingSummaryRemote) {
       return readingSummaryRemote;
     }
     return buildReadingSummaryFromSessions({
@@ -5279,7 +4545,6 @@ function SessionLibrary({
     readingSummaryRemote,
     state.readingGoal,
     state.readingSessions,
-    syncMode,
   ]);
 
   const hasPendingBookQueue = useMemo(() => queue.some((op) => op.entityKind === 'book'), [queue]);
@@ -5289,40 +4554,30 @@ function SessionLibrary({
   );
 
   const effectiveBooksSummary = useMemo<BooksSummary | null>(() => {
-    if (syncMode === 'remote' && state.dashboardSummary?.books && !hasPendingBookQueue) {
+    if (state.dashboardSummary?.books && !hasPendingBookQueue) {
       return state.dashboardSummary.books;
     }
-    if (
-      syncMode === 'remote' &&
-      connectivity === 'checking' &&
-      !state.dashboardSummary &&
-      state.books.length === 0
-    ) {
+    if (connectivity === 'checking' && !state.dashboardSummary && state.books.length === 0) {
       return null;
     }
     return calculateBooksSummaryFromItems(state.books);
-  }, [connectivity, hasPendingBookQueue, state.books, state.dashboardSummary, syncMode]);
+  }, [connectivity, hasPendingBookQueue, state.books, state.dashboardSummary]);
 
   const effectiveMediaSummary = useMemo<MediaSummary | null>(() => {
-    if (syncMode === 'remote' && state.dashboardSummary?.media && !hasPendingMediaQueue) {
+    if (state.dashboardSummary?.media && !hasPendingMediaQueue) {
       return state.dashboardSummary.media;
     }
-    if (
-      syncMode === 'remote' &&
-      connectivity === 'checking' &&
-      !state.dashboardSummary &&
-      state.mediaItems.length === 0
-    ) {
+    if (connectivity === 'checking' && !state.dashboardSummary && state.mediaItems.length === 0) {
       return null;
     }
     return calculateMediaSummaryFromItems(state.mediaItems);
-  }, [connectivity, hasPendingMediaQueue, state.dashboardSummary, state.mediaItems, syncMode]);
+  }, [connectivity, hasPendingMediaQueue, state.dashboardSummary, state.mediaItems]);
 
   const effectiveBibleSummary = useMemo<BibleSummary | null>(() => {
-    if (syncMode === 'remote' && state.dashboardSummary?.bible) {
+    if (state.dashboardSummary?.bible) {
       return state.dashboardSummary.bible;
     }
-    if (syncMode === 'demo' || activePlan) {
+    if (activePlan) {
       const counts: Record<string, number> = {};
       let ot = 0;
       let nt = 0;
@@ -5355,14 +4610,14 @@ function SessionLibrary({
       };
     }
     return null;
-  }, [activePlan, state.activity, state.dashboardSummary, syncMode]);
+  }, [activePlan, state.activity, state.dashboardSummary]);
 
   const effectiveRecentBooks = useMemo<BookItem[]>(() => {
     const pendingIds = new Set(
       queue.filter((op) => op.entityKind === 'book').map((op) => op.entityId),
     );
     const candidates =
-      syncMode === 'demo' || connectivity === 'offline'
+      connectivity === 'offline'
         ? mergeUniqueById(state.books, state.recentBooks)
         : mergeUniqueById(
             state.books.filter((book) => pendingIds.has(book.id)),
@@ -5372,7 +4627,7 @@ function SessionLibrary({
       0,
       DASHBOARD_RECENT_BOOKS_LIMIT,
     );
-  }, [connectivity, queue, state.books, state.recentBooks, syncMode]);
+  }, [connectivity, queue, state.books, state.recentBooks]);
 
   const cachedSeries = useMemo(
     () =>
@@ -5392,26 +4647,10 @@ function SessionLibrary({
     [],
   );
 
-  const effectiveDashboardSummary = useMemo<DashboardSummary | null>(() => {
-    if (syncMode === 'remote') {
-      return state.dashboardSummary;
-    }
-    if (!effectiveBooksSummary || !effectiveMediaSummary || !effectiveBibleSummary) {
-      return null;
-    }
-    return {
-      books: effectiveBooksSummary,
-      media: effectiveMediaSummary,
-      bible: effectiveBibleSummary,
-      updatedAt: new Date().toISOString(),
-    };
-  }, [
-    effectiveBibleSummary,
-    effectiveBooksSummary,
-    effectiveMediaSummary,
-    state.dashboardSummary,
-    syncMode,
-  ]);
+  const effectiveDashboardSummary = useMemo<DashboardSummary | null>(
+    () => state.dashboardSummary,
+    [state.dashboardSummary],
+  );
 
   const syncSummary = useMemo(
     () =>
@@ -5500,7 +4739,7 @@ function SessionLibrary({
       loadMoreMedia,
       retryMedia,
       collections: state.collections,
-      collectionsHasMore: syncMode === 'demo' ? false : collectionsHasMore,
+      collectionsHasMore,
       collectionsLoading,
       collectionsLoadingMore,
       collectionsError,
