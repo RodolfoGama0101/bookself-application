@@ -80,8 +80,10 @@ jobs:
           target: google_apis
           disable-animations: true
           script: |
+            adb wait-for-device
             adb install apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-            maestro test --debug-output "$RUNNER_TEMP/maestro" scripts/mobile-smoke/library.yml
+            adb wait-for-device
+            maestro test --debug-output "$RUNNER_TEMP/maestro" scripts/mobile-smoke/library.yml || (mkdir -p "$RUNNER_TEMP/maestro"; adb logcat -d > "$RUNNER_TEMP/maestro/android-logcat.txt" 2>&1 || true; exit 1)
       - name: Upload Android smoke diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

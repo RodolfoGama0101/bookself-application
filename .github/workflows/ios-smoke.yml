@@ -94,7 +94,7 @@ jobs:
           writeFileSync('app.json', JSON.stringify(config, null, 2));
           JS
           pnpm exec expo prebuild --platform ios --no-install
-          (cd ios && pod install)
+          (cd ios && (pod install || pod install))
           xcodebuild -workspace ios/Bookself.xcworkspace -scheme Bookself -configuration Release \
             -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/bookself-ios" CODE_SIGNING_ALLOWED=NO
       - name: Cache simulator app
