@@ -15,6 +15,7 @@ users/{uid}
 ├── consumptionLogs/{logId}
 ├── biblePlans/{planId}
 ├── bibleActivity/{planId}_{yyyy-mm}
+├── bibleNotes/{noteId}
 └── idempotencyKeys/{opHash}
 ```
 
@@ -158,6 +159,17 @@ Leituras novas pertencem à data civil da conta no instante em que chegam à API
 
 O histórico conta cada nova transição de capítulo para concluído. Desmarcar corrige o progresso do plano e preserva o histórico. Marcar novamente após desmarcar registra uma nova leitura. Repetir uma marcação de capítulo já concluído ou reenviar a mesma chave de idempotência mantém a contagem.
 
+### `users/{uid}/bibleNotes/{noteId}`
+
+Notas de estudo e versículos em destaque vinculados a um livro/capítulo bíblico (`GET /v1/bible/notes`, `POST /v1/bible/notes`, `DELETE /v1/bible/notes/{noteId}`). Armazenadas em subcoleção própria para não inflar o documento único `biblePlans/{planId}` e manter o carregamento do plano em **1 único read**.
+
+- `bookCode`: `string` (código canônico ARC, ex.: `"PSA"`, `"ROM"`)
+- `chapter`: `number` (`1..150`, validado contra os capítulos do livro)
+- `verse`: `string | null` (`1..24` caracteres opcionais, ex.: `"1-2"`)
+- `verseText`: `string | null` (`1..600` caracteres opcionais com o trecho destacado)
+- `note`: `string` (`1..1000` caracteres com a anotação do leitor)
+- `createdAt`, `updatedAt`: `timestamp`
+
 ### `users/{uid}/idempotencyKeys/{opHash}`
 
 Registros transacionais para deduplicação de retentativas quando o cliente envia o cabeçalho `Idempotency-Key` em operações de escrita (`POST`, `PATCH`, `PUT`, `DELETE`).
@@ -193,6 +205,8 @@ Os índices compostos iniciais ficam declarados em `infra/firebase/firestore.ind
 16. `consumptionLogs`: `(mediaItemId ASC, loggedDate DESC, createdAt DESC)` — histórico de um livro por período.
 17. `consumptionLogs`: `(kind ASC, loggedDate DESC, createdAt DESC)` — filtro por tipo de evento (`reading`, `reread`, `correction`, `edition_change`).
 18. `consumptionLogs`: `(mediaItemId ASC, kind ASC, loggedDate DESC, createdAt DESC)` — filtro combinado por livro e tipo de evento.
+19. `bibleNotes`: `(bookCode ASC, createdAt DESC)` — listagem paginada de notas e versículos em destaque de um livro.
+20. `bibleNotes`: `(bookCode ASC, chapter ASC, createdAt DESC)` — listagem paginada filtrada por livro e capítulo.
 
 Todas as listagens usam paginação por cursor opaco versionado (`startAfter` em `(updatedAt DESC, __name__ DESC)`), vinculado ao filtro ativo (`400 invalid_cursor` em divergências), com `limit` padrão de `20` e máximo de `50`. Consultas que exigem pós-filtragem (múltiplos termos em `q`, `tag` + `q` ou busca sem `type`) limitam a varredura por página a no máximo `100` leituras e emitem `nextCursor` para continuar na fatia seguinte sem duplicações ou omissões.
 

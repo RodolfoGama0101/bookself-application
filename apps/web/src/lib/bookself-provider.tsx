@@ -18,6 +18,7 @@ import {
   classifyHttpError,
   classifyThrownError,
   type ConnectivityState,
+  type CreateBibleNoteInput,
   type CreateBiblePlanInput,
   type CreateBookInput,
   type CreateCollectionInput,
@@ -97,6 +98,7 @@ import {
 type BibleActivity = components['schemas']['BibleActivityResponse'];
 
 export type BiblePlan = components['schemas']['BiblePlan'];
+export type BibleNote = components['schemas']['BibleNote'];
 export type BookItem = components['schemas']['BookItem'];
 export type MediaItem = components['schemas']['MediaItem'];
 export type Collection = components['schemas']['Collection'];
@@ -548,6 +550,17 @@ interface BookselfContextValue {
     completed: boolean,
     planId?: string,
   ) => Promise<MutationOutcome>;
+  fetchBibleNotes: (params?: {
+    bookCode?: string;
+    chapter?: number;
+    limit?: number;
+    cursor?: string | null;
+  }) => Promise<{
+    items: BibleNote[];
+    nextCursor: string | null;
+  }>;
+  createBibleNote: (input: CreateBibleNoteInput) => Promise<BibleNote | null>;
+  deleteBibleNote: (noteId: string) => Promise<void>;
   addBook: (input: CreateBookInput, importKey?: string) => Promise<MutationOutcome<BookItem>>;
   readBooksForImport: () => Promise<{ books: BookItem[]; signal: AbortSignal } | undefined>;
   updateBook: (
@@ -4240,6 +4253,127 @@ function SessionLibrary({
     [applyMembershipChange, client, invalidateDomains, requestForSession, requireRemoteOnline],
   );
 
+  const fetchBibleNotes = useCallback(
+    async (params?: {
+      bookCode?: string;
+      chapter?: number;
+      limit?: number;
+      cursor?: string | null;
+    }): Promise<{ items: BibleNote[]; nextCursor: string | null }> => {
+      const limit = params?.limit ?? DEFAULT_LIBRARY_PAGE_SIZE;
+      const res = await requestForSession((signal) =>
+        client.GET('/v1/bible/notes', {
+          params: {
+            query: {
+              limit,
+              ...(params?.bookCode ? { bookCode: params.bookCode } : {}),
+              ...(params?.chapter && params.chapter > 0 ? { chapter: params.chapter } : {}),
+              ...(params?.cursor ? { cursor: params.cursor } : {}),
+            },
+          },
+          signal,
+        }),
+      );
+      if (!res) {
+        return { items: [], nextCursor: null };
+      }
+      if (res.error || !res.response.ok || !res.data) {
+        const classified = classifyHttpError({
+          status: res.response.status,
+          error: res.error,
+          responseHeaders: res.response.headers,
+          fallbackMessage: 'Não foi possível carregar as anotações bíblicas.',
+        });
+        if (classified.kind === 'auth') setAuthState('expired');
+        throw classified;
+      }
+      setAuthState('authenticated');
+      return {
+        items: res.data.items,
+        nextCursor: res.data.nextCursor ?? null,
+      };
+    },
+    [client, requestForSession],
+  );
+
+  const createBibleNote = useCallback(
+    async (input: CreateBibleNoteInput): Promise<BibleNote | null> => {
+      requireRemoteOnline('salvar anotação bíblica');
+      const idempotencyKey = generateIdempotencyKey('bnote-create');
+      try {
+        const result = await requestForSession((signal) =>
+          client.POST('/v1/bible/notes', {
+            params: { header: { 'Idempotency-Key': idempotencyKey } },
+            body: {
+              bookCode: input.bookCode,
+              chapter: input.chapter,
+              verse: input.verse ?? null,
+              verseText: input.verseText ?? null,
+              note: input.note,
+            },
+            signal,
+          }),
+        );
+        if (!result) return null;
+        if (result.error || !result.response.ok || !result.data) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível salvar a anotação bíblica.',
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
+        }
+        setAuthState('authenticated');
+        return result.data;
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível salvar a anotação bíblica.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      }
+    },
+    [client, requestForSession, requireRemoteOnline],
+  );
+
+  const deleteBibleNote = useCallback(
+    async (noteId: string): Promise<void> => {
+      requireRemoteOnline('excluir anotação bíblica');
+      const idempotencyKey = generateIdempotencyKey('bnote-del');
+      try {
+        const result = await requestForSession((signal) =>
+          client.DELETE('/v1/bible/notes/{noteId}', {
+            params: {
+              path: { noteId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            signal,
+          }),
+        );
+        if (!result) return;
+        if (result.error || !result.response.ok) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível excluir a anotação bíblica.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
+        }
+        setAuthState('authenticated');
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível excluir a anotação bíblica.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      }
+    },
+    [client, requestForSession, requireRemoteOnline],
+  );
+
   const logReadingSession = useCallback(
     async (
       input: CreateReadingSessionInput,
@@ -4760,6 +4894,9 @@ function SessionLibrary({
       toggleChapters,
       toggleChaptersBatch,
       toggleWholeBook,
+      fetchBibleNotes,
+      createBibleNote,
+      deleteBibleNote,
       addBook,
       readBooksForImport,
       updateBook,
@@ -4806,8 +4943,10 @@ function SessionLibrary({
       collectionsLoading,
       collectionsLoadingMore,
       connectivity,
+      createBibleNote,
       createCollection,
       createPlan,
+      deleteBibleNote,
       deleteBook,
       deleteCollection,
       deleteMediaItem,
@@ -4831,6 +4970,7 @@ function SessionLibrary({
       ensureMediaLoaded,
       ensurePlansLoaded,
       ensureReadingLoaded,
+      fetchBibleNotes,
       fetchCollectionItems,
       findCachedBook,
       findCachedMedia,

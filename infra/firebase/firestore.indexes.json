@@ -159,6 +159,23 @@
         { "fieldPath": "loggedDate", "order": "DESCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "bibleNotes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "bookCode", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "bibleNotes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "bookCode", "order": "ASCENDING" },
+        { "fieldPath": "chapter", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [

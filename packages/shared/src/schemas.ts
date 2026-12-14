@@ -191,6 +191,48 @@ export const toggleBibleChaptersBatchSchema = z
     }
   });
 
+export const createBibleNoteSchema = z
+  .object({
+    bookCode: z.string().trim().toUpperCase().min(2).max(5),
+    chapter: z.number().int().positive('Capítulo deve ser positivo'),
+    verse: z
+      .string()
+      .trim()
+      .max(24, 'Versículo deve ter no máximo 24 caracteres')
+      .nullable()
+      .optional(),
+    verseText: z
+      .string()
+      .trim()
+      .max(600, 'Texto do versículo deve ter no máximo 600 caracteres')
+      .nullable()
+      .optional(),
+    note: z
+      .string()
+      .trim()
+      .min(1, 'Anotação é obrigatória')
+      .max(1000, 'Anotação deve ter no máximo 1000 caracteres'),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const book = bookMap.get(data.bookCode);
+    if (!book) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['bookCode'],
+        message: `Código de livro bíblico inválido: ${data.bookCode}`,
+      });
+      return;
+    }
+    if (data.chapter > book.chapters) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['chapter'],
+        message: `${book.namePt} possui no máximo ${book.chapters} capítulos`,
+      });
+    }
+  });
+
 export const createBookSchema = z
   .object({
     title: z.string().trim().min(1, 'Título é obrigatório').max(200),
@@ -454,6 +496,7 @@ export type UpdateBiblePlanInput = z.infer<typeof updateBiblePlanSchema>;
 export type SetActiveBiblePlanInput = z.infer<typeof setActiveBiblePlanSchema>;
 export type ToggleBibleChaptersInput = z.infer<typeof toggleBibleChaptersSchema>;
 export type ToggleBibleChaptersBatchInput = z.infer<typeof toggleBibleChaptersBatchSchema>;
+export type CreateBibleNoteInput = z.infer<typeof createBibleNoteSchema>;
 export type CreateBookInput = z.infer<typeof createBookSchema>;
 export type UpdateBookInput = z.infer<typeof updateBookSchema>;
 export type CreateMediaItemInput = z.infer<typeof createMediaItemSchema>;

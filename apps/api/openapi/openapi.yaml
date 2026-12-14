@@ -485,6 +485,119 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /v1/bible/notes:
+    get:
+      operationId: listBibleNotes
+      summary: Lista notas e versículos em destaque do usuário com paginação por cursor
+      tags:
+        - bible
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: bookCode
+          in: query
+          required: false
+          description: Filtra por código canônico do livro (ex. PSA, ROM).
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 5
+        - name: chapter
+          in: query
+          required: false
+          description: Filtra por capítulo (exige bookCode).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 150
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Página de anotações bíblicas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BibleNoteListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createBibleNote
+      summary: Cria uma anotação ou versículo em destaque para um capítulo bíblico
+      tags:
+        - bible
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBibleNoteRequest'
+      responses:
+        '201':
+          description: Anotação criada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BibleNote'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/bible/notes/{noteId}:
+    delete:
+      operationId: deleteBibleNote
+      summary: Exclui uma anotação bíblica do usuário
+      tags:
+        - bible
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Anotação removida
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
   /v1/books:
     get:
       operationId: listBooks
@@ -2385,6 +2498,91 @@ components:
         longestStreakDays:
           type: integer
           description: Maior sequência registrada no plano.
+
+    BibleNote:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - bookCode
+        - chapter
+        - verse
+        - verseText
+        - note
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        bookCode:
+          type: string
+        chapter:
+          type: integer
+          minimum: 1
+          maximum: 150
+        verse:
+          type:
+            - string
+            - 'null'
+        verseText:
+          type:
+            - string
+            - 'null'
+        note:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    BibleNoteListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BibleNote'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+
+    CreateBibleNoteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - bookCode
+        - chapter
+        - note
+      properties:
+        bookCode:
+          type: string
+          minLength: 2
+          maxLength: 5
+        chapter:
+          type: integer
+          minimum: 1
+          maximum: 150
+        verse:
+          type:
+            - string
+            - 'null'
+          maxLength: 24
+        verseText:
+          type:
+            - string
+            - 'null'
+          maxLength: 600
+        note:
+          type: string
+          minLength: 1
+          maxLength: 1000
 
     MediaStatus:
       type: string

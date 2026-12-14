@@ -221,6 +221,8 @@ export {
   catalogMediaTypeSchema,
   type CollectionStatus,
   collectionStatusSchema,
+  type CreateBibleNoteInput,
+  createBibleNoteSchema,
   type CreateBiblePlanInput,
   createBiblePlanSchema,
   type CreateBookInput,
