@@ -1,3 +1,4 @@
+import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { type ComponentProps, type ReactNode, useState } from 'react';
 import { Text, TextInput, type TextInputProps, View } from 'react-native';
@@ -42,7 +43,7 @@ export function InputField({
           borderRadius: 10,
           paddingStart: 12,
           paddingEnd: rightAdornment ? 4 : 12,
-          minHeight: 44,
+          minHeight: DESIGN_TOKENS.layout.minTouchTarget,
         }}
       >
         {icon ? <Ionicons name={icon} size={16} color={colors.mutedForeground} /> : null}
@@ -64,7 +65,7 @@ export function InputField({
               color: colors.foreground,
               fontSize: 16,
               paddingVertical: 10,
-              minHeight: props.multiline ? 88 : 44,
+              minHeight: props.multiline ? 88 : DESIGN_TOKENS.layout.minTouchTarget,
               textAlignVertical: props.multiline ? 'top' : 'center',
             },
             style,

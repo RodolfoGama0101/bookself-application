@@ -8,7 +8,6 @@ import {
   type MediaType,
   updateCollectionSchema,
 } from '@bookself/shared';
-import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { MobileCover } from '../src/components/mobile-cover';
@@ -57,7 +56,6 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
 };
 
 export default function CollectionsScreen() {
-  const router = useRouter();
   const { colors } = useMobileTheme();
   const {
     collections,
@@ -345,17 +343,16 @@ export default function CollectionsScreen() {
   }, [activeCollection, books, mediaItems, pickerQuery]);
 
   return (
-    <ScreenScrollView standalone>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Button label="Voltar" icon="arrow-back" variant="ghost" onPress={() => router.back()} />
+    <ScreenScrollView pushed>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' }}>
         <Badge
-          label={collections.length === 1 ? '1 estante' : `${collections.length} estantes`}
+          label={collections.length === 1 ? '1 coleção' : `${collections.length} coleções`}
           tone="info"
         />
       </View>
 
       <PageHeader
-        title="Estantes personalizadas"
+        title="Coleções"
         description="Agrupe livros, filmes, séries e músicas favoritos em um só lugar."
         action={
           <Button

@@ -62,7 +62,7 @@ export function Button({
         {
           flexDirection: 'row',
           flexShrink: 1,
-          minWidth: 0,
+          minWidth: size === 'icon' ? DESIGN_TOKENS.layout.minTouchTarget : 0,
           alignItems: 'center',
           justifyContent: 'center',
           gap: DESIGN_TOKENS.spacing.sm,
@@ -72,9 +72,10 @@ export function Button({
           borderRadius: DESIGN_TOKENS.radius.md,
           paddingHorizontal: size === 'sm' ? 12 : size === 'md' ? 16 : 0,
           paddingVertical: size === 'md' ? 11 : size === 'sm' ? 8 : 0,
-          minHeight: 44,
+          minHeight: DESIGN_TOKENS.layout.minTouchTarget,
           opacity: disabled ? 0.5 : undefined,
-          width: size === 'icon' ? 44 : fullWidth ? '100%' : undefined,
+          width:
+            size === 'icon' ? DESIGN_TOKENS.layout.minTouchTarget : fullWidth ? '100%' : undefined,
         },
         style,
       ]}

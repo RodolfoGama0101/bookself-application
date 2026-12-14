@@ -42,6 +42,32 @@ export interface SemanticColorPalette {
   overlay: string;
 }
 
+export type TypographyFamily = 'serif' | 'sans' | 'mono';
+
+export type TypographyRole =
+  | 'displayLg'
+  | 'displayLgMobile'
+  | 'headlineLg'
+  | 'headlineMd'
+  | 'headlineSm'
+  | 'titleLg'
+  | 'titleMd'
+  | 'bodyLg'
+  | 'bodyMd'
+  | 'bodySm'
+  | 'labelLg'
+  | 'labelMd'
+  | 'labelSm';
+
+export interface TypographyScaleToken {
+  family: TypographyFamily;
+  fontSize: number;
+  lineHeight: number;
+  fontWeight: '400' | '500' | '600' | '700';
+  letterSpacing?: number;
+  tabularNums?: boolean;
+}
+
 export const DESIGN_TOKENS = {
   brand: {
     50: '#E7EFFF',
@@ -69,15 +95,15 @@ export const DESIGN_TOKENS = {
       primaryHover: '#1B3CAC',
       primaryForeground: '#FFFFFF',
       secondary: '#E7EFFF',
-      secondaryForeground: '#193B9B',
+      secondaryForeground: '#102657',
       accent: '#E0F2FE',
       accentForeground: '#0369A1',
-      border: '#D7E2F4',
+      border: '#D9E4FA',
       input: '#7587A6',
       ring: '#234CD4',
-      success: '#0F766E',
-      successSubtle: '#CCFBF1',
-      successForeground: '#115E59',
+      success: '#0D7A6E',
+      successSubtle: '#E3F6F3',
+      successForeground: '#0A5E55',
       warning: '#B45309',
       warningSubtle: '#FEF3C7',
       warningForeground: '#92400E',
@@ -132,6 +158,11 @@ export const DESIGN_TOKENS = {
       featureAccent: '#A6C6FF',
     },
   } satisfies Record<ResolvedTheme, SemanticColorPalette>,
+  layout: {
+    sidebarWidth: 260,
+    minTouchTarget: 48,
+    maxContentWidth: 1280,
+  },
   radius: {
     sm: 8,
     md: 12,
@@ -149,10 +180,99 @@ export const DESIGN_TOKENS = {
     '3xl': 32,
   },
   typography: {
+    fontFamilySerif:
+      '"Literata Variable", "Literata", "Lora Variable", "Lora", Georgia, "Iowan Old Style", "Palatino Linotype", serif',
     fontFamilySans:
       '"Open Sans Variable", "Open Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-    fontFamilySerif:
-      '"Lora Variable", "Lora", Georgia, "Iowan Old Style", "Palatino Linotype", serif',
+    fontFamilyMono:
+      '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+    scale: {
+      displayLg: {
+        family: 'serif',
+        fontSize: 40,
+        lineHeight: 48,
+        fontWeight: '600',
+        letterSpacing: -0.02,
+      },
+      displayLgMobile: {
+        family: 'serif',
+        fontSize: 28,
+        lineHeight: 36,
+        fontWeight: '600',
+        letterSpacing: -0.01,
+      },
+      headlineLg: {
+        family: 'serif',
+        fontSize: 32,
+        lineHeight: 40,
+        fontWeight: '600',
+        letterSpacing: -0.015,
+      },
+      headlineMd: {
+        family: 'serif',
+        fontSize: 24,
+        lineHeight: 32,
+        fontWeight: '600',
+        letterSpacing: -0.01,
+      },
+      headlineSm: {
+        family: 'serif',
+        fontSize: 20,
+        lineHeight: 28,
+        fontWeight: '600',
+      },
+      titleLg: {
+        family: 'sans',
+        fontSize: 18,
+        lineHeight: 26,
+        fontWeight: '600',
+      },
+      titleMd: {
+        family: 'sans',
+        fontSize: 16,
+        lineHeight: 24,
+        fontWeight: '600',
+      },
+      bodyLg: {
+        family: 'sans',
+        fontSize: 16,
+        lineHeight: 24,
+        fontWeight: '400',
+      },
+      bodyMd: {
+        family: 'sans',
+        fontSize: 14,
+        lineHeight: 22,
+        fontWeight: '400',
+      },
+      bodySm: {
+        family: 'sans',
+        fontSize: 12,
+        lineHeight: 18,
+        fontWeight: '400',
+      },
+      labelLg: {
+        family: 'mono',
+        fontSize: 14,
+        lineHeight: 20,
+        fontWeight: '500',
+        tabularNums: true,
+      },
+      labelMd: {
+        family: 'mono',
+        fontSize: 12,
+        lineHeight: 16,
+        fontWeight: '500',
+        tabularNums: true,
+      },
+      labelSm: {
+        family: 'mono',
+        fontSize: 11,
+        lineHeight: 14,
+        fontWeight: '500',
+        tabularNums: true,
+      },
+    } satisfies Record<TypographyRole, TypographyScaleToken>,
   },
 } as const;
 

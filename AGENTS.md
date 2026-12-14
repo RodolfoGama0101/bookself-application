@@ -109,7 +109,55 @@ Todos os commits devem seguir a especificação **Conventional Commits v1.0.0**,
 
 ---
 
-## 4. Regras de Arquitetura e Limites de Domínio
+## 4. Fluxo de Git e Pull Requests (Obrigatório)
+
+A branch `main` é **protegida** no GitHub: pushes diretos são bloqueados e toda alteração deve entrar via **Pull Request** com os 4 status checks obrigatórios verdes.
+
+### 4.1. Nomenclatura de Branches
+
+Crie sempre uma branch a partir de `origin/main` atualizado, usando o padrão:
+
+```text
+<type>/<issue>-<descricao-curta-em-kebab-case>
+```
+
+- Quando houver issue associada: `feat/40-editorial-cobalt-design-system`, `fix/52-bible-chapter-sync`, `refactor/61-media-cards`.
+- Quando não houver issue associada: `docs/git-workflow`, `chore/update-deps`, `ci/cache-pnpm`.
+- **Nunca** trabalhe ou tente dar `git push` diretamente em `main`.
+
+### 4.2. Ciclo Completo de Trabalho
+
+1. **Sincronizar a base antes de começar:**
+   ```bash
+   git fetch origin
+   git checkout -b <type>/<issue>-<slug> origin/main
+   ```
+2. **Desenvolver em commits atômicos** seguindo a Seção 3 (`Conventional Commits`), deixando os hooks do `lefthook` (`eslint`, `prettier`, `commitlint`) validarem cada commit.
+3. **Manter a branch atualizada com `origin/main`** antes de abrir ou atualizar o PR:
+   ```bash
+   git fetch origin
+   git rebase origin/main
+   ```
+   _(Após resolver eventuais conflitos, reexecute lint, typecheck, build e testes.)_
+4. **Enviar a branch para o remoto:**
+   ```bash
+   git push -u origin <type>/<issue>-<slug>
+   ```
+5. **Abrir Pull Request para `main`:**
+   - Título claro seguindo Conventional Commits (ex.: `feat(repo): apply Editorial Cobalt design system (#40)`).
+   - Descrição com: resumo objetivo das mudanças, referência à issue (`Closes #<numero>`) e evidências das validações locais.
+6. **Checks obrigatórios do CI (`.github/workflows/ci.yml`):**
+   - `Conventional Commits` (`commitlint` em todos os commits do PR)
+   - `Lint, Format, Typecheck & Test (JS/TS)` (`eslint`, `prettier`, `tsc`, testes, `web:build:hosting` e verificação de `packages/api-client`)
+   - `Go Vet & Test` (`gofmt`, `go vet`, regras do Firestore e `go test -race`)
+   - `Web smoke with Firebase emulators` (fluxos reais no Playwright)
+7. **Merge e limpeza:**
+   - Faça o merge somente após aprovação/checks verdes (preferencialmente **Squash and merge** para manter histórico linear e limpo em `main`).
+   - Remova a branch remota e atualize sua `main` local (`git checkout main && git pull --ff-only origin main && git branch -d <branch>`).
+
+---
+
+## 5. Regras de Arquitetura e Limites de Domínio
 
 1. **API Go como única porta para o Firestore**
    - Os clientes (`apps/web` e `apps/mobile`) **NUNCA** acessam o Firestore diretamente.
@@ -137,7 +185,7 @@ Todos os commits devem seguir a especificação **Conventional Commits v1.0.0**,
 
 ---
 
-## 5. Padrões de Código por Linguagem
+## 6. Padrões de Código por Linguagem
 
 ### Go (`apps/api`)
 
@@ -159,7 +207,7 @@ Todos os commits devem seguir a especificação **Conventional Commits v1.0.0**,
 
 ---
 
-## 6. Segurança, Variáveis de Ambiente e Segredos
+## 7. Segurança, Variáveis de Ambiente e Segredos
 
 - **Nunca** commite arquivos `.env`, service accounts (`*service-account*.json`), chaves privadas ou credenciais do Google Cloud.
 - Toda nova variável de ambiente deve ser documentada no respectivo `.env.example` com valores seguros de desenvolvimento local.
@@ -168,15 +216,16 @@ Todos os commits devem seguir a especificação **Conventional Commits v1.0.0**,
 
 ---
 
-## 7. Checklist Obrigatório Antes de Finalizar Qualquer Tarefa
+## 8. Checklist Obrigatório Antes de Finalizar Qualquer Tarefa
 
 Para agentes de IA e contribuidores, antes de concluir uma entrega:
 
-1. **Lint & Formatação**: rodar `pnpm lint` (`npx --no-install eslint .`) e `pnpm format:check` (`npx --no-install prettier --check .`) sem erros.
-2. **Typecheck**: rodar `pnpm typecheck` sem erros em todos os pacotes TS.
-3. **Testes JS/TS**: rodar `pnpm test` e garantir que todos os testes passem.
-4. **Backend Go** _(sempre que alterar `apps/api`)_: rodar `gofmt -l .`, `go vet ./...` e `go test -race ./...` dentro de `apps/api`.
-5. **Contrato & Documentação**:
+1. **Branch dedicada**: confirmar que o trabalho está em uma branch criada a partir de `origin/main` (nunca diretamente em `main`).
+2. **Lint & Formatação**: rodar `pnpm lint` (`npx --no-install eslint .`) e `pnpm format:check` (`npx --no-install prettier --check .`) sem erros (no Windows, validar ao menos todos os arquivos modificados com `npx --no-install prettier --check <arquivos>` em LF).
+3. **Typecheck**: rodar `pnpm typecheck` sem erros em todos os pacotes TS.
+4. **Testes JS/TS**: rodar `pnpm test` e garantir que todos os testes passem.
+5. **Backend Go** _(sempre que alterar `apps/api`)_: rodar `gofmt -l .`, `go vet ./...` e `go test -race ./...` dentro de `apps/api`.
+6. **Contrato & Documentação**:
    - Se alterou endpoints ou payloads: atualizou `apps/api/openapi/openapi.yaml` e `packages/api-client`?
    - Se mudou modelagem ou decisão arquitetural: atualizou `docs/data-model.md`, `docs/architecture.md` ou criou um novo ADR em `docs/adr/`?
-6. **Conventional Commit**: garantir que a mensagem de commit sugerida ou criada respeita `commitlint.config.mjs`.
+7. **Conventional Commit & Pull Request**: garantir que todos os commits respeitam `commitlint.config.mjs`, fazer `git rebase origin/main` se necessário, enviar a branch e abrir o PR para `main` referenciando a issue (`Closes #<n>`).

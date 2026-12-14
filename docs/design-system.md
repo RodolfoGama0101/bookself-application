@@ -1,37 +1,57 @@
-# Design System do Bookself
+# Design System do Bookself — Editorial Cobalt
 
-A biblioteca visual do Bookself usa azul cobalto para ações, azul-gelo para estados de seleção e azul-marinho para áreas de destaque. O [plano de redesenho](./redesign-plan.md) detalha a aplicação por tela. Os valores de produção estão em [design-tokens.ts](../packages/shared/src/design-tokens.ts).
+O sistema visual **Editorial Cobalt** do Bookself combina superfícies de leitura em papel azul de baixo brilho com tipografia literária serifada, corpo humanista e numerais monoespaçados tabulares. Os tokens compartilhados entre Web e Expo ficam em [design-tokens.ts](../packages/shared/src/design-tokens.ts), e a aplicação por tela é descrita no [plano de redesenho](./redesign-plan.md).
 
 ## Paleta e temas
 
-| Token               | Claro     | Escuro    | Uso                                              |
-| ------------------- | --------- | --------- | ------------------------------------------------ |
-| `background`        | `#F3F7FF` | `#081327` | Tela e área de leitura                           |
-| `foreground`        | `#122344` | `#EFF5FF` | Texto principal                                  |
-| `card`              | `#FFFFFF` | `#0F1E37` | Cartões, diálogos e painéis                      |
-| `surfaceSubtle`     | `#EAF1FD` | `#142643` | Áreas internas e informações de apoio            |
-| `primary`           | `#234CD4` | `#78AAFF` | Ação principal e progresso                       |
-| `primaryForeground` | `#FFFFFF` | `#081327` | Rótulo sobre ação principal                      |
-| `secondary`         | `#E7EFFF` | `#182E59` | Navegação e filtros ativos                       |
-| `feature`           | `#102657` | `#152C5D` | Painel de retomada e cabeçalho de autenticação   |
-| `featureAccent`     | `#A6C6FF` | `#A6C6FF` | Controles e progresso sobre o painel de destaque |
-| `ring`              | `#234CD4` | `#9BC2FF` | Foco e interação com campos                      |
+| Token                 | Claro     | Escuro    | Uso                                              |
+| --------------------- | --------- | --------- | ------------------------------------------------ |
+| `background`          | `#F3F7FF` | `#081327` | Papel azul / tinta azul de fundo                 |
+| `foreground`          | `#122344` | `#EFF5FF` | Texto principal                                  |
+| `card`                | `#FFFFFF` | `#0F1E37` | Cartões, diálogos e painéis                      |
+| `surfaceSubtle`       | `#EAF1FD` | `#142643` | Áreas internas, campos e informações de apoio    |
+| `border`              | `#D9E4FA` | `#273C60` | Divisores e bordas sutis                         |
+| `primary`             | `#234CD4` | `#78AAFF` | Cobalto / azul-luz para ações e progresso        |
+| `primaryForeground`   | `#FFFFFF` | `#081327` | Rótulo sobre ação principal                      |
+| `secondary`           | `#E7EFFF` | `#182E59` | Azul-gelo para navegação e filtros ativos        |
+| `secondaryForeground` | `#102657` | `#BDDAFF` | Texto em superfícies selecionadas                |
+| `success`             | `#0D7A6E` | `#2DD4BF` | Verde-petróleo de conclusão e constância         |
+| `successSubtle`       | `#E3F6F3` | `#134E4A` | Fundo suave para conclusão                       |
+| `successForeground`   | `#0A5E55` | `#5EEAD4` | Texto em badges e alertas de conclusão           |
+| `feature`             | `#102657` | `#152C5D` | Azul-marinho para painéis editoriais de destaque |
+| `featureAccent`       | `#A6C6FF` | `#A6C6FF` | Controles e progresso sobre o painel de destaque |
+| `ring`                | `#234CD4` | `#9BC2FF` | Foco visível e interação com campos              |
 
-O verde-petróleo sinaliza conclusão, o âmbar indica atenção ou pausa e o vermelho identifica erros e ações destrutivas. A interface combina essas cores com texto, estado semântico e ícones quando cabível.
+O verde-petróleo (`#0D7A6E` / `#2DD4BF`) sinaliza conclusão, o âmbar indica atenção ou pausa e o vermelho identifica erros e ações destrutivas. A interface combina essas cores com texto, estado semântico e ícones.
 
-A Web converte os tokens compartilhados em variáveis CSS no documento. O Expo lê os mesmos valores pelo `MobileThemeProvider`. A geração do manifesto do Expo usa o cobalto definido em `app.json` para a abertura do aplicativo e o ícone adaptativo.
+A Web converte os tokens compartilhados em variáveis CSS no documento. O Expo consome os mesmos valores pelo `MobileThemeProvider`, além das métricas de layout (`sidebarWidth: 260`, `minTouchTarget: 48`, `maxContentWidth: 1280`) e da escala tipográfica em `DESIGN_TOKENS`.
 
-## Tipografia e componentes
+## Tipografia e escala editorial
 
-- Lora compõe os títulos editoriais da Web. Open Sans compõe controles, descrições e dados. As fontes da Web são empacotadas localmente. O Expo usa as famílias nativas para conteúdo e controles e serifas da plataforma nos títulos.
-- Títulos ficam entre 30 e 48 px na Web e usam 32 pt no Expo. Metadados e números usam uma escala mais compacta, com alinhamento tabular para progresso e contagens.
-- Os raios dos tokens partem de 8 px e chegam a 20 px para painéis. Barras de progresso e filtros usam formas arredondadas para facilitar o reconhecimento.
-- Cabeçalhos, campos, botões, cartões, alertas, estados vazios e barras de progresso formam os componentes base. A mesma semântica de progresso, confirmação e seleção é adaptada aos controles de cada plataforma.
-- Na Web, a navegação fica na lateral a partir de 1024 px e na base em telas menores. No Expo, Início, Bíblia, Livros, Mídias e Conta aparecem como cinco abas identificadas por texto e ícone.
+- **Títulos editoriais:** **Literata** (`@fontsource-variable/literata`, com fallback para Lora e Georgia) na Web e serifas nativas no Expo.
+- **Corpo e UI:** **Open Sans** (`@fontsource-variable/open-sans`) na Web e fontes do sistema no Expo.
+- **Métricas, capítulos, páginas e cronômetro:** **JetBrains Mono** (`@fontsource-variable/jetbrains-mono`) com `tabular-nums` (classe `.font-metric` na Web e `fontVariant: ['tabular-nums']` no Mobile).
+
+| Papel                   | Família        | Tamanho / Linha (Web) | Peso | Uso                                  |
+| ----------------------- | -------------- | --------------------- | ---- | ------------------------------------ |
+| `displayLg`             | Literata       | `40 px / 48 px`       | 600  | Títulos principais no Desktop        |
+| `displayLgMobile`       | Literata       | `28 px / 36 px`       | 600  | Títulos principais no Mobile         |
+| `headlineLg`            | Literata       | `32 px / 40 px`       | 600  | Títulos de destaque intermediário    |
+| `headlineMd`            | Literata       | `24 px / 32 px`       | 600  | Cabeçalhos de seção e marca          |
+| `headlineSm`            | Literata       | `20 px / 28 px`       | 600  | Subtítulos editoriais                |
+| `titleLg` / `Md`        | Open Sans      | `18 / 16 px`          | 600  | Títulos de cartões e diálogos        |
+| `bodyLg` / `Md` / `Sm`  | Open Sans      | `16 / 14 / 12 px`     | 400  | Textos, descrições e metadados       |
+| `labelLg` / `Md` / `Sm` | JetBrains Mono | `14 / 12 / 11 px`     | 500  | Métricas tabulares, badges e rótulos |
+
+## Navegação e Shell (Web e Mobile)
+
+- **Web Desktop (`lg:` ≥ 1024 px):** barra lateral fixa de **260 px** com a marca Bookself no topo, seis links principais (**Início**, **Bíblia**, **Livros**, **Mídias**, **Coleções**, **Leitura**) e rodapé utilitário com status de sincronização (`ApiStatusBadge`), seletor de tema (`Claro` / `Escuro` / `Sistema`) e acesso à **Conta**.
+- **Web Mobile/Tablet (`< 1024 px`):** cabeçalho compacto com marca, atalhos para **Coleções** e **Leitura**, status de sincronização e alternância de tema, além de barra inferior fixa com 5 destinos (**Início**, **Bíblia**, **Livros**, **Mídias**, **Conta**) e alvos mínimos de `48 px`.
+- **Mobile Expo:** barra inferior nativa com 5 abas (**Início**, **Bíblia**, **Livros**, **Mídias**, **Conta**), alvos mínimos de toque de **48 × 48 px** em botões, campos, caixas de seleção, interruptores e itens de aba, e navegação _push_ nativa (`slide_from_right`) para **Coleções** e **Leitura & Metas**.
 
 ## Acessibilidade
 
-A preferência Claro, Escuro ou Sistema é aplicada antes da hidratação na Web. O Expo integra a preferência do usuário com o esquema de cores nativo. Os testes de contraste verificam os pares de texto, foco, bordas dos campos e o painel de destaque nos dois temas. A validação dos fluxos interativos segue o [guia de acessibilidade](./accessibility.md).
+A preferência Claro, Escuro ou Sistema é aplicada antes da hidratação na Web. O Expo integra a preferência do usuário com o esquema de cores nativo. Os testes automatizados em [accessibility.test.ts](../packages/shared/src/accessibility.test.ts) garantem contraste mínimo WCAG 2.2 AA (`4,5:1` para texto, incluindo `#0D7A6E` sobre `#FFFFFF` e `#F3F7FF`, e `3:1` para foco e bordas de campos) nos dois temas. A validação dos fluxos interativos segue o [guia de acessibilidade](./accessibility.md).
 
 ### Carregamento de capas
 

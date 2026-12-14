@@ -431,13 +431,13 @@ export default function BooksTabScreen() {
                     onPress={() => setShowForm((prev) => !prev)}
                   />
                   <Button
-                    label="Estantes"
+                    label="Coleções"
                     icon="layers-outline"
                     variant="outline"
                     onPress={() => router.push('/collections' as unknown as Href)}
                   />
                   <Button
-                    label="Sessões"
+                    label="Leitura"
                     icon="calendar-outline"
                     variant="outline"
                     onPress={() => router.push('/reading' as unknown as Href)}

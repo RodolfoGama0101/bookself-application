@@ -15,7 +15,7 @@ import {
   type ReadingSessionKind,
   upsertReadingGoalSchema,
 } from '@bookself/shared';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { MobileItemSyncBadge } from '../src/components/sync-status-card';
@@ -52,7 +52,6 @@ function formatDeltaText(delta: number, unit: string): string {
 }
 
 export default function ReadingScreen() {
-  const router = useRouter();
   const params = useLocalSearchParams<{ bookId?: string }>();
   const initialBookId = typeof params.bookId === 'string' ? params.bookId : '';
 
@@ -325,7 +324,7 @@ export default function ReadingScreen() {
   }
 
   return (
-    <Screen standalone>
+    <Screen pushed>
       <ScreenList
         data={readingSessions}
         keyExtractor={(item) => item.id}
@@ -335,17 +334,8 @@ export default function ReadingScreen() {
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <View style={{ gap: 12, marginBottom: 12 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Button
-                label="Voltar"
-                variant="outline"
-                icon="arrow-back"
-                onPress={() => router.back()}
-              />
-            </View>
-
             <PageHeader
-              title="Sessões e metas"
+              title="Leitura & Metas"
               description="Histórico paginado, evolução semanal e metas de leitura."
               action={
                 <Button

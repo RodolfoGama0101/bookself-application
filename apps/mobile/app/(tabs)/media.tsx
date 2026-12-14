@@ -748,7 +748,7 @@ export default function MediaTabScreen() {
         description={viewMode === 'explore' ? 'Encontre filmes, séries e músicas.' : undefined}
         action={
           <Button
-            label="Estantes"
+            label="Coleções"
             icon="layers-outline"
             variant="outline"
             onPress={() => router.push('/collections' as unknown as Href)}

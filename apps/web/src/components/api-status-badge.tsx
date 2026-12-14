@@ -33,11 +33,15 @@ const QUERY_LABELS: Record<QueryDomain, string> = {
   activity: 'Atividade',
   books: 'Livros',
   media: 'Mídias',
-  collections: 'Estantes',
-  reading: 'Leituras',
+  collections: 'Coleções',
+  reading: 'Leitura',
 };
 
-export function ApiStatusBadge() {
+export interface ApiStatusBadgeProps {
+  variant?: 'compact' | 'sidebar';
+}
+
+export function ApiStatusBadge({ variant = 'compact' }: ApiStatusBadgeProps) {
   const { reauthenticateExpiredSession } = useAuth();
   const {
     connectivity,
@@ -70,21 +74,49 @@ export function ApiStatusBadge() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="bare"
-          className="shrink-0 rounded-full"
-          aria-label={`Status de sincronização: ${syncSummary.label}`}
-          title={syncSummary.detail}
-        >
-          <Badge variant={BADGE_VARIANT_BY_TONE[syncSummary.tone]} className="h-9 px-3">
-            <span className={cn('h-1.5 w-1.5 rounded-full', DOT_BY_TONE[syncSummary.tone])} />
-            <span className="hidden sm:inline">{syncSummary.label}</span>
-          </Badge>
-        </Button>
+        {variant === 'sidebar' ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="bare"
+            className="flex w-full items-center justify-between gap-2 rounded-xl border border-border/80 bg-surface-subtle px-3 py-2.5 text-left text-xs font-medium text-foreground hover:bg-muted"
+            aria-label={`Status de sincronização: ${syncSummary.label}`}
+            title={syncSummary.detail}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                aria-hidden="true"
+                className={cn('h-2 w-2 shrink-0 rounded-full', DOT_BY_TONE[syncSummary.tone])}
+              />
+              <span className="truncate font-mono text-[12px] font-medium tabular-nums">
+                {syncSummary.label}
+              </span>
+            </span>
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+              {connectivity === 'offline' ? 'Offline' : 'API'}
+            </span>
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="bare"
+            className="shrink-0 rounded-full"
+            aria-label={`Status de sincronização: ${syncSummary.label}`}
+            title={syncSummary.detail}
+          >
+            <Badge variant={BADGE_VARIANT_BY_TONE[syncSummary.tone]} className="h-9 px-3">
+              <span className={cn('h-1.5 w-1.5 rounded-full', DOT_BY_TONE[syncSummary.tone])} />
+              <span className="hidden sm:inline">{syncSummary.label}</span>
+            </Badge>
+          </Button>
+        )}
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Detalhes de sincronização">
+      <PopoverContent
+        side={variant === 'sidebar' ? 'right' : 'bottom'}
+        align="end"
+        aria-label="Detalhes de sincronização"
+      >
         <div className="flex items-start justify-between gap-2">
           <div>
             <p className="text-sm font-semibold text-foreground">{syncSummary.label}</p>

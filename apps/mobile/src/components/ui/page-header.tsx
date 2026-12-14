@@ -13,6 +13,9 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   const { colors } = useMobileTheme();
+  const titleScale = DESIGN_TOKENS.typography.scale.displayLgMobile;
+  const bodyScale = DESIGN_TOKENS.typography.scale.bodyMd;
+
   return (
     <View
       style={{
@@ -27,16 +30,23 @@ export function PageHeader({
           accessibilityRole="header"
           style={{
             fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' }),
-            fontSize: 32,
-            fontWeight: '700',
-            letterSpacing: -0.8,
+            fontSize: titleScale.fontSize,
+            lineHeight: titleScale.lineHeight,
+            fontWeight: titleScale.fontWeight,
+            letterSpacing: -0.4,
             color: colors.foreground,
           }}
         >
           {title}
         </Text>
         {description ? (
-          <Text style={{ fontSize: 14, lineHeight: 21, color: colors.mutedForeground }}>
+          <Text
+            style={{
+              fontSize: bodyScale.fontSize,
+              lineHeight: bodyScale.lineHeight,
+              color: colors.mutedForeground,
+            }}
+          >
             {description}
           </Text>
         ) : null}

@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { DESIGN_TOKENS } from '@bookself/shared';
 import '@fontsource-variable/open-sans';
-import '@fontsource-variable/lora';
+import '@fontsource-variable/literata';
+import '@fontsource-variable/jetbrains-mono';
 import { AuthProvider } from '@/lib/auth-provider';
 import { ThemeProvider } from '@/lib/theme-provider';
 import { WEB_THEME_STORAGE_KEY } from '@/lib/theme-storage';

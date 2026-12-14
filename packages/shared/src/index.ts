@@ -116,6 +116,9 @@ export {
   type SemanticColorPalette,
   type StatusTone,
   type ThemeMode,
+  type TypographyFamily,
+  type TypographyRole,
+  type TypographyScaleToken,
 } from './design-tokens.ts';
 export {
   type ActionImpactCopy,

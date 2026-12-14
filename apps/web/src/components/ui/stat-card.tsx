@@ -45,7 +45,7 @@ export function StatCard({
             <Icon className="h-4 w-4" />
           </div>
         </div>
-        <p className="pt-1 text-2xl font-bold tracking-tight tabular-nums text-foreground sm:text-3xl">
+        <p className="pt-1 font-mono text-2xl font-bold tracking-tight tabular-nums text-foreground sm:text-3xl">
           {value}
         </p>
       </CardHeader>
