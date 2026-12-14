@@ -22,7 +22,7 @@ import {
   type CsvMapping,
 } from '@/lib/book-csv';
 
-export function BookCsvImport() {
+export function BookCsvImport({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const { addBook, readBooksForImport } = useBookself();
   const id = useId();
   const [file, setFile] = useState<string[][]>([]);
@@ -122,7 +122,7 @@ export function BookCsvImport() {
   }
 
   return (
-    <Collapsible className="rounded-xl border border-border bg-card">
+    <Collapsible defaultOpen={defaultOpen} className="rounded-xl border border-border bg-card">
       <CollapsibleTrigger asChild>
         <Button
           variant="ghost"

@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  BOOK_SHELF_SORT_LABELS,
   type BookFormat,
+  type BookShelfSort,
   buildDeleteBookCopy,
   calculateBookProgress,
   createBookSchema,
@@ -9,21 +11,29 @@ import {
   getStatusTone,
   type GoogleBookSuggestion,
   type MediaStatus,
+  QUICK_PAGE_INCREMENTS,
+  sortBooks,
   type StatusTone,
   SyncMutationError,
   updateBookSchema,
 } from '@bookself/shared';
 import {
+  BookmarkPlus,
   BookOpen,
   CalendarRange,
   CheckCircle2,
+  ChevronDown,
   ImagePlus,
+  LayoutGrid,
   Library,
+  List,
   Pencil,
   Plus,
+  Quote,
   Search,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -31,9 +41,9 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { BookCsvImport } from '@/components/book-csv-import';
+import { BookQuotesPanel } from '@/components/book-quotes-panel';
 import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
-import { Field } from '@/components/ui/field';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
@@ -41,11 +51,12 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 import { Textarea } from '@/components/ui/textarea';
@@ -54,11 +65,20 @@ import { readResumeBook, useResumeTarget } from '@/lib/use-resume-target';
 import { cn } from '@/lib/utils';
 
 const STATUS_LABELS: Record<MediaStatus, string> = {
-  planned: 'Planejado',
+  planned: 'Quero ler',
   in_progress: 'Lendo',
   completed: 'Concluído',
   paused: 'Pausado',
   dropped: 'Abandonado',
+};
+
+const FILTER_STATUS_LABELS: Record<'all' | MediaStatus, string> = {
+  all: 'Todos',
+  in_progress: 'Lendo',
+  planned: 'Quero ler',
+  completed: 'Concluídos',
+  paused: 'Pausados',
+  dropped: 'Abandonados',
 };
 
 const FORMAT_LABELS: Record<BookFormat, string> = {
@@ -133,7 +153,14 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
   }, [ensureBooksLoaded, ensureCollectionsLoaded]);
 
   const [searchInput, setSearchInput] = useState(booksFilter.query);
+  const [sortBy, setSortBy] = useState<BookShelfSort>('updated_desc');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [showCsvImport, setShowCsvImport] = useState(false);
   const [showForm, setShowForm] = useState(create);
+  const [quotesBookId, setQuotesBookId] = useState<string | null>(null);
+  const [quickIncrementBookId, setQuickIncrementBookId] = useState<string | null>(null);
+  const [customIncrementInput, setCustomIncrementInput] = useState('');
+
   const resume = useResumeTarget(targetId, readResumeBook, findCachedBook);
 
   useEffect(() => {
@@ -196,14 +223,35 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
   const editTriggerRef = useRef<HTMLElement | null>(null);
   const editRegionRef = useRef<HTMLElement | null>(null);
+  const quotesTriggerRef = useRef<HTMLElement | null>(null);
   const openedResumeRef = useRef(false);
   const deleteDialog = useConfirmDialog<BookItem>();
+
+  const quotesBook = useMemo(
+    () => (quotesBookId ? (books.find((item) => item.id === quotesBookId) ?? null) : null),
+    [books, quotesBookId],
+  );
+
+  const sortedBooks = useMemo(() => sortBooks(books, sortBy), [books, sortBy]);
 
   const closeEditing = useCallback(() => {
     setEditingBook(null);
     window.requestAnimationFrame(() => {
       const trigger = editTriggerRef.current;
       editTriggerRef.current = null;
+      if (trigger && trigger.isConnected) {
+        trigger.focus();
+        return;
+      }
+      pageFallbackFocusRef.current?.focus();
+    });
+  }, []);
+
+  const closeQuotesPanel = useCallback(() => {
+    setQuotesBookId(null);
+    window.requestAnimationFrame(() => {
+      const trigger = quotesTriggerRef.current;
+      quotesTriggerRef.current = null;
       if (trigger && trigger.isConnected) {
         trigger.focus();
         return;
@@ -241,6 +289,10 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         editTriggerRef.current = null;
         setEditingBook(null);
       }
+      if (quotesBookId === book.id) {
+        quotesTriggerRef.current = null;
+        setQuotesBookId(null);
+      }
       setFeedback({
         tone: outcome.status === 'queued' ? 'warning' : 'success',
         message:
@@ -256,7 +308,8 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
       !booksHasMore &&
       booksFilter.status === 'all' &&
       booksFilter.query.trim() === '' &&
-      booksFilter.tag.trim() === '';
+      booksFilter.tag.trim() === '' &&
+      booksFilter.collectionId.trim() === '';
 
     if (allLoadedUnfiltered) {
       const counts: Record<'all' | MediaStatus, number> = {
@@ -292,19 +345,23 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
       paused: null,
       dropped: null,
     };
-  }, [books, booksFilter.query, booksFilter.status, booksFilter.tag, booksHasMore, booksSummary]);
+  }, [
+    books,
+    booksFilter.collectionId,
+    booksFilter.query,
+    booksFilter.status,
+    booksFilter.tag,
+    booksHasMore,
+    booksSummary,
+  ]);
 
   const totalBooksCount = booksSummary?.total ?? books.length;
   const readingBooksCount =
     booksSummary?.inProgress ?? books.filter((book) => book.status === 'in_progress').length;
   const completedBooksCount =
     booksSummary?.completed ?? books.filter((book) => book.status === 'completed').length;
-  const totalPagesRead = useMemo(
-    () =>
-      booksSummary?.pagesReadTotal ??
-      books.reduce((sum, book) => sum + book.details.currentPage, 0),
-    [books, booksSummary],
-  );
+  const plannedBooksCount =
+    booksSummary?.planned ?? books.filter((book) => book.status === 'planned').length;
 
   const hasActiveFilter =
     booksFilter.status !== 'all' ||
@@ -549,6 +606,8 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         note: '',
         syncBookProgress: true,
       });
+      setQuickIncrementBookId((current) => (current === book.id ? null : current));
+      setCustomIncrementInput('');
       setFeedback({
         tone: outcome.status === 'queued' ? 'warning' : 'success',
         message:
@@ -568,27 +627,43 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
     }
   }
 
+  function handleAdvanceByDelta(book: BookItem, delta: number) {
+    if (!Number.isFinite(delta) || delta < 1) return;
+    const nextPage = Math.min(
+      book.details.totalPages,
+      book.details.currentPage + Math.trunc(delta),
+    );
+    if (nextPage <= book.details.currentPage) return;
+    void runQuickProgressSession(book, nextPage, `+${nextPage - book.details.currentPage} págs`);
+  }
+
   return (
     <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-6 focus:outline-none">
       <PageHeader
-        title="Estante de livros"
-        description="Organize suas próximas leituras e acompanhe o progresso de cada livro."
+        title="Minha Estante de Livros"
+        description="Organize suas leituras, avalie obras e guarde citações marcantes."
         badge={
-          <Badge variant="secondary" className="tabular-nums">
+          <Badge variant="secondary" className="font-metric">
             {totalBooksCount} {totalBooksCount === 1 ? 'livro' : 'livros'}
           </Badge>
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button asChild size="sm" variant="outline">
-              <Link href="/reading">
-                <CalendarRange className="h-4 w-4" />
-                Sessões e metas
-              </Link>
+            <Button
+              type="button"
+              size="sm"
+              variant={showCsvImport ? 'secondary' : 'outline'}
+              aria-expanded={showCsvImport}
+              onClick={() => setShowCsvImport((prev) => !prev)}
+            >
+              <Upload className="h-4 w-4" />
+              Importar CSV
             </Button>
             <Button
+              type="button"
               size="sm"
               variant={showForm ? 'outline' : 'default'}
+              aria-expanded={showForm}
               onClick={() => {
                 setShowForm((prev) => !prev);
                 editTriggerRef.current = null;
@@ -596,13 +671,13 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               }}
             >
               <Plus className="h-4 w-4" />
-              {showForm ? 'Fechar formulário' : 'Novo livro'}
+              {showForm ? 'Fechar cadastro' : 'Adicionar livro'}
             </Button>
           </div>
         }
       />
 
-      <BookCsvImport />
+      {showCsvImport ? <BookCsvImport defaultOpen /> : null}
 
       {targetId && resume.target === undefined && !openedResumeRef.current ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -613,7 +688,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         <Alert tone="error">
           <div className="flex flex-wrap items-center gap-2">
             <span>Não foi possível abrir o livro a partir deste link.</span>
-            <Button size="sm" variant="outline" onClick={resume.retry}>
+            <Button type="button" size="sm" variant="outline" onClick={resume.retry}>
               Tentar novamente
             </Button>
           </div>
@@ -643,40 +718,72 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         />
       ) : null}
 
-      <section className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-4">
-        <div className="bg-card px-4 py-4 sm:px-5">
-          <p className="text-xs font-medium text-muted-foreground">Na estante</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-foreground">{totalBooksCount}</p>
-        </div>
-        <div className="bg-card px-4 py-4 sm:px-5">
-          <p className="text-xs font-medium text-muted-foreground">Lendo agora</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-primary">{readingBooksCount}</p>
-        </div>
-        <div className="bg-card px-4 py-4 sm:px-5">
-          <p className="text-xs font-medium text-muted-foreground">Concluídos</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-success">{completedBooksCount}</p>
-        </div>
-        <div className="bg-card px-4 py-4 sm:px-5">
-          <p className="text-xs font-medium text-muted-foreground">Páginas lidas</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-foreground">{totalPagesRead}</p>
-        </div>
+      <section
+        aria-label="Resumo da estante de livros"
+        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+      >
+        <Card className="px-4 py-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Total na estante</span>
+            <Library className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          </div>
+          <p className="font-metric mt-1.5 text-2xl font-bold text-foreground">{totalBooksCount}</p>
+        </Card>
+
+        <Card className="px-4 py-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Lendo agora</span>
+            <BookOpen className="h-4 w-4 text-primary" aria-hidden="true" />
+          </div>
+          <p className="font-metric mt-1.5 text-2xl font-bold text-primary">{readingBooksCount}</p>
+        </Card>
+
+        <Card className="px-4 py-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Concluídos</span>
+            <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
+          </div>
+          <p className="font-metric mt-1.5 text-2xl font-bold text-success">
+            {completedBooksCount}
+          </p>
+        </Card>
+
+        <Card className="px-4 py-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Quero ler</span>
+            <BookmarkPlus className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          </div>
+          <p className="font-metric mt-1.5 text-2xl font-bold text-foreground">
+            {plannedBooksCount}
+          </p>
+        </Card>
       </section>
 
       {showForm ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-serif text-xl">Adicionar livro</CardTitle>
-            <CardDescription>
-              Pesquise pelo título, autor ou ISBN no Google Books para preencher capa e metadados
-              automaticamente.
-            </CardDescription>
+        <Card className="border-primary/25">
+          <CardHeader className="flex-row items-start justify-between gap-4">
+            <div>
+              <CardTitle className="font-serif text-xl">Adicionar livro</CardTitle>
+              <CardDescription>
+                Busca rápida integrada via Google Livros ou ISBN para preencher capa e metadados.
+              </CardDescription>
+            </div>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label="Fechar formulário de novo livro"
+              onClick={() => setShowForm(false)}
+            >
+              <X className="h-4 w-4" />
+            </Button>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="space-y-3 rounded-xl border border-primary/20 bg-secondary/40 p-4">
               <div className="flex items-center justify-between gap-2">
                 <Label htmlFor="google-books-search" className="flex items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5 text-primary" />
-                  <span>Buscar no Google Books</span>
+                  <span>Buscar no Google Livros ou ISBN</span>
                 </Label>
                 <span className="text-[11px] text-muted-foreground">Capas, ISBN e páginas</span>
               </div>
@@ -689,7 +796,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                   />
                   <Input
                     id="google-books-search"
-                    placeholder="Ex: Cristianismo Puro e Simples, C. S. Lewis ou ISBN"
+                    placeholder="Ex: O Peregrino, C. S. Lewis ou 9788578601843"
                     value={gbQuery}
                     onChange={(e) => setGbQuery(e.target.value)}
                     onKeyDown={(e) => {
@@ -755,7 +862,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                         <p className="truncate text-xs text-muted-foreground">{item.author}</p>
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] tabular-nums text-muted-foreground">
                           {item.publisher ? (
-                            <span className="truncate max-w-[140px]">{item.publisher}</span>
+                            <span className="max-w-[140px] truncate">{item.publisher}</span>
                           ) : null}
                           {item.publishYear ? <span>{item.publishYear}</span> : null}
                           {item.totalPages ? (
@@ -837,7 +944,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     value={status}
                     onChange={(e) => setStatus(e.target.value as MediaStatus)}
                   >
-                    <NativeSelectOption value="planned">Planejado</NativeSelectOption>
+                    <NativeSelectOption value="planned">Quero ler</NativeSelectOption>
                     <NativeSelectOption value="in_progress">Lendo</NativeSelectOption>
                     <NativeSelectOption value="completed">Concluído</NativeSelectOption>
                     <NativeSelectOption value="paused">Pausado</NativeSelectOption>
@@ -907,7 +1014,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                   <Label htmlFor="book-notes">Notas</Label>
                   <Textarea
                     id="book-notes"
-                    placeholder="Impressões, citações ou observações..."
+                    placeholder="Impressões ou observações gerais sobre a obra..."
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                   />
@@ -1115,7 +1222,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                       value={editStatus}
                       onChange={(e) => setEditStatus(e.target.value as MediaStatus)}
                     >
-                      <NativeSelectOption value="planned">Planejado</NativeSelectOption>
+                      <NativeSelectOption value="planned">Quero ler</NativeSelectOption>
                       <NativeSelectOption value="in_progress">Lendo</NativeSelectOption>
                       <NativeSelectOption value="completed">Concluído</NativeSelectOption>
                       <NativeSelectOption value="paused">Pausado</NativeSelectOption>
@@ -1210,42 +1317,93 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         </section>
       ) : null}
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative w-full sm:w-64">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              type="search"
-              aria-label="Buscar livros por título ou autor"
-              placeholder="Buscar por título ou autor"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              className="pl-9"
-            />
-          </div>
+      <div className="space-y-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative flex-1 sm:max-w-xs">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                id="books-search-input"
+                type="search"
+                aria-label="Buscar livros por título ou autor"
+                placeholder="Buscar por título ou autor..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className="pl-9"
+              />
+            </div>
 
-          <NativeSelect
-            aria-label="Filtrar por estante"
-            value={booksFilter.collectionId}
-            onChange={(e) => setBooksFilter({ collectionId: e.target.value })}
-            className="w-full sm:w-52"
-          >
-            <NativeSelectOption value="">Todas as estantes</NativeSelectOption>
-            {collections
-              .filter((col) => col.allowedTypes.length === 0 || col.allowedTypes.includes('book'))
-              .map((col) => (
-                <NativeSelectOption key={col.id} value={col.id}>
-                  {col.name}
-                  {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
+            <NativeSelect
+              id="books-sort-select"
+              aria-label="Ordenar estante de livros"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as BookShelfSort)}
+              className="w-full sm:w-52"
+            >
+              {(Object.keys(BOOK_SHELF_SORT_LABELS) as BookShelfSort[]).map((key) => (
+                <NativeSelectOption key={key} value={key}>
+                  Ordenar: {BOOK_SHELF_SORT_LABELS[key]}
                 </NativeSelectOption>
               ))}
-          </NativeSelect>
+            </NativeSelect>
+
+            <NativeSelect
+              id="books-collection-select"
+              aria-label="Filtrar por coleção"
+              value={booksFilter.collectionId}
+              onChange={(e) => setBooksFilter({ collectionId: e.target.value })}
+              className="w-full sm:w-52"
+            >
+              <NativeSelectOption value="">Todas as coleções</NativeSelectOption>
+              {collections
+                .filter((col) => col.allowedTypes.length === 0 || col.allowedTypes.includes('book'))
+                .map((col) => (
+                  <NativeSelectOption key={col.id} value={col.id}>
+                    {col.name}
+                    {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
+                  </NativeSelectOption>
+                ))}
+            </NativeSelect>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Modo de visualização"
+            className="inline-flex self-start rounded-xl border border-border bg-surface-subtle p-1"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'grid' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'grid'}
+              onClick={() => setViewMode('grid')}
+              className="h-8 gap-1.5 px-3 text-xs"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              Grade
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === 'list' ? 'default' : 'ghost'}
+              aria-pressed={viewMode === 'list'}
+              onClick={() => setViewMode('list')}
+              className="h-8 gap-1.5 px-3 text-xs"
+            >
+              <List className="h-3.5 w-3.5" />
+              Lista
+            </Button>
+          </div>
         </div>
 
-        <div role="group" aria-label="Filtrar livros por status" className="flex flex-wrap gap-1.5">
+        <div
+          role="group"
+          aria-label="Filtrar livros por status"
+          className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3"
+        >
           {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
             (st) => {
               const active = booksFilter.status === st;
@@ -1253,18 +1411,21 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               return (
                 <Button
                   key={st}
+                  type="button"
                   size="sm"
                   variant={active ? 'soft' : 'ghost'}
                   aria-pressed={active}
                   onClick={() => setBooksFilter({ status: st })}
-                  className="tabular-nums"
+                  className="font-metric gap-1.5"
                 >
-                  <span>{st === 'all' ? 'Todos' : STATUS_LABELS[st]}</span>
+                  <span>{FILTER_STATUS_LABELS[st]}</span>
                   {count !== null ? (
                     <span
                       className={cn(
-                        'text-[11px]',
-                        active ? 'text-secondary-foreground' : 'text-muted-foreground',
+                        'rounded-full px-1.5 py-0.5 text-[10px]',
+                        active
+                          ? 'bg-primary/15 text-primary'
+                          : 'bg-surface-subtle text-muted-foreground',
                       )}
                     >
                       {count}
@@ -1277,6 +1438,10 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         </div>
       </div>
 
+      {quotesBook ? (
+        <BookQuotesPanel book={quotesBook} onClose={closeQuotesPanel} onFeedback={setFeedback} />
+      ) : null}
+
       {booksError ? (
         <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
           <span>{booksError}</span>
@@ -1286,12 +1451,18 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         </Alert>
       ) : null}
 
-      <section className="grid gap-4 md:grid-cols-2">
-        {booksLoading && books.length === 0 ? (
+      <section
+        aria-label="Lista de livros na estante"
+        className={cn(
+          'grid gap-4',
+          viewMode === 'grid' ? 'md:grid-cols-2 xl:grid-cols-2' : 'grid-cols-1',
+        )}
+      >
+        {booksLoading && sortedBooks.length === 0 ? (
           <>
-            <Card className="space-y-4 p-5 md:col-span-1" aria-busy="true">
+            <Card className="space-y-4 p-5" aria-busy="true">
               <div className="flex gap-4">
-                <Skeleton className="h-24 w-16 shrink-0 rounded-lg" />
+                <Skeleton className="h-[114px] w-[76px] shrink-0 rounded-lg" />
                 <div className="flex-1 space-y-2">
                   <Skeleton className="h-5 w-3/4" />
                   <Skeleton className="h-4 w-1/2" />
@@ -1300,9 +1471,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               </div>
               <Skeleton className="h-8 w-full" />
             </Card>
-            <Card className="space-y-4 p-5 md:col-span-1" aria-busy="true">
+            <Card className="space-y-4 p-5" aria-busy="true">
               <div className="flex gap-4">
-                <Skeleton className="h-24 w-16 shrink-0 rounded-lg" />
+                <Skeleton className="h-[114px] w-[76px] shrink-0 rounded-lg" />
                 <div className="flex-1 space-y-2">
                   <Skeleton className="h-5 w-3/4" />
                   <Skeleton className="h-4 w-1/2" />
@@ -1312,7 +1483,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               <Skeleton className="h-8 w-full" />
             </Card>
           </>
-        ) : booksError && books.length === 0 ? (
+        ) : booksError && sortedBooks.length === 0 ? (
           <div className="md:col-span-2">
             <EmptyState
               icon={Library}
@@ -1325,7 +1496,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               }
             />
           </div>
-        ) : books.length === 0 ? (
+        ) : sortedBooks.length === 0 ? (
           booksHasMore ? (
             <EmptyState
               icon={BookOpen}
@@ -1335,6 +1506,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               action={
                 <div className="flex flex-wrap gap-2">
                   <Button
+                    type="button"
                     size="sm"
                     disabled={booksLoadingMore}
                     onClick={() => void loadMoreBooks()}
@@ -1342,6 +1514,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     {booksLoadingMore ? 'Buscando...' : 'Continuar busca'}
                   </Button>
                   <Button
+                    type="button"
                     size="sm"
                     variant="outline"
                     onClick={() => {
@@ -1362,7 +1535,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               className="md:col-span-2"
               action={
                 !showForm ? (
-                  <Button size="sm" onClick={() => setShowForm(true)}>
+                  <Button type="button" size="sm" onClick={() => setShowForm(true)}>
                     <Plus className="h-4 w-4" />
                     Adicionar primeiro livro
                   </Button>
@@ -1377,6 +1550,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               className="md:col-span-2"
               action={
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   onClick={() => {
@@ -1390,84 +1564,100 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
             />
           )
         ) : (
-          books.map((book) => {
+          sortedBooks.map((book) => {
             const progress = calculateBookProgress(
               book.details.currentPage,
               book.details.totalPages,
             );
             const tone = getStatusTone(book.status);
+            const quotesOpen = quotesBookId === book.id;
+            const quickIncrementOpen = quickIncrementBookId === book.id;
 
             return (
-              <Card key={book.id} interactive className="flex min-w-0 flex-col justify-between">
+              <Card
+                key={book.id}
+                interactive
+                className={cn(
+                  'flex min-w-0 flex-col justify-between transition-colors',
+                  quotesOpen && 'border-primary/50 ring-1 ring-primary/20',
+                )}
+              >
                 <CardHeader className="pb-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex min-w-0 flex-1 basis-44 items-start gap-4">
+                    <div className="flex min-w-0 flex-1 basis-56 items-start gap-4">
                       <BookCover
                         title={book.title}
                         author={book.details.author}
                         coverUrl={book.coverUrl}
-                        size="md"
+                        size={viewMode === 'list' ? 'sm' : 'md'}
                       />
 
-                      <div className="min-w-0 space-y-1.5">
-                        <CardTitle className="font-serif line-clamp-2 text-lg">
-                          {book.title}
-                        </CardTitle>
-                        <CardDescription className="truncate">
-                          {book.details.author}
-                        </CardDescription>
-
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
+                            {STATUS_LABELS[book.status]}
+                          </Badge>
                           <Badge variant="outline" className="text-[11px]">
                             {FORMAT_LABELS[book.details.format]}
                           </Badge>
-                          {book.details.publisher ? (
-                            <span className="truncate text-[11px] text-muted-foreground max-w-[160px]">
-                              {book.details.publisher}
-                            </span>
-                          ) : null}
+                          <ItemSyncBadge state={getItemSyncState('book', book.id)} />
                         </div>
 
-                        {book.tags.length > 0 ? (
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            {book.tags.slice(0, 3).map((tag) => (
-                              <span
-                                key={tag}
-                                className="rounded-md bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
-                              >
-                                {tag}
-                              </span>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
+                        <CardTitle className="font-serif line-clamp-2 text-lg leading-snug">
+                          {book.title}
+                        </CardTitle>
 
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
-                        {STATUS_LABELS[book.status]}
-                      </Badge>
-                      <ItemSyncBadge state={getItemSyncState('book', book.id)} />
+                        <CardDescription className="truncate">
+                          {book.details.author}
+                          {book.details.publisher ? ` • ${book.details.publisher}` : ''}
+                        </CardDescription>
+
+                        <StarRating
+                          value={book.rating ?? null}
+                          onChange={(next) =>
+                            void runQuickBookUpdate(
+                              book,
+                              { rating: next },
+                              next === null ? 'Remoção de avaliação' : 'Avaliação',
+                            )
+                          }
+                          label={`Avaliação de ${book.title}`}
+                          clearStyle="icon"
+                        />
+                      </div>
                     </div>
                   </div>
                 </CardHeader>
 
-                <CardContent className="space-y-4">
+                <CardContent className="space-y-3.5">
                   <div className="space-y-1.5">
-                    <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
+                    <div className="font-metric flex items-center justify-between text-xs text-muted-foreground">
                       <span>
-                        Página {progress.currentPage} de {progress.totalPages}
+                        {progress.currentPage} / {progress.totalPages} págs
                       </span>
                       <span className="font-semibold text-foreground">{progress.percentage}%</span>
                     </div>
                     <Progress
                       value={progress.percentage}
                       label={`Progresso de ${book.title}`}
-                      valueText={`Página ${progress.currentPage} de ${progress.totalPages} (${progress.percentage}%)`}
+                      valueText={`${progress.currentPage} de ${progress.totalPages} páginas (${progress.percentage}%)`}
                       size="sm"
                       tone={book.status === 'completed' ? 'success' : 'primary'}
                     />
                   </div>
+
+                  {book.tags.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {book.tags.slice(0, 4).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
 
                   {book.notes ? (
                     <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
@@ -1483,37 +1673,82 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     onFeedback={setFeedback}
                   />
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-                    <StarRating
-                      value={book.rating ?? null}
-                      onChange={(next) =>
-                        void runQuickBookUpdate(
-                          book,
-                          { rating: next },
-                          next === null ? 'Remoção de avaliação' : 'Avaliação',
-                        )
-                      }
-                      label={`Avaliação de ${book.title}`}
-                      clearStyle="icon"
-                    />
+                  {quickIncrementOpen && book.status !== 'completed' ? (
+                    <div className="space-y-2 rounded-xl border border-primary/20 bg-secondary/25 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-foreground">
+                          Avançar páginas rapidamente
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {QUICK_PAGE_INCREMENTS.map((delta) => (
+                            <Button
+                              key={delta}
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="font-metric h-7 px-2.5 text-xs"
+                              onClick={() => handleAdvanceByDelta(book, delta)}
+                            >
+                              +{delta}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleAdvanceByDelta(book, Number(customIncrementInput));
+                        }}
+                        className="flex items-center gap-2"
+                      >
+                        <Input
+                          id={`quick-page-input-${book.id}`}
+                          type="number"
+                          min={1}
+                          max={Math.max(1, book.details.totalPages - book.details.currentPage)}
+                          placeholder="Outra qtd. de páginas"
+                          aria-label={`Adicionar páginas personalizadas em ${book.title}`}
+                          value={customIncrementInput}
+                          onChange={(e) => setCustomIncrementInput(e.target.value)}
+                          className="h-8 bg-card text-xs"
+                        />
+                        <Button type="submit" size="sm" className="h-8 shrink-0 text-xs">
+                          Aplicar
+                        </Button>
+                      </form>
+                    </div>
+                  ) : null}
 
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {book.status !== 'completed' ? (
                         <>
                           <Button
+                            type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() => {
-                              const nextPage = Math.min(
-                                book.details.totalPages,
-                                book.details.currentPage + 10,
-                              );
-                              void runQuickProgressSession(book, nextPage, 'Avanço de páginas');
-                            }}
+                            onClick={() => handleAdvanceByDelta(book, 10)}
                           >
-                            +10 pág.
+                            +10 págs
                           </Button>
                           <Button
+                            type="button"
+                            size="icon"
+                            variant={quickIncrementOpen ? 'secondary' : 'ghost'}
+                            className="h-8 w-8"
+                            aria-label={`Opções de avanço rápido de páginas para ${book.title}`}
+                            aria-expanded={quickIncrementOpen}
+                            onClick={() => {
+                              setQuickIncrementBookId((current) =>
+                                current === book.id ? null : book.id,
+                              );
+                              setCustomIncrementInput('');
+                            }}
+                          >
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
                             size="sm"
                             variant="soft"
                             onClick={() =>
@@ -1530,6 +1765,26 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                         </>
                       ) : null}
 
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={quotesOpen ? 'secondary' : 'ghost'}
+                        aria-expanded={quotesOpen}
+                        onClick={(event) => {
+                          if (quotesOpen) {
+                            closeQuotesPanel();
+                          } else {
+                            quotesTriggerRef.current = event.currentTarget;
+                            setQuotesBookId(book.id);
+                          }
+                        }}
+                      >
+                        <Quote className="h-3.5 w-3.5" />
+                        Citações ({book.quotesCount})
+                      </Button>
+                    </div>
+
+                    <div className="flex items-center gap-1">
                       <Button asChild size="sm" variant="ghost">
                         <Link href={`/reading?book=${book.id}&log=1`}>
                           <CalendarRange className="h-3.5 w-3.5" />
@@ -1538,9 +1793,10 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                       </Button>
 
                       <Button
+                        type="button"
                         size="icon"
                         variant="ghost"
-                        className="h-9 w-9 text-muted-foreground hover:text-foreground"
+                        className="h-8 w-8 text-muted-foreground hover:text-foreground"
                         aria-label={`Editar ${book.title}`}
                         onClick={(event) => startEditing(book, event.currentTarget)}
                       >
@@ -1548,9 +1804,10 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                       </Button>
 
                       <Button
+                        type="button"
                         size="icon"
                         variant="ghost"
-                        className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
+                        className="h-8 w-8 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
                         aria-label={`Excluir ${book.title}`}
                         disabled={deleteDialog.pending && deleteDialog.target?.id === book.id}
                         onClick={(event) => deleteDialog.open(book, event.currentTarget)}
@@ -1566,8 +1823,12 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         )}
       </section>
 
-      {books.length > 0 ? (
+      {sortedBooks.length > 0 ? (
         <div className="flex flex-col items-center gap-2 pt-2">
+          <p className="font-metric text-xs text-muted-foreground">
+            Mostrando 1–{sortedBooks.length} de {totalBooksCount}{' '}
+            {totalBooksCount === 1 ? 'livro' : 'livros'}
+          </p>
           {booksHasMore ? (
             <Button
               type="button"
@@ -1575,14 +1836,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               disabled={booksLoadingMore}
               onClick={() => void loadMoreBooks()}
             >
-              {booksLoadingMore ? 'Carregando mais livros...' : 'Carregar mais livros'}
+              {booksLoadingMore ? 'Carregando mais...' : 'Carregar mais'}
             </Button>
-          ) : (
-            <p className="text-xs tabular-nums text-muted-foreground">
-              Fim da lista • {books.length}{' '}
-              {books.length === 1 ? 'livro carregado' : 'livros carregados'}
-            </p>
-          )}
+          ) : null}
         </div>
       ) : null}
 
