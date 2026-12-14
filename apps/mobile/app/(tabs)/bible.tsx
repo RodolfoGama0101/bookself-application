@@ -926,7 +926,7 @@ export default function BibleTabScreen() {
                     accessibilityValue={{
                       min: 0,
                       max: 100,
-                      now: summary.percentage,
+                      now: Math.round(summary.percentage),
                       text: `${summary.completedChapters} de ${TOTAL_BIBLE_CHAPTERS} capítulos`,
                     }}
                     style={{

@@ -66,7 +66,6 @@ appId: com.bookself.smoke
 - scrollUntilVisible:
     element: Criar conta e entrar
     direction: DOWN
-    centerElement: true
 - tapOn: Criar conta e entrar
 - extendedWaitUntil:
     visible: Livros
