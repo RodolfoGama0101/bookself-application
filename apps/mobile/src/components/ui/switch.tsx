@@ -49,7 +49,12 @@ export function SwitchField({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: DESIGN_TOKENS.spacing.md, minHeight: 44 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: DESIGN_TOKENS.spacing.md,
+    minHeight: DESIGN_TOKENS.layout.minTouchTarget,
+  },
   label: { flex: 1, lineHeight: 18 },
   track: {
     width: 44,

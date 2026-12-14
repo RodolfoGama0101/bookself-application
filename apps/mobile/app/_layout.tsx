@@ -2,7 +2,8 @@ import '../global.css';
 import { type Href, Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Text, View } from 'react-native';
+import { ThemeToggle } from '../src/components/ui';
 import { MobileAuthProvider, useMobileAuth } from '../src/lib/auth-context';
 import { resolveMobileAuthRouteDecision } from '../src/lib/auth-helpers';
 import { BookselfProvider } from '../src/lib/bookself-context';
@@ -56,6 +57,23 @@ function AuthNavigationGate() {
     );
   }
 
+  const pushHeaderOptions = {
+    headerShown: true,
+    headerBackTitle: 'Voltar',
+    animation: 'slide_from_right' as const,
+    headerStyle: {
+      backgroundColor: colors.card,
+    },
+    headerShadowVisible: false,
+    headerTintColor: colors.foreground,
+    headerTitleStyle: {
+      fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' }),
+      fontWeight: '700' as const,
+      fontSize: 20,
+    },
+    headerRight: () => <ThemeToggle />,
+  };
+
   return (
     <>
       <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
@@ -64,7 +82,12 @@ function AuthNavigationGate() {
           headerShown: false,
           contentStyle: { backgroundColor: colors.background },
         }}
-      />
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="auth" options={{ headerShown: false }} />
+        <Stack.Screen name="collections" options={{ ...pushHeaderOptions, title: 'Coleções' }} />
+        <Stack.Screen name="reading" options={{ ...pushHeaderOptions, title: 'Leitura & Metas' }} />
+      </Stack>
     </>
   );
 }

@@ -24,8 +24,8 @@ export function Checkbox({
       {...props}
       style={StyleSheet.flatten([
         {
-          minWidth: 44,
-          minHeight: 44,
+          minWidth: DESIGN_TOKENS.layout.minTouchTarget,
+          minHeight: DESIGN_TOKENS.layout.minTouchTarget,
           justifyContent: 'center',
           alignItems: 'center',
           borderRadius: DESIGN_TOKENS.radius.md,

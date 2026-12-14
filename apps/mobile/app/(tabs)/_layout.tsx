@@ -1,5 +1,7 @@
+import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
+import { Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemeToggle } from '../../src/components/ui';
 import { useMobileTheme } from '../../src/lib/theme-provider';
@@ -7,6 +9,7 @@ import { useMobileTheme } from '../../src/lib/theme-provider';
 export default function TabsLayout() {
   const { colors } = useMobileTheme();
   const { bottom } = useSafeAreaInsets();
+  const minTouch = DESIGN_TOKENS.layout.minTouchTarget;
 
   return (
     <Tabs
@@ -20,8 +23,9 @@ export default function TabsLayout() {
         headerTintColor: colors.foreground,
         headerTitle: 'Bookself',
         headerTitleStyle: {
+          fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' }),
           fontWeight: '700',
-          fontSize: 19,
+          fontSize: 22,
           letterSpacing: -0.4,
         },
         headerRight: () => <ThemeToggle />,
@@ -29,13 +33,20 @@ export default function TabsLayout() {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          height: 66 + bottom,
-          paddingTop: 4,
+          height: 70 + bottom,
+          paddingTop: 6,
           paddingBottom: 6 + bottom,
+          paddingHorizontal: 6,
         },
         tabBarLabelPosition: 'below-icon',
         tabBarActiveBackgroundColor: colors.secondary,
-        tabBarItemStyle: { borderRadius: 12 },
+        tabBarItemStyle: {
+          minHeight: minTouch,
+          minWidth: minTouch,
+          borderRadius: DESIGN_TOKENS.radius.lg,
+          marginHorizontal: 2,
+          paddingVertical: 2,
+        },
         tabBarLabelStyle: {
           fontSize: 11,
           lineHeight: 14,
@@ -49,6 +60,7 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Início',
+          tabBarButtonTestID: 'nav-home',
           tabBarAccessibilityLabel: 'Início',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'home' : 'home-outline'} size={size - 2} color={color} />

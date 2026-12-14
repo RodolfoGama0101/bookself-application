@@ -27,6 +27,10 @@
 }
 
 @layer utilities {
+  .font-metric {
+    @apply font-mono tabular-nums;
+  }
+
   .reading-feature {
     background-image: radial-gradient(
       ellipse at top right,

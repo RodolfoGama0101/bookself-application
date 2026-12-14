@@ -39,6 +39,7 @@ export function Badge({ label, tone = 'secondary' }: BadgeProps) {
           color: selected.text,
           fontSize: 11,
           fontWeight: '600',
+          fontVariant: ['tabular-nums'],
         }}
       >
         {label}

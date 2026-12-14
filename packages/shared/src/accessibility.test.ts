@@ -99,6 +99,8 @@ describe('DESIGN_TOKENS WCAG 2.2 AA contrast', () => {
       ['primaryForeground', 'primaryHover'],
       ['primary', 'background'],
       ['primary', 'card'],
+      ['success', 'background'],
+      ['success', 'card'],
       ['secondaryForeground', 'secondary'],
       ['accentForeground', 'accent'],
       ['successForeground', 'successSubtle'],

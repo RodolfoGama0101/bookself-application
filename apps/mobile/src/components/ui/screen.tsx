@@ -30,14 +30,22 @@ const styles = StyleSheet.create({
 export function Screen({
   children,
   standalone = false,
+  pushed = false,
 }: {
   children: ReactNode;
   standalone?: boolean;
+  pushed?: boolean;
 }) {
   const { colors } = useMobileTheme();
   return (
     <SafeAreaView
-      edges={standalone ? ['top', 'bottom', 'left', 'right'] : ['left', 'right']}
+      edges={
+        standalone
+          ? ['top', 'bottom', 'left', 'right']
+          : pushed
+            ? ['bottom', 'left', 'right']
+            : ['left', 'right']
+      }
       style={[styles.screen, { backgroundColor: colors.background }]}
     >
       <View style={styles.frame}>{children}</View>
@@ -49,9 +57,10 @@ export function ScreenScrollView({
   contentContainerStyle,
   style,
   standalone,
+  pushed,
   avoidKeyboard = false,
   ...props
-}: ScrollViewProps & { standalone?: boolean; avoidKeyboard?: boolean }) {
+}: ScrollViewProps & { standalone?: boolean; pushed?: boolean; avoidKeyboard?: boolean }) {
   const scrollView = (
     <ScrollView
       style={[styles.screen, style]}
@@ -61,7 +70,7 @@ export function ScreenScrollView({
     />
   );
   return (
-    <Screen standalone={standalone}>
+    <Screen standalone={standalone} pushed={pushed}>
       {avoidKeyboard && Platform.OS === 'ios' ? (
         <KeyboardAvoidingView style={styles.screen} behavior="padding">
           {scrollView}

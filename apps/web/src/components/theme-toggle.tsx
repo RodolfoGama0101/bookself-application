@@ -63,3 +63,39 @@ export function ThemeSegmentedControl() {
     </ToggleGroup>
   );
 }
+
+export function ThemeSidebarControl() {
+  const { theme, setTheme } = useTheme();
+
+  return (
+    <ToggleGroup
+      type="single"
+      value={theme}
+      onValueChange={(value) => {
+        const option = THEME_OPTIONS.find(({ value: mode }) => mode === value);
+        if (option) setTheme(option.value);
+      }}
+      aria-label="Selecionar tema da interface"
+      className="grid w-full grid-cols-3 gap-1 rounded-xl border border-border/80 bg-surface-subtle p-1"
+    >
+      {THEME_OPTIONS.map((option) => {
+        const Icon = option.icon;
+        const active = theme === option.value;
+        return (
+          <ToggleGroupItem
+            key={option.value}
+            value={option.value}
+            aria-label={`Tema ${option.label}`}
+            className="h-8 justify-center gap-1 rounded-lg px-2 text-[11px] font-medium"
+          >
+            <Icon
+              aria-hidden="true"
+              className={cn('h-3.5 w-3.5 shrink-0', active && 'text-primary')}
+            />
+            <span className="truncate">{option.label}</span>
+          </ToggleGroupItem>
+        );
+      })}
+    </ToggleGroup>
+  );
+}

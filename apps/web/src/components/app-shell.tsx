@@ -15,32 +15,47 @@ import { usePathname } from 'next/navigation';
 import bookselfIcon from '@/app/icon.png';
 import { ApiStatusBadge } from '@/components/api-status-badge';
 import { SyncStatusBanner } from '@/components/sync-status-banner';
-import { ThemeToggle } from '@/components/theme-toggle';
+import { ThemeSidebarControl, ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth-provider';
 import { cn } from '@/lib/utils';
 
-const NAV_ITEMS = [
-  { href: '/', label: 'Início', icon: LayoutDashboard, desktopOnly: false },
-  { href: '/bible', label: 'Bíblia', icon: BookOpen, desktopOnly: false },
-  { href: '/books', label: 'Livros', icon: Library, desktopOnly: false },
-  { href: '/reading', label: 'Leituras', icon: CalendarRange, desktopOnly: true },
-  { href: '/media', label: 'Mídias', icon: Clapperboard, desktopOnly: false },
-  { href: '/collections', label: 'Estantes', icon: Layers, desktopOnly: false },
-  { href: '/account', label: 'Conta', icon: UserRound, desktopOnly: false },
+const DESKTOP_NAV_ITEMS = [
+  { href: '/', label: 'Início', icon: LayoutDashboard },
+  { href: '/bible', label: 'Bíblia', icon: BookOpen },
+  { href: '/books', label: 'Livros', icon: Library },
+  { href: '/media', label: 'Mídias', icon: Clapperboard },
+  { href: '/collections', label: 'Coleções', icon: Layers },
+  { href: '/reading', label: 'Leitura', icon: CalendarRange },
 ] as const;
 
-const SHELL_GUTTER = 'px-4 sm:px-7 lg:px-9';
+const MOBILE_TAB_ITEMS = [
+  { href: '/', label: 'Início', icon: LayoutDashboard },
+  { href: '/bible', label: 'Bíblia', icon: BookOpen },
+  { href: '/books', label: 'Livros', icon: Library },
+  { href: '/media', label: 'Mídias', icon: Clapperboard },
+  { href: '/account', label: 'Conta', icon: UserRound },
+] as const;
+
+const SHELL_GUTTER = 'px-4 sm:px-7 lg:px-8';
 
 function Brand({ className }: { className?: string }) {
   return (
     <Link
       href="/"
       aria-label="Bookself, página inicial"
-      className={cn('flex items-center gap-2.5 rounded-lg', className)}
+      className={cn('flex items-center gap-2.5 rounded-xl', className)}
     >
-      <img src={bookselfIcon.src} alt="" width={34} height={34} className="rounded-lg" />
-      <span className="font-serif text-xl font-bold tracking-tight">Bookself</span>
+      <img
+        src={bookselfIcon.src}
+        alt="Bookself"
+        width={36}
+        height={36}
+        className="rounded-xl shadow-sm"
+      />
+      <span className="font-serif text-2xl font-semibold tracking-tight text-foreground">
+        Bookself
+      </span>
     </Link>
   );
 }
@@ -54,23 +69,133 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
     uid: user?.uid,
     devUid,
   });
+  const accountTitle =
+    user?.displayName?.trim() ||
+    user?.email?.trim() ||
+    (authMode === 'dev' && devUid ? devUid : 'Conta');
+  const accountSubtitle = authMode === 'dev' ? 'Modo desenvolvimento' : 'Conta e preferências';
+  const accountActive = pathname === '/account';
 
   return (
-    <div className="min-h-screen bg-background text-foreground lg:pl-56">
+    <div className="min-h-screen bg-background text-foreground lg:pl-[260px]">
       <a
         href="#conteudo-principal"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-lg"
       >
         Pular para o conteúdo
       </a>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-56 border-r border-border bg-card lg:block">
-        <Brand className="mx-5 mt-5 p-1.5" />
+
+      <aside className="hidden border-r border-border bg-card px-4 py-5 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-[260px] lg:flex-col lg:justify-between">
+        <div>
+          <Brand className="px-2 py-1" />
+          <nav aria-label="Navegação principal" className="mt-6 flex flex-col gap-1">
+            {DESKTOP_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+              const active = pathname === href;
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
+                    'relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors duration-150',
+                    active
+                      ? 'bg-secondary font-semibold text-secondary-foreground'
+                      : 'font-medium text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
+                  )}
+                >
+                  {active ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-y-2.5 left-0 w-[3px] rounded-full bg-primary"
+                    />
+                  ) : null}
+                  <Icon
+                    aria-hidden="true"
+                    className={cn('h-[18px] w-[18px] shrink-0', active && 'text-primary')}
+                  />
+                  <span>{label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="space-y-2.5 border-t border-border/80 pt-4">
+          <ApiStatusBadge variant="sidebar" />
+          <ThemeSidebarControl />
+          <Link
+            href="/account"
+            aria-label={accountLabel}
+            aria-current={accountActive ? 'page' : undefined}
+            className={cn(
+              'flex min-h-12 items-center gap-3 rounded-xl px-3 py-2 transition-colors duration-150',
+              accountActive
+                ? 'bg-secondary text-secondary-foreground'
+                : 'text-foreground hover:bg-surface-subtle',
+            )}
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-primary">
+              <UserRound aria-hidden="true" className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold leading-tight">
+                {accountTitle}
+              </span>
+              <span className="block truncate text-[11px] text-muted-foreground">
+                {accountSubtitle}
+              </span>
+            </span>
+          </Link>
+        </div>
       </aside>
+
+      <header className="sticky top-0 z-30 border-b border-border bg-background lg:hidden">
+        <div
+          className={cn(
+            'mx-auto flex h-16 max-w-7xl items-center justify-between gap-2',
+            SHELL_GUTTER,
+          )}
+        >
+          <Brand />
+          <div className="flex items-center gap-1.5">
+            <Button
+              asChild
+              size="icon"
+              variant={pathname === '/collections' ? 'secondary' : 'ghost'}
+              aria-label="Coleções"
+              title="Coleções"
+              className="rounded-lg border border-border bg-card"
+            >
+              <Link
+                href="/collections"
+                aria-current={pathname === '/collections' ? 'page' : undefined}
+              >
+                <Layers aria-hidden="true" className="h-4 w-4" />
+              </Link>
+            </Button>
+            <Button
+              asChild
+              size="icon"
+              variant={pathname === '/reading' ? 'secondary' : 'ghost'}
+              aria-label="Leitura"
+              title="Leitura"
+              className="rounded-lg border border-border bg-card"
+            >
+              <Link href="/reading" aria-current={pathname === '/reading' ? 'page' : undefined}>
+                <CalendarRange aria-hidden="true" className="h-4 w-4" />
+              </Link>
+            </Button>
+            <ApiStatusBadge variant="compact" />
+            <ThemeToggle />
+          </div>
+        </div>
+      </header>
+
       <nav
-        aria-label="Navegação principal"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-border bg-card px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:inset-x-auto lg:bottom-auto lg:left-0 lg:top-28 lg:flex lg:w-56 lg:flex-col lg:gap-1.5 lg:border-0 lg:bg-transparent lg:px-4 lg:py-0"
+        aria-label="Navegação móvel"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-card px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:hidden"
       >
-        {NAV_ITEMS.map(({ href, label, icon: Icon, desktopOnly }) => {
+        {MOBILE_TAB_ITEMS.map(({ href, label, icon: Icon }) => {
           const active = pathname === href;
           return (
             <Button
@@ -78,22 +203,22 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               asChild
               size="bare"
               variant={active ? 'secondary' : 'ghost'}
-              className={cn(
-                desktopOnly ? 'hidden lg:flex' : 'flex',
-                'relative min-h-12 min-w-0 flex-col gap-0.5 px-1 py-1.5 text-[10px] font-semibold sm:text-[11px] lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm',
-              )}
+              className="relative flex min-h-12 min-w-0 flex-col gap-0.5 px-1 py-1.5 text-[11px] font-semibold"
             >
               <Link
                 href={href}
                 aria-label={href === '/account' ? accountLabel : undefined}
                 aria-current={active ? 'page' : undefined}
               >
-                <Icon aria-hidden="true" className="h-4 w-4 shrink-0 lg:h-[18px] lg:w-[18px]" />
+                <Icon
+                  aria-hidden="true"
+                  className={cn('h-4 w-4 shrink-0', active && 'text-primary')}
+                />
                 <span>{label}</span>
                 {active ? (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-primary lg:inset-y-2.5 lg:left-0 lg:right-auto lg:h-auto lg:w-[3px]"
+                    className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-primary"
                   />
                 ) : null}
               </Link>
@@ -101,25 +226,12 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
           );
         })}
       </nav>
-      <header className="sticky top-0 z-30 border-b border-border bg-background">
-        <div
-          className={cn(
-            'mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 lg:justify-end',
-            SHELL_GUTTER,
-          )}
-        >
-          <Brand className="lg:hidden" />
-          <div className="flex items-center gap-2">
-            <ApiStatusBadge />
-            <ThemeToggle />
-          </div>
-        </div>
-      </header>
+
       <main
         id="conteudo-principal"
         tabIndex={-1}
         className={cn(
-          'mx-auto max-w-7xl pb-8 pt-6 focus:outline-none sm:pt-8 lg:pb-10',
+          'mx-auto max-w-7xl pb-8 pt-6 focus:outline-none sm:pt-8 lg:pb-10 lg:pt-8',
           SHELL_GUTTER,
         )}
       >
