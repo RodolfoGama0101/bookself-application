@@ -291,6 +291,41 @@ export interface paths {
         patch: operations["updateBook"];
         trace?: never;
     };
+    "/v1/books/{bookId}/quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista citações e anotações salvas de um livro */
+        get: operations["listBookQuotes"];
+        put?: never;
+        /** Salva uma nova citação ou anotação vinculada ao livro */
+        post: operations["createBookQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/books/{bookId}/quotes/{quoteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove uma citação ou anotação de um livro */
+        delete: operations["deleteBookQuote"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/collections": {
         parameters: {
             query?: never;
@@ -843,6 +878,7 @@ export interface components {
             tags: string[];
             collectionIds: string[];
             notes: string;
+            quotesCount: number;
             details: components["schemas"]["BookDetails"];
             /** Format: date-time */
             startedAt?: string | null;
@@ -855,6 +891,28 @@ export interface components {
         };
         BookListResponse: {
             items: components["schemas"]["BookItem"][];
+            nextCursor: string | null;
+        };
+        BookQuote: {
+            id: string;
+            mediaItemId: string;
+            text: string;
+            page: number | null;
+            chapter: string | null;
+            note: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CreateBookQuoteRequest: {
+            text: string;
+            page?: number | null;
+            chapter?: string | null;
+            note?: string | null;
+        };
+        BookQuoteListResponse: {
+            items: components["schemas"]["BookQuote"][];
             nextCursor: string | null;
         };
         GoogleBookSuggestion: {
@@ -997,6 +1055,7 @@ export interface components {
             tags: string[];
             collectionIds: string[];
             notes: string;
+            quotesCount: number;
             details: components["schemas"]["MediaDetails"];
             /** Format: date-time */
             createdAt: string;
@@ -2009,6 +2068,99 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listBookQuotes: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                bookId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista paginada de citações do livro */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookQuoteListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    createBookQuote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                bookId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBookQuoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Citação salva com sucesso */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookQuote"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    deleteBookQuote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                bookId: string;
+                quoteId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Citação removida */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
         };
     };
