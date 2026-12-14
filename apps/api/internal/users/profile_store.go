@@ -563,6 +563,7 @@ func (s *FirestoreAccountStore) UpdateProfile(
 
 var knownUserSubcollections = []string{
 	"mediaItems",
+	"bookQuotes",
 	"collections",
 	"consumptionLogs",
 	"biblePlans",
