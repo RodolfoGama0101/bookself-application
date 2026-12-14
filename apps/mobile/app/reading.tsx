@@ -1,8 +1,11 @@
 import {
+  buildActiveGoalCards,
   buildDeleteReadingSessionCopy,
+  buildReadingHeatmapWeeks,
   createReadingSessionSchema,
+  deriveReadingMilestones,
+  DESIGN_TOKENS,
   extractApiErrorMessage,
-  formatReadingGoalSummary,
   getReadingPeriodPreset,
   READING_GOAL_METRIC_LABELS,
   READING_GOAL_PERIOD_LABELS,
@@ -11,30 +14,34 @@ import {
   READING_SESSION_SOURCE_LABELS,
   type ReadingGoalMetric,
   type ReadingGoalPeriod,
+  type ReadingMilestone,
   type ReadingPeriodPresetKey,
   type ReadingSessionKind,
   upsertReadingGoalSchema,
 } from '@bookself/shared';
+import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Platform, ScrollView, Text, View } from 'react-native';
+import { MobileConsistencyHeatmap } from '../src/components/reading/mobile-consistency-heatmap';
+import { MobileFocusTimer } from '../src/components/reading/mobile-focus-timer';
 import { MobileItemSyncBadge } from '../src/components/sync-status-card';
 import {
   AlertBanner,
-  FilterList,
-  Screen,
-  showAlertDialog,
-  ScreenList,
-  SwitchField,
   Badge,
   Button,
   Card,
   EmptyState,
   FilterChip,
+  FilterList,
   InputField,
   PageHeader,
   ProgressBar,
+  Screen,
+  ScreenList,
+  showAlertDialog,
   SkeletonBox,
+  SwitchField,
 } from '../src/components/ui';
 import { type ReadingSession, useBookselfMobile } from '../src/lib/bookself-context';
 import { useMobileTheme } from '../src/lib/theme-provider';
@@ -46,19 +53,48 @@ const KIND_TONE: Record<ReadingSessionKind, 'primary' | 'info' | 'warning' | 'mu
   edition_change: 'muted',
 };
 
+const PERIOD_PRESETS: readonly ReadingPeriodPresetKey[] = ['7d', '28d', 'month', '90d', 'year'];
+
+function milestoneIconName(icon: ReadingMilestone['icon']): keyof typeof Ionicons.glyphMap {
+  switch (icon) {
+    case 'flame':
+      return 'flame';
+    case 'bible':
+      return 'book';
+    case 'pages':
+      return 'sparkles';
+    case 'multimedia':
+      return 'albums';
+    case 'timer':
+      return 'timer';
+  }
+}
+
 function formatDeltaText(delta: number, unit: string): string {
   const sign = delta > 0 ? '+' : '';
   return `${sign}${delta} ${unit} vs período anterior`;
 }
 
 export default function ReadingScreen() {
-  const params = useLocalSearchParams<{ bookId?: string }>();
+  const params = useLocalSearchParams<{
+    bookId?: string;
+    focus?: string;
+    mode?: string;
+    log?: string;
+  }>();
   const initialBookId = typeof params.bookId === 'string' ? params.bookId : '';
+  const autoStartFocus = params.focus === '1' || params.focus === 'true';
+  const initialTimerMode: 'pomodoro' | 'livre' | undefined =
+    params.mode === 'pomodoro' || params.mode === 'livre' ? params.mode : undefined;
+  const openManualForm = !autoStartFocus && (Boolean(initialBookId) || params.log === '1');
 
   const { colors } = useMobileTheme();
 
   const {
     books,
+    activePlan,
+    activity,
+    dashboardSummary,
     readingSessions,
     readingFilter,
     readingSessionsHasMore,
@@ -66,26 +102,39 @@ export default function ReadingScreen() {
     readingSessionsLoadingMore,
     readingSessionsError,
     readingSummary,
+    readingHeatmapSummary,
     readingGoal,
     ensureBooksLoaded,
     ensureReadingLoaded,
+    ensureDashboardLoaded,
+    ensurePlansLoaded,
+    ensureActivityLoaded,
     setReadingFilter,
     loadMoreReadingSessions,
     retryReading,
     logReadingSession,
     deleteReadingSession,
     saveReadingGoal,
+    toggleChaptersBatch,
     getItemSyncState,
   } = useBookselfMobile();
 
   useEffect(() => {
     void ensureBooksLoaded();
     void ensureReadingLoaded();
-  }, [ensureBooksLoaded, ensureReadingLoaded]);
+    void ensureDashboardLoaded();
+    void ensurePlansLoaded();
+  }, [ensureBooksLoaded, ensureDashboardLoaded, ensurePlansLoaded, ensureReadingLoaded]);
+
+  useEffect(() => {
+    if (activePlan?.id) {
+      void ensureActivityLoaded(activePlan.id);
+    }
+  }, [activePlan?.id, ensureActivityLoaded]);
 
   const todayStr = readingSummary?.today ?? new Date().toISOString().slice(0, 10);
 
-  const [showForm, setShowForm] = useState(Boolean(initialBookId));
+  const [showForm, setShowForm] = useState(openManualForm);
   const [selectedBookId, setSelectedBookId] = useState(initialBookId);
   const [kind, setKind] = useState<ReadingSessionKind>('reading');
   const [pagesInput, setPagesInput] = useState('20');
@@ -150,7 +199,7 @@ export default function ReadingScreen() {
   }, [kind, selectedBook]);
 
   const activePreset = useMemo<ReadingPeriodPresetKey | null>(() => {
-    for (const preset of ['7d', '28d', 'month', '90d'] as const) {
+    for (const preset of PERIOD_PRESETS) {
       const range = getReadingPeriodPreset(preset, todayStr);
       if (range.from === readingFilter.from && range.to === readingFilter.to) {
         return preset;
@@ -166,6 +215,60 @@ export default function ReadingScreen() {
     const totalSessions = weeks.reduce((sum, w) => sum + w.sessionsCount, 0);
     return { weeks, maxPages, totalPages, totalSessions };
   }, [readingSummary?.weekly]);
+
+  const heatmapDaily = readingHeatmapSummary?.daily ?? readingSummary?.daily ?? [];
+  const heatmapStreaks = useMemo(
+    () => buildReadingHeatmapWeeks(heatmapDaily, todayStr, 12).streaks,
+    [heatmapDaily, todayStr],
+  );
+
+  const activeGoals = useMemo(
+    () =>
+      buildActiveGoalCards({
+        goalProgress: readingSummary?.goal ?? null,
+        readingSummary,
+        heatmapSummary: readingHeatmapSummary,
+        booksCompletedTotal: dashboardSummary?.books.completed ?? 0,
+        bibleMonthlyChapters: activity?.totalChaptersInMonth ?? 0,
+        bibleSchedule: activePlan?.schedule ?? null,
+        todayStr,
+      }),
+    [
+      activePlan?.schedule,
+      activity?.totalChaptersInMonth,
+      dashboardSummary?.books.completed,
+      readingHeatmapSummary,
+      readingSummary,
+      todayStr,
+    ],
+  );
+
+  const milestones = useMemo(
+    () =>
+      deriveReadingMilestones({
+        bestStreak: heatmapStreaks.bestStreak,
+        pagesReadTotal: Math.max(
+          dashboardSummary?.books.pagesReadTotal ?? 0,
+          readingHeatmapSummary?.period.pagesRead ?? 0,
+        ),
+        booksTotal: dashboardSummary?.books.total ?? books.length,
+        mediaTotal: dashboardSummary?.media.total ?? 0,
+        completedChapters: activePlan?.completedChapters,
+        hasTimerSession: readingSessions.some(
+          (s) => s.source === 'timer' || (s.durationMinutes ?? 0) >= 25,
+        ),
+      }),
+    [
+      activePlan?.completedChapters,
+      books.length,
+      dashboardSummary?.books.pagesReadTotal,
+      dashboardSummary?.books.total,
+      dashboardSummary?.media.total,
+      heatmapStreaks.bestStreak,
+      readingHeatmapSummary?.period.pagesRead,
+      readingSessions,
+    ],
+  );
 
   async function handleCreateSession() {
     setFormError(null);
@@ -271,7 +374,7 @@ export default function ReadingScreen() {
 
   const period = readingSummary?.period;
   const previous = readingSummary?.previousPeriod;
-  const goalProgress = readingSummary?.goal;
+  const todayBibleReadCount = activity?.days[todayStr] ?? 0;
 
   function renderSession({ item }: { item: ReadingSession }) {
     const deltaText =
@@ -288,13 +391,16 @@ export default function ReadingScreen() {
             gap: 8,
           }}
         >
-          <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flex: 1, gap: 6 }}>
             <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
               {item.bookTitle}
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               <Badge label={READING_SESSION_KIND_LABELS[item.kind]} tone={KIND_TONE[item.kind]} />
-              <Badge label={READING_SESSION_SOURCE_LABELS[item.source]} tone="muted" />
+              <Badge
+                label={READING_SESSION_SOURCE_LABELS[item.source]}
+                tone={item.source === 'timer' ? 'secondary' : 'muted'}
+              />
               {item.completedBook ? <Badge label="Concluído" tone="success" /> : null}
               <MobileItemSyncBadge state={getItemSyncState('reading_session', item.id)} />
             </View>
@@ -330,16 +436,15 @@ export default function ReadingScreen() {
         keyExtractor={(item) => item.id}
         renderItem={renderSession}
         showsVerticalScrollIndicator={false}
-
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
-          <View style={{ gap: 12, marginBottom: 12 }}>
+          <View style={{ gap: 14, marginBottom: 14 }}>
             <PageHeader
               title="Leitura & Metas"
-              description="Histórico paginado, evolução semanal e metas de leitura."
+              description="Cronômetro de foco, metas ativas, constância e linha do tempo."
               action={
                 <Button
-                  label={showForm ? 'Fechar registro' : 'Registrar sessão'}
+                  label={showForm ? 'Fechar registro' : 'Registrar'}
                   icon={showForm ? 'close' : 'add'}
                   variant={showForm ? 'outline' : 'primary'}
                   onPress={() => setShowForm((prev) => !prev)}
@@ -355,56 +460,136 @@ export default function ReadingScreen() {
               />
             ) : null}
 
-            {/* Goal Card */}
-            <Card style={{ gap: 10 }}>
+            {/* 1. Live Focus Timer */}
+            <MobileFocusTimer
+              books={books}
+              activePlan={activePlan}
+              todayStr={todayStr}
+              todayBibleReadCount={todayBibleReadCount}
+              initialBookId={initialBookId}
+              initialMode={initialTimerMode}
+              autoStart={autoStartFocus}
+              onLogSession={logReadingSession}
+              onToggleBibleBatch={toggleChaptersBatch}
+              onFeedback={setBanner}
+            />
+
+            {/* 2. Active Goals Horizontal Cards + Goal Editor */}
+            <View style={{ gap: 10 }}>
               <View
                 style={{
                   flexDirection: 'row',
-                  justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: 8,
+                  justifyContent: 'space-between',
                 }}
               >
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-                    Meta de leitura
-                  </Text>
-                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                    {goalProgress
-                      ? formatReadingGoalSummary(goalProgress.goal)
-                      : 'Configure sua meta diária, semanal ou mensal.'}
-                  </Text>
-                </View>
+                <Text
+                  style={{
+                    fontFamily: Platform.select({
+                      ios: 'Georgia',
+                      android: 'serif',
+                      default: 'Georgia',
+                    }),
+                    fontSize: 18,
+                    fontWeight: '600',
+                    color: colors.foreground,
+                  }}
+                >
+                  Metas Ativas
+                </Text>
                 <Button
-                  label={showGoalEditor ? 'Cancelar' : readingGoal ? 'Editar' : 'Definir'}
-                  variant="outline"
+                  label={showGoalEditor ? 'Cancelar' : readingGoal ? 'Editar meta' : 'Definir meta'}
+                  variant="ghost"
                   onPress={() => setShowGoalEditor((prev) => !prev)}
                 />
               </View>
 
-              {goalProgress ? (
-                <View style={{ gap: 6 }}>
-                  <Text
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 12 }}
+              >
+                {activeGoals.map((goal) => (
+                  <Card
+                    key={goal.id}
                     style={{
-                      fontSize: 12,
-                      color: colors.foreground,
-                      fontVariant: ['tabular-nums'],
+                      width: 248,
+                      gap: 10,
+                      justifyContent: 'space-between',
                     }}
                   >
-                    {goalProgress.current} de {goalProgress.target} ({goalProgress.percentage}%) ·{' '}
-                    {goalProgress.achieved ? 'Atingida' : `Faltam ${goalProgress.remaining}`}
-                  </Text>
-                  <ProgressBar
-                    value={goalProgress.percentage}
-                    label="Progresso da meta de leitura"
-                    valueText={`${goalProgress.current} de ${goalProgress.target}`}
-                    tone={goalProgress.achieved ? 'success' : 'primary'}
-                  />
-                </View>
-              ) : null}
+                    <View style={{ gap: 6 }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            flex: 1,
+                            fontSize: 13,
+                            fontWeight: '700',
+                            color: colors.foreground,
+                          }}
+                        >
+                          {goal.title}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '700',
+                            color: goal.achieved ? colors.success : colors.primary,
+                            fontVariant: ['tabular-nums'],
+                          }}
+                        >
+                          {goal.percentage}%
+                        </Text>
+                      </View>
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          color: colors.mutedForeground,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {goal.current} / {goal.target} {goal.unitLabel}
+                      </Text>
+                    </View>
+
+                    <View style={{ gap: 6 }}>
+                      <ProgressBar
+                        value={goal.percentage}
+                        label={goal.title}
+                        valueText={`${goal.current} de ${goal.target}`}
+                        tone={goal.tone}
+                      />
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
+                          {goal.subtitle}
+                        </Text>
+                        {goal.achieved ? <Badge label="Meta atingida!" tone="success" /> : null}
+                      </View>
+                    </View>
+                  </Card>
+                ))}
+              </ScrollView>
 
               {showGoalEditor ? (
-                <View style={{ gap: 10, paddingTop: 6 }}>
+                <Card style={{ gap: 10 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: colors.foreground }}>
+                    Configurar meta personalizada
+                  </Text>
                   <FilterList>
                     {(['pages', 'sessions', 'books_completed'] as const).map((m) => (
                       <FilterChip
@@ -444,11 +629,123 @@ export default function ReadingScreen() {
                     disabled={savingGoal}
                     onPress={() => void handleSaveGoal()}
                   />
-                </View>
+                </Card>
               ) : null}
+            </View>
+
+            {/* 3. 12-Week Consistency Heatmap */}
+            <MobileConsistencyHeatmap daily={heatmapDaily} todayStr={todayStr} />
+
+            {/* 4. Reading Milestones */}
+            <Card style={{ gap: 10 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <Text
+                  style={{
+                    fontFamily: Platform.select({
+                      ios: 'Georgia',
+                      android: 'serif',
+                      default: 'Georgia',
+                    }),
+                    fontSize: 17,
+                    fontWeight: '600',
+                    color: colors.foreground,
+                  }}
+                >
+                  Marcos de Leitura
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    color: colors.mutedForeground,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {milestones.filter((m) => m.unlocked).length}/{milestones.length} conquistas
+                </Text>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 10 }}
+              >
+                {milestones.map((milestone) => {
+                  const iconBg = !milestone.unlocked
+                    ? colors.muted
+                    : milestone.tone === 'success'
+                      ? colors.success
+                      : milestone.tone === 'feature'
+                        ? colors.feature
+                        : milestone.tone === 'secondary'
+                          ? colors.secondary
+                          : colors.primary;
+                  const iconColor = !milestone.unlocked
+                    ? colors.mutedForeground
+                    : milestone.tone === 'secondary'
+                      ? colors.secondaryForeground
+                      : '#FFFFFF';
+
+                  return (
+                    <View
+                      key={milestone.id}
+                      style={{
+                        width: 215,
+                        borderRadius: DESIGN_TOKENS.radius.lg,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surfaceSubtle,
+                        padding: 12,
+                        gap: 8,
+                        opacity: milestone.unlocked ? 1 : 0.78,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <View
+                          style={{
+                            width: 32,
+                            height: 32,
+                            borderRadius: 9999,
+                            backgroundColor: iconBg,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Ionicons
+                            name={milestoneIconName(milestone.icon)}
+                            size={16}
+                            color={iconColor}
+                          />
+                        </View>
+                        <Badge
+                          label={milestone.progressLabel}
+                          tone={milestone.unlocked ? 'success' : 'muted'}
+                        />
+                      </View>
+                      <Text
+                        numberOfLines={1}
+                        style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}
+                      >
+                        {milestone.title}
+                      </Text>
+                      <Text
+                        numberOfLines={2}
+                        style={{ fontSize: 11, color: colors.mutedForeground }}
+                      >
+                        {milestone.description}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </ScrollView>
             </Card>
 
-            {/* Register Session Form */}
+            {/* 5. Collapsible Manual Session Form */}
             {showForm ? (
               <Card style={{ gap: 10 }}>
                 <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
@@ -540,9 +837,9 @@ export default function ReadingScreen() {
               </Card>
             ) : null}
 
-            {/* Filters */}
+            {/* 6. Period & Book Filters + Weekly Evolution */}
             <FilterList>
-              {(['7d', '28d', 'month', '90d'] as const).map((preset) => (
+              {PERIOD_PRESETS.map((preset) => (
                 <FilterChip
                   key={preset}
                   label={READING_PERIOD_PRESET_LABELS[preset]}
@@ -571,7 +868,6 @@ export default function ReadingScreen() {
               ))}
             </FilterList>
 
-            {/* Period KPIs + Weekly Evolution */}
             <Card style={{ gap: 8 }}>
               <Text style={{ fontSize: 14, fontWeight: '700', color: colors.foreground }}>
                 Resumo do período ({readingFilter.from} a {readingFilter.to})
@@ -660,7 +956,7 @@ export default function ReadingScreen() {
             <EmptyState
               icon="calendar-outline"
               title="Nenhuma sessão neste período"
-              description="Registre uma sessão manual ou avance as páginas de um livro."
+              description="Use o Cronômetro de Foco acima ou registre uma sessão manual."
               actionLabel="Registrar sessão"
               onAction={() => setShowForm(true)}
             />

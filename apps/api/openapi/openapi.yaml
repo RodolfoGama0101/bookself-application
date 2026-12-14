@@ -3333,6 +3333,7 @@ components:
       enum:
         - manual
         - progress_advance
+        - timer
 
     ReadingGoalMetric:
       type: string

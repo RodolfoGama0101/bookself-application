@@ -110,8 +110,19 @@ export interface MobileReadingFilter {
   to: string;
 }
 
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function shiftCivilDateIso(baseIso: string, deltaDays: number): string {
+  const parts = baseIso.split('-').map(Number);
+  const dt = new Date(Date.UTC(parts[0] ?? 2026, (parts[1] ?? 1) - 1, parts[2] ?? 1));
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
 function getDefaultMobileReadingFilter(): MobileReadingFilter {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const preset = getReadingPeriodPreset('28d', today);
   return {
     bookId: '',
@@ -563,6 +574,8 @@ interface BookselfContextValue {
   readingSummary: ReadingSummary | null;
   readingSummaryLoading: boolean;
   readingSummaryError: string | null;
+  readingHeatmapSummary: ReadingSummary | null;
+  readingHeatmapLoading: boolean;
   readingGoal: ReadingGoal | null;
   setReadingFilter: (next: Partial<MobileReadingFilter>) => void;
   loadMoreReadingSessions: () => Promise<void>;
@@ -684,10 +697,13 @@ function SessionBookselfProvider({
   const [readingSummaryRemote, setReadingSummaryRemote] = useState<ReadingSummary | null>(null);
   const [readingSummaryLoading, setReadingSummaryLoading] = useState(false);
   const [readingSummaryError, setReadingSummaryError] = useState<string | null>(null);
+  const [readingHeatmapRemote, setReadingHeatmapRemote] = useState<ReadingSummary | null>(null);
+  const [readingHeatmapLoading, setReadingHeatmapLoading] = useState(false);
   const [readingReloadNonce, setReadingReloadNonce] = useState(0);
   const [localReadingPages, setLocalReadingPages] = useState(1);
   const readingSeqRef = useRef(0);
   const readingSummarySeqRef = useRef(0);
+  const readingHeatmapSeqRef = useRef(0);
 
   const apiOnline: boolean | null =
     authMode !== 'firebase'
@@ -771,6 +787,8 @@ function SessionBookselfProvider({
     setReadingSessionsError(null);
     setReadingSummaryRemote(null);
     setReadingSummaryError(null);
+    setReadingHeatmapRemote(null);
+    setReadingHeatmapLoading(false);
 
     async function hydrateSession() {
       const [libResult, persistedQueue] = await Promise.all([
@@ -1815,6 +1833,38 @@ function SessionBookselfProvider({
     [authMode, client],
   );
 
+  const fetchReadingHeatmapInternal = useCallback(
+    async (sessionSeq: number) => {
+      if (authMode !== 'firebase') return;
+      const seq = ++readingHeatmapSeqRef.current;
+      setReadingHeatmapLoading(true);
+      try {
+        const to = todayIso();
+        const from = shiftCivilDateIso(to, -83);
+        const res = await client.GET('/v1/reading/summary', {
+          params: {
+            query: {
+              from,
+              to,
+              compare: false,
+            },
+          },
+        });
+        if (seq !== readingHeatmapSeqRef.current || sessionSeq !== sessionSeqRef.current) return;
+        if (!res.error && res.response.ok && res.data) {
+          setReadingHeatmapRemote(res.data);
+        }
+      } catch {
+        // Fallback to local reading sessions when offline/unavailable.
+      } finally {
+        if (seq === readingHeatmapSeqRef.current) {
+          setReadingHeatmapLoading(false);
+        }
+      }
+    },
+    [authMode, client],
+  );
+
   const fetchReadingSessionsPage = useCallback(
     async (filter: MobileReadingFilter, cursor: string | null, append: boolean) => {
       if (authMode !== 'firebase') return;
@@ -1976,6 +2026,7 @@ function SessionBookselfProvider({
       if (set.has('reading') && (force || requestedDomainsRef.current.has('reading'))) {
         tasks.push(fetchReadingSessionsPage(readingFilter, null, false));
         tasks.push(fetchReadingSummaryInternal(readingFilter, sessionSeq));
+        tasks.push(fetchReadingHeatmapInternal(sessionSeq));
       }
       if (set.has('activity') && (force || requestedDomainsRef.current.has('activity'))) {
         const targetPlanId = stateRef.current.activePlanId ?? activityLoadedPlanIdRef.current;
@@ -1994,6 +2045,7 @@ function SessionBookselfProvider({
       fetchCollectionsPage,
       fetchMediaPage,
       fetchPlansInternal,
+      fetchReadingHeatmapInternal,
       fetchReadingSessionsPage,
       fetchReadingSummaryInternal,
       fetchRecentBooksInternal,
@@ -2142,9 +2194,11 @@ function SessionBookselfProvider({
     await Promise.all([
       fetchReadingSessionsPage(readingFilter, null, false),
       fetchReadingSummaryInternal(readingFilter, sessionSeq),
+      fetchReadingHeatmapInternal(sessionSeq),
     ]);
   }, [
     authMode,
+    fetchReadingHeatmapInternal,
     fetchReadingSessionsPage,
     fetchReadingSummaryInternal,
     flushIfNeeded,
@@ -2510,9 +2564,11 @@ function SessionBookselfProvider({
       void fetchReadingSessionsPage(readingFilter, readingNextCursor, true);
       return;
     }
+    void fetchReadingHeatmapInternal(sessionSeqRef.current);
     setReadingReloadNonce((n) => n + 1);
   }, [
     authMode,
+    fetchReadingHeatmapInternal,
     fetchReadingSessionsPage,
     readingFilter,
     readingNextCursor,
@@ -3440,6 +3496,7 @@ function SessionBookselfProvider({
         void invalidateDomains('reading:session_change');
         if (requestedDomainsRef.current.has('reading')) {
           void fetchReadingSummaryInternal(readingFilter, sessionSeq);
+          void fetchReadingHeatmapInternal(sessionSeq);
         }
         return {
           status: 'saved',
@@ -3467,6 +3524,7 @@ function SessionBookselfProvider({
       authMode,
       beginSaving,
       executeRemoteOperation,
+      fetchReadingHeatmapInternal,
       fetchReadingSummaryInternal,
       invalidateDomains,
       readingFilter,
@@ -3525,6 +3583,7 @@ function SessionBookselfProvider({
         void invalidateDomains('reading:session_change');
         if (requestedDomainsRef.current.has('reading')) {
           void fetchReadingSummaryInternal(readingFilter, sessionSeq);
+          void fetchReadingHeatmapInternal(sessionSeq);
           if (revertProgress) {
             void fetchBooksPage(booksFilter, null, false);
           }
@@ -3548,6 +3607,7 @@ function SessionBookselfProvider({
       booksFilter,
       client,
       fetchBooksPage,
+      fetchReadingHeatmapInternal,
       fetchReadingSummaryInternal,
       invalidateDomains,
       readingFilter,
@@ -4392,6 +4452,23 @@ function SessionBookselfProvider({
     state.readingSessions,
   ]);
 
+  const effectiveReadingHeatmapSummary = useMemo<ReadingSummary | null>(() => {
+    if (connectivity === 'online' && readingHeatmapRemote) {
+      return readingHeatmapRemote;
+    }
+    const to = todayIso();
+    const from = shiftCivilDateIso(to, -83);
+    return buildReadingSummaryFromSessions({
+      sessions: state.readingSessions,
+      goal: state.readingGoal,
+      today: to,
+      from,
+      to,
+      bookId: null,
+      compare: false,
+    });
+  }, [connectivity, readingHeatmapRemote, state.readingGoal, state.readingSessions]);
+
   const hasPendingBookQueue = useMemo(() => queue.some((op) => op.entityKind === 'book'), [queue]);
   const hasPendingMediaQueue = useMemo(
     () => queue.some((op) => op.entityKind === 'media'),
@@ -4602,6 +4679,8 @@ function SessionBookselfProvider({
       readingSummary: effectiveReadingSummary,
       readingSummaryLoading,
       readingSummaryError,
+      readingHeatmapSummary: effectiveReadingHeatmapSummary,
+      readingHeatmapLoading,
       readingGoal: state.readingGoal,
       setReadingFilter,
       loadMoreReadingSessions,
@@ -4649,6 +4728,7 @@ function SessionBookselfProvider({
       effectiveMediaHasMore,
       effectiveMediaSummary,
       effectiveReadingHasMore,
+      effectiveReadingHeatmapSummary,
       effectiveReadingSummary,
       effectiveRecentBooks,
       ensureActivityLoaded,
@@ -4674,6 +4754,7 @@ function SessionBookselfProvider({
       queries,
       queue,
       readingFilter,
+      readingHeatmapLoading,
       readingSessionsError,
       readingSessionsLoading,
       readingSessionsLoadingMore,

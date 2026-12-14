@@ -1,10 +1,12 @@
 'use client';
 
 import {
+  buildActiveGoalCards,
   buildDeleteReadingSessionCopy,
+  buildReadingHeatmapWeeks,
   createReadingSessionSchema,
+  deriveReadingMilestones,
   extractApiErrorMessage,
-  formatReadingGoalSummary,
   getReadingPeriodPreset,
   READING_GOAL_METRIC_LABELS,
   READING_GOAL_PERIOD_LABELS,
@@ -13,6 +15,7 @@ import {
   READING_SESSION_SOURCE_LABELS,
   type ReadingGoalMetric,
   type ReadingGoalPeriod,
+  type ReadingMilestone,
   type ReadingPeriodPresetKey,
   type ReadingSessionKind,
   upsertReadingGoalSchema,
@@ -20,15 +23,16 @@ import {
 import {
   Award,
   BarChart3,
-  BookCheck,
   BookOpen,
-  CalendarRange,
   CheckCircle2,
-  Clock,
+  Flame,
   Layers,
+  Pencil,
   Plus,
   RefreshCw,
+  Sparkles,
   Target,
+  Timer,
   Trash2,
   TrendingDown,
   TrendingUp,
@@ -37,22 +41,23 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
-import { Field } from '@/components/ui/field';
+import { ConsistencyHeatmap } from '@/components/reading/consistency-heatmap';
+import { FocusTimerCard } from '@/components/reading/focus-timer-card';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { StatCard } from '@/components/ui/stat-card';
 import { Textarea } from '@/components/ui/textarea';
 import { type ReadingSession, useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
@@ -64,10 +69,21 @@ const KIND_BADGE_VARIANT: Record<ReadingSessionKind, BadgeProps['variant']> = {
   edition_change: 'outline',
 };
 
-function formatDeltaBadge(delta: number, unit: string): string {
-  if (delta === 0) return `0 ${unit} vs período anterior`;
-  const sign = delta > 0 ? '+' : '';
-  return `${sign}${delta} ${unit} vs período anterior`;
+const PERIOD_PRESETS: readonly ReadingPeriodPresetKey[] = ['7d', '28d', 'month', '90d', 'year'];
+
+function renderMilestoneIcon(icon: ReadingMilestone['icon']) {
+  switch (icon) {
+    case 'flame':
+      return <Flame className="h-4 w-4" />;
+    case 'bible':
+      return <BookOpen className="h-4 w-4" />;
+    case 'pages':
+      return <Sparkles className="h-4 w-4" />;
+    case 'multimedia':
+      return <Layers className="h-4 w-4" />;
+    case 'timer':
+      return <Timer className="h-4 w-4" />;
+  }
 }
 
 export default function ReadingPage() {
@@ -82,11 +98,18 @@ function ReadingRoute() {
   const params = useSearchParams();
   const initialBookId = params.get('book') ?? '';
   const openLog = params.has('log') || Boolean(initialBookId);
+  const autoFocus = params.get('focus') === '1' || params.get('focus') === 'true';
+  const rawMode = params.get('mode');
+  const initialTimerMode: 'pomodoro' | 'livre' | undefined =
+    rawMode === 'pomodoro' || rawMode === 'livre' ? rawMode : undefined;
+
   return (
     <ReadingWorkspace
-      key={`${initialBookId}:${openLog ? '1' : '0'}`}
+      key={`${initialBookId}:${openLog ? '1' : '0'}:${autoFocus ? '1' : '0'}`}
       initialBookId={initialBookId}
-      initialOpenForm={openLog}
+      initialOpenForm={openLog && !autoFocus}
+      autoStartFocus={autoFocus}
+      initialTimerMode={initialTimerMode}
     />
   );
 }
@@ -94,12 +117,19 @@ function ReadingRoute() {
 function ReadingWorkspace({
   initialBookId,
   initialOpenForm,
+  autoStartFocus,
+  initialTimerMode,
 }: {
   initialBookId: string;
   initialOpenForm: boolean;
+  autoStartFocus: boolean;
+  initialTimerMode?: 'pomodoro' | 'livre';
 }) {
   const {
     books,
+    activePlan,
+    activity,
+    dashboardSummary,
     readingSessions,
     readingFilter,
     readingSessionsHasMore,
@@ -107,24 +137,37 @@ function ReadingWorkspace({
     readingSessionsLoadingMore,
     readingSessionsError,
     readingSummary,
-    readingSummaryLoading,
     readingSummaryError,
+    readingHeatmapSummary,
+    readingHeatmapLoading,
     readingGoal,
     ensureBooksLoaded,
     ensureReadingLoaded,
+    ensureDashboardLoaded,
+    ensurePlansLoaded,
+    ensureActivityLoaded,
     setReadingFilter,
     loadMoreReadingSessions,
     retryReading,
     logReadingSession,
     deleteReadingSession,
     saveReadingGoal,
+    toggleChaptersBatch,
     getItemSyncState,
   } = useBookself();
 
   useEffect(() => {
     void ensureBooksLoaded();
     void ensureReadingLoaded();
-  }, [ensureBooksLoaded, ensureReadingLoaded]);
+    void ensureDashboardLoaded();
+    void ensurePlansLoaded();
+  }, [ensureBooksLoaded, ensureDashboardLoaded, ensurePlansLoaded, ensureReadingLoaded]);
+
+  useEffect(() => {
+    if (activePlan?.id) {
+      void ensureActivityLoaded(activePlan.id);
+    }
+  }, [activePlan?.id, ensureActivityLoaded]);
 
   const todayStr = readingSummary?.today ?? new Date().toISOString().slice(0, 10);
 
@@ -231,7 +274,7 @@ function ReadingWorkspace({
   }, [inputMode, pagesDeltaInput, selectedBook, sessionKind, toPageInput, toTotalPagesInput]);
 
   const activePreset = useMemo<ReadingPeriodPresetKey | null>(() => {
-    for (const preset of ['7d', '28d', 'month', '90d'] as const) {
+    for (const preset of PERIOD_PRESETS) {
       const range = getReadingPeriodPreset(preset, todayStr);
       if (range.from === readingFilter.from && range.to === readingFilter.to) {
         return preset;
@@ -241,12 +284,74 @@ function ReadingWorkspace({
   }, [readingFilter.from, readingFilter.to, todayStr]);
 
   const weeklyStats = useMemo(() => {
-    const weeks = readingSummary?.weekly ?? [];
-    const maxPages = Math.max(...weeks.map((w) => Math.abs(w.pagesRead)), 1);
-    const totalPages = weeks.reduce((sum, w) => sum + w.pagesRead, 0);
-    const totalSessions = weeks.reduce((sum, w) => sum + w.sessionsCount, 0);
-    return { weeks, maxPages, totalPages, totalSessions };
-  }, [readingSummary?.weekly]);
+    const allWeeks = readingSummary?.weekly ?? [];
+    const visibleWeeks = allWeeks.slice(-8);
+    const maxPages = Math.max(...visibleWeeks.map((w) => Math.abs(w.pagesRead)), 1);
+    const totalPages = allWeeks.reduce((sum, w) => sum + w.pagesRead, 0);
+    const totalSessions = allWeeks.reduce((sum, w) => sum + w.sessionsCount, 0);
+    const periodDays = Math.max(1, readingSummary?.period.days ?? 1);
+    const avgPagesPerDay = Math.round(totalPages / periodDays);
+    return { weeks: visibleWeeks, maxPages, totalPages, totalSessions, avgPagesPerDay };
+  }, [readingSummary?.period.days, readingSummary?.weekly]);
+
+  const heatmapDaily = readingHeatmapSummary?.daily ?? readingSummary?.daily ?? [];
+  const heatmapStreaks = useMemo(
+    () => buildReadingHeatmapWeeks(heatmapDaily, todayStr, 52).streaks,
+    [heatmapDaily, todayStr],
+  );
+
+  const activeGoals = useMemo(
+    () =>
+      buildActiveGoalCards({
+        goalProgress: readingSummary?.goal ?? null,
+        readingSummary,
+        heatmapSummary: readingHeatmapSummary,
+        booksCompletedTotal: dashboardSummary?.books.completed ?? 0,
+        bibleMonthlyChapters: activity?.totalChaptersInMonth ?? 0,
+        bibleSchedule: activePlan?.schedule ?? null,
+        todayStr,
+      }),
+    [
+      activePlan?.schedule,
+      activity?.totalChaptersInMonth,
+      dashboardSummary?.books.completed,
+      readingHeatmapSummary,
+      readingSummary,
+      todayStr,
+    ],
+  );
+
+  const milestones = useMemo(
+    () =>
+      deriveReadingMilestones({
+        bestStreak: heatmapStreaks.bestStreak,
+        pagesReadTotal: Math.max(
+          dashboardSummary?.books.pagesReadTotal ?? 0,
+          readingHeatmapSummary?.period.pagesRead ?? 0,
+        ),
+        booksTotal: dashboardSummary?.books.total ?? books.length,
+        mediaTotal: dashboardSummary?.media.total ?? 0,
+        completedChapters: activePlan?.completedChapters,
+        hasTimerSession: readingSessions.some(
+          (s) => s.source === 'timer' || (s.durationMinutes ?? 0) >= 25,
+        ),
+      }),
+    [
+      activePlan?.completedChapters,
+      books.length,
+      dashboardSummary?.books.pagesReadTotal,
+      dashboardSummary?.books.total,
+      dashboardSummary?.media.total,
+      heatmapStreaks.bestStreak,
+      readingHeatmapSummary?.period.pagesRead,
+      readingSessions,
+    ],
+  );
+
+  const unlockedMilestonesCount = useMemo(
+    () => milestones.filter((m) => m.unlocked).length,
+    [milestones],
+  );
 
   const deleteCopy = useMemo(() => {
     const target = deleteDialog.target;
@@ -367,15 +472,16 @@ function ReadingWorkspace({
 
   const periodMetrics = readingSummary?.period;
   const previous = readingSummary?.previousPeriod;
-  const goalProgress = readingSummary?.goal;
+  const todayBibleReadCount = activity?.days[todayStr] ?? 0;
 
   return (
     <div ref={fallbackFocusRef} tabIndex={-1} className="space-y-6 focus:outline-none">
+      {/* 1. Editorial Page Header */}
       <PageHeader
-        title="Sessões e metas de leitura"
-        description="Acompanhe seu ritmo diário, compare períodos e registre sessões, releituras, correções ou trocas de edição."
+        title="Leitura, Metas & Estatísticas"
+        description="Cronômetro de foco, constância diária, metas ativas e linha do tempo sincronizada com a estante."
         badge={
-          <Badge variant="secondary" className="tabular-nums">
+          <Badge variant="secondary" className="font-metric">
             {periodMetrics?.pagesRead ?? 0} pág. no período
           </Badge>
         }
@@ -394,11 +500,77 @@ function ReadingWorkspace({
               onClick={() => setShowSessionForm((prev) => !prev)}
             >
               <Plus className="h-4 w-4" />
-              {showSessionForm ? 'Fechar registro' : 'Registrar sessão'}
+              {showSessionForm ? 'Fechar registro' : 'Registrar sessão manual'}
             </Button>
           </div>
         }
       />
+
+      {/* Period Preset Pills + Compact Book Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Período">
+          {PERIOD_PRESETS.map((preset) => {
+            const active = activePreset === preset;
+            return (
+              <button
+                key={preset}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  const range = getReadingPeriodPreset(preset, todayStr);
+                  setReadingFilter({ from: range.from, to: range.to });
+                }}
+                className={cn(
+                  'rounded-full px-3.5 py-1.5 font-metric text-xs font-medium transition-colors',
+                  active
+                    ? 'bg-secondary font-semibold text-primary'
+                    : 'bg-surface-subtle text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                {READING_PERIOD_PRESET_LABELS[preset]}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <NativeSelect
+            id="filter-book"
+            aria-label="Filtrar por livro"
+            value={readingFilter.bookId}
+            onChange={(e) => setReadingFilter({ bookId: e.target.value })}
+            className="h-9 w-52 text-xs"
+          >
+            <NativeSelectOption value="">Todos os livros</NativeSelectOption>
+            {books.map((book) => (
+              <NativeSelectOption key={book.id} value={book.id}>
+                {book.title}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+
+          <Input
+            id="filter-from"
+            aria-label="Data inicial"
+            type="date"
+            value={readingFilter.from}
+            onChange={(e) => {
+              if (e.target.value) setReadingFilter({ from: e.target.value });
+            }}
+            className="h-9 w-36 text-xs"
+          />
+          <Input
+            id="filter-to"
+            aria-label="Data final"
+            type="date"
+            value={readingFilter.to}
+            onChange={(e) => {
+              if (e.target.value) setReadingFilter({ to: e.target.value });
+            }}
+            className="h-9 w-36 text-xs"
+          />
+        </div>
+      </div>
 
       {feedback ? (
         <ActionFeedbackBanner
@@ -418,132 +590,9 @@ function ReadingWorkspace({
         </Alert>
       )}
 
-      {/* Goal Card */}
-      <Card className="border-primary/25">
-        <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Target className="h-4 w-4 text-primary" />
-              <CardTitle className="font-serif text-lg">Meta de leitura</CardTitle>
-              {goalProgress?.achieved ? <Badge variant="success">Meta atingida</Badge> : null}
-              {readingGoal && !readingGoal.active ? <Badge variant="muted">Pausada</Badge> : null}
-            </div>
-            <CardDescription>
-              {goalProgress
-                ? `${formatReadingGoalSummary(goalProgress.goal)} · Janela ${goalProgress.windowStart} a ${goalProgress.windowEnd}`
-                : 'Defina uma meta simples de páginas, sessões ou livros concluídos.'}
-            </CardDescription>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => setShowGoalEditor((prev) => !prev)}
-          >
-            {showGoalEditor ? 'Cancelar' : readingGoal ? 'Editar meta' : 'Definir meta'}
-          </Button>
-        </CardHeader>
-
-        <CardContent className="space-y-4">
-          {goalProgress ? (
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-                <span className="font-medium text-foreground">
-                  {goalProgress.current} de {goalProgress.target}{' '}
-                  {READING_GOAL_METRIC_LABELS[goalProgress.goal.metric].toLowerCase()}
-                </span>
-                <span className="text-muted-foreground">
-                  {goalProgress.achieved
-                    ? 'Objetivo cumprido no ciclo atual'
-                    : `Faltam ${goalProgress.remaining} (${goalProgress.percentage}%)`}
-                </span>
-              </div>
-              <Progress
-                value={goalProgress.percentage}
-                label="Progresso da meta de leitura"
-                valueText={`${goalProgress.current} de ${goalProgress.target} (${goalProgress.percentage}%)`}
-                tone={goalProgress.achieved ? 'success' : 'primary'}
-                size="sm"
-              />
-            </div>
-          ) : null}
-
-          {showGoalEditor ? (
-            <form
-              onSubmit={handleSaveGoal}
-              className="grid gap-4 rounded-xl border border-border bg-surface-subtle/60 p-4 sm:grid-cols-3"
-            >
-              <Field>
-                <Label htmlFor="goal-metric">Métrica</Label>
-                <NativeSelect
-                  id="goal-metric"
-                  value={goalMetric}
-                  onChange={(e) => setGoalMetric(e.target.value as ReadingGoalMetric)}
-                >
-                  {(['pages', 'sessions', 'books_completed'] as const).map((m) => (
-                    <NativeSelectOption key={m} value={m}>
-                      {READING_GOAL_METRIC_LABELS[m]}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Field>
-              <Field>
-                <Label htmlFor="goal-period">Periodicidade</Label>
-                <NativeSelect
-                  id="goal-period"
-                  value={goalPeriod}
-                  onChange={(e) => setGoalPeriod(e.target.value as ReadingGoalPeriod)}
-                >
-                  {(['daily', 'weekly', 'monthly'] as const).map((p) => (
-                    <NativeSelectOption key={p} value={p}>
-                      {READING_GOAL_PERIOD_LABELS[p]}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Field>
-              <Field>
-                <Label htmlFor="goal-target">Alvo</Label>
-                <Input
-                  id="goal-target"
-                  type="number"
-                  min={1}
-                  max={50000}
-                  value={goalTarget}
-                  onChange={(e) => setGoalTarget(e.target.value)}
-                />
-              </Field>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-3">
-                <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-                  <Checkbox
-                    id="goal-active"
-                    checked={goalActive}
-                    onCheckedChange={(checked) => setGoalActive(checked === true)}
-                  />
-                  <Label
-                    htmlFor="goal-active"
-                    className="cursor-pointer text-inherit peer-disabled:cursor-not-allowed peer-disabled:opacity-60"
-                  >
-                    Meta ativa
-                  </Label>
-                </div>
-                <Button type="submit" size="sm" disabled={goalPending}>
-                  {goalPending ? 'Salvando...' : 'Salvar meta'}
-                </Button>
-              </div>
-              {goalError ? (
-                <Alert tone="error" className="sm:col-span-3">
-                  {goalError}
-                </Alert>
-              ) : null}
-            </form>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      {/* Session Registration Form */}
+      {/* Collapsible Manual Session Form */}
       {showSessionForm ? (
-        <Card className="border-primary/35">
+        <Card className="border-primary/35 shadow-sm">
           <CardHeader>
             <CardTitle className="font-serif">Registrar evento de leitura</CardTitle>
             <CardDescription>
@@ -757,83 +806,281 @@ function ReadingWorkspace({
         </Card>
       ) : null}
 
-      {/* Period and Book Filter */}
-      <Card>
-        <CardContent className="space-y-4 pt-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Período">
-              {(['7d', '28d', 'month', '90d'] as const).map((preset) => {
-                const active = activePreset === preset;
-                return (
-                  <Button
-                    variant="ghost"
-                    size="bare"
-                    key={preset}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      const range = getReadingPeriodPreset(preset, todayStr);
-                      setReadingFilter({ from: range.from, to: range.to });
-                    }}
-                    className={cn(
-                      'rounded-full px-3 py-1.5 text-xs font-semibold transition-colors',
-                      active
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-surface-subtle text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {READING_PERIOD_PRESET_LABELS[preset]}
-                  </Button>
-                );
-              })}
-            </div>
+      {/* 2. Top Feature Row: Live Focus Timer + Active Goals */}
+      <section aria-label="Sessão ao vivo e metas ativas" className="grid gap-5 lg:grid-cols-2">
+        <FocusTimerCard
+          books={books}
+          activePlan={activePlan}
+          todayStr={todayStr}
+          todayBibleReadCount={todayBibleReadCount}
+          initialBookId={initialBookId}
+          initialMode={initialTimerMode}
+          autoStart={autoStartFocus}
+          onLogSession={logReadingSession}
+          onToggleBibleBatch={toggleChaptersBatch}
+          onFeedback={setFeedback}
+        />
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5">
-                <Label htmlFor="filter-from" className="text-xs text-muted-foreground">
-                  De
-                </Label>
-                <Input
-                  id="filter-from"
-                  type="date"
-                  value={readingFilter.from}
-                  onChange={(e) => {
-                    if (e.target.value) setReadingFilter({ from: e.target.value });
-                  }}
-                  className="h-9 w-36 text-xs"
-                />
+        <Card className="flex flex-col justify-between shadow-sm">
+          <CardHeader className="flex-row items-start justify-between gap-3 pb-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Target className="h-4 w-4 text-primary" />
+                <CardTitle className="font-serif text-xl">Suas Metas Ativas</CardTitle>
               </div>
-              <div className="flex items-center gap-1.5">
-                <Label htmlFor="filter-to" className="text-xs text-muted-foreground">
-                  Até
-                </Label>
-                <Input
-                  id="filter-to"
-                  type="date"
-                  value={readingFilter.to}
-                  onChange={(e) => {
-                    if (e.target.value) setReadingFilter({ to: e.target.value });
-                  }}
-                  className="h-9 w-36 text-xs"
-                />
-              </div>
+              <CardDescription>
+                Progresso automático a partir das suas leituras registradas.
+              </CardDescription>
             </div>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-[260px_1fr] md:items-center">
-            <NativeSelect
-              id="filter-book"
-              aria-label="Filtrar por livro"
-              value={readingFilter.bookId}
-              onChange={(e) => setReadingFilter({ bookId: e.target.value })}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setShowGoalEditor((prev) => !prev)}
+              className="text-primary hover:text-primary"
             >
-              <NativeSelectOption value="">Todos os livros</NativeSelectOption>
-              {books.map((book) => (
-                <NativeSelectOption key={book.id} value={book.id}>
-                  {book.title}
-                </NativeSelectOption>
+              <Pencil className="h-3.5 w-3.5" />
+              {showGoalEditor ? 'Fechar' : readingGoal ? 'Editar meta' : 'Definir meta'}
+            </Button>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            <div className="space-y-4">
+              {activeGoals.map((goal) => (
+                <div key={goal.id} className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-foreground">{goal.title}</span>
+                      {goal.achieved ? <Badge variant="success">Meta atingida!</Badge> : null}
+                      {goal.isCustom && readingGoal && !readingGoal.active ? (
+                        <Badge variant="muted">Pausada</Badge>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-2 font-metric text-xs">
+                      <span className="text-muted-foreground">
+                        {goal.current} / {goal.target} {goal.unitLabel}
+                      </span>
+                      <span
+                        className={cn(
+                          'font-semibold',
+                          goal.achieved ? 'text-success-foreground' : 'text-primary',
+                        )}
+                      >
+                        {goal.percentage}%
+                      </span>
+                    </div>
+                  </div>
+                  <Progress
+                    value={goal.percentage}
+                    label={goal.title}
+                    valueText={`${goal.current} de ${goal.target} ${goal.unitLabel}`}
+                    tone={goal.tone}
+                  />
+                  <p className="text-[11px] text-muted-foreground">{goal.subtitle}</p>
+                </div>
               ))}
-            </NativeSelect>
+            </div>
+
+            {showGoalEditor ? (
+              <form
+                onSubmit={handleSaveGoal}
+                className="grid gap-3 rounded-xl border border-border bg-surface-subtle/70 p-4 sm:grid-cols-3"
+              >
+                <Field>
+                  <Label htmlFor="goal-metric">Métrica</Label>
+                  <NativeSelect
+                    id="goal-metric"
+                    value={goalMetric}
+                    onChange={(e) => setGoalMetric(e.target.value as ReadingGoalMetric)}
+                  >
+                    {(['pages', 'sessions', 'books_completed'] as const).map((m) => (
+                      <NativeSelectOption key={m} value={m}>
+                        {READING_GOAL_METRIC_LABELS[m]}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field>
+                  <Label htmlFor="goal-period">Periodicidade</Label>
+                  <NativeSelect
+                    id="goal-period"
+                    value={goalPeriod}
+                    onChange={(e) => setGoalPeriod(e.target.value as ReadingGoalPeriod)}
+                  >
+                    {(['daily', 'weekly', 'monthly'] as const).map((p) => (
+                      <NativeSelectOption key={p} value={p}>
+                        {READING_GOAL_PERIOD_LABELS[p]}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field>
+                  <Label htmlFor="goal-target">Alvo</Label>
+                  <Input
+                    id="goal-target"
+                    type="number"
+                    min={1}
+                    max={50000}
+                    value={goalTarget}
+                    onChange={(e) => setGoalTarget(e.target.value)}
+                  />
+                </Field>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-3">
+                  <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                    <Checkbox
+                      id="goal-active"
+                      checked={goalActive}
+                      onCheckedChange={(checked) => setGoalActive(checked === true)}
+                    />
+                    <Label htmlFor="goal-active" className="cursor-pointer text-inherit">
+                      Meta ativa
+                    </Label>
+                  </div>
+                  <Button type="submit" size="sm" disabled={goalPending}>
+                    {goalPending ? 'Salvando...' : 'Salvar meta'}
+                  </Button>
+                </div>
+                {goalError ? (
+                  <Alert tone="error" className="sm:col-span-3">
+                    {goalError}
+                  </Alert>
+                ) : null}
+              </form>
+            ) : null}
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* 3. Analytics & Consistency Row: Annual Heatmap + Weekly Pace */}
+      <section aria-label="Análise e constância de leitura" className="grid gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <ConsistencyHeatmap
+            daily={heatmapDaily}
+            todayStr={todayStr}
+            loading={readingHeatmapLoading}
+          />
+        </div>
+
+        <Card className="flex flex-col justify-between shadow-sm lg:col-span-5">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="h-4 w-4 text-primary" />
+              <CardTitle className="font-serif text-xl">
+                Ritmo de Leitura — Páginas por Semana
+              </CardTitle>
+            </div>
+            <CardDescription>
+              {readingFilter.from} a {readingFilter.to}
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="flex flex-1 flex-col justify-between gap-4">
+            {weeklyStats.weeks.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                Sem dados no intervalo selecionado.
+              </p>
+            ) : (
+              <div className="flex h-44 items-end justify-between gap-2.5 px-1 pt-4">
+                {weeklyStats.weeks.map((week, idx) => {
+                  const isLatest = idx === weeklyStats.weeks.length - 1;
+                  const pct = Math.max(
+                    week.pagesRead !== 0 ? 8 : 2,
+                    Math.round((Math.abs(week.pagesRead) / weeklyStats.maxPages) * 100),
+                  );
+                  return (
+                    <div
+                      key={week.weekStart}
+                      className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5"
+                      title={`${week.label}: ${week.pagesRead} pág. · ${week.sessionsCount} sessões`}
+                    >
+                      <span
+                        className={cn(
+                          'font-metric text-[11px]',
+                          isLatest ? 'font-semibold text-primary' : 'text-muted-foreground',
+                        )}
+                      >
+                        {week.pagesRead}
+                      </span>
+                      <div className="flex h-28 w-full items-end justify-center">
+                        <div
+                          className={cn(
+                            'w-full max-w-[32px] rounded-t-lg transition-colors',
+                            week.pagesRead < 0
+                              ? 'bg-warning/80'
+                              : isLatest
+                                ? 'bg-primary'
+                                : 'bg-primary/70 hover:bg-primary',
+                          )}
+                          style={{ height: `${pct}%` }}
+                        />
+                      </div>
+                      <span
+                        className={cn(
+                          'truncate font-metric text-[10px]',
+                          isLatest ? 'font-semibold text-primary' : 'text-muted-foreground',
+                        )}
+                      >
+                        {isLatest ? 'Atual' : `S${idx + 1}`}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-subtle px-3.5 py-2.5 font-metric text-xs text-foreground">
+              <span>
+                Média: <strong>{weeklyStats.avgPagesPerDay} págs/dia</strong>
+              </span>
+              {previous ? (
+                <Badge
+                  variant={previous.delta.pagesRead >= 0 ? 'success' : 'warning'}
+                  className="gap-1 font-metric"
+                >
+                  {previous.delta.pagesRead >= 0 ? (
+                    <TrendingUp className="h-3 w-3" />
+                  ) : (
+                    <TrendingDown className="h-3 w-3" />
+                  )}
+                  {previous.delta.pagesRead >= 0
+                    ? `+${previous.delta.pagesRead}`
+                    : previous.delta.pagesRead}{' '}
+                  pág. vs anterior
+                </Badge>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* 4. Bottom Row: Session History (8 cols) + Reading Milestones (4 cols) */}
+      <section aria-label="Histórico e marcos de leitura" className="grid gap-5 lg:grid-cols-12">
+        <Card className="shadow-sm lg:col-span-8">
+          <CardHeader className="space-y-3 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-1">
+                <CardTitle className="font-serif text-xl">
+                  Histórico de Sessões de Leitura
+                </CardTitle>
+                <p className="font-metric text-xs text-muted-foreground">
+                  {periodMetrics?.pagesRead ?? 0} págs · {periodMetrics?.sessionsCount ?? 0} sessões
+                  · {periodMetrics?.booksCompleted ?? 0} concluídos ·{' '}
+                  {periodMetrics?.durationMinutes ?? 0} min
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Checkbox
+                  id="revert-on-delete"
+                  checked={revertOnDelete}
+                  onCheckedChange={(checked) => setRevertOnDelete(checked === true)}
+                />
+                <Label htmlFor="revert-on-delete" className="cursor-pointer text-inherit">
+                  Reverter página ao excluir
+                </Label>
+              </div>
+            </div>
 
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Tipo de sessão">
               {(['all', 'reading', 'reread', 'correction', 'edition_change'] as const).map(
@@ -842,9 +1089,7 @@ function ReadingWorkspace({
                   const label =
                     kind === 'all' ? 'Todos os tipos' : READING_SESSION_KIND_LABELS[kind];
                   return (
-                    <Button
-                      variant="ghost"
-                      size="bare"
+                    <button
                       key={kind}
                       type="button"
                       aria-pressed={active}
@@ -857,267 +1102,125 @@ function ReadingWorkspace({
                       )}
                     >
                       {label}
-                    </Button>
+                    </button>
                   );
                 },
               )}
             </div>
-          </div>
-        </CardContent>
-      </Card>
+          </CardHeader>
 
-      {/* KPIs + Previous Period Comparison */}
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {readingSummaryLoading && !periodMetrics ? (
-          Array.from({ length: 4 }).map((_, idx) => (
-            <Card key={idx} className="p-5">
-              <Skeleton className="h-4 w-28" />
-              <Skeleton className="mt-3 h-8 w-20" />
-              <Skeleton className="mt-2 h-3 w-36" />
-            </Card>
-          ))
-        ) : (
-          <>
-            <StatCard
-              label="Páginas lidas"
-              value={periodMetrics?.pagesRead ?? 0}
-              icon={BookOpen}
-              tone="primary"
-              subtitle={
-                previous
-                  ? formatDeltaBadge(previous.delta.pagesRead, 'pág.')
-                  : 'Soma líquida do período'
-              }
-            >
-              {(periodMetrics?.correctionsCount ?? 0) > 0 ||
-              (periodMetrics?.editionChangesCount ?? 0) > 0 ? (
-                <span className="inline-flex items-center gap-1 text-[11px]">
-                  {periodMetrics?.correctionsCount ?? 0} correções ·{' '}
-                  {periodMetrics?.editionChangesCount ?? 0} trocas de edição
-                </span>
-              ) : null}
-            </StatCard>
-
-            <StatCard
-              label="Sessões registradas"
-              value={periodMetrics?.sessionsCount ?? 0}
-              icon={CalendarRange}
-              tone="info"
-              subtitle={
-                previous
-                  ? formatDeltaBadge(previous.delta.sessionsCount, 'sessões')
-                  : `${periodMetrics?.activeDays ?? 0} dias ativos`
-              }
-            >
-              <span className="inline-flex items-center gap-1 text-[11px] tabular-nums">
-                {periodMetrics?.activeDays ?? 0} dias com leitura ativa
-              </span>
-            </StatCard>
-
-            <StatCard
-              label="Livros concluídos"
-              value={periodMetrics?.booksCompleted ?? 0}
-              icon={BookCheck}
-              tone="success"
-              subtitle={
-                previous
-                  ? formatDeltaBadge(previous.delta.booksCompleted, 'livros')
-                  : 'Conclusões no período'
-              }
-            />
-
-            <StatCard
-              label="Tempo registrado"
-              value={`${periodMetrics?.durationMinutes ?? 0} min`}
-              icon={Clock}
-              tone="warning"
-              subtitle={
-                previous
-                  ? formatDeltaBadge(previous.delta.durationMinutes, 'min')
-                  : 'Duração informada nas sessões'
-              }
-            />
-          </>
-        )}
-      </section>
-
-      {/* Weekly Evolution Chart */}
-      <Card>
-        <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <BarChart3 className="h-4 w-4 text-primary" />
-              <CardTitle className="font-serif text-lg">Evolução semanal</CardTitle>
-            </div>
-            <CardDescription>
-              Total por semana no intervalo selecionado ({readingFilter.from} a {readingFilter.to}).
-            </CardDescription>
-          </div>
-          {previous ? (
-            <Badge
-              variant={previous.delta.pagesRead >= 0 ? 'success' : 'warning'}
-              className="gap-1 tabular-nums"
-            >
-              {previous.delta.pagesRead >= 0 ? (
-                <TrendingUp className="h-3 w-3" />
-              ) : (
-                <TrendingDown className="h-3 w-3" />
-              )}
-              {previous.delta.pagesRead >= 0
-                ? `+${previous.delta.pagesRead}`
-                : previous.delta.pagesRead}{' '}
-              pág. vs período anterior
-            </Badge>
-          ) : null}
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {weeklyStats.weeks.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Sem dados no intervalo selecionado.</p>
-          ) : (
-            <div className="space-y-3">
-              {weeklyStats.weeks.map((week) => {
-                const widthPct = Math.max(
-                  week.pagesRead !== 0 ? 6 : 0,
-                  Math.round((Math.abs(week.pagesRead) / weeklyStats.maxPages) * 100),
-                );
-                return (
-                  <div
-                    key={week.weekStart}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 text-xs sm:grid-cols-[110px_minmax(0,1fr)_auto]"
-                  >
-                    <span className="font-medium tabular-nums text-muted-foreground">
-                      {week.label}
-                    </span>
-                    <Progress
-                      aria-hidden="true"
-                      label={week.label}
-                      value={widthPct}
-                      tone={week.pagesRead < 0 ? 'warning' : 'primary'}
-                      className="col-span-2 row-start-2 h-3 sm:col-span-1 sm:col-start-2 sm:row-start-1"
-                    />
-                    <span className="text-right font-semibold tabular-nums text-foreground">
-                      {week.pagesRead} pág. · {week.sessionsCount}{' '}
-                      {week.sessionsCount === 1 ? 'sessão' : 'sessões'}
-                    </span>
+          <CardContent className="space-y-3">
+            {readingSessionsLoading && readingSessions.length === 0 ? (
+              <div className="space-y-3">
+                {Array.from({ length: 3 }).map((_, idx) => (
+                  <div key={idx} className="rounded-xl border border-border p-4">
+                    <Skeleton className="h-5 w-48" />
+                    <Skeleton className="mt-2 h-4 w-72" />
                   </div>
-                );
-              })}
-              <p className="border-t border-border/70 pt-2 text-[11px] tabular-nums text-muted-foreground">
-                Total consolidado do gráfico: {weeklyStats.totalPages} páginas e{' '}
-                {weeklyStats.totalSessions} {weeklyStats.totalSessions === 1 ? 'sessão' : 'sessões'}{' '}
-                (coincide com os totais e registros do período).
-              </p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                ))}
+              </div>
+            ) : readingSessions.length === 0 ? (
+              <EmptyState
+                icon={Award}
+                title="Nenhuma sessão registrada neste filtro"
+                description="Use o Cronômetro de Foco acima ou registre uma sessão manual para construir sua linha do tempo."
+                action={
+                  <Button type="button" size="sm" onClick={() => setShowSessionForm(true)}>
+                    <Plus className="h-4 w-4" />
+                    Registrar sessão
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="divide-y divide-border/70">
+                {readingSessions.map((item) => {
+                  const deltaDisplay =
+                    item.kind === 'edition_change'
+                      ? `Edição ${item.fromTotalPages ?? '?'} → ${item.toTotalPages ?? '?'} pág.`
+                      : `${item.amount > 0 ? `+${item.amount}` : item.amount} pág.`;
 
-      {/* Paginated Sessions Timeline */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-serif text-lg font-semibold text-foreground">
-            Histórico de registros
-          </h2>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Checkbox
-              id="revert-on-delete"
-              checked={revertOnDelete}
-              onCheckedChange={(checked) => setRevertOnDelete(checked === true)}
-            />
-            <Label
-              htmlFor="revert-on-delete"
-              className="cursor-pointer text-inherit peer-disabled:cursor-not-allowed peer-disabled:opacity-60"
-            >
-              Reverter página do livro ao excluir registro
-            </Label>
-          </div>
-        </div>
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-start justify-between gap-3 py-3.5 first:pt-0 last:pb-0"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <div
+                          className={cn(
+                            'mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+                            item.source === 'timer'
+                              ? 'bg-secondary text-primary'
+                              : 'bg-surface-subtle text-muted-foreground',
+                          )}
+                          aria-hidden="true"
+                        >
+                          {item.source === 'timer' ? (
+                            <Timer className="h-4 w-4" />
+                          ) : (
+                            <BookOpen className="h-4 w-4" />
+                          )}
+                        </div>
 
-        {readingSessionsLoading && readingSessions.length === 0 ? (
-          <div className="space-y-3">
-            {Array.from({ length: 3 }).map((_, idx) => (
-              <Card key={idx} className="p-4">
-                <Skeleton className="h-5 w-48" />
-                <Skeleton className="mt-2 h-4 w-72" />
-              </Card>
-            ))}
-          </div>
-        ) : readingSessions.length === 0 ? (
-          <EmptyState
-            icon={Award}
-            title="Nenhuma sessão registrada neste filtro"
-            description="Registre uma sessão manual ou avance as páginas de um livro na estante para construir sua linha do tempo."
-            action={
-              <Button type="button" size="sm" onClick={() => setShowSessionForm(true)}>
-                <Plus className="h-4 w-4" />
-                Registrar sessão
-              </Button>
-            }
-          />
-        ) : (
-          <div className="space-y-3">
-            {readingSessions.map((item) => {
-              const deltaDisplay =
-                item.kind === 'edition_change'
-                  ? `Edição ${item.fromTotalPages ?? '?'} → ${item.toTotalPages ?? '?'} pág.`
-                  : `${item.amount > 0 ? `+${item.amount}` : item.amount} pág.`;
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-serif text-base font-semibold text-foreground">
+                              {item.bookTitle}
+                            </span>
+                            <Badge variant={KIND_BADGE_VARIANT[item.kind]}>
+                              {READING_SESSION_KIND_LABELS[item.kind]}
+                            </Badge>
+                            <Badge
+                              variant={item.source === 'timer' ? 'secondary' : 'outline'}
+                              className="text-[11px]"
+                            >
+                              {READING_SESSION_SOURCE_LABELS[item.source]}
+                            </Badge>
+                            {item.completedBook ? (
+                              <Badge variant="success" className="gap-1">
+                                <CheckCircle2 className="h-3 w-3" />
+                                Concluído
+                              </Badge>
+                            ) : null}
+                            <ItemSyncBadge state={getItemSyncState('reading_session', item.id)} />
+                          </div>
 
-              return (
-                <Card key={item.id}>
-                  <CardContent className="flex flex-wrap items-start justify-between gap-4 pt-5">
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-serif text-base font-semibold text-foreground">
-                          {item.bookTitle}
-                        </span>
-                        <Badge variant={KIND_BADGE_VARIANT[item.kind]}>
-                          {READING_SESSION_KIND_LABELS[item.kind]}
-                        </Badge>
-                        <Badge variant="outline" className="text-[11px]">
-                          {READING_SESSION_SOURCE_LABELS[item.source]}
-                        </Badge>
-                        {item.completedBook ? (
-                          <Badge variant="success" className="gap-1">
-                            <CheckCircle2 className="h-3 w-3" />
-                            Concluído
-                          </Badge>
-                        ) : null}
-                        <ItemSyncBadge state={getItemSyncState('reading_session', item.id)} />
+                          <p className="text-xs text-muted-foreground">
+                            {item.bookAuthor} ·{' '}
+                            <span className="font-metric">{item.loggedDate}</span> ·{' '}
+                            <span className="font-metric font-medium text-foreground">
+                              Pág. {item.fromPage} → {item.toPage}
+                            </span>{' '}
+                            ({deltaDisplay})
+                            {item.durationMinutes ? ` · ${item.durationMinutes} min` : ''}
+                          </p>
+
+                          {item.note ? (
+                            <p className="text-xs leading-relaxed text-muted-foreground">
+                              {item.note}
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
 
-                      <p className="text-xs text-muted-foreground">
-                        {item.bookAuthor} · <span className="tabular-nums">{item.loggedDate}</span>{' '}
-                        ·{' '}
-                        <span className="font-medium text-foreground tabular-nums">
-                          Pág. {item.fromPage} → {item.toPage}
-                        </span>{' '}
-                        ({deltaDisplay})
-                        {item.durationMinutes ? ` · ${item.durationMinutes} min` : ''}
-                      </p>
-
-                      {item.note ? (
-                        <p className="text-xs leading-relaxed text-muted-foreground">{item.note}</p>
-                      ) : null}
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-9 w-9 shrink-0 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
+                        aria-label={`Remover registro de ${item.bookTitle}`}
+                        disabled={deleteDialog.pending && deleteDialog.target?.id === item.id}
+                        onClick={(event) => deleteDialog.open(item, event.currentTarget)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
                     </div>
-
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
-                      aria-label={`Remover registro de ${item.bookTitle}`}
-                      disabled={deleteDialog.pending && deleteDialog.target?.id === item.id}
-                      onClick={(event) => deleteDialog.open(item, event.currentTarget)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </CardContent>
-                </Card>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
 
             {readingSessionsHasMore ? (
-              <div className="flex justify-center pt-2">
+              <div className="flex justify-center pt-3">
                 <Button
                   type="button"
                   variant="outline"
@@ -1128,8 +1231,65 @@ function ReadingWorkspace({
                 </Button>
               </div>
             ) : null}
-          </div>
-        )}
+          </CardContent>
+        </Card>
+
+        {/* Reading Milestones */}
+        <Card className="h-fit shadow-sm lg:col-span-4">
+          <CardHeader className="flex-row items-center justify-between gap-2 pb-3">
+            <CardTitle className="font-serif text-xl">Marcos de Leitura</CardTitle>
+            <span className="font-metric text-xs text-muted-foreground">
+              {unlockedMilestonesCount}/{milestones.length} conquistas
+            </span>
+          </CardHeader>
+
+          <CardContent className="space-y-3">
+            {milestones.map((milestone) => (
+              <div
+                key={milestone.id}
+                className={cn(
+                  'flex items-center gap-3 rounded-xl border p-3.5 transition-colors',
+                  milestone.unlocked
+                    ? 'border-border bg-surface-subtle/70'
+                    : 'border-border/60 bg-card opacity-75',
+                )}
+              >
+                <div
+                  className={cn(
+                    'flex h-10 w-10 shrink-0 items-center justify-center rounded-full',
+                    !milestone.unlocked
+                      ? 'bg-muted text-muted-foreground'
+                      : milestone.tone === 'success'
+                        ? 'bg-success text-white'
+                        : milestone.tone === 'feature'
+                          ? 'bg-feature text-feature-foreground'
+                          : milestone.tone === 'secondary'
+                            ? 'bg-secondary text-secondary-foreground'
+                            : 'bg-primary text-primary-foreground',
+                  )}
+                  aria-hidden="true"
+                >
+                  {renderMilestoneIcon(milestone.icon)}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-sm font-semibold text-foreground">
+                      {milestone.title}
+                    </p>
+                    <Badge
+                      variant={milestone.unlocked ? 'success' : 'muted'}
+                      className="shrink-0 font-metric text-[10px]"
+                    >
+                      {milestone.progressLabel}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{milestone.description}</p>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
       </section>
 
       <ConfirmDialog

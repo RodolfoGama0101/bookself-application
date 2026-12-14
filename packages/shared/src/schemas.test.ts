@@ -6,6 +6,7 @@ import {
   createBookSchema,
   createCollectionSchema,
   createMediaItemSchema,
+  createReadingSessionSchema,
   setActiveBiblePlanSchema,
   toggleBibleChaptersBatchSchema,
   toggleBibleChaptersSchema,
@@ -310,5 +311,26 @@ describe('shared zod schemas', () => {
     assert.equal(updateCollectionSchema.safeParse({ status: 'archived' }).success, true);
     assert.equal(updateCollectionSchema.safeParse({ status: 'deleted' }).success, false);
     assert.equal(updateCollectionSchema.safeParse({ extra: true }).success, false);
+  });
+
+  it('accepts timer source in createReadingSessionSchema', () => {
+    const timerSession = createReadingSessionSchema.safeParse({
+      bookId: 'book-1',
+      kind: 'reading',
+      source: 'timer',
+      pagesDelta: 18,
+      durationMinutes: 25,
+      loggedDate: '2026-12-14',
+      note: 'Sessão Pomodoro',
+    });
+    assert.equal(timerSession.success, true);
+
+    const invalidSource = createReadingSessionSchema.safeParse({
+      bookId: 'book-1',
+      kind: 'reading',
+      source: 'unknown',
+      pagesDelta: 18,
+    });
+    assert.equal(invalidSource.success, false);
   });
 });

@@ -986,7 +986,7 @@ export interface components {
         /** @enum {string} */
         ReadingSessionKind: "reading" | "reread" | "correction" | "edition_change";
         /** @enum {string} */
-        ReadingSessionSource: "manual" | "progress_advance";
+        ReadingSessionSource: "manual" | "progress_advance" | "timer";
         /** @enum {string} */
         ReadingGoalMetric: "pages" | "sessions" | "books_completed";
         /** @enum {string} */

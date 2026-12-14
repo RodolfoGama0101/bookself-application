@@ -51,11 +51,12 @@ type SessionSource string
 const (
 	SourceManual          SessionSource = "manual"
 	SourceProgressAdvance SessionSource = "progress_advance"
+	SourceTimer           SessionSource = "timer"
 )
 
 func IsValidSessionSource(source SessionSource) bool {
 	switch source {
-	case SourceManual, SourceProgressAdvance:
+	case SourceManual, SourceProgressAdvance, SourceTimer:
 		return true
 	default:
 		return false
