@@ -456,6 +456,41 @@ func (r *MemoryRepository) GetSummary(ctx context.Context, uid string, params Su
 	return ComputeSummary(items, goalPtr, tzName, now, params.From, params.To, params.BookID, params.Compare)
 }
 
+func (r *MemoryRepository) DashboardSummary(ctx context.Context, uid string) (DashboardSummary, error) {
+	tzName, err := r.userTimezone(ctx, uid)
+	if err != nil {
+		return DashboardSummary{}, err
+	}
+
+	r.mu.RLock()
+	userSessions := r.sessions[uid]
+	items := make([]Session, 0, len(userSessions))
+	for _, s := range userSessions {
+		items = append(items, cloneSession(s))
+	}
+	now := r.currentTimeLocked()
+	r.mu.RUnlock()
+
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].LoggedDate != items[j].LoggedDate {
+			return items[i].LoggedDate < items[j].LoggedDate
+		}
+		ci := items[i].CreatedAt.UTC().Truncate(time.Microsecond)
+		cj := items[j].CreatedAt.UTC().Truncate(time.Microsecond)
+		if ci.Equal(cj) {
+			return items[i].ID < items[j].ID
+		}
+		return ci.Before(cj)
+	})
+
+	today, _ := accountToday(now, tzName)
+	var fs fsReadingSummary
+	for _, item := range items {
+		fs = ApplySessionToSummary(fs, item, item.BookTitle, item.BookAuthor, today)
+	}
+	return fs.toDashboardSummary(today), nil
+}
+
 func (r *MemoryRepository) GetGoal(_ context.Context, uid string) (*Goal, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

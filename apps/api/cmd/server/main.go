@@ -173,7 +173,11 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	if cfg.StorageBackend == "firestore" {
 		summaryReader = users.NewFirestoreSummaryReader(fbClients.Firestore)
 	} else {
-		summaryReader = users.NewCompositeSummaryReader(booksRepo, bibleRepo, catalogRepo)
+		var readingProvider users.ReadingSummaryProvider
+		if rp, ok := readingRepo.(users.ReadingSummaryProvider); ok {
+			readingProvider = rp
+		}
+		summaryReader = users.NewCompositeSummaryReader(booksRepo, bibleRepo, catalogRepo, readingProvider)
 	}
 	var authAdmin users.AuthAccountAdmin
 	if fbClients != nil && fbClients.Auth != nil {

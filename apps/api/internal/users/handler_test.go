@@ -125,10 +125,28 @@ func TestDashboardSummaryOver50Items(t *testing.T) {
 		t.Fatalf("toggle JHN: %v", err)
 	}
 
+	readingRepo := reading.NewMemoryRepository()
+	readingRepo.SetBookStore(&testReadingBookStore{books: booksRepo})
+	readingRepo.SetTimezoneReader(bibleRepo)
+	booksList, err := booksRepo.List(ctx, uid, books.ListParams{Limit: 1})
+	if err != nil || len(booksList.Items) == 0 {
+		t.Fatalf("list books for reading session: %v", err)
+	}
+	delta := 10
+	if _, err := readingRepo.CreateSession(ctx, uid, reading.CreateSessionInput{
+		BookID:     booksList.Items[0].ID,
+		Kind:       reading.KindReading,
+		Source:     reading.SourceManual,
+		PagesDelta: &delta,
+		Note:       "A humildade não é pensar menos de si mesmo.",
+	}); err != nil {
+		t.Fatalf("create reading session: %v", err)
+	}
+
 	handler := NewHandlerWithSummaryReader(
 		booksRepo,
 		bibleRepo,
-		NewCompositeSummaryReader(booksRepo, bibleRepo, mediaRepo),
+		NewCompositeSummaryReader(booksRepo, bibleRepo, mediaRepo, readingRepo),
 	)
 	req := httptest.NewRequest(http.MethodGet, "/v1/dashboard/summary", nil)
 	req = req.WithContext(httpapi.WithUserID(req.Context(), uid))
@@ -145,7 +163,7 @@ func TestDashboardSummaryOver50Items(t *testing.T) {
 
 	if resp.Books.Total != 55 || resp.Books.InProgress != expectedInProgress ||
 		resp.Books.Completed != expectedCompleted || resp.Books.Planned != expectedPlanned ||
-		resp.Books.PagesReadTotal != expectedPages {
+		resp.Books.PagesReadTotal != expectedPages+delta {
 		t.Fatalf("unexpected books summary: %+v", resp.Books)
 	}
 	if resp.Media.Total != 55 || resp.Media.Movies != 19 || resp.Media.Series != 18 || resp.Media.Music != 18 {
@@ -157,6 +175,11 @@ func TestDashboardSummaryOver50Items(t *testing.T) {
 		resp.Bible.OldTestamentChaptersRead != 1 || resp.Bible.NewTestamentChaptersRead != 2 ||
 		resp.Bible.BookChapterCounts["OBA"] != 1 || resp.Bible.BookChapterCounts["JHN"] != 2 {
 		t.Fatalf("unexpected bible summary: %+v", resp.Bible)
+	}
+	if resp.Reading.CurrentStreakDays != 1 || resp.Reading.LongestStreakDays != 1 ||
+		resp.Reading.WeeklyPagesRead != 10 || len(resp.Reading.RecentActivity) != 1 ||
+		resp.Reading.FeaturedQuote == nil || resp.Reading.FeaturedQuote.Text != "A humildade não é pensar menos de si mesmo." {
+		t.Fatalf("unexpected reading summary: %+v", resp.Reading)
 	}
 }
 

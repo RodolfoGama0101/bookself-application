@@ -42,6 +42,7 @@ Documento único de contadores agregados para carregar o Dashboard em **1 read**
 - `books`: `{ total: number, planned: number, inProgress: number, completed: number, pagesReadTotal: number }`
 - `media`: `{ total: number, movies: number, series: number, music: number, planned: number, inProgress: number, completed: number }`
 - `bible`: `{ activePlanId: string | null, activePlanName: string | null, chaptersRead: number, totalChapters: 1189, completedBooks: number, oldTestamentChaptersRead: number, newTestamentChaptersRead: number, bookChapterCounts: Record<string, number>, currentStreakDays: number, longestStreakDays: number, lastReadDate: string | null, recentDays: Record<string, number> }`
+- `reading`: `{ currentStreakDays: number, longestStreakDays: number, lastReadDate: string | null, recentDays: Record<string, number>, recentActivity: Array<{ id, kind, title, detail, occurredAt }>, featuredQuote: { text, sourceTitle, sourceAuthor } | null }` (mantido atomicamente em `POST /v1/reading/sessions` para alimentar a sequência diária, a janela de 7 dias, a linha do tempo e a citação em destaque no Início em **1 único read**)
 - `timezone`: cópia transacional da preferência da conta. A API usa esse fuso e `lastReadDate` para expirar a sequência no calendário local sem uma leitura adicional. Em disco, `currentStreakDays` guarda o comprimento da sequência até `lastReadDate`, e `recentDays` mantém os últimos dias (podados além de 14 dias) para montar a janela móvel de 7 dias no painel em 1 único read.
 - `updatedAt`: `timestamp`
 

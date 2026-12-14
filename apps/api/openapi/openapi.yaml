@@ -2085,6 +2085,77 @@ components:
           additionalProperties:
             type: integer
 
+    DashboardReadingActivityItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - title
+        - detail
+        - occurredAt
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        title:
+          type: string
+        detail:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+
+    DashboardFeaturedQuote:
+      type: object
+      additionalProperties: false
+      required:
+        - text
+        - sourceTitle
+        - sourceAuthor
+      properties:
+        text:
+          type: string
+        sourceTitle:
+          type: string
+        sourceAuthor:
+          type: string
+
+    DashboardReadingSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - currentStreakDays
+        - longestStreakDays
+        - today
+        - recentDays
+        - weeklyPagesRead
+        - recentActivity
+        - featuredQuote
+      properties:
+        currentStreakDays:
+          type: integer
+        longestStreakDays:
+          type: integer
+        today:
+          type: string
+          format: date
+        recentDays:
+          type: object
+          additionalProperties:
+            type: integer
+        weeklyPagesRead:
+          type: integer
+        recentActivity:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardReadingActivityItem'
+        featuredQuote:
+          oneOf:
+            - $ref: '#/components/schemas/DashboardFeaturedQuote'
+            - type: 'null'
+
     DashboardSummary:
       type: object
       additionalProperties: false
@@ -2092,6 +2163,7 @@ components:
         - books
         - media
         - bible
+        - reading
         - updatedAt
       properties:
         books:
@@ -2100,6 +2172,8 @@ components:
           $ref: '#/components/schemas/DashboardMediaSummary'
         bible:
           $ref: '#/components/schemas/DashboardBibleSummary'
+        reading:
+          $ref: '#/components/schemas/DashboardReadingSummary'
         updatedAt:
           type: string
           format: date-time

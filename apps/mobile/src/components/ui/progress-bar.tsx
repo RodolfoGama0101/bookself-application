@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 
-export type ProgressTone = 'primary' | 'success' | 'info' | 'warning';
+export type ProgressTone = 'primary' | 'success' | 'info' | 'warning' | 'feature';
 
 export interface ProgressBarProps {
   value: number;
@@ -27,6 +27,7 @@ export function ProgressBar({
     success: colors.success,
     info: colors.info,
     warning: colors.warning,
+    feature: colors.featureAccent,
   }[tone];
 
   return (
@@ -45,7 +46,7 @@ export function ProgressBar({
         width: '100%',
         overflow: 'hidden',
         borderRadius: 9999,
-        backgroundColor: colors.muted,
+        backgroundColor: tone === 'feature' ? 'rgba(166, 198, 255, 0.25)' : colors.muted,
       }}
     >
       <View

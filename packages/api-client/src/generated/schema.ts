@@ -630,10 +630,36 @@ export interface components {
                 [key: string]: number;
             };
         };
+        DashboardReadingActivityItem: {
+            id: string;
+            kind: string;
+            title: string;
+            detail: string;
+            /** Format: date-time */
+            occurredAt: string;
+        };
+        DashboardFeaturedQuote: {
+            text: string;
+            sourceTitle: string;
+            sourceAuthor: string;
+        };
+        DashboardReadingSummary: {
+            currentStreakDays: number;
+            longestStreakDays: number;
+            /** Format: date */
+            today: string;
+            recentDays: {
+                [key: string]: number;
+            };
+            weeklyPagesRead: number;
+            recentActivity: components["schemas"]["DashboardReadingActivityItem"][];
+            featuredQuote: components["schemas"]["DashboardFeaturedQuote"] | null;
+        };
         DashboardSummary: {
             books: components["schemas"]["DashboardBooksSummary"];
             media: components["schemas"]["DashboardMediaSummary"];
             bible: components["schemas"]["DashboardBibleSummary"];
+            reading: components["schemas"]["DashboardReadingSummary"];
             /** Format: date-time */
             updatedAt: string;
         };
