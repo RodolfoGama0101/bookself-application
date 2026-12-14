@@ -90,6 +90,15 @@ export {
   resolveBiblePlanSchedule,
   shiftScheduleForResume,
 } from './bible-schedule.ts';
+export {
+  BOOK_SHELF_SORT_LABELS,
+  type BookShelfSort,
+  type CreateBookQuoteInput,
+  createBookQuoteSchema,
+  QUICK_PAGE_INCREMENTS,
+  type SortableBook,
+  sortBooks,
+} from './books.ts';
 export { getCoverImageUrl } from './cover-images.ts';
 export {
   type BookSummaryInput,
