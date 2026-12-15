@@ -26,7 +26,7 @@ export const readingSessionKindSchema = z.enum([
   'edition_change',
 ]);
 
-export const readingSessionSourceSchema = z.enum(['manual', 'progress_advance']);
+export const readingSessionSourceSchema = z.enum(['manual', 'progress_advance', 'timer']);
 
 export const readingGoalMetricSchema = z.enum(['pages', 'sessions', 'books_completed']);
 

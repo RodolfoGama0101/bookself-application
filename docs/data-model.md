@@ -102,7 +102,7 @@ Histórico transacional de sessões e eventos de leitura para gráficos semanais
 - `bookTitle`, `bookAuthor`: `string` (desnormalizados no registro para evitar leituras N+1 ao listar o histórico)
 - `mediaType`: `"book" | "movie" | "music" | "series"` (inicialmente `"book"`)
 - `kind`: `"reading" | "reread" | "correction" | "edition_change"`
-- `source`: `"manual" | "progress_advance"`
+- `source`: `"manual" | "progress_advance" | "timer"`
 - `amount`: `number` (positivo em `reading`/`reread`, assinado não nulo em `correction`, `0` em `edition_change`)
 - `unit`: `"pages" | "minutes" | "episodes" | "tracks"` (`"pages"` para livros)
 - `fromPage`, `toPage`: `number`

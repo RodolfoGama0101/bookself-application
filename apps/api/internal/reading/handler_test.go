@@ -307,3 +307,51 @@ func TestReadingSessionsLifecycleCorrectionRereadEditionAndIdempotency(t *testin
 		t.Fatalf("delete session = %d %s", delRec.Code, delRec.Body.String())
 	}
 }
+
+func TestCreateReadingSessionTimerSource(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		idempKey   string
+		wantStatus int
+		wantSource SessionSource
+		wantMins   int
+	}{
+		{
+			name:       "timer source persists duration and pages",
+			body:       `{"bookId":"book-1","kind":"reading","source":"timer","pagesDelta":18,"durationMinutes":25,"loggedDate":"2026-12-07","note":"Pomodoro"}`,
+			idempKey:   "timer-op-1",
+			wantStatus: http.StatusCreated,
+			wantSource: SourceTimer,
+			wantMins:   25,
+		},
+		{
+			name:       "invalid source returns bad request",
+			body:       `{"bookId":"book-1","kind":"reading","source":"invalid","pagesDelta":10}`,
+			idempKey:   "timer-op-invalid",
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			router, _, _ := newTestRouter(t)
+			rec := doTestReq(t, router, http.MethodPost, "/v1/reading/sessions", "user-a", tc.body, tc.idempKey)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if tc.wantStatus == http.StatusCreated {
+				var res CreateSessionResult
+				if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
+					t.Fatalf("decode response: %v", err)
+				}
+				if res.Session.Source != tc.wantSource {
+					t.Fatalf("source = %q, want %q", res.Session.Source, tc.wantSource)
+				}
+				if res.Session.DurationMinutes == nil || *res.Session.DurationMinutes != tc.wantMins {
+					t.Fatalf("durationMinutes = %v, want %d", res.Session.DurationMinutes, tc.wantMins)
+				}
+			}
+		})
+	}
+}
