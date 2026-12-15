@@ -75,6 +75,7 @@ type fsBookDoc struct {
 	Tags          []string      `firestore:"tags"`
 	CollectionIDs []string      `firestore:"collectionIds"`
 	Notes         string        `firestore:"notes"`
+	QuotesCount   int           `firestore:"quotesCount"`
 	Details       fsBookDetails `firestore:"details"`
 	StartedAt     *time.Time    `firestore:"startedAt"`
 	FinishedAt    *time.Time    `firestore:"finishedAt"`
@@ -92,6 +93,10 @@ func (r *FirestoreRepository) summaryDoc(uid string) *firestore.DocumentRef {
 
 func (r *FirestoreRepository) collectionsCollection(uid string) *firestore.CollectionRef {
 	return r.client.Collection("users").Doc(uid).Collection("collections")
+}
+
+func (r *FirestoreRepository) quotesCollection(uid string) *firestore.CollectionRef {
+	return r.client.Collection("users").Doc(uid).Collection("bookQuotes")
 }
 
 func docToBook(id string, d fsBookDoc) catalog.BookItem {
@@ -124,6 +129,7 @@ func docToBook(id string, d fsBookDoc) catalog.BookItem {
 		Tags:          tags,
 		CollectionIDs: colIDs,
 		Notes:         d.Notes,
+		QuotesCount:   d.QuotesCount,
 		Details: catalog.BookDetails{
 			Author:      d.Details.Author,
 			ISBN:        isbnPtr,
@@ -556,7 +562,7 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) er
 	summaryRef := r.summaryDoc(uid)
 	op := "books.delete:" + bookID
 
-	return r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		var idempRef *firestore.DocumentRef
 		var idempKey string
 		var reqHash string
@@ -669,6 +675,11 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) er
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+
+	return r.deleteQuotesForBook(ctx, uid, bookID)
 }
 
 func (r *FirestoreRepository) readSummaryInTx(tx *firestore.Transaction, summaryRef *firestore.DocumentRef) (Summary, bool, error) {
@@ -763,4 +774,299 @@ func (r *FirestoreRepository) Summary(ctx context.Context, uid string) (Summary,
 	}
 
 	return summary, nil
+}
+
+type fsBookQuoteDoc struct {
+	MediaItemID string    `firestore:"mediaItemId"`
+	Text        string    `firestore:"text"`
+	Page        *int      `firestore:"page,omitempty"`
+	Chapter     *string   `firestore:"chapter,omitempty"`
+	Note        *string   `firestore:"note,omitempty"`
+	CreatedAt   time.Time `firestore:"createdAt"`
+	UpdatedAt   time.Time `firestore:"updatedAt"`
+}
+
+func docToBookQuote(id string, d fsBookQuoteDoc) BookQuote {
+	return BookQuote{
+		ID:          id,
+		MediaItemID: d.MediaItemID,
+		Text:        d.Text,
+		Page:        cloneIntPtr(d.Page),
+		Chapter:     normalizeOptionalString(d.Chapter),
+		Note:        normalizeOptionalString(d.Note),
+		CreatedAt:   d.CreatedAt,
+		UpdatedAt:   d.UpdatedAt,
+	}
+}
+
+func (r *FirestoreRepository) deleteQuotesForBook(ctx context.Context, uid, bookID string) error {
+	for {
+		iter := r.quotesCollection(uid).Where("mediaItemId", "==", bookID).Limit(400).Documents(ctx)
+		batch := r.client.Batch()
+		count := 0
+		for {
+			doc, err := iter.Next()
+			if err == iterator.Done {
+				break
+			}
+			if err != nil {
+				iter.Stop()
+				return fmt.Errorf("iterate quotes for book delete %s: %w", bookID, err)
+			}
+			r.readCount.Add(1)
+			batch.Delete(doc.Ref)
+			count++
+		}
+		iter.Stop()
+		if count == 0 {
+			return nil
+		}
+		if _, err := batch.Commit(ctx); err != nil {
+			return fmt.Errorf("commit quote cleanup batch for book %s: %w", bookID, err)
+		}
+		if count < 400 {
+			return nil
+		}
+	}
+}
+
+func (r *FirestoreRepository) ListQuotes(ctx context.Context, uid, bookID string, params ListQuotesParams) (ListQuotesResult, error) {
+	limit := params.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	filterHash := bookQuotesFilterHash(bookID)
+	var cur pagination.Cursor
+	hasCursor := false
+	if params.Cursor != "" {
+		var err error
+		cur, err = pagination.DecodeCursor(params.Cursor, filterHash)
+		if err != nil {
+			return ListQuotesResult{}, ErrInvalidCursor
+		}
+		hasCursor = true
+	}
+
+	r.readCount.Add(1)
+	if _, err := r.GetByID(ctx, uid, bookID); err != nil {
+		return ListQuotesResult{}, err
+	}
+
+	q := r.quotesCollection(uid).
+		Where("mediaItemId", "==", bookID).
+		OrderBy("createdAt", firestore.Desc).
+		OrderBy(firestore.DocumentID, firestore.Desc)
+	if hasCursor {
+		q = q.StartAfter(cur.Time(), cur.ID)
+	}
+	q = q.Limit(limit + 1)
+
+	iter := q.Documents(ctx)
+	defer iter.Stop()
+
+	items := make([]BookQuote, 0, limit)
+	var nextCursor *string
+	for {
+		doc, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return ListQuotesResult{}, fmt.Errorf("iterate book quotes in firestore: %w", err)
+		}
+		r.readCount.Add(1)
+
+		var d fsBookQuoteDoc
+		if err := doc.DataTo(&d); err != nil {
+			return ListQuotesResult{}, fmt.Errorf("decode book quote %s: %w", doc.Ref.ID, err)
+		}
+		quote := docToBookQuote(doc.Ref.ID, d)
+		if len(items) < limit {
+			items = append(items, quote)
+		} else {
+			last := items[len(items)-1]
+			encoded := pagination.EncodeCursor(last.CreatedAt, last.ID, filterHash)
+			nextCursor = &encoded
+			break
+		}
+	}
+
+	return ListQuotesResult{
+		Items:      items,
+		NextCursor: nextCursor,
+	}, nil
+}
+
+func (r *FirestoreRepository) CreateQuote(ctx context.Context, uid, bookID string, input CreateQuoteInput) (BookQuote, error) {
+	bookRef := r.mediaCollection(uid).Doc(bookID)
+	quoteRef := r.quotesCollection(uid).NewDoc()
+	op := "books.quotes.create:" + bookID
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	qDoc := fsBookQuoteDoc{
+		MediaItemID: bookID,
+		Text:        input.Text,
+		Page:        cloneIntPtr(input.Page),
+		Chapter:     normalizeOptionalString(input.Chapter),
+		Note:        normalizeOptionalString(input.Note),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	item := docToBookQuote(quoteRef.ID, qDoc)
+
+	var created BookQuote
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		created = BookQuote{}
+
+		var idempRef *firestore.DocumentRef
+		var idempKey string
+		var reqHash string
+		if key, hasKey := httpapi.IdempotencyKeyFromContext(ctx); hasKey {
+			var hashErr error
+			reqHash, hashErr = idempotency.HashPayload(input)
+			if hashErr != nil {
+				return hashErr
+			}
+			idempKey = key
+			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID(op, key))
+			r.readCount.Add(1)
+			rec, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
+			if checkErr != nil {
+				return checkErr
+			}
+			if hit {
+				decoded, decErr := idempotency.DecodeResponse[BookQuote](rec)
+				if decErr != nil {
+					return decErr
+				}
+				created = decoded
+				return nil
+			}
+		}
+
+		r.readCount.Add(1)
+		bookSnap, err := tx.Get(bookRef)
+		if err != nil {
+			if status.Code(err) == codes.NotFound {
+				return ErrBookNotFound
+			}
+			return fmt.Errorf("read book %s for quote create: %w", bookID, err)
+		}
+		var bDoc fsBookDoc
+		if err := bookSnap.DataTo(&bDoc); err != nil {
+			return fmt.Errorf("decode book %s for quote create: %w", bookID, err)
+		}
+		if bDoc.Type != string(catalog.MediaTypeBook) {
+			return ErrBookNotFound
+		}
+
+		if err := tx.Set(quoteRef, qDoc); err != nil {
+			return fmt.Errorf("create book quote: %w", err)
+		}
+		if err := tx.Update(bookRef, []firestore.Update{
+			{Path: "quotesCount", Value: bDoc.QuotesCount + 1},
+		}); err != nil {
+			return fmt.Errorf("increment book quotesCount: %w", err)
+		}
+		if idempRef != nil {
+			if err := idempotency.SaveInTx(tx, idempRef, idempKey, op, reqHash, quoteRef.ID, item, now); err != nil {
+				return err
+			}
+		}
+
+		created = item
+		return nil
+	})
+	if err != nil {
+		return BookQuote{}, err
+	}
+	return created, nil
+}
+
+func (r *FirestoreRepository) DeleteQuote(ctx context.Context, uid, bookID, quoteID string) error {
+	bookRef := r.mediaCollection(uid).Doc(bookID)
+	quoteRef := r.quotesCollection(uid).Doc(quoteID)
+	op := "books.quotes.delete:" + bookID + ":" + quoteID
+
+	return r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		var idempRef *firestore.DocumentRef
+		var idempKey string
+		var reqHash string
+		if key, hasKey := httpapi.IdempotencyKeyFromContext(ctx); hasKey {
+			var hashErr error
+			reqHash, hashErr = idempotency.HashPayload(struct {
+				BookID  string `json:"bookId"`
+				QuoteID string `json:"quoteId"`
+			}{BookID: bookID, QuoteID: quoteID})
+			if hashErr != nil {
+				return hashErr
+			}
+			idempKey = key
+			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID(op, key))
+			r.readCount.Add(1)
+			_, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
+			if checkErr != nil {
+				return checkErr
+			}
+			if hit {
+				return nil
+			}
+		}
+
+		r.readCount.Add(1)
+		bookSnap, err := tx.Get(bookRef)
+		if err != nil {
+			if status.Code(err) == codes.NotFound {
+				return ErrBookNotFound
+			}
+			return fmt.Errorf("read book %s for quote delete: %w", bookID, err)
+		}
+		var bDoc fsBookDoc
+		if err := bookSnap.DataTo(&bDoc); err != nil {
+			return fmt.Errorf("decode book %s for quote delete: %w", bookID, err)
+		}
+		if bDoc.Type != string(catalog.MediaTypeBook) {
+			return ErrBookNotFound
+		}
+
+		r.readCount.Add(1)
+		quoteSnap, qErr := tx.Get(quoteRef)
+		if qErr != nil {
+			if status.Code(qErr) == codes.NotFound {
+				return ErrQuoteNotFound
+			}
+			return fmt.Errorf("read quote %s: %w", quoteID, qErr)
+		}
+		var qDoc fsBookQuoteDoc
+		if err := quoteSnap.DataTo(&qDoc); err != nil {
+			return fmt.Errorf("decode quote %s: %w", quoteID, err)
+		}
+		if qDoc.MediaItemID != bookID {
+			return ErrQuoteNotFound
+		}
+
+		nextCount := bDoc.QuotesCount - 1
+		if nextCount < 0 {
+			nextCount = 0
+		}
+
+		if err := tx.Delete(quoteRef); err != nil {
+			return fmt.Errorf("delete book quote %s: %w", quoteID, err)
+		}
+		if err := tx.Update(bookRef, []firestore.Update{
+			{Path: "quotesCount", Value: nextCount},
+		}); err != nil {
+			return fmt.Errorf("decrement book quotesCount: %w", err)
+		}
+		if idempRef != nil {
+			if err := idempotency.SaveInTx(tx, idempRef, idempKey, op, reqHash, quoteID, nil, time.Now().UTC()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

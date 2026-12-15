@@ -11,6 +11,7 @@ users/{uid}
 ├── (documento raiz do usuário)
 ├── stats/summary
 ├── mediaItems/{itemId}
+├── bookQuotes/{quoteId}
 ├── collections/{collectionId}
 ├── consumptionLogs/{logId}
 ├── biblePlans/{planId}
@@ -64,6 +65,7 @@ Entidade polimórfica extensível para **livros** e futuras mídias (**filmes**,
   - `tags`: `string[]`
   - `collectionIds`: `string[]`
   - `notes`: `string`
+  - `quotesCount`: `number` (contador agregado de citações em `bookQuotes`, mantido transacionalmente para livros)
   - `startedAt`: `timestamp | null`
   - `finishedAt`: `timestamp | null`
   - `createdAt`, `updatedAt`: `timestamp`
@@ -77,6 +79,19 @@ Entidade polimórfica extensível para **livros** e futuras mídias (**filmes**,
     - `format`: `"physical" | "ebook" | "audiobook"`
   - Futuro `type === "movie"` / `"series"`: `director`, `releaseYear`, `runtimeMinutes`, `totalEpisodes`, `currentEpisode`, `externalId` (TMDB).
   - Futuro `type === "music"`: `artist`, `album`, `format`, `releaseYear`, `externalId`.
+
+### `users/{uid}/bookQuotes/{quoteId}`
+
+Citações e anotações salvas por livro (`GET/POST /v1/books/{bookId}/quotes` e `DELETE /v1/books/{bookId}/quotes/{quoteId}`).
+
+- `mediaItemId`: `string` (referência ao livro em `mediaItems`)
+- `text`: `string` (`1..2000`)
+- `page`: `number | null` (`1..50000`)
+- `chapter`: `string | null` (`1..120`)
+- `note`: `string | null` (`1..1000`)
+- `createdAt`, `updatedAt`: `timestamp`
+
+> **Consistência transacional**: criar ou excluir uma citação atualiza `mediaItems/{bookId}.quotesCount` na mesma transação do Firestore; ao excluir o livro, as citações vinculadas em `bookQuotes` são removidas em lotes.
 
 ### `users/{uid}/collections/{collectionId}`
 
@@ -208,6 +223,7 @@ Os índices compostos iniciais ficam declarados em `infra/firebase/firestore.ind
 18. `consumptionLogs`: `(mediaItemId ASC, kind ASC, loggedDate DESC, createdAt DESC)` — filtro combinado por livro e tipo de evento.
 19. `bibleNotes`: `(bookCode ASC, createdAt DESC)` — listagem paginada de notas e versículos em destaque de um livro.
 20. `bibleNotes`: `(bookCode ASC, chapter ASC, createdAt DESC)` — listagem paginada filtrada por livro e capítulo.
+21. `bookQuotes`: `(mediaItemId ASC, createdAt DESC)` — listagem paginada de citações e anotações de um livro.
 
 Todas as listagens usam paginação por cursor opaco versionado (`startAfter` em `(updatedAt DESC, __name__ DESC)`), vinculado ao filtro ativo (`400 invalid_cursor` em divergências), com `limit` padrão de `20` e máximo de `50`. Consultas que exigem pós-filtragem (múltiplos termos em `q`, `tag` + `q` ou busca sem `type`) limitam a varredura por página a no máximo `100` leituras e emitem `nextCursor` para continuar na fatia seguinte sem duplicações ou omissões.
 

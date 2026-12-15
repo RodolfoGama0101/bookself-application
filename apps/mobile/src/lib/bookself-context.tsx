@@ -18,6 +18,7 @@ import {
   type CreateBibleNoteInput,
   type CreateBiblePlanInput,
   type CreateBookInput,
+  type CreateBookQuoteInput,
   type CreateCollectionInput,
   createInitialQueriesState,
   type CreateMediaItemInput,
@@ -91,6 +92,7 @@ type BibleActivity = components['schemas']['BibleActivityResponse'];
 export type BiblePlan = components['schemas']['BiblePlan'];
 export type BibleNote = components['schemas']['BibleNote'];
 export type BookItem = components['schemas']['BookItem'];
+export type BookQuote = components['schemas']['BookQuote'];
 export type MediaItem = components['schemas']['MediaItem'];
 export type Collection = components['schemas']['Collection'];
 export type CollectionStatus = components['schemas']['CollectionStatus'];
@@ -283,6 +285,7 @@ function buildLocalBook(id: string, input: CreateBookInput, now: string): BookIt
     tags: input.tags,
     collectionIds: [],
     notes: input.notes,
+    quotesCount: 0,
     details: {
       author: input.author,
       isbn: input.isbn ?? null,
@@ -344,6 +347,7 @@ function buildLocalMediaItem(id: string, input: CreateMediaItemInput, now: strin
     tags: input.tags,
     collectionIds: [],
     notes: input.notes,
+    quotesCount: 0,
     details: {
       creator: input.creator ?? null,
       releaseYear: input.releaseYear ?? null,
@@ -559,6 +563,12 @@ interface BookselfContextValue {
   advancePages: (bookId: string, delta: number) => Promise<MutationOutcome<BookItem>>;
   markCompleted: (bookId: string) => Promise<MutationOutcome<BookItem>>;
   deleteBook: (bookId: string) => Promise<MutationOutcome>;
+  listBookQuotes: (
+    bookId: string,
+    params?: { limit?: number; cursor?: string | null },
+  ) => Promise<{ items: BookQuote[]; nextCursor: string | null }>;
+  createBookQuote: (bookId: string, input: CreateBookQuoteInput) => Promise<BookQuote | null>;
+  deleteBookQuote: (bookId: string, quoteId: string) => Promise<void>;
   searchExternalBooks: (query: string) => Promise<GoogleBookSuggestion[]>;
   discoverExternalMedia: (
     type: CatalogMediaType,
@@ -3814,6 +3824,141 @@ function SessionBookselfProvider({
     [authMode, beginSaving, executeRemoteOperation, invalidateDomains],
   );
 
+  const listBookQuotes = useCallback(
+    async (
+      bookId: string,
+      params?: { limit?: number; cursor?: string | null },
+    ): Promise<{ items: BookQuote[]; nextCursor: string | null }> => {
+      if (isPendingEntityId(bookId) || authMode !== 'firebase') {
+        return { items: [], nextCursor: null };
+      }
+      const limit = params?.limit ?? 10;
+      const res = await client.GET('/v1/books/{bookId}/quotes', {
+        params: {
+          path: { bookId },
+          query: {
+            limit,
+            ...(params?.cursor ? { cursor: params.cursor } : {}),
+          },
+        },
+      });
+      if (res.error || !res.response.ok || !res.data) {
+        const classified = classifyHttpError({
+          status: res.response.status,
+          error: res.error,
+          responseHeaders: res.response.headers,
+          fallbackMessage: 'Não foi possível carregar as citações do livro.',
+        });
+        if (classified.kind === 'auth') setAuthState('expired');
+        throw classified;
+      }
+      setAuthState('authenticated');
+      return {
+        items: res.data.items,
+        nextCursor: res.data.nextCursor ?? null,
+      };
+    },
+    [authMode, client],
+  );
+
+  const createBookQuote = useCallback(
+    async (bookId: string, input: CreateBookQuoteInput): Promise<BookQuote | null> => {
+      requireRemoteOnline('salvar a citação');
+      if (isPendingEntityId(bookId)) {
+        throw new SyncMutationError(
+          'Sincronize este livro antes de salvar citações vinculadas a ele.',
+          { kind: 'validation', status: 400, recoverable: false },
+        );
+      }
+      const idempotencyKey = generateIdempotencyKey('book-quote-create');
+      const endSaving = beginSaving('book', bookId);
+      try {
+        const res = await client.POST('/v1/books/{bookId}/quotes', {
+          params: {
+            path: { bookId },
+            header: { 'Idempotency-Key': idempotencyKey },
+          },
+          body: input,
+        });
+        if (res.error || !res.response.ok || !res.data) {
+          const err = classifyHttpError({
+            status: res.response.status,
+            error: res.error,
+            responseHeaders: res.response.headers,
+            fallbackMessage: 'Não foi possível salvar a citação.',
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
+        }
+        const created = res.data;
+        setAuthState('authenticated');
+        setState((prev) => ({
+          ...prev,
+          books: prev.books.map((book) =>
+            book.id === bookId ? { ...book, quotesCount: book.quotesCount + 1 } : book,
+          ),
+          recentBooks: prev.recentBooks.map((book) =>
+            book.id === bookId ? { ...book, quotesCount: book.quotesCount + 1 } : book,
+          ),
+        }));
+        return created;
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível salvar a citação.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      } finally {
+        endSaving();
+      }
+    },
+    [beginSaving, client, requireRemoteOnline],
+  );
+
+  const deleteBookQuote = useCallback(
+    async (bookId: string, quoteId: string): Promise<void> => {
+      requireRemoteOnline('remover a citação');
+      const idempotencyKey = generateIdempotencyKey('book-quote-del');
+      const endSaving = beginSaving('book', bookId);
+      try {
+        const res = await client.DELETE('/v1/books/{bookId}/quotes/{quoteId}', {
+          params: {
+            path: { bookId, quoteId },
+            header: { 'Idempotency-Key': idempotencyKey },
+          },
+        });
+        if (res.error || !res.response.ok) {
+          const err = classifyHttpError({
+            status: res.response.status,
+            error: res.error,
+            responseHeaders: res.response.headers,
+            fallbackMessage: 'Não foi possível remover a citação.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
+        }
+        setAuthState('authenticated');
+        setState((prev) => ({
+          ...prev,
+          books: prev.books.map((book) =>
+            book.id === bookId ? { ...book, quotesCount: Math.max(0, book.quotesCount - 1) } : book,
+          ),
+          recentBooks: prev.recentBooks.map((book) =>
+            book.id === bookId ? { ...book, quotesCount: Math.max(0, book.quotesCount - 1) } : book,
+          ),
+        }));
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível remover a citação.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      } finally {
+        endSaving();
+      }
+    },
+    [beginSaving, client, requireRemoteOnline],
+  );
+
   const searchExternalBooks = useCallback(
     (query: string) => searchMobileGoogleBooks(query, { client, apiOnline }),
     [apiOnline, client],
@@ -4794,6 +4939,9 @@ function SessionBookselfProvider({
       advancePages,
       markCompleted,
       deleteBook,
+      listBookQuotes,
+      createBookQuote,
+      deleteBookQuote,
       searchExternalBooks,
       discoverExternalMedia,
       searchExternalMedia,
@@ -4845,10 +4993,12 @@ function SessionBookselfProvider({
       collectionsLoadingMore,
       connectivity,
       createBibleNote,
+      createBookQuote,
       createCollection,
       createPlan,
       deleteBibleNote,
       deleteBook,
+      deleteBookQuote,
       deleteCollection,
       deleteMediaItem,
       deletePlan,
@@ -4879,6 +5029,7 @@ function SessionBookselfProvider({
       loadMoreCollections,
       loadMoreMedia,
       loadMoreReadingSessions,
+      listBookQuotes,
       logReadingSession,
       markCompleted,
       markMediaCompleted,

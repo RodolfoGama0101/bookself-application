@@ -838,6 +838,123 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /v1/books/{bookId}/quotes:
+    get:
+      operationId: listBookQuotes
+      summary: Lista citações e anotações salvas de um livro
+      tags:
+        - books
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        '200':
+          description: Lista paginada de citações do livro
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookQuoteListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createBookQuote
+      summary: Salva uma nova citação ou anotação vinculada ao livro
+      tags:
+        - books
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookQuoteRequest'
+      responses:
+        '201':
+          description: Citação salva com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookQuote'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/books/{bookId}/quotes/{quoteId}:
+    delete:
+      operationId: deleteBookQuote
+      summary: Remove uma citação ou anotação de um livro
+      tags:
+        - books
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Citação removida
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
   /v1/collections:
     get:
       operationId: listCollections
@@ -2713,6 +2830,7 @@ components:
         - tags
         - collectionIds
         - notes
+        - quotesCount
         - details
         - createdAt
         - updatedAt
@@ -2747,6 +2865,9 @@ components:
             type: string
         notes:
           type: string
+        quotesCount:
+          type: integer
+          minimum: 0
         details:
           $ref: '#/components/schemas/BookDetails'
         startedAt:
@@ -2777,6 +2898,89 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BookItem'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+
+    BookQuote:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - mediaItemId
+        - text
+        - page
+        - chapter
+        - note
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        mediaItemId:
+          type: string
+        text:
+          type: string
+        page:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 50000
+        chapter:
+          type:
+            - string
+            - 'null'
+        note:
+          type:
+            - string
+            - 'null'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateBookQuoteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        page:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 50000
+        chapter:
+          type:
+            - string
+            - 'null'
+          maxLength: 120
+        note:
+          type:
+            - string
+            - 'null'
+          maxLength: 1000
+
+    BookQuoteListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookQuote'
         nextCursor:
           type:
             - string
@@ -3269,6 +3473,7 @@ components:
         - tags
         - collectionIds
         - notes
+        - quotesCount
         - details
         - createdAt
         - updatedAt
@@ -3303,6 +3508,9 @@ components:
             type: string
         notes:
           type: string
+        quotesCount:
+          type: integer
+          minimum: 0
         details:
           $ref: '#/components/schemas/MediaDetails'
         createdAt:

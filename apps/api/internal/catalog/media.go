@@ -75,6 +75,7 @@ type BookItem struct {
 	Tags          []string    `json:"tags"`
 	CollectionIDs []string    `json:"collectionIds"`
 	Notes         string      `json:"notes"`
+	QuotesCount   int         `json:"quotesCount"`
 	Details       BookDetails `json:"details"`
 	StartedAt     *time.Time  `json:"startedAt"`
 	FinishedAt    *time.Time  `json:"finishedAt"`

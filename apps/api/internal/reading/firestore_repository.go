@@ -75,6 +75,7 @@ type fsBookDoc struct {
 	Tags          []string      `firestore:"tags"`
 	CollectionIDs []string      `firestore:"collectionIds"`
 	Notes         string        `firestore:"notes"`
+	QuotesCount   int           `firestore:"quotesCount"`
 	Details       fsBookDetails `firestore:"details"`
 	StartedAt     *time.Time    `firestore:"startedAt"`
 	FinishedAt    *time.Time    `firestore:"finishedAt"`
@@ -176,6 +177,7 @@ func fsDocToBook(id string, d fsBookDoc) catalog.BookItem {
 		Tags:          tags,
 		CollectionIDs: colIDs,
 		Notes:         d.Notes,
+		QuotesCount:   d.QuotesCount,
 		Details: catalog.BookDetails{
 			Author:      d.Details.Author,
 			ISBN:        isbnPtr,

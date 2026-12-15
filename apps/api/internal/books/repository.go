@@ -83,17 +83,22 @@ type Repository interface {
 	Update(ctx context.Context, uid, bookID string, input UpdateInput) (catalog.BookItem, error)
 	Delete(ctx context.Context, uid, bookID string) error
 	Summary(ctx context.Context, uid string) (Summary, error)
+	ListQuotes(ctx context.Context, uid, bookID string, params ListQuotesParams) (ListQuotesResult, error)
+	CreateQuote(ctx context.Context, uid, bookID string, input CreateQuoteInput) (BookQuote, error)
+	DeleteQuote(ctx context.Context, uid, bookID, quoteID string) error
 }
 
 type Snapshot struct {
-	Seq   uint64                                 `json:"seq"`
-	Books map[string]map[string]catalog.BookItem `json:"books"`
+	Seq    uint64                                 `json:"seq"`
+	Books  map[string]map[string]catalog.BookItem `json:"books"`
+	Quotes map[string]map[string]BookQuote        `json:"quotes,omitempty"`
 }
 
 type MemoryRepository struct {
 	mu            sync.RWMutex
 	seq           atomic.Uint64
 	books         map[string]map[string]catalog.BookItem
+	quotes        map[string]map[string]BookQuote
 	idemp         *idempotency.MemoryStore
 	onChange      func()
 	onItemDeleted func(uid string, collectionIDs []string)
@@ -101,8 +106,9 @@ type MemoryRepository struct {
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
-		books: make(map[string]map[string]catalog.BookItem),
-		idemp: idempotency.NewMemoryStore(),
+		books:  make(map[string]map[string]catalog.BookItem),
+		quotes: make(map[string]map[string]BookQuote),
+		idemp:  idempotency.NewMemoryStore(),
 	}
 }
 
@@ -139,9 +145,18 @@ func (r *MemoryRepository) Export() Snapshot {
 		}
 	}
 
+	copiedQuotes := make(map[string]map[string]BookQuote, len(r.quotes))
+	for uid, userQuotes := range r.quotes {
+		copiedQuotes[uid] = make(map[string]BookQuote, len(userQuotes))
+		for id, q := range userQuotes {
+			copiedQuotes[uid][id] = cloneBookQuote(q)
+		}
+	}
+
 	return Snapshot{
-		Seq:   r.seq.Load(),
-		Books: copied,
+		Seq:    r.seq.Load(),
+		Books:  copied,
+		Quotes: copiedQuotes,
 	}
 }
 
@@ -157,12 +172,20 @@ func (r *MemoryRepository) Import(s Snapshot) {
 			r.books[uid][id] = cloneBook(item)
 		}
 	}
+	r.quotes = make(map[string]map[string]BookQuote, len(s.Quotes))
+	for uid, userQuotes := range s.Quotes {
+		r.quotes[uid] = make(map[string]BookQuote, len(userQuotes))
+		for id, q := range userQuotes {
+			r.quotes[uid][id] = cloneBookQuote(q)
+		}
+	}
 }
 
 func (r *MemoryRepository) PurgeUser(uid string) int {
 	r.mu.Lock()
 	deleted := len(r.books[uid])
 	delete(r.books, uid)
+	delete(r.quotes, uid)
 	r.mu.Unlock()
 	r.notifyChange()
 	return deleted
@@ -517,6 +540,11 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, bookID string) error
 	deletedCols := slices.Clone(book.CollectionIDs)
 	onDeleted := r.onItemDeleted
 	delete(userBooks, bookID)
+	for qid, q := range r.quotes[uid] {
+		if q.MediaItemID == bookID {
+			delete(r.quotes[uid], qid)
+		}
+	}
 	if hasKey && r.idemp != nil {
 		if err := r.idemp.Save(uid, op, key, reqHash, bookID, nil, time.Now().UTC()); err != nil {
 			r.mu.Unlock()

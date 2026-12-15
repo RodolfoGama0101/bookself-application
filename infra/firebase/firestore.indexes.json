@@ -176,6 +176,14 @@
         { "fieldPath": "chapter", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "bookQuotes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "mediaItemId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [
