@@ -830,4 +830,89 @@ describe('createBookselfClient', () => {
     assert.equal(calls[0]?.key, 'me-upd-1');
     assert.deepEqual(JSON.parse(calls[3]?.body ?? '{}'), { confirmation: 'EXCLUIR' });
   });
+
+  it('supports Bible notes list, create with Idempotency-Key, and delete', async () => {
+    const calls: Array<{ method: string; url: string; key: string | null; body: string }> = [];
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      const body = await req.text();
+      calls.push({
+        method: req.method,
+        url: req.url,
+        key: req.headers.get('Idempotency-Key'),
+        body,
+      });
+
+      if (req.method === 'GET' && req.url.includes('/v1/bible/notes')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 'bnote-1',
+                bookCode: 'PSA',
+                chapter: 23,
+                verse: '1',
+                verseText: 'O Senhor é o meu pastor',
+                note: 'Confiança diária',
+                createdAt: '2026-12-14T10:00:00Z',
+                updatedAt: '2026-12-14T10:00:00Z',
+              },
+            ],
+            nextCursor: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (req.method === 'POST' && req.url.endsWith('/v1/bible/notes')) {
+        return new Response(
+          JSON.stringify({
+            id: 'bnote-2',
+            bookCode: 'ROM',
+            chapter: 8,
+            verse: '1',
+            verseText: null,
+            note: 'Sem condenação',
+            createdAt: '2026-12-14T10:05:00Z',
+            updatedAt: '2026-12-14T10:05:00Z',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (req.method === 'DELETE' && req.url.endsWith('/v1/bible/notes/bnote-2')) {
+        return new Response(null, { status: 204 });
+      }
+
+      return new Response(null, { status: 404 });
+    };
+
+    const client = createBookselfClient({
+      baseUrl: 'http://localhost:8080',
+      fetch: mockFetch,
+    });
+
+    const listRes = await client.GET('/v1/bible/notes', {
+      params: { query: { bookCode: 'PSA', limit: 20 } },
+    });
+    assert.equal(listRes.error, undefined);
+    assert.equal(listRes.data?.items.length, 1);
+
+    const createRes = await client.POST('/v1/bible/notes', {
+      params: { header: { 'Idempotency-Key': 'bnote-create-1' } },
+      body: { bookCode: 'ROM', chapter: 8, verse: '1', note: 'Sem condenação' },
+    });
+    assert.equal(createRes.error, undefined);
+    assert.equal(createRes.data?.id, 'bnote-2');
+
+    const deleteRes = await client.DELETE('/v1/bible/notes/{noteId}', {
+      params: {
+        path: { noteId: 'bnote-2' },
+        header: { 'Idempotency-Key': 'bnote-del-1' },
+      },
+    });
+    assert.equal(deleteRes.response.status, 204);
+    assert.equal(calls[1]?.key, 'bnote-create-1');
+    assert.equal(calls[2]?.key, 'bnote-del-1');
+  });
 });

@@ -37,6 +37,9 @@ type Repository interface {
 	ActiveSummary(ctx context.Context, uid string) (Summary, error)
 	UserTimezone(ctx context.Context, uid string) (string, error)
 	SetUserTimezone(ctx context.Context, uid, timezone string) error
+	ListNotes(ctx context.Context, uid string, params ListNotesParams) (ListNotesResult, error)
+	CreateNote(ctx context.Context, uid string, input CreateNoteInput) (Note, error)
+	DeleteNote(ctx context.Context, uid, noteID string) error
 }
 
 type Snapshot struct {
@@ -45,6 +48,7 @@ type Snapshot struct {
 	ActivePlanID map[string]string                    `json:"activePlanId,omitempty"`
 	Activity     map[string]map[string]map[string]int `json:"activity"`
 	Timezones    map[string]string                    `json:"timezones,omitempty"`
+	Notes        map[string]map[string]Note           `json:"notes,omitempty"`
 }
 
 type MemoryRepository struct {
@@ -54,6 +58,7 @@ type MemoryRepository struct {
 	activePlanID map[string]string
 	activity     map[string]map[string]map[string]int
 	timezones    map[string]string
+	notes        map[string]map[string]Note
 	idemp        *idempotency.MemoryStore
 	onChange     func()
 }
@@ -64,6 +69,7 @@ func NewMemoryRepository() *MemoryRepository {
 		activePlanID: make(map[string]string),
 		activity:     make(map[string]map[string]map[string]int),
 		timezones:    make(map[string]string),
+		notes:        make(map[string]map[string]Note),
 		idemp:        idempotency.NewMemoryStore(),
 	}
 }
@@ -111,12 +117,21 @@ func (r *MemoryRepository) Export() Snapshot {
 		copiedActive[uid] = planID
 	}
 
+	copiedNotes := make(map[string]map[string]Note, len(r.notes))
+	for uid, userNotes := range r.notes {
+		copiedNotes[uid] = make(map[string]Note, len(userNotes))
+		for id, note := range userNotes {
+			copiedNotes[uid][id] = cloneNote(note)
+		}
+	}
+
 	return Snapshot{
 		Seq:          r.seq.Load(),
 		Plans:        copiedPlans,
 		ActivePlanID: copiedActive,
 		Activity:     copiedActivity,
 		Timezones:    maps.Clone(r.timezones),
+		Notes:        copiedNotes,
 	}
 }
 
@@ -128,6 +143,13 @@ func (r *MemoryRepository) Import(s Snapshot) {
 	r.timezones = maps.Clone(s.Timezones)
 	if r.timezones == nil {
 		r.timezones = make(map[string]string)
+	}
+	r.notes = make(map[string]map[string]Note, len(s.Notes))
+	for uid, userNotes := range s.Notes {
+		r.notes[uid] = make(map[string]Note, len(userNotes))
+		for id, note := range userNotes {
+			r.notes[uid][id] = cloneNote(note)
+		}
 	}
 	r.plans = make(map[string]map[string]Plan, len(s.Plans))
 	for uid, userPlans := range s.Plans {
@@ -713,6 +735,7 @@ func (r *MemoryRepository) PurgeUser(uid string) (plansDeleted int, activityDele
 	delete(r.activePlanID, uid)
 	delete(r.activity, uid)
 	delete(r.timezones, uid)
+	delete(r.notes, uid)
 	r.mu.Unlock()
 	r.notifyChange()
 	return plansDeleted, activityDeleted

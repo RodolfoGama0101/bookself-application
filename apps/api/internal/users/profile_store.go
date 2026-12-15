@@ -567,6 +567,7 @@ var knownUserSubcollections = []string{
 	"consumptionLogs",
 	"biblePlans",
 	"bibleActivity",
+	"bibleNotes",
 	"stats",
 	"idempotencyKeys",
 }

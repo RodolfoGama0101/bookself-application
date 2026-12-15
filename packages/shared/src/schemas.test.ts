@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   biblePlanScheduleSchema,
+  createBibleNoteSchema,
   createBiblePlanSchema,
   createBookSchema,
   createCollectionSchema,
@@ -226,6 +227,47 @@ describe('shared zod schemas', () => {
       completed: true,
     });
     assert.equal(tooManyChapters.success, false);
+  });
+
+  it('validates createBibleNoteSchema against book bounds and field limits', () => {
+    const valid = createBibleNoteSchema.safeParse({
+      bookCode: 'psa',
+      chapter: 23,
+      verse: '1-2',
+      verseText: 'O Senhor é o meu pastor; nada me faltará.',
+      note: 'Reflexão sobre confiança e descanso',
+    });
+    assert.equal(valid.success, true);
+    if (valid.success) {
+      assert.equal(valid.data.bookCode, 'PSA');
+    }
+
+    assert.equal(
+      createBibleNoteSchema.safeParse({ bookCode: 'PSA', chapter: 151, note: 'Ok' }).success,
+      false,
+    );
+    assert.equal(
+      createBibleNoteSchema.safeParse({ bookCode: 'PSA', chapter: 23, note: '   ' }).success,
+      false,
+    );
+    assert.equal(
+      createBibleNoteSchema.safeParse({
+        bookCode: 'PSA',
+        chapter: 23,
+        verse: 'x'.repeat(25),
+        note: 'Ok',
+      }).success,
+      false,
+    );
+    assert.equal(
+      createBibleNoteSchema.safeParse({
+        bookCode: 'PSA',
+        chapter: 23,
+        verseText: 'x'.repeat(601),
+        note: 'Ok',
+      }).success,
+      false,
+    );
   });
 
   it('enforces tri-state nullable fields and rejects unknown keys on updateBookSchema', () => {
