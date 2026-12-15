@@ -191,25 +191,38 @@ func fsDocToBook(id string, d fsBookDoc) catalog.BookItem {
 	}
 }
 
-func readBooksSummaryInTx(tx *firestore.Transaction, summaryRef *firestore.DocumentRef, readCount *atomic.Int64) (books.Summary, bool, error) {
+func readDashboardSummariesInTx(tx *firestore.Transaction, summaryRef *firestore.DocumentRef, readCount *atomic.Int64) (books.Summary, bool, fsReadingSummary, error) {
 	readCount.Add(1)
 	snap, err := tx.Get(summaryRef)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			return books.Summary{}, false, nil
+			return books.Summary{}, false, fsReadingSummary{}, nil
 		}
-		return books.Summary{}, false, fmt.Errorf("read books summary: %w", err)
+		return books.Summary{}, false, fsReadingSummary{}, fmt.Errorf("read dashboard summary: %w", err)
 	}
 	var raw struct {
-		Books *books.Summary `firestore:"books"`
+		Books   *books.Summary    `firestore:"books"`
+		Reading *fsReadingSummary `firestore:"reading"`
 	}
 	if err := snap.DataTo(&raw); err != nil {
-		return books.Summary{}, false, fmt.Errorf("decode books summary: %w", err)
+		return books.Summary{}, false, fsReadingSummary{}, fmt.Errorf("decode dashboard summary: %w", err)
 	}
-	if raw.Books == nil {
-		return books.Summary{}, false, nil
+	var booksSum books.Summary
+	var hasBooks bool
+	if raw.Books != nil {
+		booksSum = *raw.Books
+		hasBooks = true
 	}
-	return *raw.Books, true, nil
+	var readingSum fsReadingSummary
+	if raw.Reading != nil {
+		readingSum = *raw.Reading
+	}
+	return booksSum, hasBooks, readingSum, nil
+}
+
+func readBooksSummaryInTx(tx *firestore.Transaction, summaryRef *firestore.DocumentRef, readCount *atomic.Int64) (books.Summary, bool, error) {
+	booksSum, hasBooks, _, err := readDashboardSummariesInTx(tx, summaryRef, readCount)
+	return booksSum, hasBooks, err
 }
 
 func (r *FirestoreRepository) ListSessions(ctx context.Context, uid string, params ListSessionsParams) (ListSessionsResult, error) {
@@ -366,14 +379,9 @@ func (r *FirestoreRepository) CreateSession(ctx context.Context, uid string, inp
 		}
 		session.ID = logRef.ID
 
-		var baseSummary books.Summary
-		var hasSummary bool
-		var sumErr error
-		if bookUpdated {
-			baseSummary, hasSummary, sumErr = readBooksSummaryInTx(tx, summaryRef, &r.readCount)
-			if sumErr != nil {
-				return sumErr
-			}
+		baseSummary, hasSummary, baseReadingSummary, sumErr := readDashboardSummariesInTx(tx, summaryRef, &r.readCount)
+		if sumErr != nil {
+			return sumErr
 		}
 
 		// 2. All Firestore writes after all reads.
@@ -401,6 +409,14 @@ func (r *FirestoreRepository) CreateSession(ctx context.Context, uid string, inp
 			return fmt.Errorf("create reading session: %w", err)
 		}
 
+		today, _ := accountToday(now, tzName)
+		nextReadingSummary := ApplySessionToSummary(baseReadingSummary, session, curBook.Title, curBook.Details.Author, today)
+		summaryPatch := map[string]any{
+			"reading":   nextReadingSummary,
+			"timezone":  tzName,
+			"updatedAt": now,
+		}
+
 		if bookUpdated {
 			bDoc.Status = string(nextBook.Status)
 			bDoc.Details.TotalPages = nextBook.Details.TotalPages
@@ -414,14 +430,12 @@ func (r *FirestoreRepository) CreateSession(ctx context.Context, uid string, inp
 
 			delta := books.DeltaForUpdate(curBook.Status, curBook.Details.CurrentPage, nextBook.Status, nextBook.Details.CurrentPage)
 			if !delta.IsZero() || !hasSummary {
-				nextSummary := books.ApplySummaryDelta(baseSummary, delta)
-				if err := tx.Set(summaryRef, map[string]any{
-					"books":     nextSummary,
-					"updatedAt": now,
-				}, firestore.MergeAll); err != nil {
-					return fmt.Errorf("sync books summary: %w", err)
-				}
+				summaryPatch["books"] = books.ApplySummaryDelta(baseSummary, delta)
 			}
+		}
+
+		if err := tx.Set(summaryRef, summaryPatch, firestore.MergeAll); err != nil {
+			return fmt.Errorf("sync reading dashboard summary: %w", err)
 		}
 
 		res := CreateSessionResult{

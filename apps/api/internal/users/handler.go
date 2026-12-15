@@ -67,7 +67,11 @@ func NewHandlerWithSummaryReader(
 func NewHandlerWithDependencies(deps HandlerDeps) *Handler {
 	summaryReader := deps.SummaryReader
 	if summaryReader == nil {
-		summaryReader = NewCompositeSummaryReader(deps.BooksRepo, deps.BibleRepo, deps.CatalogRepo)
+		var readingProvider ReadingSummaryProvider
+		if rp, ok := deps.ReadingRepo.(ReadingSummaryProvider); ok {
+			readingProvider = rp
+		}
+		summaryReader = NewCompositeSummaryReader(deps.BooksRepo, deps.BibleRepo, deps.CatalogRepo, readingProvider)
 	}
 	accountStore := deps.AccountStore
 	if accountStore == nil {
@@ -124,10 +128,11 @@ func NewHandlerWithDependencies(deps HandlerDeps) *Handler {
 }
 
 type DashboardSummary struct {
-	Books     books.Summary   `json:"books"`
-	Media     catalog.Summary `json:"media"`
-	Bible     bible.Summary   `json:"bible"`
-	UpdatedAt time.Time       `json:"updatedAt"`
+	Books     books.Summary            `json:"books"`
+	Media     catalog.Summary          `json:"media"`
+	Bible     bible.Summary            `json:"bible"`
+	Reading   reading.DashboardSummary `json:"reading"`
+	UpdatedAt time.Time                `json:"updatedAt"`
 }
 
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {

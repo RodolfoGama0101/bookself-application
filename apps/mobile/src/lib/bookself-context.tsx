@@ -3669,7 +3669,9 @@ function SessionBookselfProvider({
 
   const advancePages = useCallback(
     async (bookId: string, delta: number): Promise<MutationOutcome<BookItem>> => {
-      const target = stateRef.current.books.find((b) => b.id === bookId);
+      const target =
+        stateRef.current.books.find((b) => b.id === bookId) ??
+        stateRef.current.recentBooks.find((b) => b.id === bookId);
       if (!target) return { status: 'saved' };
 
       const nextPage = Math.max(

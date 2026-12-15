@@ -10,9 +10,15 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/bible"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/books"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/reading"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+// ReadingSummaryProvider loads aggregated reading stats and recent activity for the dashboard.
+type ReadingSummaryProvider interface {
+	DashboardSummary(ctx context.Context, uid string) (reading.DashboardSummary, error)
+}
 
 // SummaryReader loads the aggregated dashboard summary for a user.
 type SummaryReader interface {
@@ -52,6 +58,7 @@ func (r *FirestoreSummaryReader) ReadSummary(ctx context.Context, uid string) (D
 				Books:     books.Summary{},
 				Media:     catalog.Summary{},
 				Bible:     bible.EmptySummary(now, bible.DefaultTimezone),
+				Reading:   reading.EmptyDashboardSummary(now, reading.DefaultTimezone),
 				UpdatedAt: now,
 			}, nil
 		}
@@ -68,6 +75,11 @@ func (r *FirestoreSummaryReader) ReadSummary(ctx context.Context, uid string) (D
 	}
 
 	bibleSummary, _, err := bible.DecodeFirestoreSummary(snap, now)
+	if err != nil {
+		return DashboardSummary{}, err
+	}
+
+	readingSummary, _, err := reading.DecodeFirestoreSummary(snap, now)
 	if err != nil {
 		return DashboardSummary{}, err
 	}
@@ -91,28 +103,36 @@ func (r *FirestoreSummaryReader) ReadSummary(ctx context.Context, uid string) (D
 		Books:     booksSummary,
 		Media:     mediaSummary,
 		Bible:     bibleSummary,
+		Reading:   readingSummary,
 		UpdatedAt: updatedAt,
 	}, nil
 }
 
 // CompositeSummaryReader aggregates dashboard summary from repositories (used in memory/file backends).
 type CompositeSummaryReader struct {
-	booksRepo books.Repository
-	bibleRepo bible.Repository
-	mediaRepo catalog.Repository
-	now       func() time.Time
+	booksRepo       books.Repository
+	bibleRepo       bible.Repository
+	mediaRepo       catalog.Repository
+	readingProvider ReadingSummaryProvider
+	now             func() time.Time
 }
 
 func NewCompositeSummaryReader(
 	booksRepo books.Repository,
 	bibleRepo bible.Repository,
 	mediaRepo catalog.Repository,
+	readingProvider ...ReadingSummaryProvider,
 ) *CompositeSummaryReader {
+	var provider ReadingSummaryProvider
+	if len(readingProvider) > 0 {
+		provider = readingProvider[0]
+	}
 	return &CompositeSummaryReader{
-		booksRepo: booksRepo,
-		bibleRepo: bibleRepo,
-		mediaRepo: mediaRepo,
-		now:       time.Now,
+		booksRepo:       booksRepo,
+		bibleRepo:       bibleRepo,
+		mediaRepo:       mediaRepo,
+		readingProvider: provider,
+		now:             time.Now,
 	}
 }
 
@@ -146,10 +166,20 @@ func (r *CompositeSummaryReader) ReadSummary(ctx context.Context, uid string) (D
 		}
 	}
 
+	readingSummary := reading.EmptyDashboardSummary(now, reading.DefaultTimezone)
+	if r.readingProvider != nil {
+		var err error
+		readingSummary, err = r.readingProvider.DashboardSummary(ctx, uid)
+		if err != nil {
+			return DashboardSummary{}, fmt.Errorf("load reading summary: %w", err)
+		}
+	}
+
 	return DashboardSummary{
 		Books:     booksSummary,
 		Media:     mediaSummary,
 		Bible:     bibleSummary,
+		Reading:   readingSummary,
 		UpdatedAt: now,
 	}, nil
 }

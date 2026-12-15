@@ -4,9 +4,15 @@ import {
   calculateBibleSummaryMetrics,
   calculateBooksSummaryFromItems,
   calculateMediaSummaryFromItems,
+  combineDashboardStreaks,
   type DashboardBibleSummaryData,
+  type DashboardReadingSummaryData,
   type DashboardSummaryData,
+  estimateBibleRemainingMinutes,
+  estimateBookRemainingMinutes,
+  formatRemainingReadingTime,
   getInvalidatedDomainsForMutation,
+  pickFeaturedQuote,
   shouldLoadDashboardRecentBooks,
 } from './dashboard.ts';
 
@@ -130,5 +136,89 @@ describe('dashboard summary helpers', () => {
       'reading',
     ]);
     assert.deepEqual(getInvalidatedDomainsForMutation('reading:goal_change'), ['reading']);
+  });
+
+  it('estimates remaining reading time for books and bible chapters', () => {
+    assert.equal(estimateBookRemainingMinutes(184, 270), 172);
+    assert.equal(estimateBookRemainingMinutes(270, 270), null);
+    assert.equal(estimateBookRemainingMinutes(10, 0), null);
+
+    assert.equal(formatRemainingReadingTime(3), '< 5 min restantes');
+    assert.equal(formatRemainingReadingTime(35), '~35 min restantes');
+    assert.equal(formatRemainingReadingTime(120), '~2h restantes');
+    assert.equal(formatRemainingReadingTime(105), '~1h 45m restantes');
+
+    assert.equal(estimateBibleRemainingMinutes(3), 9);
+    assert.equal(estimateBibleRemainingMinutes(0), 0);
+  });
+
+  it('combines reading and bible streaks across the 7-day window', () => {
+    const reading: DashboardReadingSummaryData = {
+      currentStreakDays: 2,
+      longestStreakDays: 5,
+      today: '2026-12-14',
+      recentDays: {
+        '2026-12-13': 15,
+        '2026-12-14': 20,
+      },
+      weeklyPagesRead: 35,
+      recentActivity: [],
+      featuredQuote: null,
+    };
+    const bible: DashboardBibleSummaryData = {
+      activePlanId: 'p1',
+      activePlanName: 'Anual',
+      chaptersRead: 10,
+      totalChapters: 1189,
+      completedBooks: 0,
+      oldTestamentChaptersRead: 10,
+      newTestamentChaptersRead: 0,
+      bookChapterCounts: { GEN: 10 },
+      currentStreakDays: 1,
+      longestStreakDays: 6,
+      today: '2026-12-14',
+      recentDays: {
+        '2026-12-12': 3,
+      },
+    };
+
+    const combined = combineDashboardStreaks(reading, bible);
+    assert.equal(combined.currentStreakDays, 3);
+    assert.equal(combined.longestStreakDays, 6);
+    assert.equal(combined.weekDays.length, 7);
+    assert.equal(combined.weekDays[6]?.isToday, true);
+    assert.equal(combined.weekDays[6]?.active, true);
+    assert.equal(combined.weekDays[4]?.active, true);
+    assert.equal(combined.weekDays[0]?.active, false);
+  });
+
+  it('prefers summary featured quote and falls back to most recent book note', () => {
+    const summaryQuote = {
+      text: 'A humildade não é pensar menos de si mesmo.',
+      sourceTitle: 'Cristianismo Puro e Simples',
+      sourceAuthor: 'C. S. Lewis',
+    };
+    const books = [
+      {
+        title: 'Livro Antigo',
+        notes: 'Nota antiga',
+        updatedAt: '2026-12-10T10:00:00Z',
+        details: { author: 'Autor 1' },
+      },
+      {
+        title: 'Livro Recente',
+        notes: 'Nota recente',
+        updatedAt: '2026-12-14T10:00:00Z',
+        details: { author: 'Autor 2' },
+      },
+    ];
+
+    assert.deepEqual(pickFeaturedQuote(books, summaryQuote), summaryQuote);
+    assert.deepEqual(pickFeaturedQuote(books, null), {
+      text: 'Nota recente',
+      sourceTitle: 'Livro Recente',
+      sourceAuthor: 'Autor 2',
+    });
+    assert.equal(pickFeaturedQuote([{ title: 'Sem nota', details: { author: 'A' } }], null), null);
   });
 });
