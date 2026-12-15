@@ -60,7 +60,7 @@ appId: com.bookself.smoke
 - tapOn:
     id: book-advance-pages
 - scrollUntilVisible:
-    element: 'Pág\. 10 de 250'
+    element: '10 / 250 págs'
     direction: UP
 - stopApp
 - launchApp
@@ -74,7 +74,7 @@ appId: com.bookself.smoke
     direction: DOWN
 - assertVisible: Android smoke book
 - scrollUntilVisible:
-    element: 'Pág\. 10 de 250'
+    element: '10 / 250 págs'
     direction: DOWN
 - tapOn:
     id: nav-bible
