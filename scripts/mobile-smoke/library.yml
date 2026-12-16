@@ -123,8 +123,10 @@ appId: com.bookself.smoke
 - tapOn:
     id: nav-media
 - extendedWaitUntil:
-    visible: Explorar mídias
+    visible: Mídias
     timeout: 15000
+- tapOn:
+    id: media-mode-explore
 - extendedWaitUntil:
     visible: Synthetic native catalog movie
     timeout: 20000
