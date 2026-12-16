@@ -315,14 +315,65 @@ func (s *MemoryAccountStore) DeleteAccountData(_ context.Context, uid string) (A
 	return counts, !stillExists, nil
 }
 
+type fsUserPreferences struct {
+	Theme                     string `firestore:"theme"`
+	Locale                    string `firestore:"locale"`
+	BibleTranslation          string `firestore:"bibleTranslation"`
+	ComfortableReading        *bool  `firestore:"comfortableReading,omitempty"`
+	ShowHomeStreak            *bool  `firestore:"showHomeStreak,omitempty"`
+	DailyBibleReminderEnabled *bool  `firestore:"dailyBibleReminderEnabled,omitempty"`
+	DailyBibleReminderTime    string `firestore:"dailyBibleReminderTime,omitempty"`
+	WeeklyGoalsSummaryEnabled *bool  `firestore:"weeklyGoalsSummaryEnabled,omitempty"`
+	WeeklyGoalsSummaryDay     *int   `firestore:"weeklyGoalsSummaryDay,omitempty"`
+	WeeklyGoalsSummaryTime    string `firestore:"weeklyGoalsSummaryTime,omitempty"`
+}
+
+func decodeFirestorePreferences(raw *fsUserPreferences) UserPreferences {
+	prefs := DefaultPreferences()
+	if raw == nil {
+		return prefs
+	}
+	if strings.TrimSpace(raw.Theme) != "" {
+		prefs.Theme = strings.TrimSpace(raw.Theme)
+	}
+	if strings.TrimSpace(raw.Locale) != "" {
+		prefs.Locale = strings.TrimSpace(raw.Locale)
+	}
+	if strings.TrimSpace(raw.BibleTranslation) != "" {
+		prefs.BibleTranslation = strings.TrimSpace(raw.BibleTranslation)
+	}
+	if raw.ComfortableReading != nil {
+		prefs.ComfortableReading = *raw.ComfortableReading
+	}
+	if raw.ShowHomeStreak != nil {
+		prefs.ShowHomeStreak = *raw.ShowHomeStreak
+	}
+	if raw.DailyBibleReminderEnabled != nil {
+		prefs.DailyBibleReminderEnabled = *raw.DailyBibleReminderEnabled
+	}
+	if strings.TrimSpace(raw.DailyBibleReminderTime) != "" {
+		prefs.DailyBibleReminderTime = strings.TrimSpace(raw.DailyBibleReminderTime)
+	}
+	if raw.WeeklyGoalsSummaryEnabled != nil {
+		prefs.WeeklyGoalsSummaryEnabled = *raw.WeeklyGoalsSummaryEnabled
+	}
+	if raw.WeeklyGoalsSummaryDay != nil {
+		prefs.WeeklyGoalsSummaryDay = *raw.WeeklyGoalsSummaryDay
+	}
+	if strings.TrimSpace(raw.WeeklyGoalsSummaryTime) != "" {
+		prefs.WeeklyGoalsSummaryTime = strings.TrimSpace(raw.WeeklyGoalsSummaryTime)
+	}
+	return normalizePreferences(prefs)
+}
+
 type fsUserDoc struct {
-	DisplayName    string           `firestore:"displayName"`
-	DisplayNameSet bool             `firestore:"displayNameSet,omitempty"`
-	Email          string           `firestore:"email"`
-	Timezone       string           `firestore:"timezone"`
-	Preferences    *UserPreferences `firestore:"preferences,omitempty"`
-	CreatedAt      *time.Time       `firestore:"createdAt,omitempty"`
-	UpdatedAt      *time.Time       `firestore:"updatedAt,omitempty"`
+	DisplayName    string             `firestore:"displayName"`
+	DisplayNameSet bool               `firestore:"displayNameSet,omitempty"`
+	Email          string             `firestore:"email"`
+	Timezone       string             `firestore:"timezone"`
+	Preferences    *fsUserPreferences `firestore:"preferences,omitempty"`
+	CreatedAt      *time.Time         `firestore:"createdAt,omitempty"`
+	UpdatedAt      *time.Time         `firestore:"updatedAt,omitempty"`
 }
 
 type FirestoreAccountStore struct {
@@ -391,9 +442,7 @@ func (s *FirestoreAccountStore) GetProfile(ctx context.Context, identity httpapi
 			email = strings.TrimSpace(raw.Email)
 		}
 		timezone = validAccountTimezone(raw.Timezone)
-		if raw.Preferences != nil {
-			prefs = normalizePreferences(*raw.Preferences)
-		}
+		prefs = decodeFirestorePreferences(raw.Preferences)
 		createdAt = cloneTimePtr(raw.CreatedAt)
 		updatedAt = cloneTimePtr(raw.UpdatedAt)
 	}
@@ -499,10 +548,7 @@ func (s *FirestoreAccountStore) UpdateProfile(
 			timezone = nextTZ
 		}
 
-		prefs := DefaultPreferences()
-		if raw.Preferences != nil {
-			prefs = normalizePreferences(*raw.Preferences)
-		}
+		prefs := decodeFirestorePreferences(raw.Preferences)
 		if input.Preferences != nil {
 			prefs = applyPreferencePatch(prefs, input.Preferences)
 		}

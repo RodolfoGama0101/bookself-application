@@ -1991,6 +1991,13 @@ components:
         - theme
         - locale
         - bibleTranslation
+        - comfortableReading
+        - showHomeStreak
+        - dailyBibleReminderEnabled
+        - dailyBibleReminderTime
+        - weeklyGoalsSummaryEnabled
+        - weeklyGoalsSummaryDay
+        - weeklyGoalsSummaryTime
       properties:
         theme:
           type: string
@@ -2010,6 +2017,24 @@ components:
             - ARA
             - NVI
             - NTLH
+        comfortableReading:
+          type: boolean
+        showHomeStreak:
+          type: boolean
+        dailyBibleReminderEnabled:
+          type: boolean
+        dailyBibleReminderTime:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+        weeklyGoalsSummaryEnabled:
+          type: boolean
+        weeklyGoalsSummaryDay:
+          type: integer
+          minimum: 0
+          maximum: 6
+        weeklyGoalsSummaryTime:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
 
     UserProfile:
       type: object
@@ -2077,6 +2102,24 @@ components:
             - ARA
             - NVI
             - NTLH
+        comfortableReading:
+          type: boolean
+        showHomeStreak:
+          type: boolean
+        dailyBibleReminderEnabled:
+          type: boolean
+        dailyBibleReminderTime:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+        weeklyGoalsSummaryEnabled:
+          type: boolean
+        weeklyGoalsSummaryDay:
+          type: integer
+          minimum: 0
+          maximum: 6
+        weeklyGoalsSummaryTime:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
 
     UpdateUserProfileRequest:
       type: object

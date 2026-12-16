@@ -288,7 +288,11 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 		t.Fatalf("decode profile: %v", err)
 	}
 	if profile.Email != "alice@example.com" || !profile.EmailVerified || profile.AuthProvider != "password" ||
-		profile.DisplayName != "Alice" || profile.Preferences.BibleTranslation != "ARC" {
+		profile.DisplayName != "Alice" || profile.Preferences.BibleTranslation != "ARC" ||
+		profile.Preferences.ComfortableReading || !profile.Preferences.ShowHomeStreak ||
+		profile.Preferences.DailyBibleReminderEnabled || profile.Preferences.DailyBibleReminderTime != "08:00" ||
+		profile.Preferences.WeeklyGoalsSummaryEnabled || profile.Preferences.WeeklyGoalsSummaryDay != 0 ||
+		profile.Preferences.WeeklyGoalsSummaryTime != "19:00" {
 		t.Fatalf("unexpected initial profile: %+v", profile)
 	}
 	if strings.Contains(profile.Email, "local.bookself.dev") {
@@ -301,6 +305,12 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 		`{"preferences":{}}`,
 		`{"preferences":{"bibleTranslation":"KJV"}}`,
 		`{"preferences":{"theme":"neon"}}`,
+		`{"preferences":{"dailyBibleReminderTime":"25:00"}}`,
+		`{"preferences":{"dailyBibleReminderTime":"8:00"}}`,
+		`{"preferences":{"dailyBibleReminderTime":"bad"}}`,
+		`{"preferences":{"weeklyGoalsSummaryTime":"19:99"}}`,
+		`{"preferences":{"weeklyGoalsSummaryDay":-1}}`,
+		`{"preferences":{"weeklyGoalsSummaryDay":7}}`,
 		`{"unknownField":"x"}`,
 		`{"timezone":null}`,
 	} {
@@ -311,7 +321,17 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 	}
 
 	// 3. Partial profile + preferences update with idempotency
-	patchBody := `{"displayName":"Alice Gomes","timezone":"America/Recife","preferences":{"theme":"dark","locale":"en-US","bibleTranslation":"NVI"}}`
+	comfortOnlyRec := call(http.MethodPatch, "/v1/me", userA, `{"preferences":{"comfortableReading":true}}`, "")
+	if comfortOnlyRec.Code != http.StatusOK {
+		t.Fatalf("PATCH comfortableReading status = %d: %s", comfortOnlyRec.Code, comfortOnlyRec.Body.String())
+	}
+	var comfortOnlyProfile UserProfile
+	_ = json.NewDecoder(comfortOnlyRec.Body).Decode(&comfortOnlyProfile)
+	if !comfortOnlyProfile.Preferences.ComfortableReading || !comfortOnlyProfile.Preferences.ShowHomeStreak {
+		t.Fatalf("partial comfortableReading update should keep showHomeStreak=true: %+v", comfortOnlyProfile.Preferences)
+	}
+
+	patchBody := `{"displayName":"Alice Gomes","timezone":"America/Recife","preferences":{"theme":"dark","locale":"en-US","bibleTranslation":"NVI","showHomeStreak":false,"dailyBibleReminderEnabled":true,"dailyBibleReminderTime":"07:30","weeklyGoalsSummaryEnabled":true,"weeklyGoalsSummaryDay":5,"weeklyGoalsSummaryTime":"20:15"}}`
 	patchRec := call(http.MethodPatch, "/v1/me", userA, patchBody, "profile-upd-1")
 	if patchRec.Code != http.StatusOK {
 		t.Fatalf("PATCH /v1/me status = %d: %s", patchRec.Code, patchRec.Body.String())
@@ -320,7 +340,11 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 	_ = json.NewDecoder(patchRec.Body).Decode(&updated)
 	if updated.DisplayName != "Alice Gomes" || updated.Timezone != "America/Recife" ||
 		updated.Preferences.Theme != "dark" || updated.Preferences.Locale != "en-US" ||
-		updated.Preferences.BibleTranslation != "NVI" {
+		updated.Preferences.BibleTranslation != "NVI" ||
+		!updated.Preferences.ComfortableReading || updated.Preferences.ShowHomeStreak ||
+		!updated.Preferences.DailyBibleReminderEnabled || updated.Preferences.DailyBibleReminderTime != "07:30" ||
+		!updated.Preferences.WeeklyGoalsSummaryEnabled || updated.Preferences.WeeklyGoalsSummaryDay != 5 ||
+		updated.Preferences.WeeklyGoalsSummaryTime != "20:15" {
 		t.Fatalf("unexpected updated profile: %+v", updated)
 	}
 	if authAdmin.updatedNames["user-a"] != "Alice Gomes" {
@@ -340,8 +364,8 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 	afterClear := call(http.MethodGet, "/v1/me", userA, "", "")
 	var cleared UserProfile
 	_ = json.NewDecoder(afterClear.Body).Decode(&cleared)
-	if cleared.DisplayName != "" {
-		t.Fatalf("expected cleared displayName to remain empty, got %q", cleared.DisplayName)
+	if cleared.DisplayName != "" || cleared.Preferences.ShowHomeStreak || !cleared.Preferences.ComfortableReading {
+		t.Fatalf("expected cleared displayName and preserved preferences, got %+v", cleared)
 	}
 
 	// 4. Seed data for both User A and User B, then verify export isolation
@@ -419,8 +443,15 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 		exported.Counts.Books != 1 || exported.Counts.MediaItems != 1 ||
 		exported.Counts.Collections != 1 || exported.Counts.ReadingSessions != 1 ||
 		exported.Counts.BiblePlans != 1 || exported.Counts.BibleActivityMonths == 0 ||
-		exported.Account.ReadingGoal == nil || exported.Account.ActiveBiblePlanID == nil {
-		t.Fatalf("unexpected export payload: %+v", exported.Counts)
+		exported.Account.ReadingGoal == nil || exported.Account.ActiveBiblePlanID == nil ||
+		!exported.Account.Preferences.ComfortableReading ||
+		exported.Account.Preferences.ShowHomeStreak ||
+		!exported.Account.Preferences.DailyBibleReminderEnabled ||
+		exported.Account.Preferences.DailyBibleReminderTime != "07:30" ||
+		!exported.Account.Preferences.WeeklyGoalsSummaryEnabled ||
+		exported.Account.Preferences.WeeklyGoalsSummaryDay != 5 ||
+		exported.Account.Preferences.WeeklyGoalsSummaryTime != "20:15" {
+		t.Fatalf("unexpected export payload: %+v / %+v", exported.Counts, exported.Account.Preferences)
 	}
 
 	// 5. Account deletion guardrails: bad confirmation, stale auth_time, retry after transient auth error
@@ -467,6 +498,42 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 	userBBooks, err := booksRepo.List(ctx, userB.UID, books.ListParams{Limit: 10})
 	if err != nil || len(userBBooks.Items) != 1 || userBBooks.Items[0].Title != "Livro Secreto do Bob" {
 		t.Fatalf("expected user B book intact, got %+v (err=%v)", userBBooks.Items, err)
+	}
+}
+
+func TestDecodeFirestorePreferencesLegacyDefaults(t *testing.T) {
+	legacy := decodeFirestorePreferences(&fsUserPreferences{
+		Theme:            "dark",
+		Locale:           "pt-BR",
+		BibleTranslation: "NVI",
+	})
+	if !legacy.ShowHomeStreak || legacy.ComfortableReading ||
+		legacy.DailyBibleReminderEnabled || legacy.DailyBibleReminderTime != "08:00" ||
+		legacy.WeeklyGoalsSummaryEnabled || legacy.WeeklyGoalsSummaryDay != 0 ||
+		legacy.WeeklyGoalsSummaryTime != "19:00" {
+		t.Fatalf("expected legacy Firestore preferences to preserve ShowHomeStreak=true and defaults, got %+v", legacy)
+	}
+
+	falseVal := false
+	trueVal := true
+	day := 6
+	explicit := decodeFirestorePreferences(&fsUserPreferences{
+		Theme:                     "light",
+		Locale:                    "en-US",
+		BibleTranslation:          "ARC",
+		ComfortableReading:        &trueVal,
+		ShowHomeStreak:            &falseVal,
+		DailyBibleReminderEnabled: &trueVal,
+		DailyBibleReminderTime:    "06:45",
+		WeeklyGoalsSummaryEnabled: &trueVal,
+		WeeklyGoalsSummaryDay:     &day,
+		WeeklyGoalsSummaryTime:    "21:30",
+	})
+	if !explicit.ComfortableReading || explicit.ShowHomeStreak ||
+		!explicit.DailyBibleReminderEnabled || explicit.DailyBibleReminderTime != "06:45" ||
+		!explicit.WeeklyGoalsSummaryEnabled || explicit.WeeklyGoalsSummaryDay != 6 ||
+		explicit.WeeklyGoalsSummaryTime != "21:30" {
+		t.Fatalf("unexpected explicit Firestore preferences decode: %+v", explicit)
 	}
 }
 

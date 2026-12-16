@@ -223,7 +223,7 @@ func TestAccountLifecycleFirebaseEmulator(t *testing.T) {
 		http.MethodPatch,
 		"/v1/me",
 		sessionA.IDToken,
-		`{"displayName":"Leitora Verificada","timezone":"America/Manaus","preferences":{"theme":"dark","locale":"pt-BR","bibleTranslation":"NVI"}}`,
+		`{"displayName":"Leitora Verificada","timezone":"America/Manaus","preferences":{"theme":"dark","locale":"pt-BR","bibleTranslation":"NVI","comfortableReading":true,"showHomeStreak":false,"dailyBibleReminderEnabled":true,"dailyBibleReminderTime":"07:15","weeklyGoalsSummaryEnabled":true,"weeklyGoalsSummaryDay":0,"weeklyGoalsSummaryTime":"18:30"}}`,
 	)
 	if patchRec.Code != http.StatusOK {
 		t.Fatalf("PATCH /v1/me failed (%d): %s", patchRec.Code, patchRec.Body.String())
@@ -283,6 +283,12 @@ func TestAccountLifecycleFirebaseEmulator(t *testing.T) {
 	if exported.SchemaVersion != users.AccountExportSchemaVersion ||
 		exported.Account.DisplayName != "Leitora Verificada" ||
 		exported.Account.Preferences.BibleTranslation != "NVI" ||
+		!exported.Account.Preferences.ComfortableReading ||
+		exported.Account.Preferences.ShowHomeStreak ||
+		!exported.Account.Preferences.DailyBibleReminderEnabled ||
+		exported.Account.Preferences.DailyBibleReminderTime != "07:15" ||
+		!exported.Account.Preferences.WeeklyGoalsSummaryEnabled ||
+		exported.Account.Preferences.WeeklyGoalsSummaryTime != "18:30" ||
 		exported.Counts.Books != 1 || exported.Counts.MediaItems != 1 ||
 		exported.Counts.Collections != 1 || exported.Counts.ReadingSessions != 1 ||
 		exported.Counts.BiblePlans != 1 || exported.Counts.BibleActivityMonths == 0 {
