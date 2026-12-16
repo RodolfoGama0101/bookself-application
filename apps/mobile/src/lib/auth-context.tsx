@@ -2,22 +2,28 @@ import {
   type Auth,
   createUserWithEmailAndPassword,
   EmailAuthProvider,
+  GoogleAuthProvider,
   onAuthStateChanged,
   reauthenticateWithCredential,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   type User,
 } from 'firebase/auth';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Platform } from 'react-native';
 import { mobilePersistence } from './async-storage';
 import {
   formatFirebaseAuthError,
+  isMobileGoogleAuthConfigured,
   MobileAuthError,
   type MobileAuthMode,
   type MobileAuthPersistenceKind,
+  resolveMobileGoogleAuthConfig,
 } from './auth-helpers';
 import {
   getMobileAuthPersistenceKind,
@@ -37,12 +43,15 @@ interface MobileAuthContextValue {
   authReady: boolean;
   authMode: MobileAuthMode;
   firebaseConfigured: boolean;
+  googleAuthConfigured: boolean;
   emulatorMode: boolean;
   persistenceKind: MobileAuthPersistenceKind;
   authInitError: string | null;
   sessionNotice: MobileSessionNotice | null;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (email: string, password: string) => Promise<void>;
+  signInWithGoogleCredential: (idToken: string) => Promise<void>;
+  signInWithGooglePopup: () => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
   sendVerificationEmail: () => Promise<void>;
   refreshAuthUser: () => Promise<boolean>;
@@ -77,6 +86,9 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
 
   const firebaseConfigured = isMobileFirebaseConfigured();
   const emulatorMode = isMobileEmulatorMode();
+  const googleAuthConfigured =
+    firebaseConfigured &&
+    isMobileGoogleAuthConfigured(Platform.OS, resolveMobileGoogleAuthConfig());
 
   useEffect(() => {
     let auth: Auth | null = null;
@@ -156,6 +168,50 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       setAuthInitError(null);
     } catch (err) {
       throw formatFirebaseAuthError(err, 'sign_up');
+    }
+  }, []);
+
+  const signInWithGoogleCredential = useCallback(async (idToken: string) => {
+    let auth: Auth | null = null;
+    try {
+      auth = getMobileFirebaseAuth();
+    } catch (err) {
+      throw formatFirebaseAuthError(err, 'sign_in');
+    }
+
+    if (!auth) {
+      throw formatFirebaseAuthError({ code: 'auth/not-configured' }, 'sign_in');
+    }
+
+    try {
+      const credential = GoogleAuthProvider.credential(idToken);
+      await signInWithCredential(auth, credential);
+      setSessionNotice(null);
+      setAuthInitError(null);
+    } catch (err) {
+      throw formatFirebaseAuthError(err, 'sign_in');
+    }
+  }, []);
+
+  const signInWithGooglePopup = useCallback(async () => {
+    let auth: Auth | null = null;
+    try {
+      auth = getMobileFirebaseAuth();
+    } catch (err) {
+      throw formatFirebaseAuthError(err, 'sign_in');
+    }
+
+    if (!auth) {
+      throw formatFirebaseAuthError({ code: 'auth/not-configured' }, 'sign_in');
+    }
+
+    try {
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(auth, provider);
+      setSessionNotice(null);
+      setAuthInitError(null);
+    } catch (err) {
+      throw formatFirebaseAuthError(err, 'sign_in');
     }
   }, []);
 
@@ -312,12 +368,15 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       authReady,
       authMode,
       firebaseConfigured,
+      googleAuthConfigured,
       emulatorMode,
       persistenceKind,
       authInitError,
       sessionNotice,
       signInWithEmail,
       signUpWithEmail,
+      signInWithGoogleCredential,
+      signInWithGooglePopup,
       sendPasswordReset,
       sendVerificationEmail,
       refreshAuthUser,
@@ -337,6 +396,7 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       emulatorMode,
       firebaseConfigured,
       getAuthToken,
+      googleAuthConfigured,
       persistenceKind,
       reauthenticateExpiredSession,
       reauthenticateWithPassword,
@@ -345,6 +405,8 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       sendVerificationEmail,
       sessionNotice,
       signInWithEmail,
+      signInWithGoogleCredential,
+      signInWithGooglePopup,
       signOutAccount,
       signUpWithEmail,
       userState,

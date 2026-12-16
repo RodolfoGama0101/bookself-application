@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   formatFirebaseAuthError,
+  getFirstAuthValidationField,
+  isMobileGoogleAuthConfigured,
   MobileAuthError,
+  parseGoogleAuthSessionOutcome,
   resolveFirebaseAuthInitialization,
   resolveMobileAuthRouteDecision,
+  resolveMobileGoogleAuthConfig,
   validateAuthCredentials,
 } from './auth-helpers.ts';
 
@@ -229,5 +233,102 @@ describe('resolveFirebaseAuthInitialization', () => {
 
     assert.equal(result.auth, fakeAuth);
     assert.equal(result.persistenceKind, 'browser-local');
+  });
+});
+
+describe('getFirstAuthValidationField', () => {
+  it('returns the first invalid field in deterministic order', () => {
+    assert.equal(
+      getFirstAuthValidationField(
+        validateAuthCredentials('sign_up', {
+          email: 'bad',
+          password: '123',
+          confirmPassword: '456',
+        }),
+      ),
+      'email',
+    );
+    assert.equal(
+      getFirstAuthValidationField(
+        validateAuthCredentials('sign_up', {
+          email: 'reader@bookself.app',
+          password: '123',
+          confirmPassword: '456',
+        }),
+      ),
+      'password',
+    );
+    assert.equal(
+      getFirstAuthValidationField(
+        validateAuthCredentials('sign_up', {
+          email: 'reader@bookself.app',
+          password: 'secret123',
+          confirmPassword: '456',
+        }),
+      ),
+      'confirmPassword',
+    );
+  });
+});
+
+describe('mobile Google OAuth helpers', () => {
+  it('resolves trimmed client IDs from environment variables', () => {
+    const config = resolveMobileGoogleAuthConfig({
+      EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: '  web-client.apps.googleusercontent.com  ',
+      EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: '   ',
+      EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID: 'android-client.apps.googleusercontent.com',
+    });
+
+    assert.deepEqual(config, {
+      webClientId: 'web-client.apps.googleusercontent.com',
+      androidClientId: 'android-client.apps.googleusercontent.com',
+    });
+  });
+
+  it('determines platform configuration availability accurately', () => {
+    assert.equal(isMobileGoogleAuthConfigured('web', {}), true);
+    assert.equal(isMobileGoogleAuthConfigured('ios', {}), false);
+    assert.equal(isMobileGoogleAuthConfigured('android', {}), false);
+    assert.equal(isMobileGoogleAuthConfigured('ios', { iosClientId: 'ios-id' }), true);
+    assert.equal(isMobileGoogleAuthConfigured('ios', { webClientId: 'web-id' }), true);
+    assert.equal(isMobileGoogleAuthConfigured('android', { androidClientId: 'android-id' }), true);
+    assert.equal(isMobileGoogleAuthConfigured('android', { webClientId: 'web-id' }), true);
+  });
+
+  it('parses auth session success, cancel, error, and missing idToken outcomes', () => {
+    assert.deepEqual(
+      parseGoogleAuthSessionOutcome({
+        type: 'success',
+        authentication: { idToken: 'token-from-auth' },
+      }),
+      { status: 'success', idToken: 'token-from-auth' },
+    );
+
+    assert.deepEqual(
+      parseGoogleAuthSessionOutcome({
+        type: 'success',
+        params: { id_token: 'token-from-params' },
+      }),
+      { status: 'success', idToken: 'token-from-params' },
+    );
+
+    assert.deepEqual(parseGoogleAuthSessionOutcome({ type: 'cancel' }), {
+      status: 'cancelled',
+    });
+    assert.deepEqual(parseGoogleAuthSessionOutcome({ type: 'dismiss' }), {
+      status: 'cancelled',
+    });
+    assert.deepEqual(parseGoogleAuthSessionOutcome(null), {
+      status: 'cancelled',
+    });
+
+    const missingToken = parseGoogleAuthSessionOutcome({ type: 'success' });
+    assert.equal(missingToken.status, 'error');
+
+    const failed = parseGoogleAuthSessionOutcome({
+      type: 'error',
+      error: { message: 'Access denied' },
+    });
+    assert.deepEqual(failed, { status: 'error', message: 'Access denied' });
   });
 });

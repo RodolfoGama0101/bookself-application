@@ -1,4 +1,15 @@
-import { type AccountAuthErrorContext, translateFirebaseAuthError } from '@bookself/shared';
+import {
+  type AccountAuthErrorContext,
+  type AuthFieldName,
+  type AuthFormMode,
+  type AuthValidationErrors,
+  getFirstAuthValidationField,
+  translateFirebaseAuthError,
+  validateAuthForm,
+} from '@bookself/shared';
+
+export type { AuthFieldName, AuthFormMode, AuthValidationErrors };
+export { getFirstAuthValidationField };
 
 export type MobileAuthMode = 'firebase' | 'unauthenticated';
 export type MobileAuthPersistenceKind = 'react-native-async-storage' | 'browser-local' | 'memory';
@@ -31,13 +42,18 @@ export class MobileAuthError extends Error {
   }
 }
 
-export interface AuthValidationErrors {
-  email?: string;
-  password?: string;
-  confirmPassword?: string;
+export type MobileAuthRouteDecision = 'loading' | 'redirect_to_auth' | 'redirect_to_tabs' | 'allow';
+
+export interface MobileGoogleAuthConfig {
+  webClientId?: string;
+  iosClientId?: string;
+  androidClientId?: string;
 }
 
-export type MobileAuthRouteDecision = 'loading' | 'redirect_to_auth' | 'redirect_to_tabs' | 'allow';
+export type MobileGoogleAuthSessionOutcome =
+  | { status: 'success'; idToken: string }
+  | { status: 'cancelled' }
+  | { status: 'error'; message: string };
 
 function extractErrorCode(err: unknown): string | undefined {
   if (typeof err !== 'object' || err === null) return undefined;
@@ -59,40 +75,75 @@ export function formatFirebaseAuthError(
   return new MobileAuthError(translateFirebaseAuthError(err, context));
 }
 
-const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 export function validateAuthCredentials(
-  mode: 'sign_in' | 'sign_up' | 'reset',
+  mode: AuthFormMode,
   input: { email: string; password: string; confirmPassword?: string },
 ): AuthValidationErrors | null {
-  const errors: AuthValidationErrors = {};
-  const trimmedEmail = input.email.trim();
+  return validateAuthForm(mode, {
+    ...input,
+    requirePasswordConfirmation: mode === 'sign_up',
+  });
+}
 
-  if (!trimmedEmail) {
-    errors.email = 'Informe seu e-mail.';
-  } else if (!SIMPLE_EMAIL_REGEX.test(trimmedEmail)) {
-    errors.email = 'Informe um e-mail válido.';
+export function resolveMobileGoogleAuthConfig(
+  env: Record<string, string | undefined> = process.env,
+): MobileGoogleAuthConfig {
+  const webClientId = env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || undefined;
+  const iosClientId = env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || undefined;
+  const androidClientId = env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || undefined;
+
+  return {
+    ...(webClientId ? { webClientId } : {}),
+    ...(iosClientId ? { iosClientId } : {}),
+    ...(androidClientId ? { androidClientId } : {}),
+  };
+}
+
+export function isMobileGoogleAuthConfigured(
+  platformOS: string,
+  config: MobileGoogleAuthConfig,
+): boolean {
+  if (platformOS === 'web') {
+    return true;
   }
-
-  if (mode === 'reset') {
-    return Object.keys(errors).length > 0 ? errors : null;
+  if (platformOS === 'ios') {
+    return Boolean(config.iosClientId || config.webClientId);
   }
-
-  if (!input.password) {
-    errors.password = 'Informe sua senha.';
-  } else if (mode === 'sign_up' && input.password.length < 6) {
-    errors.password = 'A senha precisa ter pelo menos 6 caracteres.';
+  if (platformOS === 'android') {
+    return Boolean(config.androidClientId || config.webClientId);
   }
+  return Boolean(config.webClientId);
+}
 
-  if (mode === 'sign_up') {
-    if (!input.confirmPassword) {
-      errors.confirmPassword = 'Confirme sua senha.';
-    } else if (input.confirmPassword !== input.password) {
-      errors.confirmPassword = 'As senhas não coincidem.';
+export function parseGoogleAuthSessionOutcome(
+  result: {
+    type?: string;
+    authentication?: { idToken?: string | null } | null;
+    params?: Record<string, string | undefined>;
+    error?: { message?: string | null } | null;
+  } | null,
+): MobileGoogleAuthSessionOutcome {
+  if (!result || result.type === 'cancel' || result.type === 'dismiss') {
+    return { status: 'cancelled' };
+  }
+  if (result.type === 'success') {
+    const idToken = result.authentication?.idToken?.trim() || result.params?.id_token?.trim() || '';
+    if (idToken) {
+      return { status: 'success', idToken };
     }
+    return {
+      status: 'error',
+      message: 'O Google não retornou um token de autenticação válido.',
+    };
   }
-
-  return Object.keys(errors).length > 0 ? errors : null;
+  if (result.type === 'error') {
+    return {
+      status: 'error',
+      message:
+        result.error?.message?.trim() || 'Não foi possível concluir a autenticação com Google.',
+    };
+  }
+  return { status: 'cancelled' };
 }
 
 export function resolveMobileAuthRouteDecision(input: {

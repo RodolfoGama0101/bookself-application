@@ -94,7 +94,7 @@ jobs:
         run: |
           npx --yes firebase-tools@15.24.0 emulators:exec \
             --only auth,firestore --project bookself-local --config infra/firebase/firebase.json \
-            "node scripts/firestore-rules-smoke.mjs && (cd apps/api && go test -race -count=1 ./...)"
+            "node scripts/firestore-rules-smoke.mjs && (cd apps/api && go test -p 1 -race -count=1 ./...)"
 
   web-smoke:
     name: Web smoke with Firebase emulators

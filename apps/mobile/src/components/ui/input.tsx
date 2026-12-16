@@ -1,6 +1,6 @@
 import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { type ComponentProps, type ReactNode, useState } from 'react';
+import { type ComponentProps, type ReactNode, type RefObject, useState } from 'react';
 import { Text, TextInput, type TextInputProps, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 import { Field, FieldLabel } from './field';
@@ -11,6 +11,7 @@ export interface InputFieldProps extends TextInputProps {
   error?: string | null;
   helperText?: string;
   rightAdornment?: ReactNode;
+  inputRef?: RefObject<TextInput | null>;
 }
 
 export function InputField({
@@ -19,6 +20,7 @@ export function InputField({
   error,
   helperText,
   rightAdornment,
+  inputRef,
   style,
   accessibilityLabel,
   onFocus,
@@ -48,6 +50,7 @@ export function InputField({
       >
         {icon ? <Ionicons name={icon} size={16} color={colors.mutedForeground} /> : null}
         <TextInput
+          ref={inputRef}
           placeholderTextColor={colors.mutedForeground}
           accessibilityLabel={accessibilityLabel ?? label ?? props.placeholder}
           onFocus={(event) => {

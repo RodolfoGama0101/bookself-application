@@ -56,6 +56,22 @@ export function WebAuthGate({ children }: Readonly<{ children: React.ReactNode }
   if (!isAuthenticated) {
     const isLoginRoute = normalizeWebPathname(pathname) === '/login';
 
+    if (isLoginRoute) {
+      return (
+        <div className="min-h-screen bg-background text-foreground">
+          <a
+            href="#conteudo-principal"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-lg"
+          >
+            Pular para o conteúdo
+          </a>
+          <main id="conteudo-principal" tabIndex={-1} className="min-h-screen focus:outline-none">
+            {children}
+          </main>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen bg-background text-foreground">
         <a
@@ -76,7 +92,7 @@ export function WebAuthGate({ children }: Readonly<{ children: React.ReactNode }
         <main
           id="conteudo-principal"
           tabIndex={-1}
-          className={`mx-auto flex min-h-[calc(100vh-4rem)] max-w-5xl ${isLoginRoute ? 'items-center justify-center' : 'items-start'} px-4 py-8 focus:outline-none sm:px-7 sm:py-12`}
+          className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-5xl items-start px-4 py-8 focus:outline-none sm:px-7 sm:py-12"
         >
           <div className="w-full">{children}</div>
         </main>
