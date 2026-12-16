@@ -438,3 +438,82 @@ func (h *Handler) RemoveItem(w http.ResponseWriter, r *http.Request) {
 
 	_ = httpapi.WriteJSON(w, http.StatusOK, result)
 }
+
+func (h *Handler) PublishShare(w http.ResponseWriter, r *http.Request) {
+	uid, ok := httpapi.UserIDFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	collectionID := strings.TrimSpace(r.PathValue("collectionId"))
+	if !httpapi.ValidateResourceID(collectionID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid collectionId")
+		return
+	}
+
+	result, err := h.repo.PublishShare(r.Context(), uid, collectionID)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrCollectionNotFound):
+			httpapi.WriteError(w, http.StatusNotFound, "not_found", "collection not found")
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+		default:
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to publish collection share")
+		}
+		return
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, result)
+}
+
+func (h *Handler) RevokeShare(w http.ResponseWriter, r *http.Request) {
+	uid, ok := httpapi.UserIDFromContext(r.Context())
+	if !ok {
+		httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing authenticated user")
+		return
+	}
+
+	collectionID := strings.TrimSpace(r.PathValue("collectionId"))
+	if !httpapi.ValidateResourceID(collectionID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid collectionId")
+		return
+	}
+
+	col, err := h.repo.RevokeShare(r.Context(), uid, collectionID)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrCollectionNotFound):
+			httpapi.WriteError(w, http.StatusNotFound, "not_found", "collection not found")
+		case errors.Is(err, idempotency.ErrConflict):
+			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
+		default:
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to revoke collection share")
+		}
+		return
+	}
+
+	_ = httpapi.WriteJSON(w, http.StatusOK, col)
+}
+
+func (h *Handler) GetSharedShowcase(w http.ResponseWriter, r *http.Request) {
+	shareID := strings.TrimSpace(r.PathValue("shareId"))
+	if !httpapi.ValidateResourceID(shareID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "bad_request", "invalid shareId")
+		return
+	}
+
+	showcase, err := h.repo.GetSharedShowcase(r.Context(), shareID)
+	if err != nil {
+		if errors.Is(err, ErrSharedCollectionNotFound) {
+			httpapi.WriteError(w, http.StatusNotFound, "not_found", "shared collection not found")
+			return
+		}
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load shared collection showcase")
+		return
+	}
+
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	_ = httpapi.WriteJSON(w, http.StatusOK, showcase)
+}

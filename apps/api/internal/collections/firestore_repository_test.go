@@ -162,7 +162,38 @@ func TestFirestoreCollectionsMixedLifecycle(t *testing.T) {
 		t.Fatalf("unexpected updated fav: %+v", updatedFav)
 	}
 
-	// Delete movie: fav itemCount must decrement atomically from 2 -> 1
+	// Verify previewItems on fav contains both items before delete
+	favBeforeDelete, err := colRepo.GetByID(ctx, uid, fav.ID)
+	if err != nil {
+		t.Fatalf("get fav before movie delete: %v", err)
+	}
+	if len(favBeforeDelete.PreviewItems) != 2 {
+		t.Fatalf("fav previewItems len = %d, want 2", len(favBeforeDelete.PreviewItems))
+	}
+
+	// Publish showcase, verify single-read load, and verify revoke cleans up
+	shareRes, err := colRepo.PublishShare(ctx, uid, fav.ID)
+	if err != nil {
+		t.Fatalf("publish fav share: %v", err)
+	}
+	if shareRes.Collection.ShareID == nil || *shareRes.Collection.ShareID == "" {
+		t.Fatalf("expected shareId on published collection")
+	}
+	shareID := *shareRes.Collection.ShareID
+
+	colRepo.ResetReadCount()
+	loadedShowcase, err := colRepo.GetSharedShowcase(ctx, shareID)
+	if err != nil {
+		t.Fatalf("get shared showcase: %v", err)
+	}
+	if colRepo.ReadCount() != 1 {
+		t.Fatalf("GetSharedShowcase reads = %d, want 1", colRepo.ReadCount())
+	}
+	if loadedShowcase.ItemCount != 2 || len(loadedShowcase.Items) != 2 {
+		t.Fatalf("unexpected loaded showcase: %+v", loadedShowcase)
+	}
+
+	// Delete movie: fav itemCount must decrement atomically from 2 -> 1 and previewItems removes movie
 	if err := catalogRepo.Delete(ctx, uid, movie.ID); err != nil {
 		t.Fatalf("delete movie: %v", err)
 	}
@@ -170,13 +201,32 @@ func TestFirestoreCollectionsMixedLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get fav after movie delete: %v", err)
 	}
-	if favAfterMovieDelete.ItemCount != 1 {
-		t.Fatalf("fav itemCount after deleting movie = %d, want 1", favAfterMovieDelete.ItemCount)
+	if favAfterMovieDelete.ItemCount != 1 || len(favAfterMovieDelete.PreviewItems) != 1 || favAfterMovieDelete.PreviewItems[0].ID != book.ID {
+		t.Fatalf("fav after deleting movie = %+v, want itemCount=1 and preview [book]", favAfterMovieDelete)
 	}
 
-	// Delete fav collection: book must be preserved with only booksOnly.ID
+	// Revoke share clears shareId and removes shared document
+	revokedFav, err := colRepo.RevokeShare(ctx, uid, fav.ID)
+	if err != nil {
+		t.Fatalf("revoke fav share: %v", err)
+	}
+	if revokedFav.ShareID != nil {
+		t.Fatalf("expected shareId nil after revoke, got %v", *revokedFav.ShareID)
+	}
+	if _, err := colRepo.GetSharedShowcase(ctx, shareID); !errors.Is(err, collections.ErrSharedCollectionNotFound) {
+		t.Fatalf("expected ErrSharedCollectionNotFound after revoke, got %v", err)
+	}
+
+	// Re-publish then delete fav collection: book preserved and showcase deleted
+	reShared, err := colRepo.PublishShare(ctx, uid, fav.ID)
+	if err != nil {
+		t.Fatalf("re-publish fav share: %v", err)
+	}
 	if err := colRepo.Delete(ctx, uid, fav.ID); err != nil {
 		t.Fatalf("delete fav: %v", err)
+	}
+	if _, err := colRepo.GetSharedShowcase(ctx, *reShared.Collection.ShareID); !errors.Is(err, collections.ErrSharedCollectionNotFound) {
+		t.Fatalf("expected showcase deleted when collection deleted, got %v", err)
 	}
 	bookAfterDelete, err := booksRepo.GetByID(ctx, uid, book.ID)
 	if err != nil {

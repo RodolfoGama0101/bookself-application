@@ -104,8 +104,11 @@ export type BookItem = components['schemas']['BookItem'];
 export type BookQuote = components['schemas']['BookQuote'];
 export type MediaItem = components['schemas']['MediaItem'];
 export type Collection = components['schemas']['Collection'];
+export type CollectionPreviewItem = components['schemas']['CollectionPreviewItem'];
+export type CollectionShareResponse = components['schemas']['CollectionShareResponse'];
 export type CollectionStatus = components['schemas']['CollectionStatus'];
 export type CollectionMemberItem = components['schemas']['CollectionMemberItem'];
+export type SharedCollectionShowcase = components['schemas']['SharedCollectionShowcase'];
 export type BooksSummary = components['schemas']['DashboardBooksSummary'];
 export type MediaSummary = components['schemas']['DashboardMediaSummary'];
 export type BibleSummary = components['schemas']['DashboardBibleSummary'];
@@ -539,6 +542,8 @@ interface BookselfContextValue {
     collectionId: string,
     itemId: string,
   ) => Promise<{ collection: Collection; collectionIds: string[] } | null>;
+  publishCollectionShare: (collectionId: string) => Promise<CollectionShareResponse | null>;
+  revokeCollectionShare: (collectionId: string) => Promise<Collection | null>;
   setActivePlan: (planId: string) => Promise<void>;
   createPlan: (input: CreateBiblePlanInput) => Promise<BiblePlan | null>;
   updatePlanSchedule: (planId: string, schedule: BiblePlanSchedule) => Promise<BiblePlan | null>;
@@ -4326,8 +4331,15 @@ function SessionLibrary({
         throw classified;
       }
       setAuthState('authenticated');
+      const freshCollection = res.data.collection;
+      setState((prev) => ({
+        ...prev,
+        collections: prev.collections.map((c) =>
+          c.id === freshCollection.id ? freshCollection : c,
+        ),
+      }));
       return {
-        collection: res.data.collection,
+        collection: freshCollection,
         items: res.data.items,
         nextCursor: res.data.nextCursor ?? null,
       };
@@ -4454,6 +4466,97 @@ function SessionLibrary({
       }
     },
     [applyMembershipChange, client, invalidateDomains, requestForSession, requireRemoteOnline],
+  );
+
+  const publishCollectionShare = useCallback(
+    async (collectionId: string): Promise<CollectionShareResponse | null> => {
+      requireRemoteOnline('gerar vitrine compartilhável');
+      const idempotencyKey = generateIdempotencyKey('col-share-pub');
+      try {
+        const result = await requestForSession((signal) =>
+          client.POST('/v1/collections/{collectionId}/share', {
+            params: {
+              path: { collectionId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            signal,
+          }),
+        );
+        if (!result) return null;
+        if (result.error || !result.response.ok || !result.data) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível publicar a vitrine da coleção.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
+        }
+        setAuthState('authenticated');
+        const updatedCol = result.data.collection;
+        setState((prev) => ({
+          ...prev,
+          collections: prev.collections.map((c) => (c.id === updatedCol.id ? updatedCol : c)),
+        }));
+        void invalidateDomains('collection:change');
+        return result.data;
+      } catch (err) {
+        const classified = classifyThrownError(
+          err,
+          'Não foi possível publicar a vitrine da coleção.',
+        );
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      }
+    },
+    [client, invalidateDomains, requestForSession, requireRemoteOnline],
+  );
+
+  const revokeCollectionShare = useCallback(
+    async (collectionId: string): Promise<Collection | null> => {
+      requireRemoteOnline('revogar vitrine compartilhável');
+      const idempotencyKey = generateIdempotencyKey('col-share-rev');
+      try {
+        const result = await requestForSession((signal) =>
+          client.DELETE('/v1/collections/{collectionId}/share', {
+            params: {
+              path: { collectionId },
+              header: { 'Idempotency-Key': idempotencyKey },
+            },
+            signal,
+          }),
+        );
+        if (!result) return null;
+        if (result.error || !result.response.ok || !result.data) {
+          const err = classifyHttpError({
+            status: result.response.status,
+            error: result.error,
+            responseHeaders: result.response.headers,
+            fallbackMessage: 'Não foi possível revogar o link da vitrine.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
+        }
+        setAuthState('authenticated');
+        const updatedCol = result.data;
+        setState((prev) => ({
+          ...prev,
+          collections: prev.collections.map((c) => (c.id === updatedCol.id ? updatedCol : c)),
+        }));
+        void invalidateDomains('collection:change');
+        return updatedCol;
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível revogar o link da vitrine.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      }
+    },
+    [client, invalidateDomains, requestForSession, requireRemoteOnline],
   );
 
   const fetchBibleNotes = useCallback(
@@ -5109,6 +5212,8 @@ function SessionLibrary({
       fetchCollectionItems,
       addItemToCollection,
       removeItemFromCollection,
+      publishCollectionShare,
+      revokeCollectionShare,
       setActivePlan,
       createPlan,
       updatePlanSchedule,
@@ -5217,6 +5322,7 @@ function SessionLibrary({
       mediaFilter,
       mediaLoading,
       mediaLoadingMore,
+      publishCollectionShare,
       queries,
       queue,
       readingFilter,
@@ -5235,6 +5341,7 @@ function SessionLibrary({
       retryPlans,
       retryReading,
       retryRecentBooks,
+      revokeCollectionShare,
       saveReadingGoal,
       searchExternalBooks,
       searchExternalMediaItems,

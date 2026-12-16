@@ -413,7 +413,7 @@ describe('createBookselfClient', () => {
     ]);
   });
 
-  it('supports typed collection CRUD, item listing, and membership operations', async () => {
+  it('supports typed collection CRUD, item listing, membership, and showcase sharing operations', async () => {
     const calls: Array<{ method: string; url: string; key: string | null }> = [];
     const sampleCollection = {
       id: 'col-1',
@@ -422,8 +422,27 @@ describe('createBookselfClient', () => {
       status: 'active',
       allowedTypes: [],
       itemCount: 1,
+      previewItems: [],
+      shareId: null,
+      sharedAt: null,
       createdAt: '2026-12-06T10:00:00Z',
       updatedAt: '2026-12-06T10:00:00Z',
+    };
+    const sampleShowcase = {
+      shareId: 'tok_abc123',
+      name: 'Favoritos',
+      description: 'Livros e filmes',
+      allowedTypes: [],
+      itemCount: 1,
+      completedCount: 1,
+      averageRating: 5,
+      ratedCount: 1,
+      typeCounts: { book: 1, movie: 0, series: 0, music: 0 },
+      previewItems: [],
+      items: [],
+      truncated: false,
+      sharedAt: '2026-12-06T10:05:00Z',
+      updatedAt: '2026-12-06T10:05:00Z',
     };
 
     const mockFetch: typeof globalThis.fetch = async (input) => {
@@ -433,6 +452,34 @@ describe('createBookselfClient', () => {
         url: req.url,
         key: req.headers.get('Idempotency-Key'),
       });
+
+      if (req.method === 'POST' && req.url.endsWith('/v1/collections/col-1/share')) {
+        return new Response(
+          JSON.stringify({
+            collection: {
+              ...sampleCollection,
+              shareId: 'tok_abc123',
+              sharedAt: '2026-12-06T10:05:00Z',
+            },
+            showcase: sampleShowcase,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (req.method === 'DELETE' && req.url.endsWith('/v1/collections/col-1/share')) {
+        return new Response(JSON.stringify(sampleCollection), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (req.method === 'GET' && req.url.endsWith('/v1/shared/collections/tok_abc123')) {
+        return new Response(JSON.stringify(sampleShowcase), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
 
       if (req.method === 'GET' && req.url.endsWith('/items?type=book&limit=10')) {
         return new Response(
@@ -509,7 +556,33 @@ describe('createBookselfClient', () => {
     });
     assert.equal(remRes.error, undefined);
     assert.deepEqual(remRes.data?.collectionIds, []);
-    assert.equal(calls.length, 5);
+
+    const shareRes = await client.POST('/v1/collections/{collectionId}/share', {
+      params: {
+        path: { collectionId: 'col-1' },
+        header: { 'Idempotency-Key': 'col-share-1' },
+      },
+    });
+    assert.equal(shareRes.error, undefined);
+    assert.equal(shareRes.data?.collection.shareId, 'tok_abc123');
+    assert.equal(shareRes.data?.showcase.averageRating, 5);
+
+    const publicShowcaseRes = await client.GET('/v1/shared/collections/{shareId}', {
+      params: { path: { shareId: 'tok_abc123' } },
+    });
+    assert.equal(publicShowcaseRes.error, undefined);
+    assert.equal(publicShowcaseRes.data?.name, 'Favoritos');
+
+    const revokeRes = await client.DELETE('/v1/collections/{collectionId}/share', {
+      params: {
+        path: { collectionId: 'col-1' },
+        header: { 'Idempotency-Key': 'col-revoke-1' },
+      },
+    });
+    assert.equal(revokeRes.error, undefined);
+    assert.equal(revokeRes.data?.shareId, null);
+
+    assert.equal(calls.length, 8);
   });
 
   it('calls reading sessions, summary, and goal endpoints with Idempotency-Key', async () => {

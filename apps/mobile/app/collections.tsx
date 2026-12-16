@@ -1,36 +1,36 @@
 import {
-  buildArchiveCollectionCopy,
-  buildDeleteCollectionCopy,
+  computeCollectionStats,
   createCollectionSchema,
+  DESIGN_TOKENS,
   extractApiErrorMessage,
-  getStatusTone,
-  type MediaStatus,
+  filterCollections,
+  formatCollectionTypeBreakdown,
+  type CollectionComputedStats,
+  type CollectionLibraryItemLike,
+  type CollectionMediaTypeFilter,
   type MediaType,
-  updateCollectionSchema,
 } from '@bookself/shared';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
-import { MobileCover } from '../src/components/mobile-cover';
+import { Ionicons } from '@expo/vector-icons';
+import { type Href, useRouter } from 'expo-router';
+import { type ComponentProps, useEffect, useMemo, useState } from 'react';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { MobileCollectionMosaic } from '../src/components/mobile-collection-mosaic';
 import {
   AlertBanner,
-  FilterList,
-  showAlertDialog,
-  ScreenScrollView,
   Badge,
   Button,
-  Card,
   EmptyState,
   FilterChip,
+  FilterList,
   InputField,
   PageHeader,
+  ProgressBar,
+  ScreenScrollView,
+  SegmentedControl,
+  Sheet,
   SkeletonBox,
 } from '../src/components/ui';
-import {
-  type Collection,
-  type CollectionMemberItem,
-  type CollectionStatus,
-  useBookselfMobile,
-} from '../src/lib/bookself-context';
+import { type CollectionStatus, useBookselfMobile } from '../src/lib/bookself-context';
 import { useMobileTheme } from '../src/lib/theme-provider';
 
 const MEDIA_TYPE_OPTIONS: Array<{ value: MediaType; label: string }> = [
@@ -47,15 +47,20 @@ const MEDIA_TYPE_SINGULAR: Record<MediaType, string> = {
   music: 'Música',
 };
 
-const STATUS_LABELS: Record<MediaStatus, string> = {
-  planned: 'Planejado',
-  in_progress: 'Em andamento',
-  completed: 'Concluído',
-  paused: 'Pausado',
-  dropped: 'Abandonado',
-};
+const MEDIA_FILTER_OPTIONS: Array<{
+  value: CollectionMediaTypeFilter;
+  label: string;
+  icon: ComponentProps<typeof Ionicons>['name'];
+}> = [
+  { value: 'all', label: 'Todas', icon: 'layers-outline' },
+  { value: 'book', label: 'Livros', icon: 'book-outline' },
+  { value: 'movie', label: 'Filmes', icon: 'film-outline' },
+  { value: 'series', label: 'Séries', icon: 'tv-outline' },
+  { value: 'music', label: 'Músicas', icon: 'musical-notes-outline' },
+];
 
 export default function CollectionsScreen() {
+  const router = useRouter();
   const { colors } = useMobileTheme();
   const {
     collections,
@@ -69,11 +74,6 @@ export default function CollectionsScreen() {
     loadMoreCollections,
     retryCollections,
     createCollection,
-    updateCollection,
-    deleteCollection,
-    fetchCollectionItems,
-    addItemToCollection,
-    removeItemFromCollection,
     books,
     mediaItems,
   } = useBookselfMobile();
@@ -85,7 +85,8 @@ export default function CollectionsScreen() {
   }, [ensureBooksLoaded, ensureCollectionsLoaded, ensureMediaLoaded]);
 
   const [statusTab, setStatusTab] = useState<CollectionStatus>('active');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mediaTypeFilter, setMediaTypeFilter] = useState<CollectionMediaTypeFilter>('all');
 
   const [showCreate, setShowCreate] = useState(false);
   const [createName, setCreateName] = useState('');
@@ -94,88 +95,89 @@ export default function CollectionsScreen() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [createPending, setCreatePending] = useState(false);
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editDescription, setEditDescription] = useState('');
-  const [editAllowedTypes, setEditAllowedTypes] = useState<MediaType[]>([]);
-  const [editError, setEditError] = useState<string | null>(null);
-  const [editPending, setEditPending] = useState(false);
-
-  const [itemsTypeFilter, setItemsTypeFilter] = useState<'all' | MediaType>('all');
-  const [memberItems, setMemberItems] = useState<CollectionMemberItem[]>([]);
-  const [memberNextCursor, setMemberNextCursor] = useState<string | null>(null);
-  const [memberLoading, setMemberLoading] = useState(false);
-  const [memberLoadingMore, setMemberLoadingMore] = useState(false);
-  const [memberError, setMemberError] = useState<string | null>(null);
-
-  const [showAddPicker, setShowAddPicker] = useState(false);
-  const [pickerQuery, setPickerQuery] = useState('');
-  const [busyItemId, setBusyItemId] = useState<string | null>(null);
-
   const [banner, setBanner] = useState<{
-    tone: 'success' | 'warning' | 'destructive';
+    tone: 'info' | 'success' | 'warning' | 'error';
     message: string;
   } | null>(null);
 
+  const serifFont = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' });
+
+  const libraryItems = useMemo<CollectionLibraryItemLike[]>(() => {
+    return [
+      ...books.map((book) => ({
+        id: book.id,
+        type: 'book' as const,
+        title: book.title,
+        coverUrl: book.coverUrl,
+        status: book.status,
+        rating: book.rating,
+        collectionIds: book.collectionIds,
+        updatedAt: book.updatedAt,
+      })),
+      ...mediaItems.map((item) => ({
+        id: item.id,
+        type: item.type,
+        title: item.title,
+        coverUrl: item.coverUrl,
+        status: item.status,
+        rating: item.rating,
+        collectionIds: item.collectionIds,
+        updatedAt: item.updatedAt,
+      })),
+    ];
+  }, [books, mediaItems]);
+
+  const statsById = useMemo(() => {
+    const map = new Map<string, CollectionComputedStats>();
+    for (const col of collections) {
+      map.set(col.id, computeCollectionStats(col, libraryItems));
+    }
+    return map;
+  }, [collections, libraryItems]);
+
+  const activeCount = useMemo(
+    () => collections.filter((col) => col.status === 'active').length,
+    [collections],
+  );
+  const archivedCount = useMemo(
+    () => collections.filter((col) => col.status === 'archived').length,
+    [collections],
+  );
+
   const filteredCollections = useMemo(
-    () => collections.filter((c) => (c.status ?? 'active') === statusTab),
-    [collections, statusTab],
+    () =>
+      filterCollections(
+        collections,
+        {
+          status: statusTab,
+          query: searchQuery,
+          mediaType: mediaTypeFilter,
+        },
+        statsById,
+      ),
+    [collections, mediaTypeFilter, searchQuery, statsById, statusTab],
   );
 
-  const activeCollection = useMemo(() => {
-    if (selectedId) {
-      const exact = filteredCollections.find((c) => c.id === selectedId);
-      if (exact) return exact;
-    }
-    return filteredCollections[0] ?? null;
-  }, [filteredCollections, selectedId]);
+  const hasFilters = searchQuery.trim().length > 0 || mediaTypeFilter !== 'all';
 
-  const activeCollectionId = activeCollection?.id ?? null;
+  function openCreateSheet() {
+    setCreateError(null);
+    setShowCreate(true);
+  }
 
-  const loadMembers = useCallback(
-    async (collectionId: string, cursor: string | null, append: boolean) => {
-      if (append) {
-        setMemberLoadingMore(true);
-      } else {
-        setMemberLoading(true);
-      }
-      setMemberError(null);
-      try {
-        const res = await fetchCollectionItems(collectionId, {
-          ...(itemsTypeFilter !== 'all' ? { type: itemsTypeFilter } : {}),
-          limit: 20,
-          cursor,
-        });
-        setMemberItems((prev) => (append ? [...prev, ...res.items] : res.items));
-        setMemberNextCursor(res.nextCursor);
-      } catch (err) {
-        setMemberError(
-          extractApiErrorMessage(err, 'Não foi possível carregar os itens desta estante.'),
-        );
-      } finally {
-        setMemberLoading(false);
-        setMemberLoadingMore(false);
-      }
-    },
-    [fetchCollectionItems, itemsTypeFilter],
-  );
+  function closeCreateSheet() {
+    if (createPending) return;
+    setShowCreate(false);
+    setCreateError(null);
+  }
 
-  useEffect(() => {
-    if (!activeCollectionId) {
-      setMemberItems([]);
-      setMemberNextCursor(null);
-      setMemberError(null);
-      return;
-    }
-    void loadMembers(activeCollectionId, null, false);
-  }, [activeCollectionId, loadMembers]);
-
-  function toggleType(list: MediaType[], value: MediaType): MediaType[] {
-    return list.includes(value) ? list.filter((t) => t !== value) : [...list, value];
+  function toggleCreateType(type: MediaType) {
+    setCreateAllowedTypes((prev) =>
+      prev.includes(type) ? prev.filter((item) => item !== type) : [...prev, type],
+    );
   }
 
   async function handleCreate() {
-    setCreateError(null);
     const parsed = createCollectionSchema.safeParse({
       name: createName,
       description: createDescription,
@@ -185,21 +187,33 @@ export default function CollectionsScreen() {
       setCreateError(parsed.error.issues[0]?.message ?? 'Dados inválidos.');
       return;
     }
+
     setCreatePending(true);
+    setCreateError(null);
     try {
       const created = await createCollection(parsed.data);
+      setShowCreate(false);
       setCreateName('');
       setCreateDescription('');
       setCreateAllowedTypes([]);
-      setShowCreate(false);
-      setStatusTab('active');
       if (created) {
-        setSelectedId(created.id);
+        setStatusTab('active');
+        setSearchQuery('');
+        setMediaTypeFilter('all');
+        setBanner({
+          tone: 'success',
+          message: `Estante "${created.name}" criada. Adicione obras ou publique uma vitrine.`,
+        });
+        router.push({
+          pathname: '/collection/[id]',
+          params: { id: created.id },
+        } as unknown as Href);
+      } else {
+        setBanner({
+          tone: 'info',
+          message: 'Estante enfileirada para sincronização offline.',
+        });
       }
-      setBanner({
-        tone: 'success',
-        message: `Estante "${parsed.data.name}" criada.`,
-      });
     } catch (err) {
       setCreateError(extractApiErrorMessage(err, 'Não foi possível criar a estante.'));
     } finally {
@@ -207,591 +221,368 @@ export default function CollectionsScreen() {
     }
   }
 
-  async function handleSaveEdit() {
-    if (!editingId) return;
-    setEditError(null);
-    const parsed = updateCollectionSchema.safeParse({
-      name: editName,
-      description: editDescription,
-      allowedTypes: editAllowedTypes,
-    });
-    if (!parsed.success) {
-      setEditError(parsed.error.issues[0]?.message ?? 'Dados inválidos.');
-      return;
-    }
-    setEditPending(true);
-    try {
-      const updated = await updateCollection(editingId, parsed.data);
-      setEditingId(null);
-      if (updated) {
-        setBanner({
-          tone: 'success',
-          message: `Estante "${updated.name}" atualizada.`,
-        });
-      }
-    } catch (err) {
-      setEditError(extractApiErrorMessage(err, 'Não foi possível atualizar a estante.'));
-    } finally {
-      setEditPending(false);
-    }
-  }
-
-  function confirmArchive(col: Collection) {
-    const copy = buildArchiveCollectionCopy({ name: col.name, itemCount: col.itemCount });
-    showAlertDialog(copy, () => {
-      void (async () => {
-        try {
-          await updateCollection(col.id, { status: 'archived' });
-          setBanner({
-            tone: 'warning',
-            message: `Estante "${col.name}" arquivada.`,
-          });
-        } catch (err) {
-          Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível arquivar.'));
-        }
-      })();
-    });
-  }
-
-  function confirmDelete(col: Collection) {
-    const copy = buildDeleteCollectionCopy({
-      name: col.name,
-      itemCount: col.itemCount,
-      status: col.status,
-    });
-    showAlertDialog(copy, () => {
-      void (async () => {
-        try {
-          await deleteCollection(col.id);
-          if (selectedId === col.id) {
-            setSelectedId(null);
-          }
-          setBanner({
-            tone: 'success',
-            message: `Estante "${col.name}" excluída. Todos os itens foram preservados.`,
-          });
-        } catch (err) {
-          Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível excluir.'));
-        }
-      })();
-    });
-  }
-
-  async function handleAddMember(itemId: string, itemTitle: string) {
-    if (!activeCollection || busyItemId) return;
-    setBusyItemId(itemId);
-    try {
-      await addItemToCollection(activeCollection.id, itemId);
-      await loadMembers(activeCollection.id, null, false);
-      setBanner({
-        tone: 'success',
-        message: `"${itemTitle}" adicionado a "${activeCollection.name}".`,
-      });
-    } catch (err) {
-      Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível adicionar o item.'));
-    } finally {
-      setBusyItemId(null);
-    }
-  }
-
-  async function handleRemoveMember(itemId: string, itemTitle: string) {
-    if (!activeCollection || busyItemId) return;
-    setBusyItemId(itemId);
-    try {
-      await removeItemFromCollection(activeCollection.id, itemId);
-      setMemberItems((prev) => prev.filter((item) => item.id !== itemId));
-      setBanner({
-        tone: 'success',
-        message: `"${itemTitle}" removido desta estante e mantido na biblioteca.`,
-      });
-    } catch (err) {
-      Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível remover o item.'));
-    } finally {
-      setBusyItemId(null);
-    }
-  }
-
-  const candidates = useMemo(() => {
-    if (!activeCollection) return [];
-    const q = pickerQuery.trim().toLowerCase();
-    const allowed = activeCollection.allowedTypes;
-
-    const all = [
-      ...books.map((b) => ({
-        id: b.id,
-        type: 'book' as MediaType,
-        title: b.title,
-        subtitle: b.details.author,
-        collectionIds: b.collectionIds,
-      })),
-      ...mediaItems.map((m) => ({
-        id: m.id,
-        type: m.type as MediaType,
-        title: m.title,
-        subtitle: m.details.creator ?? m.details.album ?? null,
-        collectionIds: m.collectionIds,
-      })),
-    ];
-
-    return all.filter((entry) => {
-      if (allowed.length > 0 && !allowed.includes(entry.type)) return false;
-      if (!q) return true;
-      return (
-        entry.title.toLowerCase().includes(q) || (entry.subtitle ?? '').toLowerCase().includes(q)
-      );
-    });
-  }, [activeCollection, books, mediaItems, pickerQuery]);
-
   return (
     <ScreenScrollView pushed>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' }}>
-        <Badge
-          label={collections.length === 1 ? '1 coleção' : `${collections.length} coleções`}
-          tone="info"
-        />
-      </View>
-
       <PageHeader
         title="Coleções"
-        description="Agrupe livros, filmes, séries e músicas favoritos em um só lugar."
-        action={
-          <Button
-            label={showCreate ? 'Fechar formulário' : 'Nova estante'}
-            icon={showCreate ? 'close' : 'add'}
-            variant={showCreate ? 'outline' : 'primary'}
-            onPress={() => {
-              setCreateError(null);
-              setShowCreate((prev) => !prev);
-            }}
-          />
-        }
+        description="Organize livros, filmes, séries e músicas em estantes temáticas e vitrines compartilháveis."
+        action={<Button label="Nova estante" icon="add" onPress={openCreateSheet} />}
       />
 
       {banner ? (
         <AlertBanner
-          tone={banner.tone === 'destructive' ? 'error' : banner.tone}
+          tone={banner.tone}
           message={banner.message}
           onDismiss={() => setBanner(null)}
         />
       ) : null}
 
-      {collectionsError ? (
-        <Card style={{ gap: 8 }}>
-          <Text style={{ fontSize: 13, color: colors.destructive }}>{collectionsError}</Text>
-          <Button label="Tentar novamente" variant="outline" onPress={retryCollections} />
-        </Card>
-      ) : null}
+      <SegmentedControl
+        label="Estado das coleções"
+        value={statusTab}
+        role="tab"
+        options={[
+          { value: 'active', label: `Ativas (${activeCount})` },
+          { value: 'archived', label: `Arquivadas (${archivedCount})` },
+        ]}
+        onValueChange={setStatusTab}
+      />
 
-      {showCreate ? (
-        <Card style={{ gap: 10 }}>
-          <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-            Nova estante
-          </Text>
-          <InputField
-            label="Nome"
-            placeholder="Ex: Favoritos 2026"
-            value={createName}
-            onChangeText={setCreateName}
-            maxLength={80}
-          />
-          <InputField
-            label="Descrição (opcional)"
-            placeholder="Ex: Leituras e filmes marcantes"
-            value={createDescription}
-            onChangeText={setCreateDescription}
-            maxLength={300}
-          />
-          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
-            Tipos aceitos (vazio = estante mista)
-          </Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {MEDIA_TYPE_OPTIONS.map((opt) => (
-              <FilterChip
-                key={opt.value}
-                label={opt.label}
-                active={createAllowedTypes.includes(opt.value)}
-                onPress={() => setCreateAllowedTypes((prev) => toggleType(prev, opt.value))}
-              />
-            ))}
-          </View>
-          {createError ? (
-            <Text style={{ fontSize: 12, color: colors.destructive }}>{createError}</Text>
-          ) : null}
-          <Button
-            label={createPending ? 'Criando...' : 'Criar estante'}
-            disabled={createPending}
-            onPress={() => void handleCreate()}
-          />
-        </Card>
-      ) : null}
+      <InputField
+        label="Buscar coleções"
+        icon="search-outline"
+        placeholder="Buscar por nome, descrição ou formato..."
+        value={searchQuery}
+        onChangeText={setSearchQuery}
+        rightAdornment={
+          searchQuery.length > 0 ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              icon="close-circle-outline"
+              accessibilityLabel="Limpar busca de coleções"
+              onPress={() => setSearchQuery('')}
+            />
+          ) : undefined
+        }
+      />
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        <FilterChip
-          label={`Ativas (${collections.filter((c) => (c.status ?? 'active') === 'active').length})`}
-          active={statusTab === 'active'}
-          onPress={() => setStatusTab('active')}
-        />
-        <FilterChip
-          label={`Arquivadas (${collections.filter((c) => c.status === 'archived').length})`}
-          active={statusTab === 'archived'}
-          onPress={() => setStatusTab('archived')}
-        />
-      </View>
+      <FilterList>
+        {MEDIA_FILTER_OPTIONS.map((opt) => (
+          <FilterChip
+            key={opt.value}
+            label={opt.label}
+            icon={opt.icon}
+            active={mediaTypeFilter === opt.value}
+            onPress={() => setMediaTypeFilter(opt.value)}
+          />
+        ))}
+      </FilterList>
 
       {collectionsLoading && collections.length === 0 ? (
-        <View style={{ gap: 10 }}>
-          <SkeletonBox height={88} borderRadius={16} />
-          <SkeletonBox height={88} borderRadius={16} />
+        <View style={{ gap: DESIGN_TOKENS.spacing.md }}>
+          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.xl} />
+          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.xl} />
+          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.xl} />
         </View>
+      ) : collectionsError ? (
+        <AlertBanner
+          tone="error"
+          title="Erro ao carregar coleções"
+          message={collectionsError}
+          actionLabel="Tentar novamente"
+          onAction={() => void retryCollections()}
+        />
       ) : filteredCollections.length === 0 ? (
         <EmptyState
           icon="layers-outline"
-          title={statusTab === 'active' ? 'Nenhuma estante ativa' : 'Nenhuma estante arquivada'}
-          description="Crie estantes personalizadas para organizar livros, filmes, séries e músicas juntos."
-          actionLabel={statusTab === 'active' ? 'Criar estante' : undefined}
-          onAction={statusTab === 'active' ? () => setShowCreate(true) : undefined}
+          title={
+            hasFilters
+              ? 'Nenhuma estante encontrada para estes filtros'
+              : statusTab === 'active'
+                ? 'Nenhuma estante ativa'
+                : 'Nenhuma estante arquivada'
+          }
+          description={
+            hasFilters
+              ? 'Ajuste a busca ou o filtro de mídia para visualizar suas estantes.'
+              : statusTab === 'active'
+                ? 'Crie uma estante para reunir obras por tema, estudo ou maratona e gerar uma vitrine.'
+                : 'Coleções arquivadas ficam guardadas aqui sem excluir nenhum item da biblioteca.'
+          }
+          actionLabel={
+            hasFilters ? 'Limpar filtros' : statusTab === 'active' ? 'Nova estante' : 'Ver ativas'
+          }
+          onAction={() => {
+            if (hasFilters) {
+              setSearchQuery('');
+              setMediaTypeFilter('all');
+            } else if (statusTab === 'active') {
+              openCreateSheet();
+            } else {
+              setStatusTab('active');
+            }
+          }}
         />
       ) : (
-        <View style={{ gap: 12 }}>
-          <FilterList>
-            {filteredCollections.map((col) => (
-              <FilterChip
+        <View style={{ gap: DESIGN_TOKENS.spacing.md }}>
+          {filteredCollections.map((col) => {
+            const stats = statsById.get(col.id) ?? computeCollectionStats(col, libraryItems);
+            const breakdown = formatCollectionTypeBreakdown(stats.typeCounts);
+            const itemCountText = `${stats.totalItems} ${stats.totalItems === 1 ? 'item' : 'itens'}`;
+            const ratingText =
+              stats.averageRating !== null ? `★ ${stats.averageRating.toFixed(1)}` : 'Sem notas';
+            const cardA11yLabel = [
+              col.name,
+              itemCountText,
+              `${stats.completionPercent}% concluído`,
+              col.shareId ? 'Vitrine pública ativa' : null,
+              col.status === 'archived' ? 'Arquivada' : null,
+            ]
+              .filter(Boolean)
+              .join(', ');
+
+            return (
+              <Pressable
                 key={col.id}
-                label={`${col.name} (${col.itemCount})`}
-                active={col.id === activeCollection?.id}
-                onPress={() => {
-                  setSelectedId(col.id);
-                  setEditingId(null);
-                  setShowAddPicker(false);
-                }}
-              />
-            ))}
-          </FilterList>
-
-          {collectionsHasMore ? (
-            <Button
-              label={collectionsLoadingMore ? 'Carregando...' : 'Carregar mais estantes'}
-              variant="outline"
-              disabled={collectionsLoadingMore}
-              onPress={() => void loadMoreCollections()}
-            />
-          ) : null}
-
-          {activeCollection ? (
-            <Card style={{ gap: 12 }}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'flex-start',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                }}
+                accessibilityRole="button"
+                accessibilityLabel={cardA11yLabel}
+                onPress={() =>
+                  router.push({
+                    pathname: '/collection/[id]',
+                    params: { id: col.id },
+                  } as unknown as Href)
+                }
+                style={({ pressed }) => ({
+                  minHeight: 112,
+                  borderRadius: DESIGN_TOKENS.radius.xl,
+                  borderWidth: 1,
+                  borderColor: col.shareId ? colors.primary : colors.border,
+                  backgroundColor: pressed ? colors.surfaceSubtle : colors.card,
+                  padding: DESIGN_TOKENS.spacing.lg,
+                  opacity: pressed ? 0.92 : 1,
+                })}
               >
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={{ fontSize: 18, fontWeight: '700', color: colors.foreground }}>
-                    {activeCollection.name}
-                  </Text>
-                  {activeCollection.description ? (
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                      {activeCollection.description}
-                    </Text>
-                  ) : null}
-                </View>
-                <Badge
-                  label={`${activeCollection.itemCount} ${
-                    activeCollection.itemCount === 1 ? 'item' : 'itens'
-                  }`}
-                  tone={activeCollection.status === 'archived' ? 'warning' : 'info'}
-                />
-              </View>
-
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                <Button
-                  label="Editar"
-                  icon="create-outline"
-                  variant="outline"
-                  onPress={() => {
-                    setEditingId(activeCollection.id);
-                    setEditName(activeCollection.name);
-                    setEditDescription(activeCollection.description);
-                    setEditAllowedTypes([...activeCollection.allowedTypes]);
-                    setEditError(null);
-                  }}
-                />
-                {activeCollection.status === 'archived' ? (
-                  <Button
-                    label="Restaurar"
-                    icon="refresh-outline"
-                    variant="secondary"
-                    onPress={() => {
-                      void (async () => {
-                        try {
-                          await updateCollection(activeCollection.id, { status: 'active' });
-                          setStatusTab('active');
-                          setSelectedId(activeCollection.id);
-                          setBanner({
-                            tone: 'success',
-                            message: `Estante "${activeCollection.name}" restaurada.`,
-                          });
-                        } catch (err) {
-                          Alert.alert(
-                            'Erro',
-                            extractApiErrorMessage(err, 'Não foi possível restaurar.'),
-                          );
-                        }
-                      })();
-                    }}
+                <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
+                  <MobileCollectionMosaic
+                    items={stats.mosaicItems}
+                    name={col.name}
+                    totalCount={stats.totalItems}
+                    size={84}
                   />
-                ) : (
-                  <Button
-                    label="Arquivar"
-                    icon="archive-outline"
-                    variant="outline"
-                    onPress={() => confirmArchive(activeCollection)}
-                  />
-                )}
-                <Button
-                  label="Excluir"
-                  icon="trash-outline"
-                  variant="destructive"
-                  onPress={() => confirmDelete(activeCollection)}
-                />
-              </View>
 
-              {editingId === activeCollection.id ? (
-                <View
-                  style={{
-                    gap: 10,
-                    borderTopWidth: 1,
-                    borderTopColor: colors.border,
-                    paddingTop: 12,
-                  }}
-                >
-                  <InputField
-                    label="Novo nome"
-                    value={editName}
-                    onChangeText={setEditName}
-                    maxLength={80}
-                  />
-                  <InputField
-                    label="Descrição"
-                    value={editDescription}
-                    onChangeText={setEditDescription}
-                    maxLength={300}
-                  />
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                    {MEDIA_TYPE_OPTIONS.map((opt) => (
-                      <FilterChip
-                        key={opt.value}
-                        label={opt.label}
-                        active={editAllowedTypes.includes(opt.value)}
-                        onPress={() => setEditAllowedTypes((prev) => toggleType(prev, opt.value))}
-                      />
-                    ))}
-                  </View>
-                  {editError ? (
-                    <Text style={{ fontSize: 12, color: colors.destructive }}>{editError}</Text>
-                  ) : null}
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    <Button
-                      label={editPending ? 'Salvando...' : 'Salvar'}
-                      disabled={editPending}
-                      onPress={() => void handleSaveEdit()}
-                    />
-                    <Button
-                      label="Cancelar"
-                      variant="ghost"
-                      disabled={editPending}
-                      onPress={() => setEditingId(null)}
-                    />
-                  </View>
-                </View>
-              ) : null}
-
-              {activeCollection.status === 'active' ? (
-                <Button
-                  label={showAddPicker ? 'Fechar seleção de itens' : 'Adicionar livros ou mídias'}
-                  icon={showAddPicker ? 'close' : 'add'}
-                  variant={showAddPicker ? 'outline' : 'primary'}
-                  onPress={() => setShowAddPicker((prev) => !prev)}
-                />
-              ) : null}
-
-              {showAddPicker && activeCollection.status === 'active' ? (
-                <View
-                  style={{
-                    gap: 8,
-                    borderRadius: 12,
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                    backgroundColor: colors.surfaceSubtle,
-                    padding: 10,
-                  }}
-                >
-                  <InputField
-                    icon="search-outline"
-                    placeholder="Buscar na biblioteca..."
-                    value={pickerQuery}
-                    onChangeText={setPickerQuery}
-                  />
-                  {candidates.length === 0 ? (
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                      Nenhum item compatível encontrado.
-                    </Text>
-                  ) : (
-                    candidates.map((cand) => {
-                      const alreadyIn = cand.collectionIds.includes(activeCollection.id);
-                      const busy = busyItemId === cand.id;
-                      return (
-                        <Button
-                          variant="outline"
-                          size="bare"
-                          key={cand.id}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${alreadyIn ? 'Remover' : 'Adicionar'} ${cand.title}`}
-                          disabled={busyItemId !== null}
-                          onPress={() =>
-                            void (alreadyIn
-                              ? handleRemoveMember(cand.id, cand.title)
-                              : handleAddMember(cand.id, cand.title))
-                          }
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 10,
-                            borderRadius: 10,
-                            borderWidth: 1,
-                            borderColor: alreadyIn ? colors.primary : colors.border,
-                            backgroundColor: colors.card,
-                            padding: 10,
-                          }}
-                        >
-                          <View style={{ flex: 1, gap: 2 }}>
-                            <Text
-                              numberOfLines={1}
-                              style={{
-                                fontSize: 13,
-                                fontWeight: '700',
-                                color: colors.foreground,
-                              }}
-                            >
-                              [{MEDIA_TYPE_SINGULAR[cand.type]}] {cand.title}
-                            </Text>
-                            {cand.subtitle ? (
-                              <Text
-                                numberOfLines={1}
-                                style={{ fontSize: 11, color: colors.mutedForeground }}
-                              >
-                                {cand.subtitle}
-                              </Text>
-                            ) : null}
-                          </View>
-                          <Badge
-                            label={busy ? '...' : alreadyIn ? 'Na estante' : 'Adicionar'}
-                            tone={alreadyIn ? 'success' : 'info'}
-                          />
-                        </Button>
-                      );
-                    })
-                  )}
-                </View>
-              ) : null}
-
-              <FilterList>
-                {([{ value: 'all', label: 'Todos' }, ...MEDIA_TYPE_OPTIONS] as const).map((opt) => (
-                  <FilterChip
-                    key={opt.value}
-                    label={opt.label}
-                    active={itemsTypeFilter === opt.value}
-                    onPress={() => setItemsTypeFilter(opt.value)}
-                  />
-                ))}
-              </FilterList>
-
-              {memberError ? (
-                <Text style={{ fontSize: 12, color: colors.destructive }}>{memberError}</Text>
-              ) : null}
-
-              {memberLoading ? (
-                <SkeletonBox height={80} borderRadius={12} />
-              ) : memberItems.length === 0 ? (
-                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                  Nenhum item associado com os filtros atuais.
-                </Text>
-              ) : (
-                <View style={{ gap: 10 }}>
-                  {memberItems.map((item) => (
+                  <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
                     <View
-                      key={item.id}
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        gap: 10,
-                        borderRadius: 12,
-                        borderWidth: 1,
-                        borderColor: colors.border,
-                        padding: 10,
+                        gap: 8,
                       }}
                     >
-                      <View
-                        style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}
+                      <Text
+                        numberOfLines={2}
+                        style={{
+                          flex: 1,
+                          fontFamily: serifFont,
+                          fontSize: 18,
+                          fontWeight: '700',
+                          color: colors.foreground,
+                        }}
                       >
-                        <MobileCover
-                          type={item.type}
-                          title={item.title}
-                          coverUrl={item.coverUrl}
-                          width={42}
-                          height={item.type === 'music' ? 42 : 60}
-                        />
-                        <View style={{ flex: 1, gap: 4 }}>
-                          <Text
-                            numberOfLines={2}
-                            style={{ fontSize: 14, fontWeight: '700', color: colors.foreground }}
-                          >
-                            {item.title}
-                          </Text>
-                          {item.subtitle ? (
-                            <Text
-                              numberOfLines={1}
-                              style={{ fontSize: 12, color: colors.mutedForeground }}
-                            >
-                              {item.subtitle}
-                            </Text>
-                          ) : null}
-                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-                            <Badge label={MEDIA_TYPE_SINGULAR[item.type]} tone="muted" />
-                            <Badge
-                              label={STATUS_LABELS[item.status]}
-                              tone={getStatusTone(item.status)}
-                            />
-                          </View>
-                        </View>
-                      </View>
-                      <Button
-                        label={busyItemId === item.id ? '...' : 'Remover'}
-                        variant="outline"
-                        disabled={busyItemId !== null}
-                        onPress={() => void handleRemoveMember(item.id, item.title)}
+                        {col.name}
+                      </Text>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={18}
+                        color={colors.mutedForeground}
+                        accessible={false}
                       />
                     </View>
-                  ))}
 
-                  {memberNextCursor ? (
-                    <Button
-                      label={memberLoadingMore ? 'Carregando...' : 'Carregar mais itens'}
-                      variant="outline"
-                      disabled={memberLoadingMore}
-                      onPress={() => void loadMembers(activeCollection.id, memberNextCursor, true)}
+                    {col.description ? (
+                      <Text
+                        numberOfLines={2}
+                        style={{ fontSize: 13, lineHeight: 18, color: colors.mutedForeground }}
+                      >
+                        {col.description}
+                      </Text>
+                    ) : null}
+
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      <Badge label={itemCountText} tone="secondary" />
+                      {breakdown.map((entry) => (
+                        <Badge key={entry.type} label={entry.label} tone="muted" />
+                      ))}
+                      {col.shareId ? <Badge label="Vitrine" tone="info" /> : null}
+                      {col.status === 'archived' ? <Badge label="Arquivada" tone="muted" /> : null}
+                      {col.allowedTypes.length > 0 ? (
+                        <Badge
+                          label={col.allowedTypes.map((t) => MEDIA_TYPE_SINGULAR[t]).join(' • ')}
+                          tone="primary"
+                        />
+                      ) : null}
+                    </View>
+
+                    <ProgressBar
+                      value={stats.completionPercent}
+                      label={`Progresso de conclusão de ${col.name}`}
+                      valueText={`${stats.completionPercent}%`}
+                      tone="primary"
+                      height={6}
                     />
-                  ) : null}
+
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          flex: 1,
+                          fontSize: 12,
+                          color: colors.mutedForeground,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {stats.knownItemsCount > 0
+                          ? `${stats.completedCount}/${stats.knownItemsCount} concluídos${
+                              stats.isPartialSample ? ' (amostra)' : ''
+                            }`
+                          : 'Nenhum item catalogado'}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '600',
+                          color:
+                            stats.averageRating !== null
+                              ? colors.foreground
+                              : colors.mutedForeground,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {ratingText}
+                      </Text>
+                    </View>
+                  </View>
                 </View>
-              )}
-            </Card>
-          ) : null}
+              </Pressable>
+            );
+          })}
         </View>
       )}
+
+      {collectionsHasMore ? (
+        <Button
+          label={collectionsLoadingMore ? 'Carregando mais...' : 'Carregar mais coleções'}
+          variant="outline"
+          fullWidth
+          disabled={collectionsLoadingMore}
+          onPress={() => void loadMoreCollections()}
+        />
+      ) : null}
+
+      <Sheet open={showCreate} onClose={closeCreateSheet}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+            }}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text
+                style={{
+                  fontFamily: serifFont,
+                  fontSize: 20,
+                  fontWeight: '700',
+                  color: colors.foreground,
+                }}
+              >
+                Nova estante
+              </Text>
+              <Text style={{ fontSize: 13, color: colors.mutedForeground }}>
+                Reúna obras de um tema e compartilhe uma vitrine pública quando quiser.
+              </Text>
+            </View>
+            <Button
+              variant="ghost"
+              size="icon"
+              icon="close"
+              accessibilityLabel="Fechar formulário de nova estante"
+              onPress={closeCreateSheet}
+            />
+          </View>
+
+          <InputField
+            label="Nome da estante"
+            placeholder="Ex.: Clássicos & Cinema 2026"
+            maxLength={80}
+            value={createName}
+            onChangeText={setCreateName}
+          />
+
+          <InputField
+            label="Descrição (opcional)"
+            placeholder="Descreva o tema, meta ou critério desta coleção"
+            maxLength={300}
+            multiline
+            numberOfLines={3}
+            value={createDescription}
+            onChangeText={setCreateDescription}
+          />
+
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
+              Formatos aceitos
+            </Text>
+            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+              {createAllowedTypes.length === 0
+                ? 'Sem restrição: aceita livros, filmes, séries e músicas.'
+                : `Restrita a: ${createAllowedTypes.map((t) => MEDIA_TYPE_SINGULAR[t]).join(', ')}.`}
+            </Text>
+            <FilterList>
+              {MEDIA_TYPE_OPTIONS.map((opt) => (
+                <FilterChip
+                  key={opt.value}
+                  label={opt.label}
+                  active={createAllowedTypes.includes(opt.value)}
+                  onPress={() => toggleCreateType(opt.value)}
+                />
+              ))}
+            </FilterList>
+          </View>
+
+          {createError ? <AlertBanner tone="error" message={createError} /> : null}
+
+          <View style={{ flexDirection: 'row', gap: DESIGN_TOKENS.spacing.sm }}>
+            <Button
+              label="Cancelar"
+              variant="outline"
+              style={{ flex: 1 }}
+              disabled={createPending}
+              onPress={closeCreateSheet}
+            />
+            <Button
+              label={createPending ? 'Criando...' : 'Criar estante'}
+              style={{ flex: 1 }}
+              disabled={createPending}
+              onPress={() => void handleCreate()}
+            />
+          </View>
+        </ScrollView>
+      </Sheet>
     </ScreenScrollView>
   );
 }

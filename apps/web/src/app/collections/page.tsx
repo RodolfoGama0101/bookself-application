@@ -3,8 +3,14 @@
 import {
   buildArchiveCollectionCopy,
   buildDeleteCollectionCopy,
+  type CollectionComputedStats,
+  type CollectionLibraryItemLike,
+  type CollectionMediaTypeFilter,
+  computeCollectionStats,
   createCollectionSchema,
   extractApiErrorMessage,
+  filterCollections,
+  formatCollectionTypeBreakdown,
   getStatusTone,
   type MediaStatus,
   type MediaType,
@@ -19,14 +25,17 @@ import {
   Pencil,
   Plus,
   Search,
+  Share2,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
+import { CollectionMosaic } from '@/components/collections/collection-mosaic';
+import { CollectionSharePanel } from '@/components/collections/collection-share-panel';
 import { MediaCover } from '@/components/media-cover';
-import { Field } from '@/components/ui/field';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
@@ -34,16 +43,19 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { PageHeader } from '@/components/ui/page-header';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { PageHeader } from '@/components/ui/page-header';
+import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import {
   type Collection,
   type CollectionMemberItem,
   type CollectionStatus,
+  type SharedCollectionShowcase,
   useBookself,
 } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
@@ -79,7 +91,7 @@ const BADGE_VARIANT_BY_TONE: Record<ReturnType<typeof getStatusTone>, BadgeProps
 };
 
 function formatAllowedTypesSummary(allowedTypes: readonly MediaType[]): string {
-  if (allowedTypes.length === 0) return 'Estante mista (todas as mídias)';
+  if (allowedTypes.length === 0) return 'Coleção mista (todas as mídias)';
   return allowedTypes
     .map((mt) => MEDIA_TYPE_OPTIONS.find((o) => o.value === mt)?.label ?? mt)
     .join(', ');
@@ -103,6 +115,8 @@ export default function CollectionsPage() {
     fetchCollectionItems,
     addItemToCollection,
     removeItemFromCollection,
+    publishCollectionShare,
+    revokeCollectionShare,
     books,
     mediaItems,
   } = useBookself();
@@ -115,6 +129,9 @@ export default function CollectionsPage() {
 
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
   const [statusTab, setStatusTab] = useState<CollectionStatus>('active');
+  const [collectionQuery, setCollectionQuery] = useState('');
+  const [collectionTypeFilter, setCollectionTypeFilter] =
+    useState<CollectionMediaTypeFilter>('all');
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -130,6 +147,10 @@ export default function CollectionsPage() {
   const [editAllowedTypes, setEditAllowedTypes] = useState<MediaType[]>([]);
   const [editPending, setEditPending] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+
+  const [shareOpenId, setShareOpenId] = useState<string | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
 
   const [itemsTypeFilter, setItemsTypeFilter] = useState<'all' | MediaType>('all');
   const [itemsStatusFilter, setItemsStatusFilter] = useState<'all' | MediaStatus>('all');
@@ -151,9 +172,70 @@ export default function CollectionsPage() {
   const archiveConfirm = useConfirmDialog<Collection>();
   const deleteConfirm = useConfirmDialog<Collection>();
 
-  const filteredCollections = useMemo(
+  const combinedLibraryItems = useMemo<CollectionLibraryItemLike[]>(() => {
+    const mappedBooks: CollectionLibraryItemLike[] = books.map((book) => ({
+      id: book.id,
+      type: 'book',
+      title: book.title,
+      coverUrl: book.coverUrl ?? null,
+      status: book.status,
+      rating: book.rating ?? null,
+      collectionIds: book.collectionIds,
+      updatedAt: book.updatedAt,
+    }));
+    const mappedMedia: CollectionLibraryItemLike[] = mediaItems.map((item) => ({
+      id: item.id,
+      type: item.type,
+      title: item.title,
+      coverUrl: item.coverUrl ?? null,
+      status: item.status,
+      rating: item.rating ?? null,
+      collectionIds: item.collectionIds,
+      updatedAt: item.updatedAt,
+    }));
+    return [...mappedBooks, ...mappedMedia];
+  }, [books, mediaItems]);
+
+  const memberItemsAsStatsInput = useMemo<CollectionLibraryItemLike[]>(
+    () =>
+      memberItems.map((item) => ({
+        id: item.id,
+        type: item.type,
+        title: item.title,
+        coverUrl: item.coverUrl ?? null,
+        status: item.status,
+        rating: item.rating ?? null,
+        collectionIds: item.collectionIds,
+        updatedAt: item.updatedAt,
+      })),
+    [memberItems],
+  );
+
+  const statusTabCollections = useMemo(
     () => collections.filter((col) => (col.status ?? 'active') === statusTab),
     [collections, statusTab],
+  );
+
+  const unfilteredStatsMap = useMemo(() => {
+    const map = new Map<string, CollectionComputedStats>();
+    for (const col of collections) {
+      map.set(col.id, computeCollectionStats(col, combinedLibraryItems));
+    }
+    return map;
+  }, [collections, combinedLibraryItems]);
+
+  const filteredCollections = useMemo(
+    () =>
+      filterCollections(
+        collections,
+        {
+          status: statusTab,
+          query: collectionQuery,
+          mediaType: collectionTypeFilter,
+        },
+        unfilteredStatsMap,
+      ),
+    [collectionQuery, collectionTypeFilter, collections, statusTab, unfilteredStatsMap],
   );
 
   const activeCollection = useMemo(() => {
@@ -165,6 +247,22 @@ export default function CollectionsPage() {
   }, [filteredCollections, selectedCollectionId]);
 
   const activeCollectionId = activeCollection?.id ?? null;
+
+  const activeStats = useMemo(() => {
+    if (!activeCollection) return null;
+    const explicit =
+      itemsTypeFilter === 'all' && itemsStatusFilter === 'all' && !memberLoading
+        ? memberItemsAsStatsInput
+        : undefined;
+    return computeCollectionStats(activeCollection, combinedLibraryItems, explicit);
+  }, [
+    activeCollection,
+    combinedLibraryItems,
+    itemsStatusFilter,
+    itemsTypeFilter,
+    memberItemsAsStatsInput,
+    memberLoading,
+  ]);
 
   const loadMembers = useCallback(
     async (collectionId: string, cursor: string | null, append: boolean) => {
@@ -185,7 +283,7 @@ export default function CollectionsPage() {
         setMemberNextCursor(res.nextCursor);
       } catch (err) {
         setMemberError(
-          extractApiErrorMessage(err, 'Não foi possível carregar os itens desta estante.'),
+          extractApiErrorMessage(err, 'Não foi possível carregar os itens desta coleção.'),
         );
       } finally {
         setMemberLoading(false);
@@ -230,15 +328,17 @@ export default function CollectionsPage() {
       setCreateAllowedTypes([]);
       setShowCreateForm(false);
       setStatusTab('active');
+      setCollectionQuery('');
+      setCollectionTypeFilter('all');
       if (created) {
         setSelectedCollectionId(created.id);
       }
       setFeedback({
         tone: 'success',
-        message: `Estante "${parsed.data.name}" criada com sucesso.`,
+        message: `Coleção "${parsed.data.name}" criada com sucesso.`,
       });
     } catch (err) {
-      setCreateError(extractApiErrorMessage(err, 'Não foi possível criar a estante.'));
+      setCreateError(extractApiErrorMessage(err, 'Não foi possível criar a coleção.'));
     } finally {
       setCreatePending(false);
     }
@@ -250,6 +350,7 @@ export default function CollectionsPage() {
     setEditDescription(col.description);
     setEditAllowedTypes([...col.allowedTypes]);
     setEditError(null);
+    setShareOpenId(null);
   }
 
   async function handleSaveEdit(event: React.FormEvent) {
@@ -274,11 +375,11 @@ export default function CollectionsPage() {
       if (updated) {
         setFeedback({
           tone: 'success',
-          message: `Estante "${updated.name}" atualizada.`,
+          message: `Coleção "${updated.name}" atualizada.`,
         });
       }
     } catch (err) {
-      setEditError(extractApiErrorMessage(err, 'Não foi possível atualizar a estante.'));
+      setEditError(extractApiErrorMessage(err, 'Não foi possível atualizar a coleção.'));
     } finally {
       setEditPending(false);
     }
@@ -291,13 +392,56 @@ export default function CollectionsPage() {
       setSelectedCollectionId(col.id);
       setFeedback({
         tone: 'success',
-        message: `Estante "${col.name}" restaurada para Ativas.`,
+        message: `Coleção "${col.name}" restaurada para Ativas.`,
       });
     } catch (err) {
       setFeedback({
         tone: 'error',
-        message: extractApiErrorMessage(err, 'Não foi possível restaurar a estante.'),
+        message: extractApiErrorMessage(err, 'Não foi possível restaurar a coleção.'),
       });
+    }
+  }
+
+  async function handlePublishShare(): Promise<SharedCollectionShowcase | null> {
+    if (!activeCollection || shareBusy) return null;
+    setShareBusy(true);
+    setShareError(null);
+    try {
+      const hadShare = Boolean(activeCollection.shareId);
+      const res = await publishCollectionShare(activeCollection.id);
+      if (res) {
+        setFeedback({
+          tone: 'success',
+          message: hadShare
+            ? `Vitrine de "${activeCollection.name}" atualizada mantendo o mesmo link.`
+            : `Vitrine pública de "${activeCollection.name}" publicada.`,
+        });
+        return res.showcase;
+      }
+      return null;
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, 'Não foi possível gerar o link da vitrine.');
+      setShareError(msg);
+      return null;
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  async function handleRevokeShare(): Promise<void> {
+    if (!activeCollection || shareBusy) return;
+    setShareBusy(true);
+    setShareError(null);
+    try {
+      await revokeCollectionShare(activeCollection.id);
+      setFeedback({
+        tone: 'warning',
+        message: `Link da vitrine de "${activeCollection.name}" revogado.`,
+      });
+    } catch (err) {
+      setShareError(extractApiErrorMessage(err, 'Não foi possível revogar o link da vitrine.'));
+    } finally {
+      setShareBusy(false);
     }
   }
 
@@ -309,12 +453,12 @@ export default function CollectionsPage() {
       await loadMembers(activeCollection.id, null, false);
       setFeedback({
         tone: 'success',
-        message: `"${itemTitle}" adicionado à estante "${activeCollection.name}".`,
+        message: `"${itemTitle}" adicionado à coleção "${activeCollection.name}".`,
       });
     } catch (err) {
       setFeedback({
         tone: 'error',
-        message: extractApiErrorMessage(err, 'Não foi possível adicionar o item à estante.'),
+        message: extractApiErrorMessage(err, 'Não foi possível adicionar o item à coleção.'),
       });
     } finally {
       setMembershipBusyId(null);
@@ -329,12 +473,12 @@ export default function CollectionsPage() {
       setMemberItems((prev) => prev.filter((item) => item.id !== itemId));
       setFeedback({
         tone: 'success',
-        message: `"${itemTitle}" removido desta estante e mantido na sua biblioteca.`,
+        message: `"${itemTitle}" removido desta coleção e mantido na sua biblioteca.`,
       });
     } catch (err) {
       setFeedback({
         tone: 'error',
-        message: extractApiErrorMessage(err, 'Não foi possível remover o item da estante.'),
+        message: extractApiErrorMessage(err, 'Não foi possível remover o item da coleção.'),
       });
     } finally {
       setMembershipBusyId(null);
@@ -380,14 +524,16 @@ export default function CollectionsPage() {
     [collections],
   );
 
+  const hasActiveFilters = collectionQuery.trim().length > 0 || collectionTypeFilter !== 'all';
+
   return (
     <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-6 focus:outline-none">
       <PageHeader
-        title="Estantes personalizadas"
-        description="Reúna livros, filmes, séries e músicas favoritos em listas mistas sincronizadas."
+        title="Coleções"
+        description="Reúna livros, filmes, séries e músicas em estantes curadas com mosaico 2×2, progresso e vitrine pública."
         badge={
-          <Badge variant="secondary" className="tabular-nums">
-            {collections.length} {collections.length === 1 ? 'estante' : 'estantes'}
+          <Badge variant="secondary" className="font-metric tabular-nums">
+            {collections.length} {collections.length === 1 ? 'coleção' : 'coleções'}
           </Badge>
         }
         actions={
@@ -405,7 +551,7 @@ export default function CollectionsPage() {
             ) : (
               <Plus className="h-4 w-4" aria-hidden="true" />
             )}
-            <span>{showCreateForm ? 'Fechar formulário' : 'Nova estante'}</span>
+            <span>{showCreateForm ? 'Fechar formulário' : 'Nova coleção'}</span>
           </Button>
         }
       />
@@ -430,9 +576,9 @@ export default function CollectionsPage() {
       {showCreateForm ? (
         <Card>
           <CardHeader>
-            <CardTitle>Nova estante personalizada</CardTitle>
+            <CardTitle>Nova coleção personalizada</CardTitle>
             <CardDescription>
-              Deixe todos os tipos desmarcados para criar uma estante mista ou restrinja aos tipos
+              Deixe todos os tipos desmarcados para criar uma coleção mista ou restrinja aos tipos
               desejados.
             </CardDescription>
           </CardHeader>
@@ -440,7 +586,7 @@ export default function CollectionsPage() {
             <form onSubmit={(e) => void handleCreateSubmit(e)} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
-                  <Label htmlFor="create-collection-name">Nome da estante</Label>
+                  <Label htmlFor="create-collection-name">Nome da coleção</Label>
                   <Input
                     id="create-collection-name"
                     placeholder="Ex: Favoritos 2026"
@@ -498,7 +644,7 @@ export default function CollectionsPage() {
 
               <div className="flex flex-wrap gap-2">
                 <Button type="submit" disabled={createPending}>
-                  {createPending ? 'Criando…' : 'Criar estante'}
+                  {createPending ? 'Criando…' : 'Criar coleção'}
                 </Button>
                 <Button
                   type="button"
@@ -514,90 +660,186 @@ export default function CollectionsPage() {
         </Card>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border border-border bg-card p-1">
-          {(
-            [
-              { value: 'active', label: 'Ativas' },
-              { value: 'archived', label: 'Arquivadas' },
-            ] as const
-          ).map((tab) => {
-            const count = collections.filter((c) => (c.status ?? 'active') === tab.value).length;
-            const active = statusTab === tab.value;
-            return (
-              <Button
-                variant="ghost"
-                size="bare"
-                key={tab.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setStatusTab(tab.value)}
-                className={cn(
-                  'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
-                  active
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {tab.label} ({count})
-              </Button>
-            );
-          })}
-        </div>
-
-        {collectionsHasMore ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={collectionsLoadingMore}
-            onClick={() => void loadMoreCollections()}
-          >
-            {collectionsLoadingMore ? 'Carregando…' : 'Carregar mais estantes'}
-          </Button>
-        ) : null}
-      </div>
-
       {collectionsLoading && collections.length === 0 ? (
-        <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-          <Skeleton className="h-56 w-full rounded-2xl" />
-          <Skeleton className="h-72 w-full rounded-2xl" />
+        <div className="grid gap-6 lg:grid-cols-[minmax(320px,420px)_1fr]">
+          <div className="space-y-3">
+            <Skeleton className="h-32 w-full rounded-2xl" />
+            <Skeleton className="h-32 w-full rounded-2xl" />
+          </div>
+          <Skeleton className="h-96 w-full rounded-2xl" />
         </div>
-      ) : filteredCollections.length === 0 ? (
+      ) : collections.length === 0 ? (
         <EmptyState
           icon={Layers}
-          title={
-            statusTab === 'active' ? 'Nenhuma estante ativa ainda' : 'Nenhuma estante arquivada'
-          }
-          description={
-            statusTab === 'active'
-              ? 'Crie uma estante personalizada para agrupar livros, filmes, séries e músicas em um só lugar.'
-              : 'Estantes arquivadas aparecem aqui para consulta ou restauração.'
-          }
+          title="Nenhuma coleção criada ainda"
+          description="Crie coleções para reunir livros, filmes, séries e músicas com mosaico de capas e link compartilhável."
           action={
-            statusTab === 'active' ? (
-              <Button type="button" size="sm" onClick={() => setShowCreateForm(true)}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Criar primeira estante</span>
-              </Button>
-            ) : undefined
+            <Button type="button" size="sm" onClick={() => setShowCreateForm(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Criar primeira coleção</span>
+            </Button>
           }
         />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[340px_1fr] lg:items-start">
-          <div className="space-y-3" aria-label="Lista de estantes">
-            {filteredCollections.map((col) => {
-              const selected = col.id === activeCollection?.id;
-              return (
-                <Card
-                  key={col.id}
-                  className={cn(
-                    'transition-colors',
-                    selected ? 'border-primary ring-2 ring-primary/20' : '',
+        <div className="grid gap-6 lg:grid-cols-[minmax(320px,420px)_1fr] xl:grid-cols-[minmax(360px,440px)_1fr] lg:items-start">
+          {/* Coluna mestre: abas, busca, filtro por mídia e cards com mosaico 2x2 */}
+          <div className="space-y-4">
+            <Card>
+              <CardContent className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex rounded-xl border border-border bg-surface-subtle p-1">
+                    {(
+                      [
+                        { value: 'active', label: 'Ativas' },
+                        { value: 'archived', label: 'Arquivadas' },
+                      ] as const
+                    ).map((tab) => {
+                      const count = collections.filter(
+                        (c) => (c.status ?? 'active') === tab.value,
+                      ).length;
+                      const active = statusTab === tab.value;
+                      return (
+                        <Button
+                          variant="ghost"
+                          size="bare"
+                          key={tab.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setStatusTab(tab.value)}
+                          className={cn(
+                            'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors tabular-nums',
+                            active
+                              ? 'bg-primary text-primary-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          {tab.label} ({count})
+                        </Button>
+                      );
+                    })}
+                  </div>
+
+                  {collectionsHasMore ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={collectionsLoadingMore}
+                      onClick={() => void loadMoreCollections()}
+                    >
+                      {collectionsLoadingMore ? 'Carregando…' : 'Carregar mais'}
+                    </Button>
+                  ) : null}
+                </div>
+
+                <div className="relative">
+                  <Search
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    id="collections-search"
+                    aria-label="Buscar coleções por nome ou descrição"
+                    placeholder="Buscar coleções…"
+                    value={collectionQuery}
+                    onChange={(e) => setCollectionQuery(e.target.value)}
+                    className="pl-9"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por mídia">
+                  {([{ value: 'all', label: 'Todas' }, ...MEDIA_TYPE_OPTIONS] as const).map(
+                    (option) => {
+                      const selected = collectionTypeFilter === option.value;
+                      return (
+                        <Button
+                          key={option.value}
+                          variant="ghost"
+                          size="bare"
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setCollectionTypeFilter(option.value)}
+                          className={cn(
+                            'rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors',
+                            selected
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          {option.label}
+                        </Button>
+                      );
+                    },
                   )}
-                >
-                  <CardContent className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
+                </div>
+              </CardContent>
+            </Card>
+
+            {filteredCollections.length === 0 ? (
+              <EmptyState
+                icon={Layers}
+                title={
+                  hasActiveFilters
+                    ? 'Nenhuma coleção encontrada'
+                    : statusTab === 'active'
+                      ? 'Nenhuma coleção ativa'
+                      : 'Nenhuma coleção arquivada'
+                }
+                description={
+                  hasActiveFilters
+                    ? 'Ajuste a busca ou o filtro de mídia para ver outras coleções.'
+                    : statusTab === 'active'
+                      ? 'Crie uma nova coleção ou restaure uma coleção arquivada.'
+                      : 'Coleções arquivadas ficam preservadas aqui para consulta ou restauração.'
+                }
+                action={
+                  hasActiveFilters ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setCollectionQuery('');
+                        setCollectionTypeFilter('all');
+                      }}
+                    >
+                      Limpar filtros
+                    </Button>
+                  ) : statusTab === 'active' && statusTabCollections.length === 0 ? (
+                    <Button type="button" size="sm" onClick={() => setShowCreateForm(true)}>
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      <span>Nova coleção</span>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div
+                className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1"
+                aria-label="Grade de coleções"
+              >
+                {filteredCollections.map((col) => {
+                  const selected = col.id === activeCollection?.id;
+                  const computed =
+                    col.id === activeCollection?.id && activeStats
+                      ? activeStats
+                      : (unfilteredStatsMap.get(col.id) ??
+                        computeCollectionStats(col, combinedLibraryItems));
+                  const breakdown = formatCollectionTypeBreakdown(computed.typeCounts);
+                  const subtitleSummary =
+                    breakdown.length > 0
+                      ? breakdown.map((entry) => entry.label).join(' · ')
+                      : formatAllowedTypesSummary(col.allowedTypes);
+
+                  return (
+                    <Card
+                      key={col.id}
+                      interactive
+                      className={cn(
+                        'overflow-hidden transition-colors',
+                        selected ? 'border-primary ring-2 ring-primary/20' : '',
+                      )}
+                    >
                       <Button
                         variant="ghost"
                         size="bare"
@@ -607,52 +849,162 @@ export default function CollectionsPage() {
                           setSelectedCollectionId(col.id);
                           setEditingId(null);
                           setShowAddPicker(false);
+                          setShareError(null);
                         }}
-                        className="block min-w-0 flex-1 px-2 py-1.5 text-left"
+                        className="flex w-full items-start gap-3.5 p-3.5 text-left"
                       >
-                        <p className="font-serif text-base font-bold text-foreground break-words">
-                          {col.name}
-                        </p>
-                        {col.description ? (
-                          <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">
-                            {col.description}
-                          </p>
-                        ) : null}
+                        <CollectionMosaic
+                          items={computed.mosaicItems}
+                          name={col.name}
+                          totalCount={computed.totalItems}
+                          size="md"
+                        />
+
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="font-serif text-base font-bold leading-snug text-foreground break-words">
+                                {col.name}
+                              </p>
+                              {col.description ? (
+                                <p className="mt-0.5 text-xs text-muted-foreground line-clamp-1">
+                                  {col.description}
+                                </p>
+                              ) : null}
+                            </div>
+
+                            <Badge
+                              variant={selected ? 'default' : 'secondary'}
+                              className="font-metric shrink-0 tabular-nums"
+                            >
+                              {computed.totalItems}
+                            </Badge>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-medium text-muted-foreground line-clamp-1">
+                              {subtitleSummary}
+                            </span>
+                            {col.shareId ? <Badge variant="success">Vitrine</Badge> : null}
+                            {col.status === 'archived' ? (
+                              <Badge variant="warning">Arquivada</Badge>
+                            ) : null}
+                          </div>
+
+                          <div className="space-y-1">
+                            <Progress
+                              value={computed.completionPercent}
+                              tone="success"
+                              size="sm"
+                              label={`Progresso de conclusão da coleção ${col.name}`}
+                              valueText={`${computed.completionPercent}%`}
+                            />
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
+                              <span className="font-metric font-semibold text-foreground">
+                                {computed.completionPercent}% concluído
+                              </span>
+                              {computed.averageRating !== null ? (
+                                <span className="font-metric inline-flex items-center gap-1 font-semibold text-foreground">
+                                  <Star
+                                    className="h-3 w-3 text-amber-500 dark:text-amber-400"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{computed.averageRating.toFixed(1)}</span>
+                                </span>
+                              ) : (
+                                <span>Sem notas</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
                       </Button>
-                      <Badge
-                        variant={selected ? 'default' : 'secondary'}
-                        className="tabular-nums shrink-0"
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Painel lateral de detalhes: hero, métricas, vitrine compartilhável e gestão de itens */}
+          {activeCollection && activeStats ? (
+            <div className="space-y-4 lg:sticky lg:top-6">
+              <Card>
+                <CardContent className="space-y-5">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex items-start gap-4 min-w-0">
+                      <CollectionMosaic
+                        items={activeStats.mosaicItems}
+                        name={activeCollection.name}
+                        totalCount={activeStats.totalItems}
+                        size="lg"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="secondary" className="font-metric tabular-nums">
+                            {activeStats.totalItems}{' '}
+                            {activeStats.totalItems === 1 ? 'item' : 'itens'}
+                          </Badge>
+                          {activeCollection.shareId ? (
+                            <Badge variant="success">Vitrine ativa</Badge>
+                          ) : null}
+                          {activeCollection.status === 'archived' ? (
+                            <Badge variant="warning">Arquivada</Badge>
+                          ) : null}
+                        </div>
+                        <h2 className="font-serif text-xl font-bold tracking-tight text-foreground sm:text-2xl break-words">
+                          {activeCollection.name}
+                        </h2>
+                        <p className="text-sm text-muted-foreground break-words">
+                          {activeCollection.description ||
+                            formatAllowedTypesSummary(activeCollection.allowedTypes)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5 shrink-0">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={
+                          shareOpenId === activeCollection.id
+                            ? 'default'
+                            : activeCollection.shareId
+                              ? 'secondary'
+                              : 'outline'
+                        }
+                        onClick={() => {
+                          setShareError(null);
+                          setShareOpenId((prev) =>
+                            prev === activeCollection.id ? null : activeCollection.id,
+                          );
+                        }}
                       >
-                        {col.itemCount} {col.itemCount === 1 ? 'item' : 'itens'}
-                      </Badge>
-                    </div>
+                        <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {shareOpenId === activeCollection.id
+                            ? 'Ocultar vitrine'
+                            : activeCollection.shareId
+                              ? 'Vitrine'
+                              : 'Compartilhar'}
+                        </span>
+                      </Button>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <span>{formatAllowedTypesSummary(col.allowedTypes)}</span>
-                      {col.status === 'archived' ? (
-                        <Badge variant="warning">Arquivada</Badge>
-                      ) : null}
-                    </div>
-
-                    <div className="flex flex-wrap gap-1.5 pt-1">
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => {
-                          setSelectedCollectionId(col.id);
-                          startEditing(col);
-                        }}
+                        onClick={() => startEditing(activeCollection)}
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Editar</span>
                       </Button>
-                      {col.status === 'archived' ? (
+
+                      {activeCollection.status === 'archived' ? (
                         <Button
                           type="button"
                           size="sm"
                           variant="secondary"
-                          onClick={() => void handleRestoreCollection(col)}
+                          onClick={() => void handleRestoreCollection(activeCollection)}
                         >
                           <ArchiveRestore className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Restaurar</span>
@@ -662,43 +1014,113 @@ export default function CollectionsPage() {
                           type="button"
                           size="sm"
                           variant="outline"
-                          onClick={(e) => archiveConfirm.open(col, e.currentTarget)}
+                          onClick={(e) => archiveConfirm.open(activeCollection, e.currentTarget)}
                         >
                           <Archive className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Arquivar</span>
                         </Button>
                       )}
+
                       <Button
                         type="button"
                         size="sm"
                         variant="destructive"
-                        onClick={(e) => deleteConfirm.open(col, e.currentTarget)}
+                        onClick={(e) => deleteConfirm.open(activeCollection, e.currentTarget)}
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Excluir</span>
                       </Button>
                     </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
+                  </div>
 
-          {activeCollection ? (
-            <div className="space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-xl border border-border bg-surface-subtle p-3.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Acervo
+                      </p>
+                      <p className="font-metric mt-1 text-2xl font-bold text-foreground tabular-nums">
+                        {activeStats.totalItems}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {formatCollectionTypeBreakdown(activeStats.typeCounts)
+                          .map((entry) => entry.label)
+                          .join(' · ') || 'Sem itens associados'}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-border bg-surface-subtle p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Conclusão
+                        </p>
+                        <span className="font-metric text-sm font-bold text-foreground tabular-nums">
+                          {activeStats.completionPercent}%
+                        </span>
+                      </div>
+                      <Progress
+                        value={activeStats.completionPercent}
+                        tone="success"
+                        size="sm"
+                        label={`Progresso de conclusão da coleção ${activeCollection.name}`}
+                        valueText={`${activeStats.completionPercent}%`}
+                      />
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        {activeStats.completedCount} de{' '}
+                        {activeStats.knownItemsCount || activeStats.totalItems}{' '}
+                        {activeStats.knownItemsCount === 1 ? 'obra concluída' : 'obras concluídas'}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-border bg-surface-subtle p-3.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Nota média
+                      </p>
+                      <p className="font-metric mt-1 flex items-center gap-1.5 text-2xl font-bold text-foreground tabular-nums">
+                        <Star
+                          className="h-5 w-5 text-amber-500 dark:text-amber-400"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {activeStats.averageRating !== null
+                            ? activeStats.averageRating.toFixed(1)
+                            : '—'}
+                        </span>
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                        {activeStats.ratedCount > 0
+                          ? `${activeStats.ratedCount} ${activeStats.ratedCount === 1 ? 'item avaliado' : 'itens avaliados'}`
+                          : 'Nenhuma nota atribuída'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {shareOpenId === activeCollection.id || activeCollection.shareId ? (
+                    <CollectionSharePanel
+                      collection={activeCollection}
+                      stats={activeStats}
+                      busy={shareBusy}
+                      error={shareError}
+                      onPublish={handlePublishShare}
+                      onRevoke={handleRevokeShare}
+                      onNotify={(tone, message) => setFeedback({ tone, message })}
+                    />
+                  ) : null}
+                </CardContent>
+              </Card>
+
               {editingId === activeCollection.id ? (
                 <Card>
                   <CardHeader>
-                    <CardTitle>Editar estante</CardTitle>
+                    <CardTitle>Editar coleção</CardTitle>
                     <CardDescription>
-                      Atualize nome, descrição ou tipos aceitos. Itens já associados permanecem na
-                      estante.
+                      Atualize nome, descrição ou tipos aceitos. Os itens já associados permanecem
+                      preservados.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
                     <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-4">
                       <Field>
-                        <Label htmlFor="edit-collection-name">Nome da estante</Label>
+                        <Label htmlFor="edit-collection-name">Nome da coleção</Label>
                         <Input
                           id="edit-collection-name"
                           value={editName}
@@ -719,7 +1141,7 @@ export default function CollectionsPage() {
                       </Field>
                       <div className="space-y-2">
                         <p className="text-xs font-semibold text-foreground">
-                          Tipos aceitos (vazio = estante mista)
+                          Tipos aceitos (vazio = coleção mista)
                         </p>
                         <div className="flex flex-wrap gap-2">
                           {MEDIA_TYPE_OPTIONS.map((option) => {
@@ -773,49 +1195,34 @@ export default function CollectionsPage() {
 
               <Card>
                 <CardHeader>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <CardTitle className="font-serif text-xl">
-                          {activeCollection.name}
-                        </CardTitle>
-                        <Badge variant="secondary" className="tabular-nums">
-                          {activeCollection.itemCount}{' '}
-                          {activeCollection.itemCount === 1 ? 'item' : 'itens'}
-                        </Badge>
-                        {activeCollection.status === 'archived' ? (
-                          <Badge variant="warning">Arquivada</Badge>
-                        ) : null}
-                      </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <CardTitle className="font-serif text-lg">Obras nesta coleção</CardTitle>
                       <CardDescription>
-                        {activeCollection.description ||
-                          formatAllowedTypesSummary(activeCollection.allowedTypes)}
+                        {formatAllowedTypesSummary(activeCollection.allowedTypes)}
                       </CardDescription>
                     </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {activeCollection.status === 'active' ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={showAddPicker ? 'outline' : 'default'}
-                          onClick={() => setShowAddPicker((prev) => !prev)}
-                        >
-                          <Plus className="h-4 w-4" aria-hidden="true" />
-                          <span>{showAddPicker ? 'Fechar seleção' : 'Adicionar itens'}</span>
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => void handleRestoreCollection(activeCollection)}
-                        >
-                          <ArchiveRestore className="h-4 w-4" aria-hidden="true" />
-                          <span>Restaurar para editar itens</span>
-                        </Button>
-                      )}
-                    </div>
+                    {activeCollection.status === 'active' ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={showAddPicker ? 'outline' : 'default'}
+                        onClick={() => setShowAddPicker((prev) => !prev)}
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <span>{showAddPicker ? 'Fechar seleção' : 'Adicionar itens'}</span>
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void handleRestoreCollection(activeCollection)}
+                      >
+                        <ArchiveRestore className="h-4 w-4" aria-hidden="true" />
+                        <span>Restaurar para editar itens</span>
+                      </Button>
+                    )}
                   </div>
                 </CardHeader>
 
@@ -827,7 +1234,7 @@ export default function CollectionsPage() {
                           Adicionar livros ou mídias da sua biblioteca
                         </p>
                         <span className="text-xs text-muted-foreground">
-                          Um item pode participar de várias estantes ao mesmo tempo.
+                          Um item pode participar de várias coleções ao mesmo tempo.
                         </span>
                       </div>
 
@@ -858,22 +1265,40 @@ export default function CollectionsPage() {
                             return (
                               <div
                                 key={candidate.id}
-                                className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card p-2.5"
+                                className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-2.5"
                               >
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-2">
-                                    <Badge variant="muted">
-                                      {MEDIA_TYPE_SINGULAR[candidate.type]}
-                                    </Badge>
-                                    <span className="truncate text-sm font-semibold text-foreground">
-                                      {candidate.title}
-                                    </span>
+                                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                  {candidate.type === 'book' ? (
+                                    <BookCover
+                                      title={candidate.title}
+                                      author={candidate.subtitle ?? undefined}
+                                      coverUrl={candidate.coverUrl}
+                                      size="xs"
+                                    />
+                                  ) : (
+                                    <MediaCover
+                                      type={candidate.type}
+                                      title={candidate.title}
+                                      creator={candidate.subtitle}
+                                      coverUrl={candidate.coverUrl}
+                                      size="xs"
+                                    />
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2">
+                                      <Badge variant="muted">
+                                        {MEDIA_TYPE_SINGULAR[candidate.type]}
+                                      </Badge>
+                                      <span className="truncate text-sm font-semibold text-foreground">
+                                        {candidate.title}
+                                      </span>
+                                    </div>
+                                    {candidate.subtitle ? (
+                                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                                        {candidate.subtitle}
+                                      </p>
+                                    ) : null}
                                   </div>
-                                  {candidate.subtitle ? (
-                                    <p className="truncate text-xs text-muted-foreground mt-0.5">
-                                      {candidate.subtitle}
-                                    </p>
-                                  ) : null}
                                 </div>
 
                                 {alreadyIn ? (
@@ -887,7 +1312,7 @@ export default function CollectionsPage() {
                                     }
                                   >
                                     <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>{busy ? 'Removendo…' : 'Na estante'}</span>
+                                    <span>{busy ? 'Removendo…' : 'Na coleção'}</span>
                                   </Button>
                                 ) : (
                                   <Button
@@ -910,7 +1335,7 @@ export default function CollectionsPage() {
                     </div>
                   ) : null}
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-1.5">
                       {([{ value: 'all', label: 'Todos' }, ...MEDIA_TYPE_OPTIONS] as const).map(
                         (opt) => {
@@ -938,7 +1363,8 @@ export default function CollectionsPage() {
                     </div>
 
                     <NativeSelect
-                      aria-label="Filtrar itens da estante por status"
+                      id="collection-items-status-filter"
+                      aria-label="Filtrar itens da coleção por status"
                       value={itemsStatusFilter}
                       onChange={(e) => setItemsStatusFilter(e.target.value as 'all' | MediaStatus)}
                       className="w-44"
@@ -974,10 +1400,10 @@ export default function CollectionsPage() {
                   ) : memberItems.length === 0 ? (
                     <EmptyState
                       icon={Layers}
-                      title="Nenhum item nesta estante"
+                      title="Nenhum item nesta coleção"
                       description={
                         activeCollection.status === 'archived'
-                          ? 'Esta estante arquivada não possui itens visíveis com os filtros atuais.'
+                          ? 'Esta coleção arquivada não possui itens visíveis com os filtros atuais.'
                           : 'Use "Adicionar itens" acima ou organize diretamente pelas telas de Livros e Mídias.'
                       }
                     />
@@ -1024,6 +1450,15 @@ export default function CollectionsPage() {
                                   >
                                     {STATUS_LABELS[item.status]}
                                   </Badge>
+                                  {item.rating ? (
+                                    <Badge
+                                      variant="muted"
+                                      className="font-metric gap-1 tabular-nums"
+                                    >
+                                      <Star className="h-3 w-3" aria-hidden="true" />
+                                      <span>{item.rating}/5</span>
+                                    </Badge>
+                                  ) : null}
                                 </div>
                                 <p className="font-serif text-base font-bold text-foreground break-words">
                                   {item.title}
@@ -1057,9 +1492,7 @@ export default function CollectionsPage() {
                               >
                                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>
-                                  {membershipBusyId === item.id
-                                    ? 'Removendo…'
-                                    : 'Remover da estante'}
+                                  {membershipBusyId === item.id ? 'Removendo…' : 'Remover'}
                                 </span>
                               </Button>
                             </div>
@@ -1111,9 +1544,9 @@ export default function CollectionsPage() {
             await updateCollection(target.id, { status: 'archived' });
             setFeedback({
               tone: 'warning',
-              message: `Estante "${target.name}" arquivada. Seus itens continuam preservados.`,
+              message: `Coleção "${target.name}" arquivada. Seus itens continuam preservados.`,
             });
-          }, 'Não foi possível arquivar a estante.');
+          }, 'Não foi possível arquivar a coleção.');
         }}
       />
 
@@ -1139,11 +1572,14 @@ export default function CollectionsPage() {
             if (selectedCollectionId === target.id) {
               setSelectedCollectionId(null);
             }
+            if (shareOpenId === target.id) {
+              setShareOpenId(null);
+            }
             setFeedback({
               tone: 'success',
-              message: `Estante "${target.name}" excluída. Todos os itens foram mantidos na biblioteca.`,
+              message: `Coleção "${target.name}" excluída. Todos os itens foram mantidos na biblioteca.`,
             });
-          }, 'Não foi possível excluir a estante.');
+          }, 'Não foi possível excluir a coleção.');
         }}
       />
     </div>

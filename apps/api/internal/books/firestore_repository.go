@@ -606,9 +606,17 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) er
 			return sumErr
 		}
 
+		type fsColPreviewItem struct {
+			ID       string  `firestore:"id"`
+			Type     string  `firestore:"type"`
+			Title    string  `firestore:"title"`
+			CoverURL *string `firestore:"coverUrl"`
+		}
 		type colUpdate struct {
-			ref       *firestore.DocumentRef
-			itemCount int
+			ref           *firestore.DocumentRef
+			itemCount     int
+			previewItems  []fsColPreviewItem
+			updatePreview bool
 		}
 		var colUpdates []colUpdate
 		seenCols := make(map[string]struct{}, len(d.CollectionIDs))
@@ -631,7 +639,8 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) er
 				return fmt.Errorf("read collection %s for book delete: %w", colID, colErr)
 			}
 			var colDoc struct {
-				ItemCount int `firestore:"itemCount"`
+				ItemCount    int                `firestore:"itemCount"`
+				PreviewItems []fsColPreviewItem `firestore:"previewItems"`
 			}
 			if err := colSnap.DataTo(&colDoc); err != nil {
 				return fmt.Errorf("decode collection %s: %w", colID, err)
@@ -640,7 +649,21 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) er
 			if nextCount < 0 {
 				nextCount = 0
 			}
-			colUpdates = append(colUpdates, colUpdate{ref: colRef, itemCount: nextCount})
+			nextPreviews := make([]fsColPreviewItem, 0, len(colDoc.PreviewItems))
+			removedPreview := false
+			for _, p := range colDoc.PreviewItems {
+				if strings.TrimSpace(p.ID) == bookID {
+					removedPreview = true
+					continue
+				}
+				nextPreviews = append(nextPreviews, p)
+			}
+			colUpdates = append(colUpdates, colUpdate{
+				ref:           colRef,
+				itemCount:     nextCount,
+				previewItems:  nextPreviews,
+				updatePreview: removedPreview,
+			})
 		}
 
 		now := time.Now().UTC()
@@ -656,10 +679,14 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) er
 			return fmt.Errorf("sync books summary: %w", err)
 		}
 		for _, upd := range colUpdates {
-			if err := tx.Update(upd.ref, []firestore.Update{
+			updates := []firestore.Update{
 				{Path: "itemCount", Value: upd.itemCount},
 				{Path: "updatedAt", Value: now},
-			}); err != nil {
+			}
+			if upd.updatePreview {
+				updates = append(updates, firestore.Update{Path: "previewItems", Value: upd.previewItems})
+			}
+			if err := tx.Update(upd.ref, updates); err != nil {
 				return fmt.Errorf("decrement collection count %s: %w", upd.ref.ID, err)
 			}
 		}

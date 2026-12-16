@@ -99,6 +99,21 @@ export {
   type SortableBook,
   sortBooks,
 } from './books.ts';
+export {
+  buildCollectionMonogram,
+  buildCollectionSharePath,
+  buildCollectionShareUrl,
+  type CollectionComputedStats,
+  type CollectionLibraryItemLike,
+  type CollectionLike,
+  type CollectionMediaTypeFilter,
+  type CollectionPreviewSlot,
+  type CollectionTypeCountsData,
+  computeCollectionStats,
+  filterCollections,
+  formatCollectionShareText,
+  formatCollectionTypeBreakdown,
+} from './collections.ts';
 export { getCoverImageUrl } from './cover-images.ts';
 export {
   type BookSummaryInput,

@@ -262,6 +262,8 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.Handle("GET /v1/collections/{collectionId}/items", withPolicy(readPolicy, 0, collectionsHandler.ListItems))
 	protectedMux.Handle("PUT /v1/collections/{collectionId}/items/{itemId}", withPolicy(writePolicy, limits.SmallBodyBytes, collectionsHandler.AddItem))
 	protectedMux.Handle("DELETE /v1/collections/{collectionId}/items/{itemId}", withPolicy(writePolicy, limits.SmallBodyBytes, collectionsHandler.RemoveItem))
+	protectedMux.Handle("POST /v1/collections/{collectionId}/share", withPolicy(writePolicy, limits.SmallBodyBytes, collectionsHandler.PublishShare))
+	protectedMux.Handle("DELETE /v1/collections/{collectionId}/share", withPolicy(writePolicy, limits.SmallBodyBytes, collectionsHandler.RevokeShare))
 	protectedMux.Handle("GET /v1/media", withPolicy(readPolicy, 0, catalogHandler.List))
 	protectedMux.Handle("POST /v1/media", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Create))
 	protectedMux.Handle("GET /v1/media/discover", withPolicy(searchPolicy, 0, catalogHandler.Discover))
@@ -276,6 +278,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.Handle("GET /v1/reading/goal", withPolicy(readPolicy, 0, readingHandler.GetGoal))
 	protectedMux.Handle("PUT /v1/reading/goal", withPolicy(writePolicy, limits.SmallBodyBytes, readingHandler.UpsertGoal))
 
+	publicMux.Handle("GET /v1/shared/collections/{shareId}", withPolicy(readPolicy, 0, collectionsHandler.GetSharedShowcase))
 	publicMux.Handle("/v1/", httpapi.Auth(verifier)(httpapi.IdempotencyKey()(protectedMux)))
 
 	var handler http.Handler = publicMux

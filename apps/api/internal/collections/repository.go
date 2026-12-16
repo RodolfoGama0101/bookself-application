@@ -18,12 +18,13 @@ import (
 )
 
 var (
-	ErrCollectionNotFound  = errors.New("collection not found")
-	ErrItemNotFound        = errors.New("item not found")
-	ErrCollectionArchived  = errors.New("cannot add items to an archived collection")
-	ErrMediaTypeNotAllowed = errors.New("item media type is not allowed in this collection")
-	ErrTooManyCollections  = errors.New("item cannot belong to more than 30 collections")
-	ErrInvalidCursor       = pagination.ErrInvalidCursor
+	ErrCollectionNotFound       = errors.New("collection not found")
+	ErrItemNotFound             = errors.New("item not found")
+	ErrCollectionArchived       = errors.New("cannot add items to an archived collection")
+	ErrMediaTypeNotAllowed      = errors.New("item media type is not allowed in this collection")
+	ErrTooManyCollections       = errors.New("item cannot belong to more than 30 collections")
+	ErrSharedCollectionNotFound = errors.New("shared collection not found")
+	ErrInvalidCursor            = pagination.ErrInvalidCursor
 )
 
 type MemberStore interface {
@@ -42,17 +43,28 @@ type Repository interface {
 	ListItems(ctx context.Context, uid, collectionID string, params ListItemsParams) (ListItemsResult, error)
 	AddItem(ctx context.Context, uid, collectionID, itemID string) (MembershipResult, error)
 	RemoveItem(ctx context.Context, uid, collectionID, itemID string) (MembershipResult, error)
+	PublishShare(ctx context.Context, uid, collectionID string) (ShareResult, error)
+	RevokeShare(ctx context.Context, uid, collectionID string) (Collection, error)
+	GetSharedShowcase(ctx context.Context, shareID string) (SharedCollectionShowcase, error)
+}
+
+type storedSharedShowcase struct {
+	OwnerUID     string                   `json:"ownerUid"`
+	CollectionID string                   `json:"collectionId"`
+	Showcase     SharedCollectionShowcase `json:"showcase"`
 }
 
 type Snapshot struct {
-	Seq   uint64                           `json:"seq"`
-	Items map[string]map[string]Collection `json:"items"`
+	Seq    uint64                           `json:"seq"`
+	Items  map[string]map[string]Collection `json:"items"`
+	Shared map[string]storedSharedShowcase  `json:"shared,omitempty"`
 }
 
 type MemoryRepository struct {
 	mu          sync.RWMutex
 	seq         atomic.Uint64
 	items       map[string]map[string]Collection
+	shared      map[string]storedSharedShowcase
 	idemp       *idempotency.MemoryStore
 	memberStore MemberStore
 	onChange    func()
@@ -60,8 +72,9 @@ type MemoryRepository struct {
 
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
-		items: make(map[string]map[string]Collection),
-		idemp: idempotency.NewMemoryStore(),
+		items:  make(map[string]map[string]Collection),
+		shared: make(map[string]storedSharedShowcase),
+		idemp:  idempotency.NewMemoryStore(),
 	}
 }
 
@@ -98,6 +111,9 @@ func normalizeCollection(col Collection) Collection {
 	if col.ItemCount < 0 {
 		col.ItemCount = 0
 	}
+	col.PreviewItems = normalizePreviewItems(col.PreviewItems)
+	col.ShareID = cloneStringPtr(col.ShareID)
+	col.SharedAt = cloneTimePtr(col.SharedAt)
 	return col
 }
 
@@ -113,9 +129,19 @@ func (r *MemoryRepository) Export() Snapshot {
 		}
 	}
 
+	copiedShared := make(map[string]storedSharedShowcase, len(r.shared))
+	for shareID, entry := range r.shared {
+		copiedShared[shareID] = storedSharedShowcase{
+			OwnerUID:     entry.OwnerUID,
+			CollectionID: entry.CollectionID,
+			Showcase:     cloneShowcase(entry.Showcase),
+		}
+	}
+
 	return Snapshot{
-		Seq:   r.seq.Load(),
-		Items: copied,
+		Seq:    r.seq.Load(),
+		Items:  copied,
+		Shared: copiedShared,
 	}
 }
 
@@ -131,11 +157,29 @@ func (r *MemoryRepository) Import(s Snapshot) {
 			r.items[uid][id] = normalizeCollection(col)
 		}
 	}
+	r.shared = make(map[string]storedSharedShowcase, len(s.Shared))
+	for shareID, entry := range s.Shared {
+		r.shared[shareID] = storedSharedShowcase{
+			OwnerUID:     entry.OwnerUID,
+			CollectionID: entry.CollectionID,
+			Showcase:     cloneShowcase(entry.Showcase),
+		}
+	}
 }
 
 func (r *MemoryRepository) PurgeUser(uid string) int {
 	r.mu.Lock()
 	deleted := len(r.items[uid])
+	for _, col := range r.items[uid] {
+		if col.ShareID != nil && *col.ShareID != "" {
+			delete(r.shared, *col.ShareID)
+		}
+	}
+	for shareID, entry := range r.shared {
+		if entry.OwnerUID == uid {
+			delete(r.shared, shareID)
+		}
+	}
 	delete(r.items, uid)
 	r.mu.Unlock()
 	r.notifyChange()
@@ -302,6 +346,7 @@ func (r *MemoryRepository) Create(ctx context.Context, uid string, input CreateI
 		Status:       StatusActive,
 		AllowedTypes: allowed,
 		ItemCount:    0,
+		PreviewItems: []CollectionPreviewItem{},
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -422,9 +467,14 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, collectionID string)
 		}
 	}
 	userCols := r.items[uid]
-	if _, ok := userCols[collectionID]; !ok {
+	rawCol, ok := userCols[collectionID]
+	if !ok {
 		r.mu.Unlock()
 		return ErrCollectionNotFound
+	}
+	col := normalizeCollection(rawCol)
+	if col.ShareID != nil && *col.ShareID != "" {
+		delete(r.shared, *col.ShareID)
 	}
 	delete(userCols, collectionID)
 	store := r.memberStore
@@ -442,6 +492,19 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, collectionID string)
 
 	r.notifyChange()
 	return nil
+}
+
+func sortMemberItemsDesc(items []CollectionMemberItem) []CollectionMemberItem {
+	sorted := slices.Clone(items)
+	sort.Slice(sorted, func(i, j int) bool {
+		ui := sorted[i].UpdatedAt.UTC().Truncate(time.Microsecond)
+		uj := sorted[j].UpdatedAt.UTC().Truncate(time.Microsecond)
+		if ui.Equal(uj) {
+			return sorted[i].ID > sorted[j].ID
+		}
+		return ui.After(uj)
+	})
+	return sorted
 }
 
 func (r *MemoryRepository) ListItems(_ context.Context, uid, collectionID string, params ListItemsParams) (ListItemsResult, error) {
@@ -491,14 +554,7 @@ func (r *MemoryRepository) ListItems(_ context.Context, uid, collectionID string
 		filtered = append(filtered, item)
 	}
 
-	sort.Slice(filtered, func(i, j int) bool {
-		ui := filtered[i].UpdatedAt.UTC().Truncate(time.Microsecond)
-		uj := filtered[j].UpdatedAt.UTC().Truncate(time.Microsecond)
-		if ui.Equal(uj) {
-			return filtered[i].ID > filtered[j].ID
-		}
-		return ui.After(uj)
-	})
+	filtered = sortMemberItemsDesc(filtered)
 
 	startIndex := len(filtered)
 	if !hasCursor {
@@ -579,6 +635,12 @@ func (r *MemoryRepository) AddItem(ctx context.Context, uid, collectionID, itemI
 		return MembershipResult{}, err
 	}
 
+	var nextPreviews []CollectionPreviewItem
+	if added {
+		members := sortMemberItemsDesc(store.ListByCollection(uid, collectionID))
+		nextPreviews = previewItemsFromMembers(members)
+	}
+
 	r.mu.Lock()
 	if hasKey && r.idemp != nil {
 		rec, hit, idempErr := r.idemp.Get(uid, op, key, reqHash)
@@ -600,6 +662,7 @@ func (r *MemoryRepository) AddItem(ctx context.Context, uid, collectionID, itemI
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	if added {
 		current.ItemCount++
+		current.PreviewItems = nextPreviews
 		current.UpdatedAt = now
 		r.items[uid][collectionID] = current
 	}
@@ -660,6 +723,12 @@ func (r *MemoryRepository) RemoveItem(ctx context.Context, uid, collectionID, it
 		return MembershipResult{}, err
 	}
 
+	var nextPreviews []CollectionPreviewItem
+	if removed {
+		members := sortMemberItemsDesc(store.ListByCollection(uid, collectionID))
+		nextPreviews = previewItemsFromMembers(members)
+	}
+
 	r.mu.Lock()
 	if hasKey && r.idemp != nil {
 		rec, hit, idempErr := r.idemp.Get(uid, op, key, reqHash)
@@ -683,6 +752,7 @@ func (r *MemoryRepository) RemoveItem(ctx context.Context, uid, collectionID, it
 		if current.ItemCount > 0 {
 			current.ItemCount--
 		}
+		current.PreviewItems = nextPreviews
 		current.UpdatedAt = now
 		r.items[uid][collectionID] = current
 	}
@@ -710,20 +780,40 @@ func (r *MemoryRepository) DecrementCounts(uid string, collectionIDs []string) {
 		return
 	}
 	seen := make(map[string]struct{}, len(collectionIDs))
-	changed := false
+	uniqueIDs := make([]string, 0, len(collectionIDs))
+	for _, id := range collectionIDs {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		uniqueIDs = append(uniqueIDs, id)
+	}
+	if len(uniqueIDs) == 0 {
+		return
+	}
 
+	r.mu.RLock()
+	store := r.memberStore
+	r.mu.RUnlock()
+
+	var previewsByColID map[string][]CollectionPreviewItem
+	if store != nil {
+		previewsByColID = make(map[string][]CollectionPreviewItem, len(uniqueIDs))
+		for _, id := range uniqueIDs {
+			members := sortMemberItemsDesc(store.ListByCollection(uid, id))
+			previewsByColID[id] = previewItemsFromMembers(members)
+		}
+	}
+
+	changed := false
 	r.mu.Lock()
 	userCols := r.items[uid]
 	if len(userCols) > 0 {
 		now := time.Now().UTC().Truncate(time.Microsecond)
-		for _, id := range collectionIDs {
-			if id == "" {
-				continue
-			}
-			if _, ok := seen[id]; ok {
-				continue
-			}
-			seen[id] = struct{}{}
+		for _, id := range uniqueIDs {
 			col, ok := userCols[id]
 			if !ok {
 				continue
@@ -731,6 +821,9 @@ func (r *MemoryRepository) DecrementCounts(uid string, collectionIDs []string) {
 			col = normalizeCollection(col)
 			if col.ItemCount > 0 {
 				col.ItemCount--
+			}
+			if previewsByColID != nil {
+				col.PreviewItems = previewsByColID[id]
 			}
 			col.UpdatedAt = now
 			userCols[id] = col
@@ -742,4 +835,185 @@ func (r *MemoryRepository) DecrementCounts(uid string, collectionIDs []string) {
 	if changed {
 		r.notifyChange()
 	}
+}
+
+func (r *MemoryRepository) PublishShare(ctx context.Context, uid, collectionID string) (ShareResult, error) {
+	op := "collections.publish_share:" + collectionID
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(collectionID)
+		if err != nil {
+			return ShareResult{}, err
+		}
+		rec, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			return ShareResult{}, err
+		}
+		if hit {
+			return idempotency.DecodeResponse[ShareResult](rec)
+		}
+	}
+
+	r.mu.RLock()
+	_, ok := r.items[uid][collectionID]
+	store := r.memberStore
+	r.mu.RUnlock()
+	if !ok {
+		return ShareResult{}, ErrCollectionNotFound
+	}
+
+	var members []CollectionMemberItem
+	if store != nil {
+		members = sortMemberItemsDesc(store.ListByCollection(uid, collectionID))
+	}
+
+	candidateToken, err := generateShareToken()
+	if err != nil {
+		return ShareResult{}, fmt.Errorf("generate share token: %w", err)
+	}
+
+	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		rec, hit, idempErr := r.idemp.Get(uid, op, key, reqHash)
+		if idempErr != nil {
+			r.mu.Unlock()
+			return ShareResult{}, idempErr
+		}
+		if hit {
+			r.mu.Unlock()
+			return idempotency.DecodeResponse[ShareResult](rec)
+		}
+	}
+
+	current, ok := r.items[uid][collectionID]
+	if !ok {
+		r.mu.Unlock()
+		return ShareResult{}, ErrCollectionNotFound
+	}
+	current = normalizeCollection(current)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	shareID := candidateToken
+	sharedAt := now
+	if current.ShareID != nil && *current.ShareID != "" {
+		shareID = *current.ShareID
+		if current.SharedAt != nil && !current.SharedAt.IsZero() {
+			sharedAt = current.SharedAt.UTC().Truncate(time.Microsecond)
+		}
+	}
+
+	showcase := buildShowcaseFromMembers(shareID, current, members, sharedAt, now)
+	if r.shared == nil {
+		r.shared = make(map[string]storedSharedShowcase)
+	}
+	r.shared[shareID] = storedSharedShowcase{
+		OwnerUID:     uid,
+		CollectionID: collectionID,
+		Showcase:     cloneShowcase(showcase),
+	}
+
+	shareIDCopy := shareID
+	sharedAtCopy := sharedAt
+	current.ShareID = &shareIDCopy
+	current.SharedAt = &sharedAtCopy
+	current.PreviewItems = normalizePreviewItems(showcase.PreviewItems)
+	current.UpdatedAt = now
+	r.items[uid][collectionID] = current
+
+	res := ShareResult{
+		Collection: normalizeCollection(current),
+		Showcase:   cloneShowcase(showcase),
+	}
+	if hasKey && r.idemp != nil {
+		if saveErr := r.idemp.Save(uid, op, key, reqHash, shareID, res, now); saveErr != nil {
+			r.mu.Unlock()
+			return ShareResult{}, saveErr
+		}
+	}
+	r.mu.Unlock()
+
+	r.notifyChange()
+	return res, nil
+}
+
+func (r *MemoryRepository) RevokeShare(ctx context.Context, uid, collectionID string) (Collection, error) {
+	op := "collections.revoke_share:" + collectionID
+	key, hasKey := httpapi.IdempotencyKeyFromContext(ctx)
+	var reqHash string
+	if hasKey && r.idemp != nil {
+		var err error
+		reqHash, err = idempotency.HashPayload(collectionID)
+		if err != nil {
+			return Collection{}, err
+		}
+		rec, hit, err := r.idemp.Get(uid, op, key, reqHash)
+		if err != nil {
+			return Collection{}, err
+		}
+		if hit {
+			return idempotency.DecodeResponse[Collection](rec)
+		}
+	}
+
+	r.mu.Lock()
+	if hasKey && r.idemp != nil {
+		rec, hit, idempErr := r.idemp.Get(uid, op, key, reqHash)
+		if idempErr != nil {
+			r.mu.Unlock()
+			return Collection{}, idempErr
+		}
+		if hit {
+			r.mu.Unlock()
+			return idempotency.DecodeResponse[Collection](rec)
+		}
+	}
+
+	current, ok := r.items[uid][collectionID]
+	if !ok {
+		r.mu.Unlock()
+		return Collection{}, ErrCollectionNotFound
+	}
+	current = normalizeCollection(current)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	changed := false
+	if current.ShareID != nil && *current.ShareID != "" {
+		delete(r.shared, *current.ShareID)
+		current.ShareID = nil
+		changed = true
+	}
+	if current.SharedAt != nil {
+		current.SharedAt = nil
+		changed = true
+	}
+	if changed {
+		current.UpdatedAt = now
+		r.items[uid][collectionID] = current
+	}
+	cloned := normalizeCollection(current)
+
+	if hasKey && r.idemp != nil {
+		if saveErr := r.idemp.Save(uid, op, key, reqHash, collectionID, cloned, now); saveErr != nil {
+			r.mu.Unlock()
+			return Collection{}, saveErr
+		}
+	}
+	r.mu.Unlock()
+
+	if changed {
+		r.notifyChange()
+	}
+	return cloned, nil
+}
+
+func (r *MemoryRepository) GetSharedShowcase(_ context.Context, shareID string) (SharedCollectionShowcase, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	entry, ok := r.shared[strings.TrimSpace(shareID)]
+	if !ok {
+		return SharedCollectionShowcase{}, ErrSharedCollectionNotFound
+	}
+	return cloneShowcase(entry.Showcase), nil
 }

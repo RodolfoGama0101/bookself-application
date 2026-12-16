@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   isPublicLegalRoute,
+  isPublicShowcaseRoute,
   normalizeWebPathname,
   resolveWebAuthRouteDecision,
 } from './auth-routing.ts';
@@ -62,6 +63,7 @@ describe('resolveWebAuthRouteDecision', () => {
     );
     for (const legalPath of ['/privacidade', '/privacidade/', '/termos', '/termos/']) {
       assert.equal(isPublicLegalRoute(legalPath), true);
+      assert.equal(isPublicShowcaseRoute(legalPath), false);
       assert.equal(
         resolveWebAuthRouteDecision({
           authLoading: false,
@@ -71,10 +73,23 @@ describe('resolveWebAuthRouteDecision', () => {
         'allow',
       );
     }
+    for (const showcasePath of ['/vitrine', '/vitrine/']) {
+      assert.equal(isPublicShowcaseRoute(showcasePath), true);
+      assert.equal(isPublicLegalRoute(showcasePath), false);
+      assert.equal(
+        resolveWebAuthRouteDecision({
+          authLoading: false,
+          isAuthenticated: false,
+          pathname: showcasePath,
+        }),
+        'allow',
+      );
+    }
     assert.equal(isPublicLegalRoute('/books'), false);
+    assert.equal(isPublicShowcaseRoute('/collections'), false);
   });
 
-  it('redirects authenticated users away from /login to / and allows protected and legal routes', () => {
+  it('redirects authenticated users away from /login to / and allows protected, legal, and showcase routes', () => {
     assert.equal(
       resolveWebAuthRouteDecision({
         authLoading: false,
@@ -97,6 +112,8 @@ describe('resolveWebAuthRouteDecision', () => {
       '/bible',
       '/media',
       '/collections',
+      '/vitrine',
+      '/vitrine/',
       '/reading',
       '/account',
       '/privacidade',
