@@ -25,10 +25,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: >-
-          npx --yes -p @commitlint/cli@19.8.0 -p @commitlint/config-conventional@19.8.0
-          commitlint --from "${{ github.event.pull_request.base.sha }}"
-          --to "${{ github.event.pull_request.head.sha }}" --verbose
+      - run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/commitlint" \
+            @commitlint/cli@19.8.0 @commitlint/config-conventional@19.8.0
+          ln -s "$RUNNER_TEMP/commitlint/node_modules" node_modules
+          "$RUNNER_TEMP/commitlint/node_modules/.bin/commitlint" \
+            --from "${{ github.event.pull_request.base.sha }}" \
+            --to "${{ github.event.pull_request.head.sha }}" --verbose
 
   js-workspace:
     name: Lint, Format, Typecheck & Test (JS/TS)
