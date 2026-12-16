@@ -2,30 +2,45 @@
 
 import { MEDIA_CATALOG_UNAVAILABLE } from '@bookself/api-client';
 import {
+  buildCreateMediaInputFromSuggestion,
   buildDeleteMediaCopy,
   type CatalogMediaType,
+  computeMediaTypeCounts,
+  computeNextEpisodeUpdate,
   createMediaItemSchema,
   extractApiErrorMessage,
+  formatSeriesPosition,
+  getExternalMediaKey,
   getStatusTone,
   MEDIA_SEARCH_SOURCE_LABELS,
   type MediaSearchSuggestion,
   type MediaStatus,
+  mergeMediaSuggestions,
+  pickWatchingNowSeries,
+  resolveDiscoverRecommendationContext,
   type StatusTone,
   SyncMutationError,
 } from '@bookself/shared';
 import {
-  ChevronDown,
   Bookmark,
+  BookmarkPlus,
   CheckCircle2,
   Clapperboard,
   Compass,
   Disc3,
+  Film,
+  LayoutGrid,
+  Library,
+  Music,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Star,
   Trash2,
+  Tv,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -40,23 +55,24 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Label } from '@/components/ui/label';
 import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
+import { RecommendedDiscoveriesStrip } from '@/components/media/recommended-discoveries-strip';
+import { WatchingNowHero } from '@/components/media/watching-now-hero';
 import { MediaCover, type MediaCoverProps } from '@/components/media-cover';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 import { Textarea } from '@/components/ui/textarea';
@@ -64,7 +80,8 @@ import { type MediaItem, useBookself } from '@/lib/bookself-provider';
 import { readResumeMedia, useResumeTarget } from '@/lib/use-resume-target';
 import { cn } from '@/lib/utils';
 
-type ViewMode = 'explore' | 'saved';
+type ViewMode = 'saved' | 'explore';
+type ExploreTypeFilter = 'all' | CatalogMediaType;
 
 const TYPE_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filme',
@@ -72,11 +89,15 @@ const TYPE_LABELS: Record<CatalogMediaType, string> = {
   series: 'Série',
 };
 
-const TYPE_PLURAL_LABELS: Record<CatalogMediaType, string> = {
-  movie: 'Filmes',
-  music: 'Músicas',
-  series: 'Séries',
-};
+const EXPLORE_TYPE_CHIPS: ReadonlyArray<{
+  value: ExploreTypeFilter;
+  label: string;
+}> = [
+  { value: 'all', label: 'Todos' },
+  { value: 'movie', label: 'Filmes' },
+  { value: 'series', label: 'Séries' },
+  { value: 'music', label: 'Músicas' },
+];
 
 const STATUS_LABELS: Record<MediaStatus, string> = {
   planned: 'Planejado',
@@ -94,21 +115,30 @@ const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
   destructive: 'destructive',
 };
 
-const SEARCH_PLACEHOLDER_BY_TYPE: Record<CatalogMediaType, string> = {
-  movie: 'Buscar filmes',
-  music: 'Buscar músicas',
-  series: 'Buscar séries',
+const SEARCH_PLACEHOLDER_BY_TYPE: Record<ExploreTypeFilter, string> = {
+  all: 'Buscar filmes, séries e músicas no catálogo',
+  movie: 'Buscar filmes no catálogo',
+  series: 'Buscar séries no catálogo',
+  music: 'Buscar álbuns e faixas no catálogo',
 };
 
 type CatalogResult = {
   key: string;
   items: MediaSearchSuggestion[];
+  counts: Record<ExploreTypeFilter, number | null>;
   failed: boolean;
 };
 
 const MEDIA_GRID = 'grid gap-4 md:grid-cols-2 xl:gap-5';
 const MEDIA_CARD = 'flex min-w-0 flex-col justify-between';
-const MEDIA_PANEL = 'space-y-3 [&_:is(button,input,select)]:scroll-my-32';
+const MEDIA_PANEL = 'space-y-4 [&_:is(button,input,select)]:scroll-my-32';
+
+function TypeIcon({ type, className }: { type: ExploreTypeFilter; className?: string }) {
+  if (type === 'movie') return <Film aria-hidden="true" className={className} />;
+  if (type === 'series') return <Tv aria-hidden="true" className={className} />;
+  if (type === 'music') return <Music aria-hidden="true" className={className} />;
+  return <LayoutGrid aria-hidden="true" className={className} />;
+}
 
 function MediaCardHeader({
   children,
@@ -116,12 +146,14 @@ function MediaCardHeader({
 }: Pick<MediaCoverProps, 'type' | 'title' | 'creator' | 'coverUrl'> & { children: ReactNode }) {
   return (
     <CardHeader className="pb-3 sm:pb-4">
-      <div className="flex items-start gap-3">
-        <MediaCover {...cover} size="sm" />
-        <div className="min-w-0 flex-1 space-y-1">
-          <CardTitle className="break-words">{cover.title}</CardTitle>
+      <div className="flex items-start gap-3.5">
+        <MediaCover {...cover} size="md" />
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <CardTitle className="font-serif line-clamp-2 text-lg leading-snug break-words">
+            {cover.title}
+          </CardTitle>
           {cover.creator ? (
-            <CardDescription className="break-words">{cover.creator}</CardDescription>
+            <CardDescription className="truncate break-words">{cover.creator}</CardDescription>
           ) : null}
           {children}
         </div>
@@ -130,7 +162,7 @@ function MediaCardHeader({
   );
 }
 
-function MediaGridSkeleton({ label, type }: { label: string; type: 'all' | CatalogMediaType }) {
+function MediaGridSkeleton({ label, type }: { label: string; type: ExploreTypeFilter }) {
   return (
     <>
       <p role="status" className="sr-only">
@@ -139,20 +171,21 @@ function MediaGridSkeleton({ label, type }: { label: string; type: 'all' | Catal
       {[0, 1].map((slot) => (
         <Card key={slot} aria-hidden="true">
           <CardHeader className="pb-3 sm:pb-4">
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-3.5">
               <Skeleton
                 className={cn(
                   'shrink-0 motion-reduce:animate-none',
-                  type === 'music' ? 'h-16 w-16' : 'h-[78px] w-[52px]',
+                  type === 'music' ? 'h-20 w-20 rounded-xl' : 'h-[120px] w-[80px] rounded-lg',
                 )}
               />
               <div className="flex-1 space-y-2 pt-1">
-                <Skeleton className="h-4 w-3/4" />
-                <Skeleton className="h-3 w-2/5" />
+                <Skeleton className="h-5 w-3/4" />
+                <Skeleton className="h-3.5 w-2/5" />
+                <Skeleton className="h-5 w-24 rounded-full" />
               </div>
             </div>
           </CardHeader>
-          <CardContent className="px-3 pb-3 sm:px-5 sm:pb-5">
+          <CardContent className="px-4 pb-4 sm:px-6 sm:pb-6">
             <Skeleton className="h-9 w-1/2" />
           </CardContent>
         </Card>
@@ -172,11 +205,29 @@ export default function MediaPage() {
 function MediaRoute() {
   const params = useSearchParams();
   const itemId = params.get('item');
-  const saved = Boolean(itemId) || params.has('saved');
-  return <MediaLibrary key={JSON.stringify([itemId, saved])} itemId={itemId} saved={saved} />;
+  const exploreRequested = params.get('mode') === 'explore' || params.has('explore');
+  const savedRequested = Boolean(itemId) || params.has('saved');
+  const initialViewMode: ViewMode = savedRequested
+    ? 'saved'
+    : exploreRequested
+      ? 'explore'
+      : 'saved';
+  return (
+    <MediaLibrary
+      key={JSON.stringify([itemId, initialViewMode])}
+      itemId={itemId}
+      initialViewMode={initialViewMode}
+    />
+  );
 }
 
-function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean }) {
+function MediaLibrary({
+  itemId,
+  initialViewMode,
+}: {
+  itemId: string | null;
+  initialViewMode: ViewMode;
+}) {
   const {
     mediaItems: libraryItems,
     mediaSummary,
@@ -200,7 +251,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
     findCachedMedia,
   } = useBookself();
 
-  const [viewMode, setViewMode] = useState<ViewMode>(saved ? 'saved' : 'explore');
+  const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
   const [removedTarget, setRemovedTarget] = useState(false);
   const focusedItem = viewMode === 'saved' ? itemId : null;
   const resume = useResumeTarget(focusedItem, readResumeMedia, findCachedMedia);
@@ -221,7 +272,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
     void ensureCollectionsLoaded();
   }, [ensureCollectionsLoaded, ensureMediaLoaded, focusedItem]);
 
-  const [exploreType, setExploreType] = useState<CatalogMediaType>('movie');
+  const [exploreType, setExploreType] = useState<ExploreTypeFilter>('all');
   const [exploreQuery, setExploreQuery] = useState('');
   const [liveResult, setLiveResult] = useState<CatalogResult | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -229,10 +280,25 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
   const queryLength = [...query].length;
   const catalogKey = JSON.stringify([exploreType, query, reloadNonce]);
   const currentResult = liveResult?.key === catalogKey ? liveResult : null;
-  const viewPositions = useRef<Record<ViewMode, number>>({ explore: 0, saved: 0 });
+  const viewPositions = useRef<Record<ViewMode, number>>({ saved: 0, explore: 0 });
   const scrollOnSwitch = useRef(false);
   const exploreButtonRef = useRef<HTMLButtonElement>(null);
-  const exploreSearchRef = useRef<HTMLInputElement>(null);
+  const savedButtonRef = useRef<HTMLButtonElement>(null);
+  const unifiedSearchRef = useRef<HTMLInputElement>(null);
+
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualType, setManualType] = useState<CatalogMediaType>('movie');
+  const [manualCreator, setManualCreator] = useState('');
+  const [manualYear, setManualYear] = useState('');
+  const [manualTotalEpisodes, setManualTotalEpisodes] = useState('');
+  const [manualPending, setManualPending] = useState(false);
+
+  const [advancingId, setAdvancingId] = useState<string | null>(null);
+  const [savingLiveId, setSavingLiveId] = useState<string | null>(null);
+  const [editingPositionId, setEditingPositionId] = useState<string | null>(null);
+  const [positionSeason, setPositionSeason] = useState('1');
+  const [positionEpisode, setPositionEpisode] = useState('1');
 
   const [playingId, setPlayingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -244,6 +310,14 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
     retry?: () => Promise<void>;
   } | null>(null);
   const [retryPending, setRetryPending] = useState(false);
+
+  const [discoveryOverride, setDiscoveryOverride] = useState<CatalogMediaType | null>(null);
+  const [discoveryCache, setDiscoveryCache] = useState<
+    Partial<Record<CatalogMediaType, MediaSearchSuggestion[]>>
+  >({});
+  const [discoveryLoading, setDiscoveryLoading] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState(false);
+  const [discoveryNonce, setDiscoveryNonce] = useState(0);
 
   useEffect(() => {
     setSavedSearchInput(mediaFilter.query);
@@ -363,19 +437,87 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
     const controller = new AbortController();
     const timer = window.setTimeout(
       () => {
-        const options = { limit: 12, signal: controller.signal };
-        const promise =
-          queryLength >= 2
-            ? searchExternalMedia(exploreType, query, options)
-            : discoverExternalMedia(exploreType, options);
-        void promise.then(
-          (items) => {
-            if (!controller.signal.aborted)
-              setLiveResult({ key: catalogKey, items, failed: false });
+        const fetchCatalog = async (): Promise<CatalogResult> => {
+          if (exploreType === 'all') {
+            const perTypeLimit = 4;
+            const types: readonly CatalogMediaType[] = ['movie', 'series', 'music'];
+            const settled = await Promise.allSettled(
+              types.map((type) => {
+                const options = { limit: perTypeLimit, signal: controller.signal };
+                return queryLength >= 2
+                  ? searchExternalMedia(type, query, options)
+                  : discoverExternalMedia(type, options);
+              }),
+            );
+
+            const lists: MediaSearchSuggestion[][] = [];
+            const counts: Record<ExploreTypeFilter, number | null> = {
+              all: 0,
+              movie: null,
+              series: null,
+              music: null,
+            };
+            let succeeded = 0;
+
+            settled.forEach((result, idx) => {
+              const type = types[idx];
+              if (!type) return;
+              if (result.status === 'fulfilled') {
+                succeeded += 1;
+                lists.push(result.value);
+                counts[type] = result.value.length;
+              }
+            });
+
+            if (succeeded === 0) {
+              return {
+                key: catalogKey,
+                items: [],
+                counts: { all: null, movie: null, series: null, music: null },
+                failed: true,
+              };
+            }
+
+            const merged = mergeMediaSuggestions(lists, 12);
+            counts.all = merged.length;
+            return {
+              key: catalogKey,
+              items: merged,
+              counts,
+              failed: false,
+            };
+          }
+
+          const options = { limit: 12, signal: controller.signal };
+          const items =
+            queryLength >= 2
+              ? await searchExternalMedia(exploreType, query, options)
+              : await discoverExternalMedia(exploreType, options);
+
+          const counts: Record<ExploreTypeFilter, number | null> = {
+            all: null,
+            movie: exploreType === 'movie' ? items.length : null,
+            series: exploreType === 'series' ? items.length : null,
+            music: exploreType === 'music' ? items.length : null,
+          };
+          return { key: catalogKey, items, counts, failed: false };
+        };
+
+        void fetchCatalog().then(
+          (result) => {
+            if (!controller.signal.aborted) {
+              setLiveResult(result);
+            }
           },
           () => {
-            if (!controller.signal.aborted)
-              setLiveResult({ key: catalogKey, items: [], failed: true });
+            if (!controller.signal.aborted) {
+              setLiveResult({
+                key: catalogKey,
+                items: [],
+                counts: { all: null, movie: null, series: null, music: null },
+                failed: true,
+              });
+            }
           },
         );
       },
@@ -398,57 +540,31 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
 
   const savedLookup = useMemo(() => {
     const map = new Map<string, MediaItem>();
-    for (const item of mediaItems) {
+    for (const item of libraryItems) {
       if (item.externalSource) {
-        map.set([item.type, item.externalSource.provider, item.externalSource.id].join('|'), item);
+        map.set(
+          getExternalMediaKey(item.type, item.externalSource.provider, item.externalSource.id),
+          item,
+        );
       }
     }
     return map;
-  }, [mediaItems]);
+  }, [libraryItems]);
 
-  const savedTypeCounts = useMemo<Record<'all' | CatalogMediaType, number | null>>(() => {
-    if (mediaSummary && mediaFilter.status === 'all' && mediaFilter.query.trim() === '') {
-      return {
-        all: mediaSummary.total,
-        movie: mediaSummary.movies,
-        music: mediaSummary.music,
-        series: mediaSummary.series,
-      };
-    }
+  const savedTypeCounts = useMemo(
+    () => computeMediaTypeCounts(libraryItems, mediaSummary, mediaFilter, libraryHasMore),
+    [libraryHasMore, libraryItems, mediaFilter, mediaSummary],
+  );
 
-    const allLoadedUnfiltered =
-      !mediaHasMore &&
-      mediaFilter.type === 'all' &&
-      mediaFilter.status === 'all' &&
-      mediaFilter.query.trim() === '';
+  const watchingNowSeries = useMemo(() => pickWatchingNowSeries(libraryItems), [libraryItems]);
 
-    if (allLoadedUnfiltered) {
-      const counts: Record<'all' | CatalogMediaType, number> = {
-        all: mediaItems.length,
-        movie: 0,
-        music: 0,
-        series: 0,
-      };
-      for (const item of mediaItems) {
-        counts[item.type] += 1;
-      }
-      return counts;
-    }
-
-    return {
-      all: mediaFilter.type === 'all' && !mediaHasMore ? mediaItems.length : null,
-      movie: mediaFilter.type === 'movie' && !mediaHasMore ? mediaItems.length : null,
-      music: mediaFilter.type === 'music' && !mediaHasMore ? mediaItems.length : null,
-      series: mediaFilter.type === 'series' && !mediaHasMore ? mediaItems.length : null,
-    };
-  }, [
-    mediaFilter.query,
-    mediaFilter.status,
-    mediaFilter.type,
-    mediaHasMore,
-    mediaItems,
-    mediaSummary,
-  ]);
+  const totalCount = mediaSummary?.total ?? libraryItems.length;
+  const inProgressCount =
+    mediaSummary?.inProgress ?? libraryItems.filter((item) => item.status === 'in_progress').length;
+  const completedCount =
+    mediaSummary?.completed ?? libraryItems.filter((item) => item.status === 'completed').length;
+  const plannedCount =
+    mediaSummary?.planned ?? libraryItems.filter((item) => item.status === 'planned').length;
 
   const hasSavedFilter =
     mediaFilter.type !== 'all' ||
@@ -456,12 +572,55 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
     mediaFilter.query.trim().length > 0 ||
     mediaFilter.collectionId.trim().length > 0;
 
+  const discoverContext = useMemo(
+    () =>
+      resolveDiscoverRecommendationContext(
+        libraryItems,
+        discoveryOverride ?? mediaFilter.type,
+        mediaSummary,
+      ),
+    [discoveryOverride, libraryItems, mediaFilter.type, mediaSummary],
+  );
+
+  const activeDiscoveryType = discoveryOverride ?? discoverContext.mediaType;
+  const cachedDiscoveries = discoveryCache[activeDiscoveryType] ?? null;
+
+  useEffect(() => {
+    if (viewMode !== 'saved' || focusedItem || cachedDiscoveries !== null) return;
+    const controller = new AbortController();
+    setDiscoveryLoading(true);
+    setDiscoveryError(false);
+    void discoverExternalMedia(activeDiscoveryType, { limit: 12, signal: controller.signal }).then(
+      (items) => {
+        if (controller.signal.aborted) return;
+        setDiscoveryCache((prev) => ({ ...prev, [activeDiscoveryType]: items }));
+        setDiscoveryLoading(false);
+      },
+      () => {
+        if (controller.signal.aborted) return;
+        setDiscoveryError(true);
+        setDiscoveryLoading(false);
+      },
+    );
+    return () => controller.abort();
+  }, [
+    activeDiscoveryType,
+    cachedDiscoveries,
+    discoverExternalMedia,
+    discoveryNonce,
+    focusedItem,
+    viewMode,
+  ]);
+
   async function saveOrUpdateFromLive(
     suggestion: MediaSearchSuggestion,
     targetStatus: MediaStatus,
     rating?: number,
   ) {
-    const existing = savedLookup.get([suggestion.type, suggestion.source, suggestion.id].join('|'));
+    const existing = savedLookup.get(
+      getExternalMediaKey(suggestion.type, suggestion.source, suggestion.id),
+    );
+    setSavingLiveId(suggestion.id);
     try {
       if (existing) {
         const outcome = await updateMediaItem(existing.id, {
@@ -478,23 +637,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
         return;
       }
 
-      const parsed = createMediaItemSchema.safeParse({
-        title: suggestion.title,
-        type: suggestion.type,
-        externalSource: { provider: suggestion.source, id: suggestion.id },
-        coverUrl: suggestion.coverUrl,
-        status: targetStatus,
-        creator: suggestion.creator,
-        releaseYear: suggestion.releaseYear,
-        runtimeMinutes: suggestion.type === 'movie' ? suggestion.runtimeMinutes : null,
-        totalEpisodes: suggestion.type === 'series' ? suggestion.totalEpisodes : null,
-        currentEpisode: suggestion.type === 'series' && suggestion.totalEpisodes ? 0 : null,
-        album: suggestion.type === 'music' ? suggestion.album : null,
-        totalTracks: suggestion.type === 'music' ? suggestion.totalTracks : null,
-        tags: suggestion.genres,
-        notes: suggestion.description ?? '',
-      });
-
+      const parsed = buildCreateMediaInputFromSuggestion(suggestion, targetStatus);
       if (!parsed.success) {
         setFeedback({
           tone: 'error',
@@ -519,6 +662,8 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
           ? { retry: () => saveOrUpdateFromLive(suggestion, targetStatus, rating) }
           : {}),
       });
+    } finally {
+      setSavingLiveId((current) => (current === suggestion.id ? null : current));
     }
   }
 
@@ -541,6 +686,12 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                 patch.currentEpisode === undefined
                   ? item.details.currentEpisode
                   : patch.currentEpisode,
+              seriesProgress:
+                patch.seriesProgress !== undefined
+                  ? patch.seriesProgress
+                  : patch.currentEpisode !== undefined
+                    ? null
+                    : (item.details.seriesProgress ?? null),
             },
           },
         );
@@ -564,38 +715,157 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
     }
   }
 
+  async function handleAdvanceEpisode(item: MediaItem) {
+    if (advancingId) return;
+    const next = computeNextEpisodeUpdate(item);
+    if (!next) return;
+    setAdvancingId(item.id);
+    try {
+      await runQuickMediaUpdate(
+        item,
+        next.patch,
+        next.completed ? `Conclusão (${next.displayLabel})` : `Avanço (${next.displayLabel})`,
+      );
+    } finally {
+      setAdvancingId((current) => (current === item.id ? null : current));
+    }
+  }
+
+  async function handleCreateManualMedia(event: React.FormEvent) {
+    event.preventDefault();
+    const yearValue = manualYear.trim() ? Number(manualYear.trim()) : null;
+    const totalEpisodesValue =
+      manualType === 'series' && manualTotalEpisodes.trim()
+        ? Number(manualTotalEpisodes.trim())
+        : null;
+
+    const parsed = createMediaItemSchema.safeParse({
+      title: manualTitle,
+      type: manualType,
+      creator: manualCreator.trim() || null,
+      releaseYear: yearValue,
+      totalEpisodes: totalEpisodesValue,
+      currentEpisode: manualType === 'series' && totalEpisodesValue ? 0 : null,
+      status: 'planned',
+    });
+
+    if (!parsed.success) {
+      setFeedback({
+        tone: 'error',
+        message: parsed.error.issues[0]?.message ?? 'Confira os dados da mídia.',
+      });
+      return;
+    }
+
+    setManualPending(true);
+    try {
+      const saved = await addMediaItem(parsed.data);
+      setManualTitle('');
+      setManualCreator('');
+      setManualYear('');
+      setManualTotalEpisodes('');
+      setShowManualForm(false);
+      setFeedback({
+        tone: saved.status === 'queued' ? 'warning' : 'success',
+        message:
+          saved.status === 'queued'
+            ? `"${parsed.data.title}" salvo na fila de sincronização.`
+            : `"${parsed.data.title}" adicionado à sua lista.`,
+      });
+    } catch (error) {
+      setFeedback({
+        tone: 'error',
+        message: extractApiErrorMessage(error, 'Não foi possível adicionar a mídia.'),
+      });
+    } finally {
+      setManualPending(false);
+    }
+  }
+
+  const activeTypeFilter: ExploreTypeFilter = viewMode === 'saved' ? mediaFilter.type : exploreType;
+  const activeTypeCounts =
+    viewMode === 'saved'
+      ? savedTypeCounts
+      : (currentResult?.counts ?? { all: null, movie: null, series: null, music: null });
+
+  const searchValue = viewMode === 'saved' ? savedSearchInput : exploreQuery;
+
   return (
     <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-5 focus:outline-none">
       <PageHeader
         title="Mídias"
-        description="Encontre filmes, séries e músicas para acompanhar."
-        className="border-0 pb-0"
+        description="Acompanhe filmes, séries e álbuns musicais em um só catálogo."
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div
+              role="group"
+              aria-label="Modo de visualização"
+              className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface-subtle p-1"
+            >
+              <button
+                ref={savedButtonRef}
+                type="button"
+                aria-pressed={viewMode === 'saved'}
+                onClick={() => switchView('saved')}
+                className={cn(
+                  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors',
+                  viewMode === 'saved'
+                    ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Bookmark aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>Minha Lista</span>
+                <span
+                  className={cn(
+                    'font-metric rounded-full px-1.5 py-0.5 text-[10px]',
+                    viewMode === 'saved'
+                      ? 'bg-primary/15 text-primary'
+                      : 'bg-card/80 text-muted-foreground',
+                  )}
+                >
+                  {totalCount}
+                </span>
+              </button>
+              <button
+                ref={exploreButtonRef}
+                type="button"
+                aria-pressed={viewMode === 'explore'}
+                onClick={() => switchView('explore')}
+                className={cn(
+                  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors',
+                  viewMode === 'explore'
+                    ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Compass aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>Explorar</span>
+              </button>
+            </div>
+
+            {!focusedItem ? (
+              <Button
+                type="button"
+                size="sm"
+                variant={showManualForm && viewMode === 'saved' ? 'outline' : 'default'}
+                aria-expanded={showManualForm && viewMode === 'saved'}
+                onClick={() => {
+                  if (viewMode !== 'saved') {
+                    switchView('saved');
+                    setShowManualForm(true);
+                  } else {
+                    setShowManualForm((prev) => !prev);
+                  }
+                }}
+              >
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                {showManualForm && viewMode === 'saved' ? 'Fechar cadastro' : 'Adicionar'}
+              </Button>
+            ) : null}
+          </div>
+        }
       />
-      <div
-        role="group"
-        aria-label="Modo de visualização"
-        className="sticky top-16 z-20 flex gap-2 rounded-xl border border-border bg-card p-1.5 shadow-card"
-      >
-        <Button
-          ref={exploreButtonRef}
-          type="button"
-          variant={viewMode === 'explore' ? 'secondary' : 'ghost'}
-          aria-pressed={viewMode === 'explore'}
-          onClick={() => switchView('explore')}
-        >
-          <Compass aria-hidden="true" className="h-4 w-4" />
-          Explorar
-        </Button>
-        <Button
-          type="button"
-          variant={viewMode === 'saved' ? 'secondary' : 'ghost'}
-          aria-pressed={viewMode === 'saved'}
-          onClick={() => switchView('saved')}
-        >
-          <Bookmark aria-hidden="true" className="h-4 w-4" />
-          Minha lista
-        </Button>
-      </div>
 
       {feedback ? (
         <ActionFeedbackBanner
@@ -620,88 +890,324 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
         />
       ) : null}
 
-      {viewMode === 'explore' ? (
-        <section aria-labelledby="catalog-heading" className={MEDIA_PANEL}>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <h2 id="catalog-heading" className="sr-only">
-              Catálogo de mídias
-            </h2>
-            <div className="relative w-full sm:max-w-md">
+      {viewMode === 'saved' && !focusedItem ? (
+        <>
+          <section
+            aria-label="Resumo do catálogo pessoal"
+            className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+          >
+            <Card className="px-4 py-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">Total na lista</span>
+                <Library className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              </div>
+              <p className="font-metric mt-1.5 text-2xl font-bold text-foreground">{totalCount}</p>
+            </Card>
+
+            <Card className="px-4 py-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">Em andamento</span>
+                <Tv className="h-4 w-4 text-primary" aria-hidden="true" />
+              </div>
+              <p className="font-metric mt-1.5 text-2xl font-bold text-primary">
+                {inProgressCount}
+              </p>
+            </Card>
+
+            <Card className="px-4 py-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">Concluídos</span>
+                <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
+              </div>
+              <p className="font-metric mt-1.5 text-2xl font-bold text-success">{completedCount}</p>
+            </Card>
+
+            <Card className="px-4 py-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">Planejados</span>
+                <BookmarkPlus className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              </div>
+              <p className="font-metric mt-1.5 text-2xl font-bold text-foreground">
+                {plannedCount}
+              </p>
+            </Card>
+          </section>
+
+          {watchingNowSeries.length > 0 ? (
+            <WatchingNowHero
+              seriesList={watchingNowSeries}
+              advancingId={advancingId}
+              onAdvanceEpisode={handleAdvanceEpisode}
+            />
+          ) : null}
+
+          {showManualForm ? (
+            <Card className="border-primary/25">
+              <CardHeader className="flex-row items-start justify-between gap-4">
+                <div>
+                  <CardTitle className="font-serif text-xl">Adicionar mídia</CardTitle>
+                  <CardDescription>
+                    Cadastre um filme, série ou álbum manualmente na sua lista pessoal.
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Fechar formulário de nova mídia"
+                  onClick={() => setShowManualForm(false)}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </CardHeader>
+              <CardContent>
+                <form className="grid gap-4 sm:grid-cols-2" onSubmit={handleCreateManualMedia}>
+                  <Field>
+                    <Label htmlFor="new-media-title">Título</Label>
+                    <Input
+                      id="new-media-title"
+                      name="title"
+                      placeholder="Ex: Duna: Parte Dois"
+                      value={manualTitle}
+                      onChange={(e) => setManualTitle(e.target.value)}
+                      required
+                      maxLength={200}
+                    />
+                  </Field>
+                  <Field>
+                    <Label htmlFor="new-media-type">Tipo</Label>
+                    <NativeSelect
+                      id="new-media-type"
+                      name="type"
+                      value={manualType}
+                      onChange={(e) => setManualType(e.target.value as CatalogMediaType)}
+                    >
+                      <NativeSelectOption value="movie">Filme</NativeSelectOption>
+                      <NativeSelectOption value="series">Série</NativeSelectOption>
+                      <NativeSelectOption value="music">Música / Álbum</NativeSelectOption>
+                    </NativeSelect>
+                  </Field>
+                  <Field>
+                    <Label htmlFor="new-media-creator">
+                      {manualType === 'music' ? 'Artista / Banda' : 'Diretor / Criador'}
+                    </Label>
+                    <Input
+                      id="new-media-creator"
+                      placeholder={
+                        manualType === 'music' ? 'Ex: Miles Davis' : 'Ex: Denis Villeneuve'
+                      }
+                      value={manualCreator}
+                      onChange={(e) => setManualCreator(e.target.value)}
+                      maxLength={200}
+                    />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field>
+                      <Label htmlFor="new-media-year">Ano</Label>
+                      <Input
+                        id="new-media-year"
+                        type="number"
+                        min={1000}
+                        max={2100}
+                        placeholder="2024"
+                        value={manualYear}
+                        onChange={(e) => setManualYear(e.target.value)}
+                      />
+                    </Field>
+                    {manualType === 'series' ? (
+                      <Field>
+                        <Label htmlFor="new-media-total-episodes">Episódios</Label>
+                        <Input
+                          id="new-media-total-episodes"
+                          type="number"
+                          min={1}
+                          max={5000}
+                          placeholder="10"
+                          value={manualTotalEpisodes}
+                          onChange={(e) => setManualTotalEpisodes(e.target.value)}
+                        />
+                      </Field>
+                    ) : null}
+                  </div>
+                  <div className="flex justify-end gap-2 sm:col-span-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setShowManualForm(false)}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button type="submit" disabled={manualPending}>
+                      {manualPending ? 'Salvando…' : 'Adicionar mídia'}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          ) : null}
+        </>
+      ) : null}
+
+      {!focusedItem ? (
+        <div className="space-y-3 rounded-xl border border-border bg-card p-3.5 shadow-sm sm:p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="relative flex-1 lg:max-w-md">
               <Search
                 aria-hidden="true"
                 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
               />
               <Input
-                ref={exploreSearchRef}
+                ref={unifiedSearchRef}
                 type="search"
                 autoComplete="off"
-                aria-label={SEARCH_PLACEHOLDER_BY_TYPE[exploreType]}
-                placeholder={SEARCH_PLACEHOLDER_BY_TYPE[exploreType]}
+                aria-label={
+                  viewMode === 'saved'
+                    ? 'Buscar na minha lista'
+                    : SEARCH_PLACEHOLDER_BY_TYPE[exploreType]
+                }
+                placeholder={
+                  viewMode === 'saved'
+                    ? 'Buscar na minha lista por título, diretor ou álbum'
+                    : SEARCH_PLACEHOLDER_BY_TYPE[exploreType]
+                }
                 maxLength={200}
-                value={exploreQuery}
+                value={searchValue}
                 onChange={(event) => {
-                  stopPreview();
-                  setExploreQuery(event.target.value);
+                  const nextValue = event.target.value;
+                  if (viewMode === 'saved') {
+                    setSavedSearchInput(nextValue);
+                  } else {
+                    stopPreview();
+                    setExploreQuery(nextValue);
+                  }
                 }}
-                className="h-11 pl-9 pr-12 [&::-webkit-search-cancel-button]:appearance-none"
+                className="h-11 pl-9 pr-11 [&::-webkit-search-cancel-button]:appearance-none"
               />
-              {exploreQuery ? (
+              {searchValue ? (
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
                   aria-label="Limpar busca"
                   onClick={() => {
-                    exploreSearchRef.current?.focus();
-                    stopPreview();
-                    setExploreQuery('');
+                    unifiedSearchRef.current?.focus();
+                    if (viewMode === 'saved') {
+                      setSavedSearchInput('');
+                    } else {
+                      stopPreview();
+                      setExploreQuery('');
+                    }
                   }}
-                  className="absolute right-0.5 top-0.5 h-10 w-10"
+                  className="absolute right-1 top-1 h-9 w-9"
                 >
                   <X aria-hidden="true" className="h-4 w-4" />
                 </Button>
               ) : null}
             </div>
-            <div className="flex gap-1">
-              <div
-                role="group"
-                aria-label="Tipo de mídia do catálogo"
-                className="flex flex-1 gap-1"
-              >
-                {(['movie', 'music', 'series'] as const).map((mediaType) => {
-                  const active = exploreType === mediaType;
-                  return (
-                    <Button
-                      key={mediaType}
-                      type="button"
-                      variant={active ? 'secondary' : 'ghost'}
-                      aria-pressed={active}
-                      onClick={() => {
-                        stopPreview();
-                        setExploreType(mediaType);
-                      }}
-                      className="flex-1 px-2.5 sm:flex-none sm:px-4"
-                    >
-                      {TYPE_PLURAL_LABELS[mediaType]}
-                    </Button>
-                  );
-                })}
+
+            {viewMode === 'saved' ? (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:w-auto">
+                <NativeSelect
+                  aria-label="Filtrar minha lista por status"
+                  value={mediaFilter.status}
+                  onChange={(event) =>
+                    setMediaFilter({ status: event.target.value as typeof mediaFilter.status })
+                  }
+                >
+                  <NativeSelectOption value="all">Todos os status</NativeSelectOption>
+                  {Object.entries(STATUS_LABELS).map(([status, label]) => (
+                    <NativeSelectOption key={status} value={status}>
+                      {label}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                <NativeSelect
+                  aria-label="Filtrar mídias por coleção"
+                  value={mediaFilter.collectionId}
+                  onChange={(event) => setMediaFilter({ collectionId: event.target.value })}
+                >
+                  <NativeSelectOption value="">Todas as coleções</NativeSelectOption>
+                  {collections
+                    .filter(
+                      (col) =>
+                        col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
+                    )
+                    .map((col) => (
+                      <NativeSelectOption key={col.id} value={col.id}>
+                        {col.name}
+                        {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
+                      </NativeSelectOption>
+                    ))}
+                </NativeSelect>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-10 w-10 shrink-0 aria-disabled:opacity-50"
-                aria-label="Atualizar catálogo"
-                aria-disabled={queryLength === 1 || !currentResult || currentResult.failed}
-                onClick={() => {
-                  if (queryLength !== 1 && currentResult && !currentResult.failed) reloadCatalog();
-                }}
-              >
-                <RefreshCw aria-hidden="true" className="h-4 w-4" />
-              </Button>
-            </div>
+            ) : (
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Atualizar catálogo"
+                  disabled={queryLength === 1 || !currentResult}
+                  onClick={reloadCatalog}
+                >
+                  <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                  Atualizar catálogo
+                </Button>
+              </div>
+            )}
           </div>
+
+          <div
+            role="group"
+            aria-label="Filtrar por tipo de mídia"
+            className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3"
+          >
+            {EXPLORE_TYPE_CHIPS.map((chip) => {
+              const active = activeTypeFilter === chip.value;
+              const count = activeTypeCounts[chip.value];
+              return (
+                <Button
+                  key={chip.value}
+                  type="button"
+                  size="sm"
+                  variant={active ? 'soft' : 'ghost'}
+                  aria-pressed={active}
+                  onClick={() => {
+                    if (viewMode === 'saved') {
+                      setMediaFilter({ type: chip.value });
+                    } else {
+                      stopPreview();
+                      setExploreType(chip.value);
+                    }
+                  }}
+                  className="font-metric gap-1.5"
+                >
+                  <TypeIcon type={chip.value} className="h-3.5 w-3.5" />
+                  <span>{chip.label}</span>
+                  {count !== null ? (
+                    <span
+                      className={cn(
+                        'rounded-full px-1.5 py-0.5 text-[10px]',
+                        active
+                          ? 'bg-primary/15 text-primary'
+                          : 'bg-surface-subtle text-muted-foreground',
+                      )}
+                    >
+                      {count}
+                    </span>
+                  ) : null}
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {viewMode === 'explore' ? (
+        <section aria-labelledby="catalog-heading" className={MEDIA_PANEL}>
+          <h2 id="catalog-heading" className="sr-only">
+            Catálogo de mídias
+          </h2>
 
           {queryLength === 1 ? (
             <p role="status" className="text-sm text-muted-foreground">
@@ -719,7 +1225,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                   type="button"
                   variant="outline"
                   onClick={() => {
-                    exploreSearchRef.current?.focus({ preventScroll: true });
+                    unifiedSearchRef.current?.focus({ preventScroll: true });
                     reloadCatalog();
                   }}
                 >
@@ -740,9 +1246,10 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
               action={
                 query ? (
                   <Button
+                    type="button"
                     variant="outline"
                     onClick={() => {
-                      exploreSearchRef.current?.focus();
+                      unifiedSearchRef.current?.focus();
                       setExploreQuery('');
                     }}
                   >
@@ -754,8 +1261,9 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
           ) : (
             <div className={MEDIA_GRID}>
               {currentResult.items.map((item) => {
-                const saved = savedLookup.get([item.type, item.source, item.id].join('|'));
+                const saved = savedLookup.get(getExternalMediaKey(item.type, item.source, item.id));
                 const isPlaying = playingId === item.id;
+                const isSaving = savingLiveId === item.id;
                 const tone = saved ? getStatusTone(saved.status) : null;
 
                 return (
@@ -766,10 +1274,10 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                       creator={item.creator}
                       coverUrl={item.coverUrl}
                     >
-                      <p className="text-xs text-muted-foreground">
-                        Fonte: {MEDIA_SEARCH_SOURCE_LABELS[item.source]}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] tabular-nums text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] text-muted-foreground">
+                        <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                          {TYPE_LABELS[item.type]}
+                        </Badge>
                         {item.kind === 'album' ? (
                           <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
                             Álbum
@@ -779,18 +1287,31 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                             Faixa
                           </Badge>
                         ) : null}
-                        {item.releaseYear ? <span>{item.releaseYear}</span> : null}
-                        {item.runtimeMinutes ? <span>{item.runtimeMinutes} min</span> : null}
-                        {item.totalTracks ? <span>{item.totalTracks} faixas</span> : null}
+                        <span className="font-metric">
+                          {MEDIA_SEARCH_SOURCE_LABELS[item.source]}
+                        </span>
+                        {item.releaseYear ? (
+                          <span className="font-metric">{item.releaseYear}</span>
+                        ) : null}
+                        {item.runtimeMinutes ? (
+                          <span className="font-metric">{item.runtimeMinutes} min</span>
+                        ) : null}
+                        {item.totalTracks ? (
+                          <span className="font-metric">{item.totalTracks} faixas</span>
+                        ) : null}
                         {item.externalRating ? (
-                          <span className="inline-flex items-center gap-0.5 font-semibold text-warning">
-                            <Star className="h-3 w-3 fill-warning text-warning" />
+                          <span className="font-metric inline-flex items-center gap-0.5 font-semibold text-warning">
+                            <Star
+                              aria-hidden="true"
+                              className="h-3 w-3 fill-warning text-warning"
+                            />
                             {item.externalRating.toFixed(1)}
                           </span>
                         ) : null}
                       </div>
+
                       {saved && tone ? (
-                        <div className="flex flex-wrap items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                           <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
                             {STATUS_LABELS[saved.status]}
                           </Badge>
@@ -799,17 +1320,16 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                       ) : null}
                     </MediaCardHeader>
 
-                    <CardContent className="space-y-2 px-3 pb-3 sm:px-5 sm:pb-5">
+                    <CardContent className="space-y-3 px-4 pb-4 sm:px-6 sm:pb-6">
                       {item.genres.length > 0 ? (
                         <div className="flex flex-wrap gap-1.5">
                           {item.genres.map((genre) => (
-                            <Badge
+                            <span
                               key={genre}
-                              variant="outline"
-                              className="text-[11px] font-normal"
+                              className="rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
                             >
                               {genre}
-                            </Badge>
+                            </span>
                           ))}
                         </div>
                       ) : null}
@@ -832,6 +1352,17 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                         </div>
                       ) : null}
 
+                      {saved ? (
+                        <ItemCollectionsPicker
+                          itemId={saved.id}
+                          itemTitle={saved.title}
+                          itemType={saved.type}
+                          collectionIds={saved.collectionIds}
+                          triggerLabel="Coleção"
+                          onFeedback={setFeedback}
+                        />
+                      ) : null}
+
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
                         {item.previewUrl ? (
                           <Button
@@ -843,17 +1374,18 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                           >
                             {isPlaying ? (
                               <>
-                                <Pause className="h-3.5 w-3.5" />
+                                <Pause aria-hidden="true" className="h-3.5 w-3.5" />
                                 Pausar prévia
                               </>
                             ) : (
                               <>
-                                <Play className="h-3.5 w-3.5" />
+                                <Play aria-hidden="true" className="h-3.5 w-3.5" />
                                 Ouvir 30s
                               </>
                             )}
                           </Button>
                         ) : null}
+
                         <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
                           {!saved ? (
                             <>
@@ -861,20 +1393,22 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                                 type="button"
                                 size="sm"
                                 className="min-h-10"
-                                variant="outline"
+                                variant="default"
+                                disabled={isSaving}
                                 onClick={() => void saveOrUpdateFromLive(item, 'planned')}
                               >
-                                <Bookmark className="h-3.5 w-3.5" />
-                                {item.type === 'music' ? 'Quero ouvir' : 'Quero ver'}
+                                <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                                {isSaving ? 'Salvando…' : 'Salvar na lista'}
                               </Button>
                               <Button
                                 type="button"
                                 size="sm"
                                 className="min-h-10"
                                 variant="soft"
+                                disabled={isSaving}
                                 onClick={() => void saveOrUpdateFromLive(item, 'completed')}
                               >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
                                 Concluído
                               </Button>
                             </>
@@ -894,7 +1428,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                                     )
                                   }
                                 >
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
                                   Concluir
                                 </Button>
                               ) : null}
@@ -928,153 +1462,11 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
             Minha lista de mídias
           </h2>
 
-          {!focusedItem ? (
-            <Collapsible className="rounded-xl border border-border bg-card">
-              <CollapsibleTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="bare"
-                  className="group w-full justify-between gap-3 px-4 py-3 text-left text-foreground sm:px-5"
-                >
-                  Adicionar mídia manualmente
-                  <ChevronDown
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
-                  />
-                </Button>
-              </CollapsibleTrigger>
-              <CollapsibleContent
-                forceMount
-                className="border-t border-border px-4 py-4 data-[state=closed]:hidden sm:px-5 sm:pb-5"
-              >
-                <form
-                  className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(8rem,auto)_auto]"
-                  onSubmit={async (event) => {
-                    event.preventDefault();
-                    const form = event.currentTarget;
-                    const fields = new FormData(form);
-                    const parsed = createMediaItemSchema.safeParse({
-                      title: fields.get('title'),
-                      type: fields.get('type'),
-                    });
-                    if (!parsed.success) {
-                      setFeedback({
-                        tone: 'error',
-                        message: 'Informe o título e o tipo da mídia.',
-                      });
-                      return;
-                    }
-                    try {
-                      const saved = await addMediaItem(parsed.data);
-                      form.reset();
-                      setFeedback({
-                        tone: 'success',
-                        message:
-                          saved.status === 'queued'
-                            ? 'Mídia na fila de sincronização.'
-                            : 'Mídia adicionada.',
-                      });
-                    } catch (error) {
-                      setFeedback({
-                        tone: 'error',
-                        message: extractApiErrorMessage(
-                          error,
-                          'Não foi possível adicionar a mídia.',
-                        ),
-                      });
-                    }
-                  }}
-                >
-                  <Field>
-                    <Label htmlFor="new-media-title">Título</Label>
-                    <Input id="new-media-title" name="title" required maxLength={200} />
-                  </Field>
-                  <Field>
-                    <Label htmlFor="new-media-type">Tipo</Label>
-                    <NativeSelect id="new-media-type" name="type">
-                      <NativeSelectOption value="movie">Filme</NativeSelectOption>
-                      <NativeSelectOption value="series">Série</NativeSelectOption>
-                      <NativeSelectOption value="music">Música</NativeSelectOption>
-                    </NativeSelect>
-                  </Field>
-                  <Button type="submit" size="sm" className="h-10">
-                    Adicionar
-                  </Button>
-                </form>
-              </CollapsibleContent>
-            </Collapsible>
-          ) : null}
           {focusedItem ? (
             <Button asChild variant="outline" size="sm">
               <Link href="/media?saved=1">Ver lista completa</Link>
             </Button>
-          ) : (
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="relative w-full sm:max-w-md">
-                <Search
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                />
-                <Input
-                  type="search"
-                  aria-label="Buscar na minha lista"
-                  placeholder="Buscar na minha lista"
-                  value={savedSearchInput}
-                  onChange={(e) => setSavedSearchInput(e.target.value)}
-                  className="h-11 pl-9"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:w-auto">
-                <NativeSelect
-                  aria-label="Filtrar minha lista por tipo"
-                  value={mediaFilter.type}
-                  onChange={(event) =>
-                    setMediaFilter({ type: event.target.value as typeof mediaFilter.type })
-                  }
-                >
-                  {(['all', 'movie', 'music', 'series'] as const).map((type) => (
-                    <NativeSelectOption key={type} value={type}>
-                      {type === 'all' ? 'Todos os tipos' : TYPE_PLURAL_LABELS[type]}
-                      {savedTypeCounts[type] !== null ? ` (${savedTypeCounts[type]})` : ''}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-                <NativeSelect
-                  aria-label="Filtrar minha lista por status"
-                  value={mediaFilter.status}
-                  onChange={(event) =>
-                    setMediaFilter({ status: event.target.value as typeof mediaFilter.status })
-                  }
-                >
-                  <NativeSelectOption value="all">Todos os status</NativeSelectOption>
-                  {Object.entries(STATUS_LABELS).map(([status, label]) => (
-                    <NativeSelectOption key={status} value={status}>
-                      {label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-                <NativeSelect
-                  aria-label="Filtrar mídias por estante"
-                  value={mediaFilter.collectionId}
-                  onChange={(event) => setMediaFilter({ collectionId: event.target.value })}
-                >
-                  <NativeSelectOption value="">Todas as estantes</NativeSelectOption>
-                  {collections
-                    .filter(
-                      (col) =>
-                        col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
-                    )
-                    .map((col) => (
-                      <NativeSelectOption key={col.id} value={col.id}>
-                        {col.name}
-                        {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
-                      </NativeSelectOption>
-                    ))}
-                </NativeSelect>
-              </div>
-            </div>
-          )}
+          ) : null}
 
           {mediaError ? (
             <Alert tone="error">
@@ -1106,6 +1498,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                   action={
                     <div className="flex flex-wrap gap-2">
                       <Button
+                        type="button"
                         size="sm"
                         disabled={mediaLoadingMore}
                         onClick={() => void loadMoreMedia()}
@@ -1113,6 +1506,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                         {mediaLoadingMore ? 'Buscando...' : 'Continuar busca'}
                       </Button>
                       <Button
+                        type="button"
                         size="sm"
                         variant="outline"
                         onClick={() => {
@@ -1134,10 +1528,11 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                 <EmptyState
                   icon={Compass}
                   title="Sua lista pessoal está vazia"
-                  description="Salve filmes, músicas e séries enquanto explora o catálogo."
+                  description="Salve sugestões das Descobertas recomendadas abaixo ou explore o catálogo completo."
                   className="md:col-span-2"
                   action={
                     <Button
+                      type="button"
                       onClick={() => {
                         exploreButtonRef.current?.focus({ preventScroll: true });
                         switchView('explore');
@@ -1152,30 +1547,51 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                 <EmptyState
                   icon={Clapperboard}
                   title="Nenhum item combina com os filtros"
-                  description="Ajuste a busca, o tipo ou o status aplicado."
+                  description="Ajuste a busca, o tipo ou explore o catálogo ao vivo com o mesmo termo."
                   className="md:col-span-2"
                   action={
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setSavedSearchInput('');
-                        setMediaFilter({ type: 'all', status: 'all', query: '', collectionId: '' });
-                      }}
-                    >
-                      Limpar filtros
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setSavedSearchInput('');
+                          setMediaFilter({
+                            type: 'all',
+                            status: 'all',
+                            query: '',
+                            collectionId: '',
+                          });
+                        }}
+                      >
+                        Limpar filtros
+                      </Button>
+                      {mediaFilter.query.trim().length >= 2 ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setExploreQuery(mediaFilter.query.trim());
+                            setExploreType(mediaFilter.type);
+                            switchView('explore');
+                          }}
+                        >
+                          <Compass aria-hidden="true" className="h-3.5 w-3.5" />
+                          Buscar &ldquo;{mediaFilter.query.trim()}&rdquo; em Explorar
+                        </Button>
+                      ) : null}
+                    </div>
                   }
                 />
               )
             ) : (
               mediaItems.map((item) => {
-                const totalEp = item.details.totalEpisodes ?? 0;
-                const currEp = item.details.currentEpisode ?? 0;
-                const nextEp = totalEp > 0 ? Math.min(totalEp, currEp + 1) : currEp + 1;
-                const seriesPct =
-                  totalEp > 0 ? Math.min(100, Math.round((currEp / totalEp) * 100)) : 0;
+                const position = formatSeriesPosition(item.details);
+                const nextEpisode = computeNextEpisodeUpdate(item);
                 const tone = getStatusTone(item.status);
+                const isEditingPos = editingPositionId === item.id;
+                const isAdvancing = advancingId === item.id;
 
                 return (
                   <Card key={item.id} interactive className={MEDIA_CARD}>
@@ -1186,32 +1602,34 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                       coverUrl={item.coverUrl}
                     >
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        <Badge variant="outline" className="text-[11px]">
-                          {TYPE_LABELS[item.type]}
-                        </Badge>
-                        {item.details.releaseYear ? (
-                          <span className="text-[11px] tabular-nums text-muted-foreground">
-                            {item.details.releaseYear}
-                          </span>
-                        ) : null}
-                        {item.type === 'movie' && item.details.runtimeMinutes ? (
-                          <span className="text-[11px] tabular-nums text-muted-foreground">
-                            {item.details.runtimeMinutes} min
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1">
                         <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
                           {STATUS_LABELS[item.status]}
                         </Badge>
+                        <Badge variant="outline" className="text-[11px]">
+                          {TYPE_LABELS[item.type]}
+                        </Badge>
+                        {item.type === 'series' && position.badge ? (
+                          <Badge variant="secondary" className="font-metric text-[11px]">
+                            {position.badge}
+                          </Badge>
+                        ) : null}
                         <ItemSyncBadge state={getItemSyncState('media', item.id)} />
+                      </div>
+                      <div className="font-metric flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                        {item.details.releaseYear ? <span>{item.details.releaseYear}</span> : null}
+                        {item.type === 'movie' && item.details.runtimeMinutes ? (
+                          <span>{item.details.runtimeMinutes} min</span>
+                        ) : null}
+                        {item.type === 'music' && item.details.totalTracks ? (
+                          <span>{item.details.totalTracks} faixas</span>
+                        ) : null}
                       </div>
                     </MediaCardHeader>
 
-                    <CardContent className="space-y-3 px-3 pb-3 sm:px-5 sm:pb-5">
+                    <CardContent className="space-y-3 px-4 pb-4 sm:px-6 sm:pb-6">
                       {focusedItem ? (
                         <form
-                          className="space-y-3"
+                          className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-3.5"
                           onSubmit={(event) => {
                             event.preventDefault();
                             const fields = new FormData(event.currentTarget);
@@ -1313,47 +1731,137 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                             Salvar detalhes
                           </Button>
                         </form>
-                      ) : (
-                        <Button asChild variant="outline" size="sm">
-                          <Link href={'/media?item=' + encodeURIComponent(item.id)}>
-                            Ver detalhes
-                          </Link>
-                        </Button>
-                      )}
-                      {item.type === 'series' && totalEp > 0 ? (
+                      ) : null}
+
+                      {item.type === 'series' &&
+                      position.progressLabel !== null &&
+                      position.percentage !== null ? (
                         <div className="space-y-1.5">
-                          <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
-                            <span>
-                              Episódio {currEp} de {totalEp}
+                          <div className="font-metric flex justify-between text-xs text-muted-foreground">
+                            <span>{position.progressLabel}</span>
+                            <span className="font-semibold text-foreground">
+                              {position.percentage}%
                             </span>
-                            <span className="font-semibold text-foreground">{seriesPct}%</span>
                           </div>
                           <Progress
-                            value={seriesPct}
+                            value={position.percentage}
                             label={`Progresso em ${item.title}`}
-                            valueText={`Episódio ${currEp} de ${totalEp} (${seriesPct}%)`}
+                            valueText={`${position.progressLabel} (${position.percentage}%)`}
                             size="sm"
-                            tone={item.status === 'completed' ? 'success' : 'info'}
+                            tone={item.status === 'completed' ? 'success' : 'primary'}
                           />
                         </div>
+                      ) : null}
+
+                      {item.type === 'series' && isEditingPos && !focusedItem ? (
+                        <form
+                          className="space-y-2.5 rounded-xl border border-primary/20 bg-secondary/25 p-3"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            if (positionSeason.trim() === '' && positionEpisode.trim() === '') {
+                              void runQuickMediaUpdate(
+                                item,
+                                { seriesProgress: null },
+                                'Posição limpa',
+                              );
+                              setEditingPositionId(null);
+                              return;
+                            }
+                            const season = Number(positionSeason);
+                            const episode = Number(positionEpisode);
+                            if (
+                              !Number.isInteger(season) ||
+                              season < 0 ||
+                              season > 5000 ||
+                              !Number.isInteger(episode) ||
+                              episode < 1 ||
+                              episode > 5000
+                            ) {
+                              setFeedback({
+                                tone: 'error',
+                                message: 'Informe temporada (0+) e episódio (1+) válidos.',
+                              });
+                              return;
+                            }
+                            void runQuickMediaUpdate(
+                              item,
+                              {
+                                seriesProgress: { season, episode },
+                                status: item.status === 'planned' ? 'in_progress' : item.status,
+                              },
+                              `Posição T${season} · E${episode}`,
+                            );
+                            setEditingPositionId(null);
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-foreground">
+                              Atualizar temporada e episódio
+                            </span>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              aria-label={`Fechar editor de posição de ${item.title}`}
+                              onClick={() => setEditingPositionId(null)}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <Field>
+                              <Label htmlFor={`quick-season-${item.id}`}>Temporada</Label>
+                              <Input
+                                id={`quick-season-${item.id}`}
+                                type="number"
+                                min={0}
+                                max={5000}
+                                value={positionSeason}
+                                onChange={(e) => setPositionSeason(e.target.value)}
+                                className="h-9 bg-card text-xs"
+                              />
+                            </Field>
+                            <Field>
+                              <Label htmlFor={`quick-episode-${item.id}`}>Episódio</Label>
+                              <Input
+                                id={`quick-episode-${item.id}`}
+                                type="number"
+                                min={1}
+                                max={5000}
+                                value={positionEpisode}
+                                onChange={(e) => setPositionEpisode(e.target.value)}
+                                className="h-9 bg-card text-xs"
+                              />
+                            </Field>
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <Button type="submit" size="sm" className="h-8 text-xs">
+                              Salvar posição
+                            </Button>
+                          </div>
+                        </form>
                       ) : null}
 
                       {item.type === 'music' && (item.details.album || item.details.totalTracks) ? (
                         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                           <Disc3 className="h-3.5 w-3.5 shrink-0 text-success" />
                           {item.details.album ? <span>Álbum: {item.details.album}</span> : null}
-                          {item.details.totalTracks ? (
-                            <span className="tabular-nums">{item.details.totalTracks} faixas</span>
+                          {!item.details.album && item.details.totalTracks ? (
+                            <span className="font-metric">{item.details.totalTracks} faixas</span>
                           ) : null}
                         </div>
                       ) : null}
 
                       {item.tags.length > 0 ? (
                         <div className="flex flex-wrap gap-1.5">
-                          {item.tags.map((tag) => (
-                            <Badge key={tag} variant="outline" className="text-[11px] font-normal">
+                          {item.tags.slice(0, 4).map((tag) => (
+                            <span
+                              key={tag}
+                              className="rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                            >
                               {tag}
-                            </Badge>
+                            </span>
                           ))}
                         </div>
                       ) : null}
@@ -1369,6 +1877,7 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                         itemTitle={item.title}
                         itemType={item.type}
                         collectionIds={item.collectionIds}
+                        triggerLabel="Coleção"
                         onFeedback={setFeedback}
                       />
 
@@ -1387,52 +1896,88 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                         />
 
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {item.type === 'series' && item.status !== 'completed' ? (
+                          {item.type === 'series' && item.status !== 'completed' && nextEpisode ? (
                             <Button
                               ref={focusedItem ? resumeEpisodeRef : undefined}
+                              type="button"
                               size="sm"
-                              variant="outline"
+                              variant="soft"
+                              disabled={isAdvancing}
+                              aria-label={`Avançar +1 episódio em ${item.title} (${nextEpisode.displayLabel})`}
+                              onClick={() => void handleAdvanceEpisode(item)}
+                            >
+                              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                              {isAdvancing
+                                ? 'Salvando…'
+                                : focusedItem &&
+                                    (position.totalEpisodes === 0 ||
+                                      position.currentEpisode < position.totalEpisodes)
+                                  ? `Marcar ${nextEpisode.displayLabel}`
+                                  : '+1 ep'}
+                            </Button>
+                          ) : null}
+
+                          {item.type === 'series' && !focusedItem ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isEditingPos ? 'secondary' : 'outline'}
+                              aria-expanded={isEditingPos}
                               onClick={() => {
-                                void runQuickMediaUpdate(
-                                  item,
-                                  {
-                                    currentEpisode: nextEp,
-                                    status:
-                                      totalEp > 0 && nextEp >= totalEp
-                                        ? 'completed'
-                                        : 'in_progress',
-                                  },
-                                  'Progresso de episódio',
-                                );
+                                if (isEditingPos) {
+                                  setEditingPositionId(null);
+                                } else {
+                                  setPositionSeason(
+                                    String(item.details.seriesProgress?.season ?? 1),
+                                  );
+                                  setPositionEpisode(
+                                    String(
+                                      item.details.seriesProgress?.episode ??
+                                        Math.max(1, item.details.currentEpisode ?? 1),
+                                    ),
+                                  );
+                                  setEditingPositionId(item.id);
+                                }
                               }}
                             >
-                              {focusedItem && (totalEp === 0 || currEp < totalEp)
-                                ? `Marcar episódio ${nextEp} como assistido`
-                                : '+1 episódio'}
+                              <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+                              Posição
                             </Button>
                           ) : null}
 
                           {item.status !== 'completed' ? (
                             <Button
+                              type="button"
                               size="sm"
-                              variant="soft"
+                              variant="outline"
                               onClick={() =>
                                 void runQuickMediaUpdate(
                                   item,
                                   {
                                     status: 'completed',
-                                    ...(totalEp > 0 ? { currentEpisode: totalEp } : {}),
+                                    ...(position.totalEpisodes > 0
+                                      ? { currentEpisode: position.totalEpisodes }
+                                      : {}),
                                   },
                                   'Conclusão',
                                 )
                               }
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
                               Concluir
                             </Button>
                           ) : null}
 
+                          {!focusedItem ? (
+                            <Button asChild variant="ghost" size="sm">
+                              <Link href={'/media?item=' + encodeURIComponent(item.id)}>
+                                Detalhes
+                              </Link>
+                            </Button>
+                          ) : null}
+
                           <Button
+                            type="button"
                             size="icon"
                             variant="ghost"
                             className="h-9 w-9 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
@@ -1463,12 +2008,31 @@ function MediaLibrary({ itemId, saved }: { itemId: string | null; saved: boolean
                   {mediaLoadingMore ? 'Carregando mais mídias...' : 'Carregar mais mídias'}
                 </Button>
               ) : (
-                <p className="text-xs tabular-nums text-muted-foreground">
+                <p className="font-metric text-xs text-muted-foreground">
                   Fim da lista • {mediaItems.length}{' '}
                   {mediaItems.length === 1 ? 'item carregado' : 'itens carregados'}
                 </p>
               )}
             </div>
+          ) : null}
+
+          {!focusedItem ? (
+            <RecommendedDiscoveriesStrip
+              context={discoverContext}
+              activeType={activeDiscoveryType}
+              onSelectType={(type) => setDiscoveryOverride(type)}
+              suggestions={cachedDiscoveries}
+              loading={discoveryLoading && cachedDiscoveries === null}
+              error={discoveryError && cachedDiscoveries === null}
+              savedLookup={savedLookup}
+              savingId={savingLiveId}
+              onRetry={() => setDiscoveryNonce((value) => value + 1)}
+              onSave={(suggestion) => saveOrUpdateFromLive(suggestion, 'planned')}
+              onOpenExplore={(type) => {
+                setExploreType(type);
+                switchView('explore');
+              }}
+            />
           ) : null}
         </section>
       )}

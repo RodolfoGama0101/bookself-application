@@ -5,7 +5,7 @@ import { Film, Music, Tv } from 'lucide-react';
 import { CoverArtwork } from '@/components/cover-artwork';
 import { cn } from '@/lib/utils';
 
-export type MediaCoverSize = 'xs' | 'sm' | 'md' | 'lg';
+export type MediaCoverSize = 'xs' | 'sm' | 'md' | 'lg' | 'poster';
 
 export interface MediaCoverProps {
   type: CatalogMediaType;
@@ -13,21 +13,32 @@ export interface MediaCoverProps {
   creator?: string | null;
   coverUrl?: string | null;
   size?: MediaCoverSize;
+  framed?: boolean;
   className?: string;
 }
 
-const POSTER_SIZES = {
-  xs: { width: 40, height: 56, radius: 'rounded-md' },
-  sm: { width: 52, height: 78, radius: 'rounded-lg' },
-  md: { width: 72, height: 108, radius: 'rounded-lg' },
+const POSTER_SIZES: Record<MediaCoverSize, { width: number; height: number; radius: string }> = {
+  xs: { width: 40, height: 60, radius: 'rounded-md' },
+  sm: { width: 56, height: 84, radius: 'rounded-lg' },
+  md: { width: 80, height: 120, radius: 'rounded-lg' },
   lg: { width: 96, height: 144, radius: 'rounded-xl' },
+  poster: { width: 120, height: 180, radius: 'rounded-xl' },
 };
 
-const SQUARE_SIZES = {
+const SQUARE_SIZES: Record<MediaCoverSize, { width: number; height: number; radius: string }> = {
   xs: { width: 48, height: 48, radius: 'rounded-md' },
   sm: { width: 64, height: 64, radius: 'rounded-lg' },
-  md: { width: 80, height: 80, radius: 'rounded-xl' },
+  md: { width: 80, height: 80, radius: 'rounded-lg' },
   lg: { width: 112, height: 112, radius: 'rounded-xl' },
+  poster: { width: 120, height: 120, radius: 'rounded-xl' },
+};
+
+const FRAME_PADDING: Record<MediaCoverSize, string> = {
+  xs: 'p-1 rounded-lg',
+  sm: 'p-1 rounded-xl',
+  md: 'p-1.5 rounded-xl',
+  lg: 'p-2 rounded-2xl',
+  poster: 'p-2 rounded-2xl',
 };
 
 const FALLBACK_STYLES: Record<CatalogMediaType, string> = {
@@ -42,18 +53,20 @@ export function MediaCover({
   creator,
   coverUrl,
   size = 'md',
+  framed,
   className,
 }: MediaCoverProps) {
   const { width, height, radius } = (type === 'music' ? SQUARE_SIZES : POSTER_SIZES)[size];
   const Icon = type === 'movie' ? Film : type === 'series' ? Tv : Music;
+  const showFrame = type === 'music' && (framed ?? size !== 'xs');
 
-  return (
+  const artwork = (
     <div
       aria-hidden="true"
       className={cn(
         'relative shrink-0 overflow-hidden border border-border/80 bg-surface-subtle shadow-sm',
         radius,
-        className,
+        !showFrame && className,
       )}
       style={{ width, height }}
     >
@@ -71,7 +84,7 @@ export function MediaCover({
           >
             <span
               className={cn(
-                'font-semibold leading-tight tracking-tight line-clamp-3',
+                'font-serif font-semibold leading-tight tracking-tight line-clamp-3',
                 size === 'xs' ? 'text-[8px]' : size === 'sm' ? 'text-[10px]' : 'text-[11px]',
               )}
             >
@@ -93,6 +106,23 @@ export function MediaCover({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-black/10 dark:ring-white/10"
       />
+    </div>
+  );
+
+  if (!showFrame) {
+    return artwork;
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        'inline-flex shrink-0 items-center justify-center border border-border/90 bg-surface-subtle shadow-sm',
+        FRAME_PADDING[size],
+        className,
+      )}
+    >
+      {artwork}
     </div>
   );
 }
