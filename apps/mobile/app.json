@@ -30,6 +30,12 @@
           "recordAudioAndroid": false,
           "cameraPermission": "Permita que o Bookself leia códigos de barras ISBN."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#234CD4"
+        }
       ]
     ],
     "experiments": {

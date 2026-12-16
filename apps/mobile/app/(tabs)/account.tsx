@@ -5,24 +5,40 @@ import {
   type BibleTranslationPreference,
   buildAccountExportFilename,
   buildDeleteAccountCopy,
+  buildLibraryExportCsv,
+  buildLibraryExportCsvFilename,
   COMMON_TIMEZONES,
+  type CreateBookInput,
+  createBookSchema,
+  DEFAULT_DAILY_REMINDER_TIME,
+  DEFAULT_WEEKLY_SUMMARY_DAY,
+  DEFAULT_WEEKLY_SUMMARY_TIME,
+  DESIGN_TOKENS,
   detectDeviceTimezone,
   extractApiErrorMessage,
+  formatReminderSummary,
+  formatUserInitials,
   generateIdempotencyKey,
   isValidDeleteConfirmation,
-  normalizeThemePreference,
+  isValidReminderTime,
+  normalizeUserPreferences,
+  parseLibraryCsvText,
+  REMINDER_TIME_PRESETS,
   resolveAuthProviderLabel,
+  SyncMutationError,
   type ThemeMode,
   USER_LOCALE_LABELS,
   USER_LOCALE_VALUES,
   type UserLocale,
+  WEEKLY_SUMMARY_DAY_OPTIONS,
+  type WeeklySummaryDay,
 } from '@bookself/shared';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Share, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { type Href, useRouter } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Linking, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
 import {
-  ScreenScrollView,
-  SegmentedControl,
   AlertBanner,
   Badge,
   Button,
@@ -30,23 +46,162 @@ import {
   FilterChip,
   InputField,
   PageHeader,
+  ScreenScrollView,
+  SettingsRow,
+  SettingsSection,
+  Sheet,
+  SwitchField,
 } from '../../src/components/ui';
-import { createMobileApiClient } from '../../src/lib/api';
+import { useMobileAccountProfile } from '../../src/lib/account-profile-context';
+import { createMobileApiClient, getMobileWebBaseUrl } from '../../src/lib/api';
 import { useMobileAuth } from '../../src/lib/auth-context';
 import { MobileAuthError } from '../../src/lib/auth-helpers';
 import { useBookselfMobile } from '../../src/lib/bookself-context';
+import {
+  cancelAllBookselfReminders,
+  type ReminderSyncResult,
+  syncMobileReminderNotifications,
+} from '../../src/lib/reminders';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
-type UserProfile = components['schemas']['UserProfile'];
 type AccountExport = components['schemas']['AccountExport'];
 
-const THEME_OPTIONS: ReadonlyArray<{ value: ThemeMode; label: string }> = [
-  { value: 'light', label: 'Claro' },
-  { value: 'dark', label: 'Escuro' },
-  { value: 'system', label: 'Sistema' },
+const THEME_CARDS: ReadonlyArray<{ value: ThemeMode; label: string; subtitle: string }> = [
+  { value: 'light', label: 'Claro', subtitle: 'Papel azul' },
+  { value: 'dark', label: 'Escuro', subtitle: 'Tinta azul' },
+  { value: 'system', label: 'Sistema', subtitle: 'Automático' },
 ];
 
+interface ParsedMobileCsvRow {
+  lineNumber: number;
+  book?: CreateBookInput;
+  error?: string;
+}
+
+function normalizeCsvHeader(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '');
+}
+
+function parseMobileCsvBooks(rawText: string): ParsedMobileCsvRow[] {
+  const matrix = parseLibraryCsvText(rawText);
+  if (matrix.length < 2) {
+    throw new Error('Inclua um cabeçalho e ao menos 1 livro abaixo dele.');
+  }
+  const headers = (matrix[0] ?? []).map(normalizeCsvHeader);
+  const titleIdx = headers.findIndex((h) => h === 'titulo' || h === 'title');
+  const authorIdx = headers.findIndex((h) => h === 'autor' || h === 'author' || h === 'authors');
+  const pagesIdx = headers.findIndex(
+    (h) => h === 'paginas' || h === 'pages' || h === 'page count' || h === 'totalpages',
+  );
+  const isbnIdx = headers.findIndex((h) => h === 'isbn' || h === 'isbn13' || h === 'isbn10');
+
+  if (titleIdx < 0 || authorIdx < 0 || pagesIdx < 0) {
+    throw new Error('Cabeçalho deve conter as colunas titulo, autor e paginas.');
+  }
+
+  return matrix.slice(1, 51).map((cols, index) => {
+    const rawIsbn = isbnIdx >= 0 ? (cols[isbnIdx]?.trim() ?? '') : '';
+    const cleanedIsbn = rawIsbn ? rawIsbn.replace(/[\s-]/g, '') : null;
+    const parsed = createBookSchema.safeParse({
+      title: cols[titleIdx]?.trim(),
+      author: cols[authorIdx]?.trim(),
+      totalPages: Number(cols[pagesIdx]?.trim()),
+      isbn: cleanedIsbn,
+      status: 'planned',
+    });
+    if (!parsed.success) {
+      return {
+        lineNumber: index + 2,
+        error: 'Preencha título, autor e páginas válidos.',
+      };
+    }
+    return {
+      lineNumber: index + 2,
+      book: parsed.data,
+    };
+  });
+}
+
+function ThemeMiniPreview({ mode }: { mode: ThemeMode }) {
+  if (mode === 'light') {
+    return (
+      <View
+        style={{
+          height: 44,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: '#D9E4FA',
+          backgroundColor: '#F3F7FF',
+          padding: 6,
+          justifyContent: 'space-between',
+        }}
+      >
+        <View style={{ height: 10, borderRadius: 4, backgroundColor: '#102657' }} />
+        <View
+          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+        >
+          <View style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: '#FFFFFF' }} />
+          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: '#234CD4' }} />
+        </View>
+      </View>
+    );
+  }
+  if (mode === 'dark') {
+    return (
+      <View
+        style={{
+          height: 44,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: '#273C60',
+          backgroundColor: '#081327',
+          padding: 6,
+          justifyContent: 'space-between',
+        }}
+      >
+        <View style={{ height: 10, borderRadius: 4, backgroundColor: '#152C5D' }} />
+        <View
+          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+        >
+          <View style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: '#0F1E37' }} />
+          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: '#78AAFF' }} />
+        </View>
+      </View>
+    );
+  }
+  return (
+    <View
+      style={{
+        height: 44,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#D9E4FA',
+        overflow: 'hidden',
+        flexDirection: 'row',
+      }}
+    >
+      <View
+        style={{ flex: 1, backgroundColor: '#F3F7FF', padding: 5, justifyContent: 'space-between' }}
+      >
+        <View style={{ height: 9, borderRadius: 3, backgroundColor: '#102657' }} />
+        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: '#234CD4' }} />
+      </View>
+      <View
+        style={{ flex: 1, backgroundColor: '#081327', padding: 5, justifyContent: 'space-between' }}
+      >
+        <View style={{ height: 9, borderRadius: 3, backgroundColor: '#152C5D' }} />
+        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: '#78AAFF' }} />
+      </View>
+    </View>
+  );
+}
+
 export default function AccountTabScreen() {
+  const router = useRouter();
   const {
     user,
     authMode,
@@ -58,10 +213,11 @@ export default function AccountTabScreen() {
     reauthenticateWithPassword,
     completeAccountDeletionCleanup,
     signOutAccount,
-    reauthenticateExpiredSession,
   } = useMobileAuth();
   const {
-    authState,
+    syncSummary,
+    syncingQueue,
+    syncNow,
     pendingOperations,
     books,
     mediaItems,
@@ -69,15 +225,31 @@ export default function AccountTabScreen() {
     readingSessions,
     plans,
     dashboardSummary,
+    addBook,
   } = useBookselfMobile();
-  const { mode, setMode, colors } = useMobileTheme();
+  const {
+    mode,
+    setMode,
+    colors,
+    comfortableReading,
+    setComfortableReading,
+    showHomeStreak,
+    setShowHomeStreak,
+    scaleFont,
+    scaleLineHeight,
+  } = useMobileTheme();
+  const {
+    profile,
+    loading: profileLoading,
+    error: profileLoadError,
+    refreshProfile,
+    updateProfile,
+    clearProfile,
+  } = useMobileAccountProfile();
 
-  const [confirmSignOut, setConfirmSignOut] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const serifFont = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' });
 
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [profileLoading, setProfileLoading] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
@@ -86,18 +258,54 @@ export default function AccountTabScreen() {
   const [timezoneInput, setTimezoneInput] = useState('America/Sao_Paulo');
   const [localeInput, setLocaleInput] = useState<UserLocale>('pt-BR');
   const [translationInput, setTranslationInput] = useState<BibleTranslationPreference>('ARC');
-  const [themePrefInput, setThemePrefInput] = useState<ThemeMode>(mode);
+
+  const [appearanceSaving, setAppearanceSaving] = useState(false);
+  const [appearanceNotice, setAppearanceNotice] = useState<{
+    tone: 'success' | 'warning';
+    message: string;
+  } | null>(null);
+
+  const [dailyEnabledInput, setDailyEnabledInput] = useState(false);
+  const [dailyTimeInput, setDailyTimeInput] = useState<string>(DEFAULT_DAILY_REMINDER_TIME);
+  const [weeklyEnabledInput, setWeeklyEnabledInput] = useState(false);
+  const [weeklyDayInput, setWeeklyDayInput] = useState<WeeklySummaryDay>(
+    DEFAULT_WEEKLY_SUMMARY_DAY,
+  );
+  const [weeklyTimeInput, setWeeklyTimeInput] = useState<string>(DEFAULT_WEEKLY_SUMMARY_TIME);
+  const [remindersSaving, setRemindersSaving] = useState(false);
+  const [remindersError, setRemindersError] = useState<string | null>(null);
+  const [remindersSuccess, setRemindersSuccess] = useState<string | null>(null);
+  const [reminderSyncResult, setReminderSyncResult] = useState<ReminderSyncResult | null>(null);
 
   const [verificationBusy, setVerificationBusy] = useState(false);
   const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
   const [verificationError, setVerificationError] = useState<string | null>(null);
 
-  const [exporting, setExporting] = useState(false);
+  const [exportingJson, setExportingJson] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [lastExportSummary, setLastExportSummary] = useState<{
     schemaVersion: string;
     counts: AccountExport['counts'];
   } | null>(null);
+  const [lastCsvSummary, setLastCsvSummary] = useState<{
+    filename: string;
+    booksCount: number;
+    mediaCount: number;
+  } | null>(null);
+
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
+  const [csvImportText, setCsvImportText] = useState('');
+  const [csvParsedRows, setCsvParsedRows] = useState<ParsedMobileCsvRow[]>([]);
+  const [csvImportError, setCsvImportError] = useState<string | null>(null);
+  const [csvImportReport, setCsvImportReport] = useState<string | null>(null);
+  const [csvImporting, setCsvImporting] = useState(false);
+
+  const [legalSheet, setLegalSheet] = useState<'privacy' | 'terms' | null>(null);
+
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
@@ -107,44 +315,24 @@ export default function AccountTabScreen() {
 
   const persistenceLabel =
     persistenceKind === 'react-native-async-storage'
-      ? 'Persistência nativa (AsyncStorage)'
+      ? 'Persistência nativa'
       : persistenceKind === 'browser-local'
-        ? 'Persistência Web local'
+        ? 'Persistência local'
         : 'Sessão em memória';
 
-  const loadProfile = useCallback(async () => {
-    if (authMode !== 'firebase' || !user) {
-      setProfile(null);
-      return;
-    }
-    setProfileLoading(true);
-    setProfileError(null);
-    try {
-      const client = createMobileApiClient(() => getAuthToken());
-      const res = await client.GET('/v1/me');
-      if (res.error || !res.data) {
-        throw new Error(
-          extractApiErrorMessage(res.error, 'Não foi possível carregar os dados da conta.'),
-        );
-      }
-      setProfile(res.data);
-      setDisplayNameInput(res.data.displayName);
-      setTimezoneInput(res.data.timezone);
-      setLocaleInput(res.data.preferences.locale);
-      setTranslationInput(res.data.preferences.bibleTranslation);
-      setThemePrefInput(normalizeThemePreference(res.data.preferences.theme));
-    } catch (err) {
-      setProfileError(
-        err instanceof Error ? err.message : 'Não foi possível carregar os dados da conta.',
-      );
-    } finally {
-      setProfileLoading(false);
-    }
-  }, [authMode, getAuthToken, user]);
-
   useEffect(() => {
-    void loadProfile();
-  }, [loadProfile]);
+    if (!profile) return;
+    const normalized = normalizeUserPreferences(profile.preferences);
+    setDisplayNameInput(profile.displayName);
+    setTimezoneInput(profile.timezone);
+    setLocaleInput(normalized.locale);
+    setTranslationInput(normalized.bibleTranslation);
+    setDailyEnabledInput(normalized.dailyBibleReminderEnabled);
+    setDailyTimeInput(normalized.dailyBibleReminderTime);
+    setWeeklyEnabledInput(normalized.weeklyGoalsSummaryEnabled);
+    setWeeklyDayInput(normalized.weeklyGoalsSummaryDay as WeeklySummaryDay);
+    setWeeklyTimeInput(normalized.weeklyGoalsSummaryTime);
+  }, [profile]);
 
   const timezoneChoices = useMemo(() => {
     const base = COMMON_TIMEZONES.slice(0, 8);
@@ -177,18 +365,174 @@ export default function AccountTabScreen() {
     ],
   );
 
-  async function handleConfirmSignOut() {
-    setSignOutError(null);
-    setSigningOut(true);
+  const isEmailVerified = profile?.emailVerified ?? user?.emailVerified ?? false;
+  const isPasswordProvider =
+    (profile?.authProvider ?? 'password') === 'password' ||
+    Boolean(user?.providerData.some((item) => item.providerId === 'password'));
+
+  const heroName =
+    profile?.displayName?.trim() ||
+    user?.displayName?.trim() ||
+    profile?.email?.trim() ||
+    user?.email?.trim() ||
+    'Leitor Bookself';
+  const heroEmail = profile?.email?.trim() || user?.email?.trim() || 'Sem e-mail';
+  const heroInitials = formatUserInitials(
+    profile?.displayName || user?.displayName,
+    profile?.email || user?.email,
+  );
+  const providerLabel = resolveAuthProviderLabel(profile?.authProvider ?? 'password');
+  const reminderSummaryText = formatReminderSummary({
+    dailyBibleReminderEnabled: dailyEnabledInput,
+    dailyBibleReminderTime: dailyTimeInput,
+    weeklyGoalsSummaryEnabled: weeklyEnabledInput,
+    weeklyGoalsSummaryDay: weeklyDayInput,
+    weeklyGoalsSummaryTime: weeklyTimeInput,
+  });
+
+  async function handleSaveProfile() {
+    setProfileError(null);
+    setProfileSuccess(null);
+    setProfileSaving(true);
     try {
-      await signOutAccount();
+      await updateProfile({
+        displayName: displayNameInput.trim() || null,
+        timezone: timezoneInput,
+        preferences: {
+          locale: localeInput,
+          bibleTranslation: translationInput,
+        },
+      });
+      setProfileSuccess('Perfil e preferências regionais salvos.');
     } catch (err) {
-      if (err instanceof MobileAuthError) {
-        setSignOutError(err.message);
+      setProfileError(err instanceof Error ? err.message : 'Não foi possível salvar o perfil.');
+    } finally {
+      setProfileSaving(false);
+    }
+  }
+
+  async function handleSelectTheme(nextMode: ThemeMode) {
+    setAppearanceNotice(null);
+    setMode(nextMode);
+    if (authMode !== 'firebase' || !user) return;
+    setAppearanceSaving(true);
+    try {
+      await updateProfile({ preferences: { theme: nextMode } });
+      setAppearanceNotice({ tone: 'success', message: 'Tema atualizado na sua conta.' });
+    } catch (err) {
+      setAppearanceNotice({
+        tone: 'warning',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Tema aplicado neste aparelho, mas falhou ao sincronizar.',
+      });
+    } finally {
+      setAppearanceSaving(false);
+    }
+  }
+
+  async function handleToggleComfortableReading(next: boolean) {
+    setAppearanceNotice(null);
+    setComfortableReading(next);
+    if (authMode !== 'firebase' || !user) return;
+    setAppearanceSaving(true);
+    try {
+      await updateProfile({ preferences: { comfortableReading: next } });
+      setAppearanceNotice({
+        tone: 'success',
+        message: next
+          ? 'Modo de leitura confortável ativado.'
+          : 'Modo de leitura confortável desativado.',
+      });
+    } catch (err) {
+      setAppearanceNotice({
+        tone: 'warning',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Aplicado localmente, mas falhou ao sincronizar na nuvem.',
+      });
+    } finally {
+      setAppearanceSaving(false);
+    }
+  }
+
+  async function handleToggleShowHomeStreak(next: boolean) {
+    setAppearanceNotice(null);
+    setShowHomeStreak(next);
+    if (authMode !== 'firebase' || !user) return;
+    setAppearanceSaving(true);
+    try {
+      await updateProfile({ preferences: { showHomeStreak: next } });
+      setAppearanceNotice({
+        tone: 'success',
+        message: next ? 'Sequência exibida no Início.' : 'Sequência ocultada no Início.',
+      });
+    } catch (err) {
+      setAppearanceNotice({
+        tone: 'warning',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Aplicado localmente, mas falhou ao sincronizar na nuvem.',
+      });
+    } finally {
+      setAppearanceSaving(false);
+    }
+  }
+
+  async function persistReminders(overrides?: {
+    dailyEnabled?: boolean;
+    dailyTime?: string;
+    weeklyEnabled?: boolean;
+    weeklyDay?: WeeklySummaryDay;
+    weeklyTime?: string;
+  }) {
+    const nextDailyEnabled = overrides?.dailyEnabled ?? dailyEnabledInput;
+    const nextDailyTime = (overrides?.dailyTime ?? dailyTimeInput).trim();
+    const nextWeeklyEnabled = overrides?.weeklyEnabled ?? weeklyEnabledInput;
+    const nextWeeklyDay = overrides?.weeklyDay ?? weeklyDayInput;
+    const nextWeeklyTime = (overrides?.weeklyTime ?? weeklyTimeInput).trim();
+
+    if (!isValidReminderTime(nextDailyTime) || !isValidReminderTime(nextWeeklyTime)) {
+      setRemindersError('Informe horários válidos no formato HH:MM (ex.: 08:00).');
+      return;
+    }
+
+    setRemindersError(null);
+    setRemindersSuccess(null);
+    setRemindersSaving(true);
+    try {
+      const updated = await updateProfile({
+        preferences: {
+          dailyBibleReminderEnabled: nextDailyEnabled,
+          dailyBibleReminderTime: nextDailyTime,
+          weeklyGoalsSummaryEnabled: nextWeeklyEnabled,
+          weeklyGoalsSummaryDay: nextWeeklyDay,
+          weeklyGoalsSummaryTime: nextWeeklyTime,
+        },
+      });
+      const syncOutcome = await syncMobileReminderNotifications(
+        normalizeUserPreferences(updated.preferences),
+        { requestPermission: nextDailyEnabled || nextWeeklyEnabled },
+      );
+      setReminderSyncResult(syncOutcome);
+      if (syncOutcome.status === 'synced') {
+        setRemindersSuccess('Lembretes salvos e agendados neste aparelho.');
+      } else if (syncOutcome.status === 'disabled') {
+        setRemindersSuccess('Lembretes desativados na sua conta.');
+      } else if (syncOutcome.status === 'unsupported') {
+        setRemindersSuccess('Preferências salvas na conta. Agendamento ativo no app iOS/Android.');
       } else {
-        setSignOutError('Não foi possível encerrar sua sessão agora. Tente novamente.');
+        setRemindersSuccess('Preferências salvas na conta.');
       }
-      setSigningOut(false);
+    } catch (err) {
+      setRemindersError(
+        err instanceof Error ? err.message : 'Não foi possível salvar os lembretes.',
+      );
+    } finally {
+      setRemindersSaving(false);
     }
   }
 
@@ -216,7 +560,7 @@ export default function AccountTabScreen() {
     setVerificationBusy(true);
     try {
       const verified = await refreshAuthUser();
-      await loadProfile();
+      await refreshProfile();
       setVerificationMessage(
         verified
           ? 'E-mail verificado com sucesso.'
@@ -233,48 +577,9 @@ export default function AccountTabScreen() {
     }
   }
 
-  async function handleSaveProfile() {
-    setProfileError(null);
-    setProfileSuccess(null);
-    setProfileSaving(true);
-    try {
-      const client = createMobileApiClient(() => getAuthToken());
-      const res = await client.PATCH('/v1/me', {
-        params: {
-          header: { 'Idempotency-Key': generateIdempotencyKey() },
-        },
-        body: {
-          displayName: displayNameInput.trim() || null,
-          timezone: timezoneInput,
-          preferences: {
-            theme: themePrefInput,
-            locale: localeInput,
-            bibleTranslation: translationInput,
-          },
-        },
-      });
-      if (res.error || !res.data) {
-        throw new Error(extractApiErrorMessage(res.error, 'Não foi possível salvar o perfil.'));
-      }
-      setProfile(res.data);
-      setDisplayNameInput(res.data.displayName);
-      setTimezoneInput(res.data.timezone);
-      setLocaleInput(res.data.preferences.locale);
-      setTranslationInput(res.data.preferences.bibleTranslation);
-      const nextTheme = normalizeThemePreference(res.data.preferences.theme);
-      setThemePrefInput(nextTheme);
-      setMode(nextTheme);
-      setProfileSuccess('Perfil e preferências salvos na sua conta.');
-    } catch (err) {
-      setProfileError(err instanceof Error ? err.message : 'Não foi possível salvar o perfil.');
-    } finally {
-      setProfileSaving(false);
-    }
-  }
-
-  async function handleExportAccount() {
+  async function handleExportJson() {
     setExportError(null);
-    setExporting(true);
+    setExportingJson(true);
     try {
       const client = createMobileApiClient(() => getAuthToken());
       const res = await client.GET('/v1/me/export');
@@ -293,7 +598,106 @@ export default function AccountTabScreen() {
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Não foi possível exportar os dados.');
     } finally {
-      setExporting(false);
+      setExportingJson(false);
+    }
+  }
+
+  async function handleExportCsv() {
+    setExportError(null);
+    setExportingCsv(true);
+    try {
+      const client = createMobileApiClient(() => getAuthToken());
+      const res = await client.GET('/v1/me/export');
+      if (res.error || !res.data) {
+        throw new Error(
+          extractApiErrorMessage(res.error, 'Falha ao exportar a biblioteca em CSV.'),
+        );
+      }
+      const filename = buildLibraryExportCsvFilename();
+      const csvText = buildLibraryExportCsv({
+        books: res.data.books,
+        mediaItems: res.data.mediaItems,
+      });
+      await Share.share({
+        title: filename,
+        message: csvText,
+      });
+      setLastCsvSummary({
+        filename,
+        booksCount: res.data.books.length,
+        mediaCount: res.data.mediaItems.length,
+      });
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Não foi possível gerar o CSV.');
+    } finally {
+      setExportingCsv(false);
+    }
+  }
+
+  function handleAnalyzeCsv() {
+    setCsvImportError(null);
+    setCsvImportReport(null);
+    try {
+      const parsed = parseMobileCsvBooks(csvImportText);
+      setCsvParsedRows(parsed);
+    } catch (err) {
+      setCsvParsedRows([]);
+      setCsvImportError(err instanceof Error ? err.message : 'Não foi possível interpretar o CSV.');
+    }
+  }
+
+  async function handleConfirmCsvImport() {
+    const validBooks = csvParsedRows
+      .map((row) => row.book)
+      .filter((item): item is CreateBookInput => item !== undefined);
+    if (validBooks.length === 0) return;
+
+    setCsvImporting(true);
+    setCsvImportError(null);
+    setCsvImportReport(null);
+    let saved = 0;
+    let queued = 0;
+    let failed = 0;
+
+    try {
+      for (const item of validBooks) {
+        try {
+          const outcome = await addBook(item);
+          if (outcome.status === 'queued') queued++;
+          else saved++;
+        } catch (err) {
+          if (err instanceof SyncMutationError && err.status === 401) {
+            throw err;
+          }
+          failed++;
+        }
+      }
+      const skipped = csvParsedRows.length - validBooks.length;
+      setCsvImportReport(
+        `${saved} salvos, ${queued} na fila, ${skipped} ignorados` +
+          (failed > 0 ? `, ${failed} falhas.` : '.'),
+      );
+    } catch (err) {
+      setCsvImportError(err instanceof Error ? err.message : 'Falha ao importar livros do CSV.');
+    } finally {
+      setCsvImporting(false);
+    }
+  }
+
+  async function handleConfirmSignOut() {
+    setSignOutError(null);
+    setSigningOut(true);
+    try {
+      await cancelAllBookselfReminders();
+      clearProfile();
+      await signOutAccount();
+    } catch (err) {
+      if (err instanceof MobileAuthError) {
+        setSignOutError(err.message);
+      } else {
+        setSignOutError('Não foi possível encerrar sua sessão agora. Tente novamente.');
+      }
+      setSigningOut(false);
     }
   }
 
@@ -336,6 +740,8 @@ export default function AccountTabScreen() {
         );
       }
 
+      await cancelAllBookselfReminders();
+      clearProfile();
       await completeAccountDeletionCleanup(user.uid);
     } catch (err) {
       setDeleteError(
@@ -347,98 +753,172 @@ export default function AccountTabScreen() {
     }
   }
 
-  const isEmailVerified = profile?.emailVerified ?? user?.emailVerified ?? false;
-  const isPasswordProvider =
-    (profile?.authProvider ?? 'password') === 'password' ||
-    Boolean(user?.providerData.some((item) => item.providerId === 'password'));
-
   return (
     <ScreenScrollView>
       <PageHeader
         title="Conta e preferências"
-        description="Sua sessão, perfil, exportação de dados e aparência."
+        description="Perfil, leitura confortável, lembretes e portabilidade."
       />
+
       {authMode === 'firebase' && user ? (
         <>
-          <Card subtle style={{ gap: 12 }}>
-            <View
-              style={{
-                flexDirection: 'row',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <Text
-                accessibilityRole="header"
-                style={{ fontSize: 17, fontWeight: '700', color: colors.foreground }}
+          <Card
+            style={{
+              backgroundColor: colors.feature,
+              borderColor: colors.feature,
+              gap: 14,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+              <View
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: 16,
+                  borderWidth: 1,
+                  borderColor: 'rgba(166, 198, 255, 0.4)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.12)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
               >
-                Sua conta
-              </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                {emulatorMode ? <Badge label="Emulator" tone="info" /> : null}
-                <Badge
-                  label={resolveAuthProviderLabel(profile?.authProvider ?? 'password')}
-                  tone="muted"
-                />
-                <Badge
-                  label={authState === 'expired' ? 'Sessão expirada' : 'Firebase Auth'}
-                  tone={authState === 'expired' ? 'destructive' : 'success'}
-                />
+                <Text
+                  style={{
+                    fontFamily: serifFont,
+                    fontSize: scaleFont(20),
+                    fontWeight: '700',
+                    color: colors.featureForeground,
+                  }}
+                >
+                  {heroInitials}
+                </Text>
+              </View>
+
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontFamily: serifFont,
+                    fontSize: scaleFont(21),
+                    lineHeight: scaleLineHeight(27),
+                    fontWeight: '700',
+                    color: colors.featureForeground,
+                  }}
+                >
+                  {heroName}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: scaleFont(12),
+                    lineHeight: scaleLineHeight(17),
+                    color: colors.featureMuted,
+                  }}
+                >
+                  {heroEmail}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: 11,
+                    color: colors.featureAccent,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {timezoneInput} · {translationInput} · {persistenceLabel}
+                </Text>
               </View>
             </View>
 
-            <View
-              style={{
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: colors.border,
-                backgroundColor: colors.surfaceSubtle,
-                padding: 12,
-                gap: 4,
-              }}
-            >
-              <Text style={{ fontSize: 14, fontWeight: '700', color: colors.foreground }}>
-                {profile?.displayName || user.displayName || user.email || 'Usuário autenticado'}
-              </Text>
-              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                {profile?.email || user.email || 'Sem e-mail'}
-              </Text>
-              <Text style={{ fontSize: 11, color: colors.mutedForeground }}>UID: {user.uid}</Text>
-              <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
-                {persistenceLabel}
-              </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {emulatorMode ? <Badge label="Emulator" tone="info" /> : null}
+              <Badge label={providerLabel} tone="secondary" />
+              <Badge
+                label={
+                  isEmailVerified || profile?.authProvider === 'google.com'
+                    ? 'Conta verificada'
+                    : 'Verificação pendente'
+                }
+                tone={
+                  isEmailVerified || profile?.authProvider === 'google.com' ? 'success' : 'warning'
+                }
+              />
+              <Badge label={syncSummary.label} tone={syncSummary.tone} />
             </View>
 
-            {isPasswordProvider ? (
-              <View style={{ gap: 8 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Badge
-                    label={isEmailVerified ? 'E-mail verificado' : 'Verificação pendente'}
-                    tone={isEmailVerified ? 'success' : 'warning'}
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={editProfileOpen ? 'Fechar edição de perfil' : 'Editar perfil'}
+                onPress={() => setEditProfileOpen((prev) => !prev)}
+                style={{
+                  flex: 1,
+                  minHeight: DESIGN_TOKENS.layout.minTouchTarget,
+                  borderRadius: DESIGN_TOKENS.radius.md,
+                  backgroundColor: colors.featureAccent,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingHorizontal: 12,
+                }}
+              >
+                <Ionicons name="create-outline" size={16} color={colors.feature} />
+                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.feature }}>
+                  {editProfileOpen ? 'Fechar edição' : 'Editar perfil'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Sincronizar conta na nuvem"
+                disabled={syncingQueue}
+                onPress={() => void syncNow()}
+                style={{
+                  minHeight: DESIGN_TOKENS.layout.minTouchTarget,
+                  borderRadius: DESIGN_TOKENS.radius.md,
+                  borderWidth: 1,
+                  borderColor: colors.featureAccent,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingHorizontal: 14,
+                  opacity: syncingQueue ? 0.6 : 1,
+                }}
+              >
+                <Ionicons name="refresh-outline" size={16} color={colors.featureForeground} />
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.featureForeground }}>
+                  {syncingQueue ? 'Sincronizando' : 'Sincronizar'}
+                </Text>
+              </Pressable>
+            </View>
+
+            {isPasswordProvider && !isEmailVerified ? (
+              <View style={{ gap: 8, paddingTop: 4 }}>
+                <AlertBanner
+                  tone="warning"
+                  title="Verificação de e-mail pendente"
+                  message="Confirme seu e-mail para proteger a recuperação de acesso."
+                />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <Button
+                    label="Reenviar verificação"
+                    size="sm"
+                    variant="secondary"
+                    icon="mail-outline"
+                    disabled={verificationBusy}
+                    onPress={() => void handleResendVerification()}
+                  />
+                  <Button
+                    label="Já verifiquei"
+                    size="sm"
+                    variant="outline"
+                    icon="refresh-outline"
+                    disabled={verificationBusy}
+                    onPress={() => void handleRefreshVerification()}
                   />
                 </View>
-                {!isEmailVerified ? (
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    <Button
-                      label="Reenviar verificação"
-                      size="sm"
-                      variant="outline"
-                      icon="mail-outline"
-                      disabled={verificationBusy}
-                      onPress={() => void handleResendVerification()}
-                    />
-                    <Button
-                      label="Já verifiquei"
-                      size="sm"
-                      variant="ghost"
-                      icon="refresh-outline"
-                      disabled={verificationBusy}
-                      onPress={() => void handleRefreshVerification()}
-                    />
-                  </View>
-                ) : null}
                 {verificationMessage ? (
                   <AlertBanner tone="info" message={verificationMessage} />
                 ) : null}
@@ -448,315 +928,809 @@ export default function AccountTabScreen() {
               </View>
             ) : null}
 
-            {authState === 'expired' ? (
-              <AlertBanner
-                tone="error"
-                title="Sessão expirada"
-                message="A API recusou ou invalidou o token atual. Entre novamente para voltar a sincronizar seus dados."
-                actionLabel="Entrar novamente"
-                onAction={() => void reauthenticateExpiredSession()}
+            {profileLoadError ? <AlertBanner tone="warning" message={profileLoadError} /> : null}
+          </Card>
+
+          {editProfileOpen ? (
+            <Card style={{ gap: 12 }}>
+              <Text
+                accessibilityRole="header"
+                style={{
+                  fontSize: scaleFont(16),
+                  fontWeight: '700',
+                  color: colors.foreground,
+                }}
+              >
+                Editar perfil e região
+              </Text>
+
+              {profileLoading && !profile ? (
+                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                  Carregando perfil da conta...
+                </Text>
+              ) : (
+                <>
+                  <InputField
+                    label="Nome de exibição"
+                    icon="person-outline"
+                    placeholder="Como você quer aparecer"
+                    value={displayNameInput}
+                    onChangeText={setDisplayNameInput}
+                    maxLength={80}
+                  />
+
+                  <View style={{ gap: 6 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                        Fuso horário ({timezoneInput})
+                      </Text>
+                      <Button
+                        label="Detectar do aparelho"
+                        variant="link"
+                        onPress={() => setTimezoneInput(detectDeviceTimezone())}
+                      />
+                    </View>
+
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {timezoneChoices.map((tz) => (
+                        <FilterChip
+                          key={tz.value}
+                          label={tz.label}
+                          active={timezoneInput === tz.value}
+                          onPress={() => setTimezoneInput(tz.value)}
+                        />
+                      ))}
+                    </View>
+                  </View>
+
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                      Tradução bíblica padrão
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {BIBLE_TRANSLATION_VALUES.map((tr) => (
+                        <FilterChip
+                          key={tr}
+                          label={tr}
+                          active={translationInput === tr}
+                          onPress={() => setTranslationInput(tr)}
+                        />
+                      ))}
+                    </View>
+                  </View>
+
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                      Idioma da conta
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {USER_LOCALE_VALUES.map((loc) => (
+                        <FilterChip
+                          key={loc}
+                          label={USER_LOCALE_LABELS[loc]}
+                          active={localeInput === loc}
+                          onPress={() => setLocaleInput(loc)}
+                        />
+                      ))}
+                    </View>
+                  </View>
+
+                  {profileError ? <AlertBanner tone="error" message={profileError} /> : null}
+                  {profileSuccess ? <AlertBanner tone="success" message={profileSuccess} /> : null}
+
+                  <Button
+                    label={profileSaving ? 'Salvando...' : 'Salvar perfil e região'}
+                    icon="save-outline"
+                    fullWidth
+                    disabled={profileSaving}
+                    onPress={() => void handleSaveProfile()}
+                  />
+                </>
+              )}
+            </Card>
+          ) : null}
+
+          <SettingsSection title="Atalhos da biblioteca">
+            <SettingsRow
+              icon="layers-outline"
+              title="Coleções"
+              subtitle="Organize estantes temáticas e vitrines compartilháveis"
+              badge={{
+                label: `${collections.length} ${collections.length === 1 ? 'estante' : 'estantes'}`,
+                tone: 'secondary',
+              }}
+              onPress={() => router.push('/collections' as unknown as Href)}
+            />
+            <SettingsRow
+              icon="timer-outline"
+              iconTone="success"
+              title="Leitura & Metas"
+              subtitle="Cronômetro de foco ao vivo, heatmap e marcos"
+              badge={{
+                label: `${readingSessions.length} ${readingSessions.length === 1 ? 'sessão' : 'sessões'}`,
+                tone: 'muted',
+              }}
+              isLast
+              onPress={() => router.push('/reading' as unknown as Href)}
+            />
+          </SettingsSection>
+
+          <SettingsSection
+            title="Aparência e leitura"
+            description="As preferências de tema, leitura confortável e sequência sincronizam entre dispositivos."
+          >
+            <View
+              style={{
+                padding: DESIGN_TOKENS.spacing.lg,
+                gap: 12,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.border,
+              }}
+            >
+              <Text
+                style={{ fontSize: scaleFont(13), fontWeight: '700', color: colors.foreground }}
+              >
+                Tema visual
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                {THEME_CARDS.map((opt) => {
+                  const active = mode === opt.value;
+                  return (
+                    <Pressable
+                      key={opt.value}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Tema ${opt.label}: ${opt.subtitle}`}
+                      accessibilityState={{ selected: active }}
+                      disabled={appearanceSaving}
+                      onPress={() => void handleSelectTheme(opt.value)}
+                      style={{
+                        flex: 1,
+                        minHeight: 92,
+                        borderRadius: DESIGN_TOKENS.radius.md,
+                        borderWidth: active ? 2 : 1,
+                        borderColor: active ? colors.primary : colors.border,
+                        backgroundColor: active ? colors.secondary : colors.surfaceSubtle,
+                        padding: 8,
+                        gap: 8,
+                      }}
+                    >
+                      <ThemeMiniPreview mode={opt.value} />
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 4,
+                        }}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              fontSize: 12,
+                              fontWeight: '700',
+                              color: active ? colors.secondaryForeground : colors.foreground,
+                            }}
+                          >
+                            {opt.label}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={{ fontSize: 10, color: colors.mutedForeground }}
+                          >
+                            {opt.subtitle}
+                          </Text>
+                        </View>
+                        {active ? (
+                          <Ionicons name="checkmark-circle" size={16} color={colors.primary} />
+                        ) : null}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View
+              style={{
+                paddingHorizontal: DESIGN_TOKENS.spacing.lg,
+                paddingVertical: 10,
+                gap: 10,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.border,
+              }}
+            >
+              <SwitchField
+                label="Modo de leitura confortável"
+                checked={comfortableReading}
+                disabled={appearanceSaving}
+                onCheckedChange={(checked) => void handleToggleComfortableReading(checked)}
               />
-            ) : null}
-
-            {signOutError ? (
-              <AlertBanner tone="error" title="Falha ao sair" message={signOutError} />
-            ) : null}
-
-            {pendingOperations.length > 0 && !confirmSignOut ? (
-              <AlertBanner
-                tone="warning"
-                title="Alterações pendentes neste aparelho"
-                message={`Há ${pendingOperations.length} operação(ões) aguardando sincronização. Ao sair, os dados locais desta conta serão limpos do dispositivo.`}
-              />
-            ) : null}
-
-            {confirmSignOut ? (
               <View
                 style={{
-                  borderRadius: 12,
+                  borderRadius: DESIGN_TOKENS.radius.md,
                   borderWidth: 1,
-                  borderColor: colors.destructive,
-                  backgroundColor: colors.destructiveSubtle,
+                  borderColor: colors.border,
+                  backgroundColor: colors.surfaceSubtle,
                   padding: 12,
-                  gap: 10,
+                  gap: 4,
                 }}
               >
                 <Text
                   style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    lineHeight: 17,
-                    color: colors.destructiveForeground,
+                    fontFamily: serifFont,
+                    fontSize: scaleFont(15),
+                    lineHeight: scaleLineHeight(21),
+                    fontWeight: '700',
+                    color: colors.foreground,
                   }}
                 >
-                  Confirmar saída? Os dados em cache e a fila local desta conta serão removidos
-                  deste aparelho.
+                  Tipografia editorial {comfortableReading ? 'ampliada (+15%)' : 'padrão'}
                 </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  <Button
-                    label={signingOut ? 'Saindo...' : 'Confirmar saída'}
-                    testID="account-confirm-sign-out"
-                    variant="destructive"
-                    icon="log-out-outline"
-                    disabled={signingOut}
-                    onPress={() => void handleConfirmSignOut()}
-                  />
-                  <Button
-                    label="Cancelar"
-                    variant="outline"
-                    disabled={signingOut}
-                    onPress={() => setConfirmSignOut(false)}
-                  />
-                </View>
+                <Text
+                  style={{
+                    fontSize: scaleFont(12),
+                    lineHeight: scaleLineHeight(17),
+                    color: colors.mutedForeground,
+                  }}
+                >
+                  Aumenta títulos, citações e descrições para sessões prolongadas de leitura.
+                </Text>
               </View>
-            ) : (
-              <Button
-                label="Sair da conta"
-                testID="account-sign-out"
-                variant="outline"
-                icon="log-out-outline"
-                fullWidth
-                onPress={() => setConfirmSignOut(true)}
+            </View>
+
+            <View style={{ paddingHorizontal: DESIGN_TOKENS.spacing.lg, paddingVertical: 10 }}>
+              <SwitchField
+                label="Exibir sequência no Início"
+                checked={showHomeStreak}
+                disabled={appearanceSaving}
+                onCheckedChange={(checked) => void handleToggleShowHomeStreak(checked)}
               />
-            )}
-          </Card>
+            </View>
+          </SettingsSection>
 
-          <Card style={{ gap: 12 }}>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-              Perfil e preferências
-            </Text>
+          {appearanceNotice ? (
+            <AlertBanner tone={appearanceNotice.tone} message={appearanceNotice.message} />
+          ) : null}
 
-            {profileLoading && !profile ? (
-              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                Carregando perfil da conta...
-              </Text>
-            ) : (
-              <>
+          <SettingsSection
+            title="Lembretes"
+            rightAccessory={
+              <Badge
+                label={reminderSummaryText}
+                tone={dailyEnabledInput || weeklyEnabledInput ? 'secondary' : 'muted'}
+              />
+            }
+          >
+            <View style={{ padding: DESIGN_TOKENS.spacing.lg, gap: 16 }}>
+              <View style={{ gap: 10 }}>
+                <SwitchField
+                  label="Lembrete diário de leitura bíblica"
+                  checked={dailyEnabledInput}
+                  disabled={remindersSaving}
+                  onCheckedChange={(checked) => {
+                    setDailyEnabledInput(checked);
+                    void persistReminders({ dailyEnabled: checked });
+                  }}
+                />
                 <InputField
-                  label="Nome de exibição"
-                  icon="person-outline"
-                  placeholder="Como você quer aparecer"
-                  value={displayNameInput}
-                  onChangeText={setDisplayNameInput}
-                  maxLength={80}
+                  label="Horário diário (HH:MM)"
+                  icon="time-outline"
+                  placeholder="08:00"
+                  value={dailyTimeInput}
+                  onChangeText={setDailyTimeInput}
+                  maxLength={5}
+                  keyboardType="numbers-and-punctuation"
                 />
-
-                <View style={{ gap: 6 }}>
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
-                      Fuso horário ({timezoneInput})
-                    </Text>
-                    <Button
-                      label="Detectar do aparelho"
-                      variant="link"
-                      onPress={() => setTimezoneInput(detectDeviceTimezone())}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8 }}
+                >
+                  {REMINDER_TIME_PRESETS.slice(0, 6).map((preset) => (
+                    <FilterChip
+                      key={preset}
+                      label={preset}
+                      active={dailyTimeInput === preset}
+                      onPress={() => setDailyTimeInput(preset)}
                     />
-                  </View>
+                  ))}
+                </ScrollView>
+              </View>
 
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {timezoneChoices.map((tz) => (
-                      <FilterChip
-                        key={tz.value}
-                        label={tz.label}
-                        active={timezoneInput === tz.value}
-                        onPress={() => setTimezoneInput(tz.value)}
-                      />
-                    ))}
-                  </View>
-                </View>
-
-                <View style={{ gap: 6 }}>
-                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
-                    Tradução bíblica padrão
-                  </Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {BIBLE_TRANSLATION_VALUES.map((tr) => (
-                      <FilterChip
-                        key={tr}
-                        label={tr}
-                        active={translationInput === tr}
-                        onPress={() => setTranslationInput(tr)}
-                      />
-                    ))}
-                  </View>
-                </View>
-
-                <View style={{ gap: 6 }}>
-                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
-                    Idioma da conta
-                  </Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {USER_LOCALE_VALUES.map((loc) => (
-                      <FilterChip
-                        key={loc}
-                        label={USER_LOCALE_LABELS[loc]}
-                        active={localeInput === loc}
-                        onPress={() => setLocaleInput(loc)}
-                      />
-                    ))}
-                  </View>
-                </View>
-
-                <View style={{ gap: 6 }}>
-                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
-                    Tema salvo na conta
-                  </Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {THEME_OPTIONS.map((opt) => (
-                      <FilterChip
-                        key={opt.value}
-                        label={opt.label}
-                        active={themePrefInput === opt.value}
-                        onPress={() => setThemePrefInput(opt.value)}
-                      />
-                    ))}
-                  </View>
-                </View>
-
-                {profileError ? <AlertBanner tone="error" message={profileError} /> : null}
-                {profileSuccess ? <AlertBanner tone="success" message={profileSuccess} /> : null}
-
-                <Button
-                  label={profileSaving ? 'Salvando...' : 'Salvar perfil e preferências'}
-                  icon="save-outline"
-                  fullWidth
-                  disabled={profileSaving}
-                  onPress={() => void handleSaveProfile()}
-                />
-              </>
-            )}
-          </Card>
-
-          <Card style={{ gap: 10 }}>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-              Exportação de dados
-            </Text>
-            <Text style={{ fontSize: 12, lineHeight: 18, color: colors.mutedForeground }}>
-              Gere um arquivo JSON estruturado e versionado com seus livros, mídias, estantes,
-              sessões e planos bíblicos.
-            </Text>
-            <Button
-              label={exporting ? 'Gerando exportação...' : 'Exportar dados da conta (JSON)'}
-              variant="outline"
-              icon="download-outline"
-              fullWidth
-              disabled={exporting}
-              onPress={() => void handleExportAccount()}
-            />
-            {exportError ? <AlertBanner tone="error" message={exportError} /> : null}
-            {lastExportSummary ? (
-              <AlertBanner
-                tone="success"
-                title={`Exportação v${lastExportSummary.schemaVersion}`}
-                message={`${lastExportSummary.counts.books} livros, ${lastExportSummary.counts.mediaItems} mídias, ${lastExportSummary.counts.collections} estantes, ${lastExportSummary.counts.readingSessions} sessões e ${lastExportSummary.counts.biblePlans} planos.`}
+              <View
+                style={{
+                  height: 1,
+                  backgroundColor: colors.border,
+                }}
               />
-            ) : null}
-          </Card>
+
+              <View style={{ gap: 10 }}>
+                <SwitchField
+                  label="Resumo semanal de metas"
+                  checked={weeklyEnabledInput}
+                  disabled={remindersSaving}
+                  onCheckedChange={(checked) => {
+                    setWeeklyEnabledInput(checked);
+                    void persistReminders({ weeklyEnabled: checked });
+                  }}
+                />
+
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                    Dia da semana
+                  </Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8 }}
+                  >
+                    {WEEKLY_SUMMARY_DAY_OPTIONS.map((day) => (
+                      <FilterChip
+                        key={day.value}
+                        label={day.shortLabel}
+                        active={weeklyDayInput === day.value}
+                        onPress={() => setWeeklyDayInput(day.value)}
+                      />
+                    ))}
+                  </ScrollView>
+                </View>
+
+                <InputField
+                  label="Horário semanal (HH:MM)"
+                  icon="calendar-outline"
+                  placeholder="19:00"
+                  value={weeklyTimeInput}
+                  onChangeText={setWeeklyTimeInput}
+                  maxLength={5}
+                  keyboardType="numbers-and-punctuation"
+                />
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8 }}
+                >
+                  {(['08:00', '12:00', '19:00', '21:00', '22:00'] as const).map((preset) => (
+                    <FilterChip
+                      key={preset}
+                      label={preset}
+                      active={weeklyTimeInput === preset}
+                      onPress={() => setWeeklyTimeInput(preset)}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+
+              {remindersError ? <AlertBanner tone="error" message={remindersError} /> : null}
+              {remindersSuccess ? <AlertBanner tone="success" message={remindersSuccess} /> : null}
+              {reminderSyncResult?.status === 'permission_denied' ? (
+                <AlertBanner
+                  tone="warning"
+                  title="Permissão de notificações necessária"
+                  message={
+                    reminderSyncResult.message ??
+                    'Ative as notificações nas configurações do aparelho.'
+                  }
+                  actionLabel="Abrir ajustes"
+                  onAction={() => void Linking.openSettings()}
+                />
+              ) : null}
+
+              <Button
+                label={remindersSaving ? 'Salvando lembretes...' : 'Salvar lembretes'}
+                icon="notifications-outline"
+                fullWidth
+                disabled={remindersSaving}
+                onPress={() => void persistReminders()}
+              />
+            </View>
+          </SettingsSection>
 
           <SyncStatusCard />
 
-          <Card style={{ gap: 12, borderColor: colors.destructive }}>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.destructiveForeground }}>
-              Excluir conta
-            </Text>
-            <Text style={{ fontSize: 12, lineHeight: 18, color: colors.mutedForeground }}>
-              Remove permanentemente todos os seus dados no servidor e encerra o acesso Firebase.
-            </Text>
+          <SettingsSection title="Portabilidade de dados">
+            <SettingsRow
+              icon="download-outline"
+              title={
+                exportingJson ? 'Gerando exportação JSON...' : 'Exportar conta completa (JSON)'
+              }
+              subtitle="Livros, mídias, estantes, sessões e planos bíblicos"
+              disabled={exportingJson}
+              onPress={() => void handleExportJson()}
+            />
+            <SettingsRow
+              icon="document-text-outline"
+              iconTone="success"
+              title={exportingCsv ? 'Gerando planilha CSV...' : 'Exportar biblioteca (CSV)'}
+              subtitle="Planilha compatível com Excel, Sheets e reimportação"
+              disabled={exportingCsv}
+              onPress={() => void handleExportCsv()}
+            />
+            <SettingsRow
+              icon="cloud-upload-outline"
+              title="Importar livros por CSV"
+              subtitle="Cole linhas CSV com título, autor, páginas e ISBN"
+              isLast
+              onPress={() => {
+                setCsvImportOpen((prev) => !prev);
+                setCsvImportError(null);
+                setCsvImportReport(null);
+              }}
+            />
+          </SettingsSection>
 
-            {!deleteOpen ? (
-              <Button
-                label="Solicitar exclusão da conta"
-                variant="destructive"
-                icon="trash-outline"
-                fullWidth
-                onPress={() => {
-                  setDeleteOpen(true);
-                  setDeleteError(null);
-                }}
+          {exportError ? <AlertBanner tone="error" message={exportError} /> : null}
+          {lastExportSummary ? (
+            <AlertBanner
+              tone="success"
+              title={`Exportação JSON v${lastExportSummary.schemaVersion}`}
+              message={`${lastExportSummary.counts.books} livros, ${lastExportSummary.counts.mediaItems} mídias, ${lastExportSummary.counts.collections} estantes, ${lastExportSummary.counts.readingSessions} sessões e ${lastExportSummary.counts.biblePlans} planos.`}
+            />
+          ) : null}
+          {lastCsvSummary ? (
+            <AlertBanner
+              tone="success"
+              title={lastCsvSummary.filename}
+              message={`${lastCsvSummary.booksCount} livros e ${lastCsvSummary.mediaCount} mídias exportados em CSV.`}
+            />
+          ) : null}
+
+          {csvImportOpen ? (
+            <Card style={{ gap: 12 }}>
+              <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
+                Importar livros via CSV
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 18, color: colors.mutedForeground }}>
+                Cole o conteúdo CSV com cabeçalho (colunas titulo, autor, paginas e opcionalmente
+                isbn) até 50 livros por vez.
+              </Text>
+
+              <InputField
+                label="Conteúdo CSV"
+                placeholder={'titulo,autor,paginas,isbn\nO Peregrino,John Bunyan,240,9788538300000'}
+                value={csvImportText}
+                onChangeText={setCsvImportText}
+                multiline
               />
-            ) : (
-              <View style={{ gap: 10 }}>
-                <AlertBanner
-                  tone="warning"
-                  title={deleteCopy.title}
-                  message={`${deleteCopy.description}\n\n${deleteCopy.details.join('\n')}`}
-                />
 
-                {isPasswordProvider ? (
-                  <InputField
-                    label="Senha atual (reautenticação)"
-                    icon="lock-closed-outline"
-                    placeholder="Confirme sua senha atual"
-                    value={deletePassword}
-                    onChangeText={setDeletePassword}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    autoCorrect={false}
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                <Button
+                  label="Analisar CSV"
+                  variant="outline"
+                  icon="search-outline"
+                  disabled={csvImporting || !csvImportText.trim()}
+                  onPress={handleAnalyzeCsv}
+                />
+                {csvParsedRows.some((r) => r.book) ? (
+                  <Button
+                    label={csvImporting ? 'Importando...' : 'Importar livros válidos'}
+                    icon="cloud-upload-outline"
+                    disabled={csvImporting}
+                    onPress={() => void handleConfirmCsvImport()}
                   />
                 ) : null}
+              </View>
 
+              {csvParsedRows.length > 0 ? (
+                <View style={{ gap: 6 }}>
+                  {csvParsedRows.slice(0, 8).map((row) => (
+                    <View
+                      key={row.lineNumber}
+                      style={{
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surfaceSubtle,
+                        padding: 10,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                        Linha {row.lineNumber}:{' '}
+                        {row.book
+                          ? `${row.book.title} · ${row.book.author} (${row.book.totalPages}p)`
+                          : row.error}
+                      </Text>
+                    </View>
+                  ))}
+                  {csvParsedRows.length > 8 ? (
+                    <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
+                      +{csvParsedRows.length - 8} linha(s) prontas para revisão.
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+
+              {csvImportError ? <AlertBanner tone="error" message={csvImportError} /> : null}
+              {csvImportReport ? <AlertBanner tone="success" message={csvImportReport} /> : null}
+            </Card>
+          ) : null}
+
+          <SettingsSection title="Privacidade e termos">
+            <SettingsRow
+              icon="shield-checkmark-outline"
+              title="Política de Privacidade"
+              subtitle="Armazenamento, isolamento por UID e direitos LGPD"
+              onPress={() => setLegalSheet('privacy')}
+            />
+            <SettingsRow
+              icon="document-outline"
+              title="Termos de Uso"
+              subtitle="Regras de uso da biblioteca e limites de serviço"
+              isLast
+              onPress={() => setLegalSheet('terms')}
+            />
+          </SettingsSection>
+
+          <SettingsSection title="Sessão e encerramento">
+            <View style={{ borderBottomWidth: 1, borderBottomColor: colors.border }}>
+              {confirmSignOut ? (
+                <View
+                  style={{
+                    padding: DESIGN_TOKENS.spacing.lg,
+                    backgroundColor: colors.destructiveSubtle,
+                    gap: 10,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      lineHeight: 17,
+                      color: colors.destructiveForeground,
+                    }}
+                  >
+                    {pendingOperations.length > 0
+                      ? `Há ${pendingOperations.length} alteração(ões) pendente(s). Ao sair, os dados em cache e a fila local desta conta serão removidos deste aparelho.`
+                      : 'Confirmar saída? Os dados em cache desta conta serão removidos deste aparelho.'}
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    <Button
+                      label={signingOut ? 'Saindo...' : 'Confirmar saída'}
+                      testID="account-confirm-sign-out"
+                      variant="destructive"
+                      icon="log-out-outline"
+                      disabled={signingOut}
+                      onPress={() => void handleConfirmSignOut()}
+                    />
+                    <Button
+                      label="Cancelar"
+                      variant="outline"
+                      disabled={signingOut}
+                      onPress={() => setConfirmSignOut(false)}
+                    />
+                  </View>
+                  {signOutError ? (
+                    <AlertBanner tone="error" title="Falha ao sair" message={signOutError} />
+                  ) : null}
+                </View>
+              ) : (
+                <SettingsRow
+                  testID="account-sign-out"
+                  icon="log-out-outline"
+                  iconTone="warning"
+                  title="Sair da conta"
+                  subtitle="Encerra a sessão e limpa o cache local deste aparelho"
+                  onPress={() => setConfirmSignOut(true)}
+                />
+              )}
+            </View>
+
+            <SettingsRow
+              icon="trash-outline"
+              destructive
+              title="Excluir conta permanentemente"
+              subtitle="Remove todos os dados no servidor e encerra o acesso Firebase"
+              isLast
+              onPress={() => {
+                setDeleteOpen((prev) => !prev);
+                setDeleteError(null);
+              }}
+            />
+          </SettingsSection>
+
+          {deleteOpen ? (
+            <Card style={{ gap: 12, borderColor: colors.destructive }}>
+              <AlertBanner
+                tone="warning"
+                title={deleteCopy.title}
+                message={`${deleteCopy.description}\n\n${deleteCopy.details.join('\n')}`}
+              />
+
+              {isPasswordProvider ? (
                 <InputField
-                  label={`Digite ${ACCOUNT_DELETE_CONFIRMATION} para confirmar`}
-                  icon="warning-outline"
-                  placeholder={ACCOUNT_DELETE_CONFIRMATION}
-                  value={deleteConfirmation}
-                  onChangeText={setDeleteConfirmation}
-                  autoCapitalize="characters"
+                  label="Senha atual (reautenticação)"
+                  icon="lock-closed-outline"
+                  placeholder="Confirme sua senha atual"
+                  value={deletePassword}
+                  onChangeText={setDeletePassword}
+                  secureTextEntry
+                  autoCapitalize="none"
                   autoCorrect={false}
                 />
+              ) : null}
 
-                {deleteError ? <AlertBanner tone="error" message={deleteError} /> : null}
+              <InputField
+                label={`Digite ${ACCOUNT_DELETE_CONFIRMATION} para confirmar`}
+                icon="warning-outline"
+                placeholder={ACCOUNT_DELETE_CONFIRMATION}
+                value={deleteConfirmation}
+                onChangeText={setDeleteConfirmation}
+                autoCapitalize="characters"
+                autoCorrect={false}
+              />
 
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  <Button
-                    label="Cancelar"
-                    variant="outline"
-                    disabled={deletingAccount}
-                    onPress={() => {
-                      setDeleteOpen(false);
-                      setDeletePassword('');
-                      setDeleteConfirmation('');
-                      setDeleteError(null);
-                    }}
-                  />
-                  <Button
-                    label={deletingAccount ? 'Excluindo...' : 'Excluir definitivamente'}
-                    variant="destructive"
-                    icon="trash-outline"
-                    disabled={deletingAccount || !isValidDeleteConfirmation(deleteConfirmation)}
-                    onPress={() => void handleDeleteAccount()}
-                  />
-                </View>
+              {deleteError ? <AlertBanner tone="error" message={deleteError} /> : null}
+
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Button
+                  label="Cancelar"
+                  variant="outline"
+                  disabled={deletingAccount}
+                  onPress={() => {
+                    setDeleteOpen(false);
+                    setDeletePassword('');
+                    setDeleteConfirmation('');
+                    setDeleteError(null);
+                  }}
+                />
+                <Button
+                  label={deletingAccount ? 'Excluindo...' : 'Excluir definitivamente'}
+                  variant="destructive"
+                  icon="trash-outline"
+                  disabled={deletingAccount || !isValidDeleteConfirmation(deleteConfirmation)}
+                  onPress={() => void handleDeleteAccount()}
+                />
               </View>
-            )}
-          </Card>
+            </Card>
+          ) : null}
         </>
-      ) : null}
+      ) : (
+        <SettingsSection title="Aparência neste aparelho">
+          <View style={{ padding: DESIGN_TOKENS.spacing.lg, gap: 12 }}>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {THEME_CARDS.map((opt) => {
+                const active = mode === opt.value;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Tema ${opt.label}: ${opt.subtitle}`}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setMode(opt.value)}
+                    style={{
+                      flex: 1,
+                      minHeight: 92,
+                      borderRadius: DESIGN_TOKENS.radius.md,
+                      borderWidth: active ? 2 : 1,
+                      borderColor: active ? colors.primary : colors.border,
+                      backgroundColor: active ? colors.secondary : colors.surfaceSubtle,
+                      padding: 8,
+                      gap: 8,
+                    }}
+                  >
+                    <ThemeMiniPreview mode={opt.value} />
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: active ? colors.secondaryForeground : colors.foreground,
+                      }}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <SwitchField
+              label="Modo de leitura confortável"
+              checked={comfortableReading}
+              onCheckedChange={setComfortableReading}
+            />
+          </View>
+        </SettingsSection>
+      )}
 
-      <Card style={{ gap: 12 }}>
-        <View>
-          <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-            Aparência neste aparelho
-          </Text>
-          <Text style={{ marginTop: 2, fontSize: 12, color: colors.mutedForeground }}>
-            Escolha entre tema claro, escuro ou acompanhar o sistema.
-          </Text>
-        </View>
+      <Sheet open={legalSheet !== null} onClose={() => setLegalSheet(null)}>
+        <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 12 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <Text
+              accessibilityRole="header"
+              style={{
+                fontFamily: serifFont,
+                fontSize: scaleFont(20),
+                fontWeight: '700',
+                color: colors.foreground,
+                flex: 1,
+              }}
+            >
+              {legalSheet === 'privacy' ? 'Política de Privacidade' : 'Termos de Uso'}
+            </Text>
+            <Button
+              accessibilityLabel="Fechar documento"
+              variant="ghost"
+              size="icon"
+              icon="close"
+              onPress={() => setLegalSheet(null)}
+            />
+          </View>
 
-        <SegmentedControl
-          label="Tema da interface"
-          value={mode}
-          options={THEME_OPTIONS}
-          onValueChange={setMode}
-        />
-      </Card>
+          {legalSheet === 'privacy' ? (
+            <View style={{ gap: 10 }}>
+              <Text
+                style={{
+                  fontSize: scaleFont(13),
+                  lineHeight: scaleLineHeight(19),
+                  color: colors.foreground,
+                }}
+              >
+                1. Dados coletados: armazenamos apenas UID, e-mail, nome de exibição, provedor de
+                autenticação e os registros que você cria (livros, mídias, coleções, planos
+                bíblicos, sessões e preferências).
+              </Text>
+              <Text
+                style={{
+                  fontSize: scaleFont(13),
+                  lineHeight: scaleLineHeight(19),
+                  color: colors.mutedForeground,
+                }}
+              >
+                2. Isolamento e LGPD: todos os dados ficam isolados por usuário na API Bookself e
+                podem ser exportados em JSON/CSV ou excluídos definitivamente nesta tela.
+              </Text>
+            </View>
+          ) : (
+            <View style={{ gap: 10 }}>
+              <Text
+                style={{
+                  fontSize: scaleFont(13),
+                  lineHeight: scaleLineHeight(19),
+                  color: colors.foreground,
+                }}
+              >
+                1. Uso pessoal: o Bookself organiza livros, mídias e planos de leitura bíblica com
+                sincronização por conta autenticada.
+              </Text>
+              <Text
+                style={{
+                  fontSize: scaleFont(13),
+                  lineHeight: scaleLineHeight(19),
+                  color: colors.mutedForeground,
+                }}
+              >
+                2. Responsabilidade e disponibilidade: mantenha suas credenciais seguras; capas e
+                metadados públicos vêm de provedores externos sujeitos à disponibilidade deles.
+              </Text>
+            </View>
+          )}
+
+          <Button
+            label="Abrir página completa na Web"
+            variant="outline"
+            icon="open-outline"
+            fullWidth
+            onPress={() => {
+              const path = legalSheet === 'privacy' ? '/privacidade' : '/termos';
+              void Linking.openURL(`${getMobileWebBaseUrl()}${path}`);
+            }}
+          />
+        </ScrollView>
+      </Sheet>
     </ScreenScrollView>
   );
 }

@@ -55,7 +55,7 @@ export default function HomeTabScreen() {
     retryDashboard,
     retryRecentBooks,
   } = useBookselfMobile();
-  const { colors } = useMobileTheme();
+  const { colors, showHomeStreak, scaleFont, scaleLineHeight } = useMobileTheme();
 
   const [heroMode, setHeroMode] = useState<HeroMode>('auto');
   const [pendingBookId, setPendingBookId] = useState<string | null>(null);
@@ -252,30 +252,32 @@ export default function HomeTabScreen() {
         title="Sua biblioteca"
         action={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-                borderRadius: 9999,
-                backgroundColor: colors.surfaceSubtle,
-                borderWidth: 1,
-                borderColor: colors.border,
-              }}
-            >
-              <Text
+            {showHomeStreak ? (
+              <View
                 style={{
-                  fontSize: 12,
-                  fontWeight: '700',
-                  color: colors.foreground,
-                  fontVariant: ['tabular-nums'],
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  borderRadius: 9999,
+                  backgroundColor: colors.surfaceSubtle,
+                  borderWidth: 1,
+                  borderColor: colors.border,
                 }}
               >
-                🔥 {combinedStreak.currentStreakDays}d
-              </Text>
-            </View>
+                <Text
+                  style={{
+                    fontSize: scaleFont(12),
+                    fontWeight: '700',
+                    color: colors.foreground,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  🔥 {combinedStreak.currentStreakDays}d
+                </Text>
+              </View>
+            ) : null}
             <Badge label={syncSummary.label} tone={syncSummary.tone} />
           </View>
         }
@@ -355,14 +357,22 @@ export default function HomeTabScreen() {
                 numberOfLines={2}
                 style={{
                   fontFamily: serifFont,
-                  fontSize: 19,
+                  fontSize: scaleFont(19),
+                  lineHeight: scaleLineHeight(25),
                   fontWeight: '700',
                   color: colors.featureForeground,
                 }}
               >
                 {bibleTodayLabel ?? activePlan.name}
               </Text>
-              <Text numberOfLines={1} style={{ fontSize: 12, color: colors.featureMuted }}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: scaleFont(12),
+                  lineHeight: scaleLineHeight(17),
+                  color: colors.featureMuted,
+                }}
+              >
                 {activePlan.name} · {bibleProgress.completedChapters}/{TOTAL_BIBLE_CHAPTERS} cap.
               </Text>
               <ProgressBar
@@ -408,14 +418,22 @@ export default function HomeTabScreen() {
                 numberOfLines={2}
                 style={{
                   fontFamily: serifFont,
-                  fontSize: 19,
+                  fontSize: scaleFont(19),
+                  lineHeight: scaleLineHeight(25),
                   fontWeight: '700',
                   color: colors.featureForeground,
                 }}
               >
                 {topBook.title}
               </Text>
-              <Text numberOfLines={1} style={{ fontSize: 12, color: colors.featureMuted }}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: scaleFont(12),
+                  lineHeight: scaleLineHeight(17),
+                  color: colors.featureMuted,
+                }}
+              >
                 {topBook.details.author}
               </Text>
               <ProgressBar
@@ -455,14 +473,21 @@ export default function HomeTabScreen() {
             <Text
               style={{
                 fontFamily: serifFont,
-                fontSize: 20,
+                fontSize: scaleFont(20),
+                lineHeight: scaleLineHeight(26),
                 fontWeight: '700',
                 color: colors.featureForeground,
               }}
             >
               Sua próxima leitura
             </Text>
-            <Text style={{ fontSize: 13, color: colors.featureMuted }}>
+            <Text
+              style={{
+                fontSize: scaleFont(13),
+                lineHeight: scaleLineHeight(19),
+                color: colors.featureMuted,
+              }}
+            >
               Abra a estante para cadastrar um livro ou inicie um plano de leitura bíblica.
             </Text>
           </View>
@@ -702,7 +727,8 @@ export default function HomeTabScreen() {
             <Text
               style={{
                 fontFamily: serifFont,
-                fontSize: 18,
+                fontSize: scaleFont(18),
+                lineHeight: scaleLineHeight(24),
                 fontWeight: '700',
                 color: colors.foreground,
               }}
@@ -729,7 +755,13 @@ export default function HomeTabScreen() {
           </>
         ) : (
           <View style={{ gap: 10 }}>
-            <Text style={{ fontSize: 13, color: colors.mutedForeground }}>
+            <Text
+              style={{
+                fontSize: scaleFont(13),
+                lineHeight: scaleLineHeight(19),
+                color: colors.mutedForeground,
+              }}
+            >
               Inicie um plano bíblico para acompanhar os capítulos sugeridos do dia aqui.
             </Text>
             <Button
@@ -753,7 +785,8 @@ export default function HomeTabScreen() {
           <Text
             style={{
               fontFamily: serifFont,
-              fontSize: 18,
+              fontSize: scaleFont(18),
+              lineHeight: scaleLineHeight(24),
               fontWeight: '700',
               color: colors.foreground,
             }}
@@ -911,15 +944,22 @@ export default function HomeTabScreen() {
           <Text
             style={{
               fontFamily: serifFont,
-              fontSize: 15,
+              fontSize: scaleFont(15),
               fontStyle: 'italic',
-              lineHeight: 22,
+              lineHeight: scaleLineHeight(22),
               color: colors.foreground,
             }}
           >
             “{featuredQuote.text}”
           </Text>
-          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.secondaryForeground }}>
+          <Text
+            style={{
+              fontSize: scaleFont(12),
+              lineHeight: scaleLineHeight(17),
+              fontWeight: '600',
+              color: colors.secondaryForeground,
+            }}
+          >
             — {featuredQuote.sourceAuthor ? `${featuredQuote.sourceAuthor}, ` : ''}
             {featuredQuote.sourceTitle}
           </Text>
