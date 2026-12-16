@@ -14,6 +14,7 @@ import {
   type CatalogMediaType,
   classifyHttpError,
   classifyThrownError,
+  computeNextEpisodeUpdate,
   type ConnectivityState,
   type CreateBibleNoteInput,
   type CreateBiblePlanInput,
@@ -4164,13 +4165,10 @@ function SessionBookselfProvider({
       const target = stateRef.current.mediaItems.find((m) => m.id === itemId);
       if (!target) return { status: 'saved' };
 
-      const totalEp = target.details.totalEpisodes ?? 0;
-      const currEp = target.details.currentEpisode ?? 0;
-      const nextEp = totalEp > 0 ? Math.min(totalEp, currEp + 1) : currEp + 1;
-      const nextStatus: MediaItem['status'] =
-        totalEp > 0 && nextEp >= totalEp ? 'completed' : 'in_progress';
+      const next = computeNextEpisodeUpdate(target);
+      if (!next) return { status: 'saved' };
 
-      return updateMediaPatch(itemId, { currentEpisode: nextEp, status: nextStatus });
+      return updateMediaPatch(itemId, next.patch);
     },
     [updateMediaPatch],
   );

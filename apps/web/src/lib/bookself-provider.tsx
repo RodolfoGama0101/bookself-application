@@ -614,21 +614,7 @@ interface BookselfContextValue {
   addMediaItem: (input: CreateMediaItemInput) => Promise<MutationOutcome<MediaItem>>;
   updateMediaItem: (
     itemId: string,
-    patch: {
-      title?: string;
-      coverUrl?: string | null;
-      status?: MediaStatus;
-      rating?: number | null;
-      creator?: string | null;
-      releaseYear?: number | null;
-      runtimeMinutes?: number | null;
-      totalEpisodes?: number | null;
-      currentEpisode?: number | null;
-      album?: string | null;
-      totalTracks?: number | null;
-      tags?: string[];
-      notes?: string;
-    },
+    patch: UpdateMediaItemInput,
   ) => Promise<MutationOutcome<MediaItem>>;
   deleteMediaItem: (itemId: string) => Promise<MutationOutcome>;
   readingSessions: ReadingSession[];

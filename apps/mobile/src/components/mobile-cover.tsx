@@ -20,20 +20,24 @@ interface MobileCoverProps {
   coverUrl?: string | null;
   width?: number;
   height?: number;
+  framed?: boolean;
 }
 
 export function MobileCover({
   coverUrl,
   width: explicitWidth,
   height: explicitHeight,
+  framed,
   ...props
 }: MobileCoverProps) {
-  const width = explicitWidth ?? (props.type === 'music' ? 62 : 54);
-  const height = explicitHeight ?? (props.type === 'music' ? width : 80);
+  const { colors } = useMobileTheme();
+  const width = explicitWidth ?? (props.type === 'music' ? 68 : 60);
+  const height = explicitHeight ?? (props.type === 'music' ? width : Math.round((width * 3) / 2));
   const original = getCoverImageUrl(coverUrl);
   const source = getCoverImageUrl(original, PixelRatio.getPixelSizeForLayoutSize(width));
+  const showFrame = props.type === 'music' && Boolean(framed);
 
-  return (
+  const coverNode = (
     <CoverContent
       key={`${original}:${source}`}
       original={original}
@@ -42,6 +46,26 @@ export function MobileCover({
       height={height}
       {...props}
     />
+  );
+
+  if (!showFrame) {
+    return coverNode;
+  }
+
+  return (
+    <View
+      style={{
+        padding: 5,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.surfaceSubtle,
+        alignSelf: 'flex-start',
+        flexShrink: 0,
+      }}
+    >
+      {coverNode}
+    </View>
   );
 }
 

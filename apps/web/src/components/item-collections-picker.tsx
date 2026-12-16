@@ -14,12 +14,14 @@ export function ItemCollectionsPicker({
   itemTitle,
   itemType,
   collectionIds,
+  triggerLabel,
   onFeedback,
 }: {
   itemId: string;
   itemTitle: string;
   itemType: MediaType;
   collectionIds: readonly string[];
+  triggerLabel?: string;
   onFeedback?: (feedback: { tone: 'success' | 'error'; message: string }) => void;
 }) {
   const { collections, addItemToCollection, removeItemFromCollection } = useBookself();
@@ -70,6 +72,9 @@ export function ItemCollectionsPicker({
     }
   }
 
+  const buttonText =
+    triggerLabel ?? (assignedCollections.length > 0 ? 'Estantes' : 'Adicionar à estante');
+
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -85,14 +90,14 @@ export function ItemCollectionsPicker({
           variant="outline"
           disabled={isPendingItem}
           aria-expanded={open}
-          aria-label={`Gerenciar estantes de ${itemTitle}`}
+          aria-label={`Gerenciar coleções de ${itemTitle}`}
           onClick={() => {
             setLocalError(null);
             setOpen((prev) => !prev);
           }}
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{assignedCollections.length > 0 ? 'Estantes' : 'Adicionar à estante'}</span>
+          <span>{buttonText}</span>
         </Button>
       </div>
 
