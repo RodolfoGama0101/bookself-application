@@ -5,12 +5,22 @@ import {
   ACCOUNT_EXPORT_SCHEMA_VERSION,
   accountExportSchema,
   buildAccountExportFilename,
+  buildLibraryExportCsv,
+  buildLibraryExportCsvFilename,
+  DEFAULT_USER_PREFERENCES,
   deleteAccountRequestSchema,
   detectDeviceTimezone,
+  formatReminderSummary,
+  formatUserInitials,
   isValidDeleteConfirmation,
+  isValidReminderTime,
+  normalizeUserPreferences,
+  parseLibraryCsvText,
+  parseReminderTime,
   resolveAuthProviderLabel,
   translateFirebaseAuthError,
   updateUserProfileSchema,
+  userPreferencesSchema,
 } from './account.ts';
 
 describe('account helpers & schemas', () => {
@@ -24,14 +34,37 @@ describe('account helpers & schemas', () => {
     assert.equal(deleteAccountRequestSchema.safeParse({ confirmation: 'NO' }).success, false);
   });
 
-  it('rejects empty profile updates and validates preferences', () => {
+  it('rejects empty profile updates and validates extended preferences', () => {
     assert.equal(updateUserProfileSchema.safeParse({}).success, false);
     assert.equal(updateUserProfileSchema.safeParse({ preferences: {} }).success, false);
     assert.equal(
       updateUserProfileSchema.safeParse({
+        preferences: { comfortableReading: true },
+      }).success,
+      true,
+    );
+    assert.equal(
+      updateUserProfileSchema.safeParse({
+        preferences: { showHomeStreak: false, dailyBibleReminderEnabled: true },
+      }).success,
+      true,
+    );
+    assert.equal(
+      updateUserProfileSchema.safeParse({
         displayName: '  Maria Silva  ',
         timezone: 'America/Sao_Paulo',
-        preferences: { theme: 'dark', locale: 'pt-BR', bibleTranslation: 'NVI' },
+        preferences: {
+          theme: 'dark',
+          locale: 'pt-BR',
+          bibleTranslation: 'NVI',
+          comfortableReading: true,
+          showHomeStreak: false,
+          dailyBibleReminderEnabled: true,
+          dailyBibleReminderTime: '07:45',
+          weeklyGoalsSummaryEnabled: true,
+          weeklyGoalsSummaryDay: 0,
+          weeklyGoalsSummaryTime: '19:30',
+        },
       }).success,
       true,
     );
@@ -41,12 +74,103 @@ describe('account helpers & schemas', () => {
       }).success,
       false,
     );
+    assert.equal(
+      updateUserProfileSchema.safeParse({
+        preferences: { dailyBibleReminderTime: '25:00' },
+      }).success,
+      false,
+    );
+    assert.equal(
+      updateUserProfileSchema.safeParse({
+        preferences: { weeklyGoalsSummaryTime: '8:00' },
+      }).success,
+      false,
+    );
+    assert.equal(
+      updateUserProfileSchema.safeParse({
+        preferences: { weeklyGoalsSummaryDay: 7 },
+      }).success,
+      false,
+    );
   });
 
-  it('validates versioned account export schema and formats filename', () => {
+  it('fills legacy preference defaults and normalizes reminder helpers', () => {
+    const legacyParsed = userPreferencesSchema.parse({
+      theme: 'light',
+      locale: 'pt-BR',
+      bibleTranslation: 'ARC',
+    });
+    assert.deepEqual(legacyParsed, {
+      ...DEFAULT_USER_PREFERENCES,
+      theme: 'light',
+    });
+
+    assert.equal(isValidReminderTime('00:00'), true);
+    assert.equal(isValidReminderTime('23:59'), true);
+    assert.equal(isValidReminderTime('24:00'), false);
+    assert.equal(isValidReminderTime('8:30'), false);
+    assert.deepEqual(parseReminderTime('07:15'), { hour: 7, minute: 15 });
+    assert.equal(parseReminderTime('99:00'), null);
+
+    const normalized = normalizeUserPreferences({
+      theme: 'dark',
+      dailyBibleReminderTime: 'bad',
+      weeklyGoalsSummaryDay: 99,
+      showHomeStreak: false,
+    });
+    assert.equal(normalized.theme, 'dark');
+    assert.equal(normalized.showHomeStreak, false);
+    assert.equal(normalized.dailyBibleReminderTime, '08:00');
+    assert.equal(normalized.weeklyGoalsSummaryDay, 0);
+  });
+
+  it('formats user initials and reminder summaries consistently', () => {
+    assert.equal(formatUserInitials('Maria Silva', 'maria@example.com'), 'MS');
+    assert.equal(formatUserInitials('João Pedro Almeida', null), 'JA');
+    assert.equal(formatUserInitials('Alice', null), 'AL');
+    assert.equal(formatUserInitials('', 'rodolfo.gama@example.com'), 'RG');
+    assert.equal(formatUserInitials('', ''), 'BS');
+
+    assert.equal(
+      formatReminderSummary({
+        dailyBibleReminderEnabled: false,
+        dailyBibleReminderTime: '08:00',
+        weeklyGoalsSummaryEnabled: false,
+        weeklyGoalsSummaryDay: 0,
+        weeklyGoalsSummaryTime: '19:00',
+      }),
+      'Nenhum lembrete ativo',
+    );
+    assert.equal(
+      formatReminderSummary({
+        dailyBibleReminderEnabled: true,
+        dailyBibleReminderTime: '07:30',
+        weeklyGoalsSummaryEnabled: false,
+        weeklyGoalsSummaryDay: 0,
+        weeklyGoalsSummaryTime: '19:00',
+      }),
+      'Bíblia diária às 07:30',
+    );
+    assert.equal(
+      formatReminderSummary({
+        dailyBibleReminderEnabled: true,
+        dailyBibleReminderTime: '07:30',
+        weeklyGoalsSummaryEnabled: true,
+        weeklyGoalsSummaryDay: 0,
+        weeklyGoalsSummaryTime: '19:00',
+      }),
+      'Bíblia diária às 07:30 · Metas Dom às 19:00',
+    );
+  });
+
+  it('validates versioned account export schema and formats export filenames', () => {
     assert.equal(
       buildAccountExportFilename(new Date('2026-12-07T14:30:00Z')),
       'bookself-conta-2026-12-07.json',
+    );
+    assert.equal(
+      buildLibraryExportCsvFilename(new Date('2026-12-07T14:30:00Z')),
+      'bookself-biblioteca-2026-12-07.csv',
     );
     const parsed = accountExportSchema.safeParse({
       schemaVersion: ACCOUNT_EXPORT_SCHEMA_VERSION,
@@ -81,6 +205,59 @@ describe('account helpers & schemas', () => {
       },
     });
     assert.equal(parsed.success, true);
+  });
+
+  it('exports and parses library CSV safely with quotes, semicolons, and BOM', () => {
+    const csv = buildLibraryExportCsv({
+      books: [
+        {
+          title: 'Confissões, "Edição Especial"',
+          status: 'in_progress',
+          rating: 5,
+          tags: ['teologia', 'clássico'],
+          notes: 'Nota com\nquebra de linha',
+          updatedAt: '2026-12-10T10:00:00Z',
+          details: {
+            author: 'Agostinho de Hipona',
+            totalPages: 420,
+            currentPage: 120,
+            isbn: '9788532600000',
+            format: 'physical',
+          },
+        },
+      ],
+      mediaItems: [
+        {
+          type: 'series',
+          title: 'The Chosen',
+          status: 'in_progress',
+          rating: 5,
+          tags: ['história'],
+          notes: '',
+          updatedAt: '2026-12-11T10:00:00Z',
+          details: {
+            creator: 'Dallas Jenkins',
+            currentEpisode: 4,
+            totalEpisodes: 8,
+          },
+        },
+      ],
+    });
+
+    const parsed = parseLibraryCsvText(csv);
+    assert.equal(parsed.length, 3);
+    assert.equal(parsed[0]?.[1], 'titulo');
+    assert.equal(parsed[1]?.[0], 'book');
+    assert.equal(parsed[1]?.[1], 'Confissões, "Edição Especial"');
+    assert.equal(parsed[1]?.[11], 'Nota com\nquebra de linha');
+    assert.equal(parsed[2]?.[0], 'series');
+    assert.equal(parsed[2]?.[6], '4/8');
+
+    const semicolonRows = parseLibraryCsvText('titulo;autor;paginas\nPeregrino;John Bunyan;240');
+    assert.equal(semicolonRows.length, 2);
+    assert.deepEqual(semicolonRows[1], ['Peregrino', 'John Bunyan', '240']);
+
+    assert.throws(() => parseLibraryCsvText('apenas_uma_coluna'), /cabeçalho/i);
   });
 
   it('resolves auth provider labels and device timezone safely', () => {

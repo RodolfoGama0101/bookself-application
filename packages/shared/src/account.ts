@@ -12,6 +12,32 @@ export type BibleTranslationPreference = (typeof BIBLE_TRANSLATION_VALUES)[numbe
 
 export const USER_THEME_VALUES = ['system', 'light', 'dark'] as const;
 
+export const DEFAULT_DAILY_REMINDER_TIME = '08:00' as const;
+export const DEFAULT_WEEKLY_SUMMARY_DAY = 0 as const;
+export const DEFAULT_WEEKLY_SUMMARY_TIME = '19:00' as const;
+
+export const REMINDER_TIME_PRESETS = [
+  '06:30',
+  '07:00',
+  '08:00',
+  '12:00',
+  '19:00',
+  '21:00',
+  '22:00',
+] as const;
+
+export const WEEKLY_SUMMARY_DAY_OPTIONS = [
+  { value: 0, label: 'Domingo', shortLabel: 'Dom' },
+  { value: 1, label: 'Segunda-feira', shortLabel: 'Seg' },
+  { value: 2, label: 'Terça-feira', shortLabel: 'Ter' },
+  { value: 3, label: 'Quarta-feira', shortLabel: 'Qua' },
+  { value: 4, label: 'Quinta-feira', shortLabel: 'Qui' },
+  { value: 5, label: 'Sexta-feira', shortLabel: 'Sex' },
+  { value: 6, label: 'Sábado', shortLabel: 'Sáb' },
+] as const;
+
+export type WeeklySummaryDay = (typeof WEEKLY_SUMMARY_DAY_OPTIONS)[number]['value'];
+
 export const USER_LOCALE_LABELS: Record<UserLocale, string> = {
   'pt-BR': 'Português (Brasil)',
   'en-US': 'English (US)',
@@ -39,15 +65,56 @@ export const COMMON_TIMEZONES: ReadonlyArray<{ value: string; label: string }> =
   { value: 'UTC', label: 'Tempo Universal Coordenado (UTC)' },
 ];
 
+export const reminderTimeSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Informe um horário válido no formato HH:MM.');
+
 export const userPreferencesSchema = z
   .object({
     theme: z.enum(USER_THEME_VALUES),
     locale: z.enum(USER_LOCALE_VALUES),
     bibleTranslation: z.enum(BIBLE_TRANSLATION_VALUES),
+    comfortableReading: z.boolean().default(false),
+    showHomeStreak: z.boolean().default(true),
+    dailyBibleReminderEnabled: z.boolean().default(false),
+    dailyBibleReminderTime: reminderTimeSchema.default(DEFAULT_DAILY_REMINDER_TIME),
+    weeklyGoalsSummaryEnabled: z.boolean().default(false),
+    weeklyGoalsSummaryDay: z.number().int().min(0).max(6).default(DEFAULT_WEEKLY_SUMMARY_DAY),
+    weeklyGoalsSummaryTime: reminderTimeSchema.default(DEFAULT_WEEKLY_SUMMARY_TIME),
   })
   .strict();
 
 export type UserPreferencesData = z.infer<typeof userPreferencesSchema>;
+
+export const DEFAULT_USER_PREFERENCES: UserPreferencesData = {
+  theme: 'system',
+  locale: 'pt-BR',
+  bibleTranslation: 'ARC',
+  comfortableReading: false,
+  showHomeStreak: true,
+  dailyBibleReminderEnabled: false,
+  dailyBibleReminderTime: DEFAULT_DAILY_REMINDER_TIME,
+  weeklyGoalsSummaryEnabled: false,
+  weeklyGoalsSummaryDay: DEFAULT_WEEKLY_SUMMARY_DAY,
+  weeklyGoalsSummaryTime: DEFAULT_WEEKLY_SUMMARY_TIME,
+};
+
+export const updateUserPreferencesSchema = z
+  .object({
+    theme: z.enum(USER_THEME_VALUES).optional(),
+    locale: z.enum(USER_LOCALE_VALUES).optional(),
+    bibleTranslation: z.enum(BIBLE_TRANSLATION_VALUES).optional(),
+    comfortableReading: z.boolean().optional(),
+    showHomeStreak: z.boolean().optional(),
+    dailyBibleReminderEnabled: z.boolean().optional(),
+    dailyBibleReminderTime: reminderTimeSchema.optional(),
+    weeklyGoalsSummaryEnabled: z.boolean().optional(),
+    weeklyGoalsSummaryDay: z.number().int().min(0).max(6).optional(),
+    weeklyGoalsSummaryTime: reminderTimeSchema.optional(),
+  })
+  .strict();
+
+export type UpdateUserPreferencesInput = z.infer<typeof updateUserPreferencesSchema>;
 
 export const updateUserProfileSchema = z
   .object({
@@ -63,7 +130,7 @@ export const updateUserProfileSchema = z
       .min(1, 'Informe um fuso horário IANA válido.')
       .max(64, 'Fuso horário inválido.')
       .optional(),
-    preferences: userPreferencesSchema.partial().strict().optional(),
+    preferences: updateUserPreferencesSchema.optional(),
   })
   .strict()
   .refine(
@@ -71,9 +138,7 @@ export const updateUserProfileSchema = z
       data.displayName !== undefined ||
       data.timezone !== undefined ||
       (data.preferences !== undefined &&
-        (data.preferences.theme !== undefined ||
-          data.preferences.locale !== undefined ||
-          data.preferences.bibleTranslation !== undefined)),
+        Object.values(data.preferences).some((value) => value !== undefined)),
     { message: 'Informe ao menos um campo para atualizar a conta.' },
   );
 
@@ -151,6 +216,13 @@ export function buildAccountExportFilename(date: Date = new Date()): string {
   return `bookself-conta-${isoDate}.json`;
 }
 
+export function buildLibraryExportCsvFilename(date: Date = new Date()): string {
+  const isoDate = Number.isNaN(date.getTime())
+    ? new Date().toISOString().slice(0, 10)
+    : date.toISOString().slice(0, 10);
+  return `bookself-biblioteca-${isoDate}.csv`;
+}
+
 export function isValidDeleteConfirmation(input: string): boolean {
   return input.trim() === ACCOUNT_DELETE_CONFIRMATION;
 }
@@ -173,6 +245,329 @@ export function normalizeThemePreference(value: string | null | undefined): Them
     return value;
   }
   return 'system';
+}
+
+export function isValidReminderTime(value: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim());
+}
+
+export function parseReminderTime(value: string): { hour: number; minute: number } | null {
+  const trimmed = value.trim();
+  if (!isValidReminderTime(trimmed)) {
+    return null;
+  }
+  const [hourRaw, minuteRaw] = trimmed.split(':');
+  return {
+    hour: Number(hourRaw),
+    minute: Number(minuteRaw),
+  };
+}
+
+export function normalizeUserPreferences(
+  input?: Partial<UserPreferencesData> | null,
+): UserPreferencesData {
+  const candidate = input ?? {};
+  const theme = normalizeThemePreference(candidate.theme);
+  const locale: UserLocale =
+    candidate.locale === 'en-US' || candidate.locale === 'pt-BR'
+      ? candidate.locale
+      : DEFAULT_USER_PREFERENCES.locale;
+  const bibleTranslation: BibleTranslationPreference =
+    candidate.bibleTranslation === 'ARC' ||
+    candidate.bibleTranslation === 'ARA' ||
+    candidate.bibleTranslation === 'NVI' ||
+    candidate.bibleTranslation === 'NTLH'
+      ? candidate.bibleTranslation
+      : DEFAULT_USER_PREFERENCES.bibleTranslation;
+
+  const dailyTime =
+    typeof candidate.dailyBibleReminderTime === 'string' &&
+    isValidReminderTime(candidate.dailyBibleReminderTime)
+      ? candidate.dailyBibleReminderTime.trim()
+      : DEFAULT_DAILY_REMINDER_TIME;
+  const weeklyTime =
+    typeof candidate.weeklyGoalsSummaryTime === 'string' &&
+    isValidReminderTime(candidate.weeklyGoalsSummaryTime)
+      ? candidate.weeklyGoalsSummaryTime.trim()
+      : DEFAULT_WEEKLY_SUMMARY_TIME;
+  const weeklyDay =
+    typeof candidate.weeklyGoalsSummaryDay === 'number' &&
+    Number.isInteger(candidate.weeklyGoalsSummaryDay) &&
+    candidate.weeklyGoalsSummaryDay >= 0 &&
+    candidate.weeklyGoalsSummaryDay <= 6
+      ? candidate.weeklyGoalsSummaryDay
+      : DEFAULT_WEEKLY_SUMMARY_DAY;
+
+  return {
+    theme,
+    locale,
+    bibleTranslation,
+    comfortableReading:
+      typeof candidate.comfortableReading === 'boolean'
+        ? candidate.comfortableReading
+        : DEFAULT_USER_PREFERENCES.comfortableReading,
+    showHomeStreak:
+      typeof candidate.showHomeStreak === 'boolean'
+        ? candidate.showHomeStreak
+        : DEFAULT_USER_PREFERENCES.showHomeStreak,
+    dailyBibleReminderEnabled:
+      typeof candidate.dailyBibleReminderEnabled === 'boolean'
+        ? candidate.dailyBibleReminderEnabled
+        : DEFAULT_USER_PREFERENCES.dailyBibleReminderEnabled,
+    dailyBibleReminderTime: dailyTime,
+    weeklyGoalsSummaryEnabled:
+      typeof candidate.weeklyGoalsSummaryEnabled === 'boolean'
+        ? candidate.weeklyGoalsSummaryEnabled
+        : DEFAULT_USER_PREFERENCES.weeklyGoalsSummaryEnabled,
+    weeklyGoalsSummaryDay: weeklyDay,
+    weeklyGoalsSummaryTime: weeklyTime,
+  };
+}
+
+export function formatUserInitials(displayName?: string | null, email?: string | null): string {
+  const cleanedName = (displayName ?? '').trim();
+  if (cleanedName) {
+    const parts = cleanedName.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      const first = parts[0]?.[0] ?? '';
+      const last = parts[parts.length - 1]?.[0] ?? '';
+      const combined = (first + last).toUpperCase();
+      if (combined) return combined;
+    }
+    const single = parts[0] ?? '';
+    if (single.length >= 2) {
+      return single.slice(0, 2).toUpperCase();
+    }
+    if (single.length === 1) {
+      return single.toUpperCase();
+    }
+  }
+
+  const localPart = (email ?? '').trim().split('@')[0] ?? '';
+  if (localPart) {
+    const tokens = localPart.split(/[._-]+/).filter(Boolean);
+    if (tokens.length >= 2) {
+      const combined = ((tokens[0]?.[0] ?? '') + (tokens[1]?.[0] ?? '')).toUpperCase();
+      if (combined) return combined;
+    }
+    if (localPart.length >= 2) {
+      return localPart.slice(0, 2).toUpperCase();
+    }
+    return localPart.toUpperCase();
+  }
+
+  return 'BS';
+}
+
+export function formatReminderSummary(
+  prefs: Pick<
+    UserPreferencesData,
+    | 'dailyBibleReminderEnabled'
+    | 'dailyBibleReminderTime'
+    | 'weeklyGoalsSummaryEnabled'
+    | 'weeklyGoalsSummaryDay'
+    | 'weeklyGoalsSummaryTime'
+  >,
+): string {
+  const parts: string[] = [];
+  if (prefs.dailyBibleReminderEnabled) {
+    const time = isValidReminderTime(prefs.dailyBibleReminderTime)
+      ? prefs.dailyBibleReminderTime
+      : DEFAULT_DAILY_REMINDER_TIME;
+    parts.push(`Bíblia diária às ${time}`);
+  }
+  if (prefs.weeklyGoalsSummaryEnabled) {
+    const dayOpt =
+      WEEKLY_SUMMARY_DAY_OPTIONS.find((item) => item.value === prefs.weeklyGoalsSummaryDay) ??
+      WEEKLY_SUMMARY_DAY_OPTIONS[0];
+    const time = isValidReminderTime(prefs.weeklyGoalsSummaryTime)
+      ? prefs.weeklyGoalsSummaryTime
+      : DEFAULT_WEEKLY_SUMMARY_TIME;
+    parts.push(
+      prefs.dailyBibleReminderEnabled
+        ? `Metas ${dayOpt.shortLabel} às ${time}`
+        : `Resumo semanal ${dayOpt.shortLabel} às ${time}`,
+    );
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'Nenhum lembrete ativo';
+}
+
+export interface LibraryExportBookLike {
+  title: string;
+  status: string;
+  rating?: number | null;
+  tags?: ReadonlyArray<string>;
+  notes?: string;
+  updatedAt?: string;
+  details: {
+    author: string;
+    totalPages: number;
+    currentPage: number;
+    isbn?: string | null;
+    format?: string;
+  };
+}
+
+export interface LibraryExportMediaLike {
+  type: string;
+  title: string;
+  status: string;
+  rating?: number | null;
+  tags?: ReadonlyArray<string>;
+  notes?: string;
+  updatedAt?: string;
+  details?: {
+    creator?: string | null;
+    album?: string | null;
+    totalEpisodes?: number | null;
+    currentEpisode?: number | null;
+    totalTracks?: number | null;
+    runtimeMinutes?: number | null;
+  };
+}
+
+function escapeCsvCell(value: string): string {
+  if (/[",\r\n]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+export function buildLibraryExportCsv(payload: {
+  books?: ReadonlyArray<LibraryExportBookLike>;
+  mediaItems?: ReadonlyArray<LibraryExportMediaLike>;
+}): string {
+  const header = [
+    'tipo',
+    'titulo',
+    'autor',
+    'status',
+    'paginas',
+    'pagina_atual',
+    'progresso',
+    'nota',
+    'isbn',
+    'formato',
+    'tags',
+    'notas',
+    'atualizado_em',
+  ];
+  const rows: string[][] = [header];
+
+  for (const book of payload.books ?? []) {
+    rows.push([
+      'book',
+      book.title,
+      book.details.author,
+      book.status,
+      String(book.details.totalPages),
+      String(book.details.currentPage),
+      `${book.details.currentPage}/${book.details.totalPages}`,
+      book.rating != null ? String(book.rating) : '',
+      book.details.isbn ?? '',
+      book.details.format ?? '',
+      (book.tags ?? []).join('|'),
+      book.notes ?? '',
+      book.updatedAt ?? '',
+    ]);
+  }
+
+  for (const item of payload.mediaItems ?? []) {
+    const details = item.details;
+    let progress = '';
+    if (details?.totalEpisodes != null || details?.currentEpisode != null) {
+      progress = `${details?.currentEpisode ?? 0}/${details?.totalEpisodes ?? ''}`;
+    } else if (details?.totalTracks != null) {
+      progress = `${details.totalTracks} faixas`;
+    } else if (details?.runtimeMinutes != null) {
+      progress = `${details.runtimeMinutes} min`;
+    }
+
+    rows.push([
+      item.type,
+      item.title,
+      details?.creator ?? details?.album ?? '',
+      item.status,
+      '',
+      '',
+      progress,
+      item.rating != null ? String(item.rating) : '',
+      '',
+      details?.album ? 'album' : '',
+      (item.tags ?? []).join('|'),
+      item.notes ?? '',
+      item.updatedAt ?? '',
+    ]);
+  }
+
+  return '\uFEFF' + rows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+}
+
+function parseDelimitedText(input: string, delimiter: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"' && cell.length === 0) {
+      inQuotes = true;
+      continue;
+    }
+    if (ch === delimiter) {
+      row.push(cell);
+      cell = '';
+      continue;
+    }
+    if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && input[i + 1] === '\n') {
+        i++;
+      }
+      row.push(cell);
+      if (row.some((value) => value.trim().length > 0)) {
+        rows.push(row);
+      }
+      row = [];
+      cell = '';
+      continue;
+    }
+    cell += ch;
+  }
+
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    if (row.some((value) => value.trim().length > 0)) {
+      rows.push(row);
+    }
+  }
+
+  return rows;
+}
+
+export function parseLibraryCsvText(text: string): string[][] {
+  const normalized = text.replace(/^\uFEFF/, '');
+  for (const delimiter of [',', ';', '\t']) {
+    const parsed = parseDelimitedText(normalized, delimiter);
+    if (parsed.length > 0 && (parsed[0]?.length ?? 0) > 1) {
+      return parsed;
+    }
+  }
+  throw new Error('Use um CSV com cabeçalho e colunas separadas por vírgula ou ponto e vírgula.');
 }
 
 export type AccountAuthErrorKind =
