@@ -102,13 +102,34 @@ Estantes e listas personalizadas (ex.: _"Favoritos"_, _"Teologia"_, _"Filmes 202
 - `status`: `"active" | "archived"` (documentos legados sem `status` são tratados como `"active"`)
 - `allowedTypes`: `string[]` (vazio = estante mista aceitando qualquer mídia; caso contrário subconjunto de `["book", "movie", "series", "music"]`)
 - `itemCount`: `number` (mantido atomicamente em transação nas operações `PUT/DELETE /v1/collections/{collectionId}/items/{itemId}` e decrementado na mesma transação ao excluir um livro ou mídia associado)
+- `previewItems`: `Array<{ id, type, title, coverUrl }>` (até `4` capas recentes mantidas em transação para compor o mosaico 2×2 sem N+1 reads nos cards)
+- `shareId`: `string | null` (token opaco gerado em `POST /v1/collections/{collectionId}/share` e limpo ao revogar)
+- `sharedAt`: `timestamp | null`
 - `createdAt`, `updatedAt`: `timestamp`
 
 > **Ciclo de vida e preservação de itens**:
 >
 > - **Arquivar (`PATCH /v1/collections/{collectionId}`)**: preserva membros e `itemCount`, bloqueia novas adições com HTTP `409` (`collection_archived`) e permite restauração posterior para `"active"`.
 > - **Desassociar (`DELETE /v1/collections/{collectionId}/items/{itemId}`)**: remove apenas a referência `collectionId` do item em `mediaItems` e decrementa `itemCount`, preservando o livro ou mídia intacto na biblioteca.
-> - **Excluir estante (`DELETE /v1/collections/{collectionId}`)**: remove o documento da estante e limpa a referência `collectionId` de todos os membros em `mediaItems` (em transação única para até 400 membros ou em lotes de 400 antes da exclusão transacional final), preservando todos os livros e mídias do usuário.
+> - **Excluir estante (`DELETE /v1/collections/{collectionId}`)**: remove o documento da estante, apaga eventual vitrine em `sharedCollections/{shareId}` e limpa a referência `collectionId` de todos os membros em `mediaItems` (em transação única para até 400 membros ou em lotes de 400 antes da exclusão transacional final), preservando todos os livros e mídias do usuário.
+
+### `sharedCollections/{shareId}`
+
+Snapshot público somente leitura de uma estante compartilhada (`POST /v1/collections/{collectionId}/share`, `DELETE /v1/collections/{collectionId}/share` e leitura pública `GET /v1/shared/collections/{shareId}`), armazenado fora de `users/{uid}` para permitir carregamento anônimo em **1 único read** sem expor a estrutura privada do usuário.
+
+- `ownerUid`, `collectionId`: `string` (uso interno para rastreabilidade/limpeza; nunca retornados pela API pública)
+- `shareId`: `string` (token aleatório URL-safe com 24 caracteres)
+- `name`, `description`: `string`
+- `allowedTypes`: `string[]`
+- `itemCount`, `completedCount`, `ratedCount`: `number`
+- `averageRating`: `number | null`
+- `typeCounts`: `{ book, movie, series, music }`
+- `previewItems`: `Array<{ id, type, title, coverUrl }>` (até `4`)
+- `items`: `Array<{ id, type, title, subtitle, coverUrl, status, rating, tags }>` (até `50` itens ordenados por atualização; omite intencionalmente `notes`, `uid`, `email` e `collectionIds`)
+- `truncated`: `boolean`
+- `sharedAt`, `updatedAt`: `timestamp`
+
+> **Privacidade e limpeza automática**: o snapshot nunca inclui notas privadas (`notes`), `email` ou `uid`; ao revogar o compartilhamento (`DELETE /v1/collections/{collectionId}/share`), excluir a coleção (`DELETE /v1/collections/{collectionId}`) ou excluir a conta (`DELETE /v1/me`), o documento em `sharedCollections/{shareId}` é removido no mesmo fluxo transacional/em lote.
 
 ### `users/{uid}/consumptionLogs/{logId}`
 
