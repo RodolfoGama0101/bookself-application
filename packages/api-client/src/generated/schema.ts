@@ -607,6 +607,13 @@ export interface components {
             locale: "pt-BR" | "en-US";
             /** @enum {string} */
             bibleTranslation: "ARC" | "ARA" | "NVI" | "NTLH";
+            comfortableReading: boolean;
+            showHomeStreak: boolean;
+            dailyBibleReminderEnabled: boolean;
+            dailyBibleReminderTime: string;
+            weeklyGoalsSummaryEnabled: boolean;
+            weeklyGoalsSummaryDay: number;
+            weeklyGoalsSummaryTime: string;
         };
         UserProfile: {
             uid: string;
@@ -629,6 +636,13 @@ export interface components {
             locale?: "pt-BR" | "en-US";
             /** @enum {string} */
             bibleTranslation?: "ARC" | "ARA" | "NVI" | "NTLH";
+            comfortableReading?: boolean;
+            showHomeStreak?: boolean;
+            dailyBibleReminderEnabled?: boolean;
+            dailyBibleReminderTime?: string;
+            weeklyGoalsSummaryEnabled?: boolean;
+            weeklyGoalsSummaryDay?: number;
+            weeklyGoalsSummaryTime?: string;
         };
         UpdateUserProfileRequest: {
             displayName?: string | null;
