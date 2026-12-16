@@ -1906,7 +1906,6 @@ function MediaLibrary({
                               aria-label={`Avançar +1 episódio em ${item.title} (${nextEpisode.displayLabel})`}
                               onClick={() => void handleAdvanceEpisode(item)}
                             >
-                              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
                               {isAdvancing
                                 ? 'Salvando…'
                                 : focusedItem &&

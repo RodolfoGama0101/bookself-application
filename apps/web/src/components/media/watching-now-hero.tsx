@@ -1,7 +1,7 @@
 'use client';
 
 import { computeNextEpisodeUpdate, formatSeriesPosition } from '@bookself/shared';
-import { ArrowLeftRight, Plus, Tv } from 'lucide-react';
+import { ArrowLeftRight, StepForward, Tv } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { MediaCover } from '@/components/media-cover';
@@ -142,7 +142,7 @@ export function WatchingNowHero({
               onClick={() => void onAdvanceEpisode(active)}
               className="min-h-10 bg-feature-accent px-4 font-semibold text-feature hover:bg-feature-foreground focus-visible:ring-feature-accent focus-visible:ring-offset-feature"
             >
-              <Plus aria-hidden="true" className="h-4 w-4" />
+              <StepForward aria-hidden="true" className="h-4 w-4" />
               {isPending ? 'Salvando…' : '+1 ep'}
             </Button>
           ) : null}
