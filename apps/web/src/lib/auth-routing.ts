@@ -1,6 +1,7 @@
 export type WebAuthRouteDecision = 'loading' | 'redirect_to_login' | 'redirect_to_home' | 'allow';
 
 const PUBLIC_LEGAL_ROUTES = new Set(['/privacidade', '/termos']);
+const PUBLIC_SHOWCASE_ROUTES = new Set(['/vitrine']);
 
 export function normalizeWebPathname(pathname: string | null | undefined): string {
   if (!pathname) return '/';
@@ -11,6 +12,10 @@ export function normalizeWebPathname(pathname: string | null | undefined): strin
 
 export function isPublicLegalRoute(pathname: string | null | undefined): boolean {
   return PUBLIC_LEGAL_ROUTES.has(normalizeWebPathname(pathname));
+}
+
+export function isPublicShowcaseRoute(pathname: string | null | undefined): boolean {
+  return PUBLIC_SHOWCASE_ROUTES.has(normalizeWebPathname(pathname));
 }
 
 export function resolveWebAuthRouteDecision(input: {
@@ -29,5 +34,9 @@ export function resolveWebAuthRouteDecision(input: {
     return isLoginRoute ? 'redirect_to_home' : 'allow';
   }
 
-  return isLoginRoute || PUBLIC_LEGAL_ROUTES.has(normalized) ? 'allow' : 'redirect_to_login';
+  return isLoginRoute ||
+    PUBLIC_LEGAL_ROUTES.has(normalized) ||
+    PUBLIC_SHOWCASE_ROUTES.has(normalized)
+    ? 'allow'
+    : 'redirect_to_login';
 }
