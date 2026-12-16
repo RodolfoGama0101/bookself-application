@@ -401,6 +401,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/collections/{collectionId}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publica ou atualiza a vitrine compartilhável somente leitura de uma coleção
+         * @description Gera ou atualiza o snapshot público somente leitura de uma coleção preservando o link já emitido (quando existente) e omitindo anotações privadas e dados da conta do autor.
+         */
+        post: operations["publishCollectionShare"];
+        /** Revoga o link público da vitrine compartilhável de uma coleção */
+        delete: operations["revokeCollectionShare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shared/collections/{shareId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Carrega uma vitrine pública somente leitura de coleção em 1 leitura
+         * @description Endpoint público sem autenticação para exibir o snapshot compartilhável de uma coleção, contendo estatísticas agregadas, mosaico de capas e até 50 itens sem notas privadas.
+         */
+        get: operations["getSharedCollectionShowcase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/media": {
         parameters: {
             query?: never;
@@ -968,6 +1009,18 @@ export interface components {
         MediaType: "book" | "movie" | "series" | "music";
         /** @enum {string} */
         CollectionStatus: "active" | "archived";
+        CollectionPreviewItem: {
+            id: string;
+            type: components["schemas"]["MediaType"];
+            title: string;
+            coverUrl: string | null;
+        };
+        CollectionTypeCounts: {
+            book: number;
+            movie: number;
+            series: number;
+            music: number;
+        };
         Collection: {
             id: string;
             name: string;
@@ -975,6 +1028,10 @@ export interface components {
             status: components["schemas"]["CollectionStatus"];
             allowedTypes: components["schemas"]["MediaType"][];
             itemCount: number;
+            previewItems: components["schemas"]["CollectionPreviewItem"][];
+            shareId: string | null;
+            /** Format: date-time */
+            sharedAt: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1022,6 +1079,38 @@ export interface components {
             collection: components["schemas"]["Collection"];
             itemId: string;
             collectionIds: string[];
+        };
+        SharedCollectionItem: {
+            id: string;
+            type: components["schemas"]["MediaType"];
+            title: string;
+            subtitle: string | null;
+            coverUrl: string | null;
+            status: components["schemas"]["MediaStatus"];
+            rating: number | null;
+            tags: string[];
+        };
+        SharedCollectionShowcase: {
+            shareId: string;
+            name: string;
+            description: string;
+            allowedTypes: components["schemas"]["MediaType"][];
+            itemCount: number;
+            completedCount: number;
+            averageRating: number | null;
+            ratedCount: number;
+            typeCounts: components["schemas"]["CollectionTypeCounts"];
+            previewItems: components["schemas"]["CollectionPreviewItem"][];
+            items: components["schemas"]["SharedCollectionItem"][];
+            truncated: boolean;
+            /** Format: date-time */
+            sharedAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CollectionShareResponse: {
+            collection: components["schemas"]["Collection"];
+            showcase: components["schemas"]["SharedCollectionShowcase"];
         };
         /** @enum {string} */
         CatalogMediaType: "movie" | "series" | "music";
@@ -2405,6 +2494,91 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    publishCollectionShare: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                collectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vitrine compartilhável publicada ou atualizada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionShareResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    revokeCollectionShare: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                collectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Link público revogado e coleção atualizada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getSharedCollectionShowcase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shareId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vitrine pública carregada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedCollectionShowcase"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
         };
     };
