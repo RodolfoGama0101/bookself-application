@@ -189,6 +189,23 @@ export {
   parseTVMazeShowsListResponse,
   TMDB_GENRE_NAMES_PT,
 } from './media-search.ts';
+export {
+  buildCreateMediaInputFromSuggestion,
+  computeMediaTypeCounts,
+  computeNextEpisodeUpdate,
+  type DiscoverRecommendationContext,
+  filterRecommendedDiscoveries,
+  formatSeriesPosition,
+  getExternalMediaKey,
+  type MediaTypeCounts,
+  type MediaTypeFilterState,
+  type NextEpisodeUpdate,
+  pickWatchingNowSeries,
+  resolveDiscoverRecommendationContext,
+  type SeriesPositionDisplay,
+  type SeriesProgressMediaLike,
+  type SeriesProgressPosition,
+} from './media-catalog.ts';
 export type { BookFormat, MediaStatus, MediaType } from './media.ts';
 export {
   DEFAULT_LIBRARY_PAGE_SIZE,
