@@ -103,9 +103,9 @@ try {
   await page.getByText(media.title, { exact: true }).first().waitFor();
 
   await page.goto(web + '/bible');
-  await page.getByText(plan.name).first().waitFor();
+  await page.locator('p').filter({ hasText: plan.name }).first().waitFor();
   await page
-    .getByText(/1\s+de\s+1\.?189\s+capítulos/)
+    .getByRole('heading', { name: /1\s+de\s+1\.?189\s+capítulos\s+lidos/ })
     .first()
     .waitFor();
 

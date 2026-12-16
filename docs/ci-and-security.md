@@ -90,19 +90,20 @@ Configurado com varredura semanal (segundas-feiras) para os três ecossistemas d
 
 ### Triagem JS/TS (`pnpm audit --audit-level high`)
 
-Remediações aplicadas nesta entrega (redução de **45** avisos totais / **30** `high` para **33** totais / **24** `high`, **9** `moderate`, **0** `critical`):
+Remediações aplicadas nesta entrega (redução de **45** avisos totais / **30** `high` para **35** totais / **25** `high`, **10** `moderate`, **0** `critical`):
 
 - Removida dependência direta não utilizada `zod` de `apps/web/package.json` (todos os schemas ficam centralizados em `@bookself/shared`).
-- Removida dependência direta não utilizada `query-string` de `apps/mobile/package.json` (eliminando avisos de `decode-uri-component`).
+- Mantida `query-string` (`^7.1.3`) em `apps/mobile/package.json`, pois `expo-router` requer o módulo em tempo de execução no empacotamento Metro (`getPathFromState`).
 - Aplicados `pnpm.overrides` compatíveis (sem quebra de API major) na raiz para `postcss >= 8.5.18` e `@grpc/grpc-js >= 1.13.6`.
 
 Avisos `high` remanescentes triados (sem risco explorável no runtime atual ou bloqueados por fronteira major de framework):
 
-| Pacote       | Qtd (`high`) | Cadeia                                                  | Motivo da retenção e condição de atualização                                                                                                                      |
-| :----------- | :----------- | :------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tar`        | 21           | `apps/mobile > expo > @expo/cli > tar`                  | Ferramenta de empacotamento/CLI em tempo de desenvolvimento (não embarcada no bundle runtime); correção exige `tar >= 8` via upgrade do SDK Expo                  |
-| `image-size` | 2            | `apps/mobile > react-native > ... > metro > image-size` | Leitor de dimensões de assets locais no bundler Metro (não exposto a uploads de usuários); atualização via upgrade do Metro / Expo SDK                            |
-| `zod`        | 1            | `packages/shared > zod` (`< 4.6.6`)                     | Migração major `v3 -> v4` quebra contratos de validação; risco mitigado por limites rígidos de tamanho por campo e `MaxBodyBytes` (`16 KiB` / `64 KiB`) na API Go |
+| Pacote                 | Qtd (`high`) | Cadeia                                                  | Motivo da retenção e condição de atualização                                                                                                                      |
+| :--------------------- | :----------- | :------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tar`                  | 21           | `apps/mobile > expo > @expo/cli > tar`                  | Ferramenta de empacotamento/CLI em tempo de desenvolvimento (não embarcada no bundle runtime); correção exige `tar >= 8` via upgrade do SDK Expo                  |
+| `image-size`           | 2            | `apps/mobile > react-native > ... > metro > image-size` | Leitor de dimensões de assets locais no bundler Metro (não exposto a uploads de usuários); atualização via upgrade do Metro / Expo SDK                            |
+| `zod`                  | 1            | `packages/shared > zod` (`< 4.6.6`)                     | Migração major `v3 -> v4` quebra contratos de validação; risco mitigado por limites rígidos de tamanho por campo e `MaxBodyBytes` (`16 KiB` / `64 KiB`) na API Go |
+| `decode-uri-component` | 1            | `apps/mobile > query-string > decode-uri-component`     | Dependência transitiva de `query-string@^7.1.3` exigida por `expo-router` (`getPathFromState`); usada apenas com rotas internas do app e sem entrada HTML externa |
 
 ### Triagem Go (`govulncheck ./...`)
 
