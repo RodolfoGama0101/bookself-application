@@ -63,6 +63,17 @@ export {
   WCAG_AA_TEXT_CONTRAST,
 } from './accessibility.ts';
 export {
+  AUTH_EDITORIAL_PILLARS,
+  AUTH_EDITORIAL_QUOTE,
+  type AuthEditorialPillar,
+  type AuthEditorialQuote,
+  type AuthFieldName,
+  type AuthFormMode,
+  type AuthValidationErrors,
+  getFirstAuthValidationField,
+  validateAuthForm,
+} from './auth.ts';
+export {
   BIBLE_BOOKS,
   BIBLE_DIVISIONS_BY_TESTAMENT,
   BIBLE_TRANSLATION,
