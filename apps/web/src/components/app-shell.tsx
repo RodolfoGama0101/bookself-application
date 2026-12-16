@@ -1,6 +1,6 @@
 'use client';
 
-import { getAccountLinkLabel } from '@bookself/shared';
+import { formatUserInitials, getAccountLinkLabel } from '@bookself/shared';
 import {
   BookOpen,
   CalendarRange,
@@ -17,6 +17,7 @@ import { ApiStatusBadge } from '@/components/api-status-badge';
 import { SyncStatusBanner } from '@/components/sync-status-banner';
 import { ThemeSidebarControl, ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
+import { useAccountProfile } from '@/lib/account-profile-provider';
 import { useAuth } from '@/lib/auth-provider';
 import { cn } from '@/lib/utils';
 
@@ -63,16 +64,18 @@ function Brand({ className }: { className?: string }) {
 export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
   const { user, authMode, devUid } = useAuth();
+  const { profile } = useAccountProfile();
+  const resolvedDisplayName = profile?.displayName?.trim() || user?.displayName?.trim() || '';
+  const resolvedEmail = profile?.email?.trim() || user?.email?.trim() || '';
   const accountLabel = getAccountLinkLabel({
     authMode,
-    email: user?.email,
+    email: resolvedEmail || undefined,
     uid: user?.uid,
     devUid,
   });
   const accountTitle =
-    user?.displayName?.trim() ||
-    user?.email?.trim() ||
-    (authMode === 'dev' && devUid ? devUid : 'Conta');
+    resolvedDisplayName || resolvedEmail || (authMode === 'dev' && devUid ? devUid : 'Conta');
+  const accountInitials = formatUserInitials(resolvedDisplayName, resolvedEmail || devUid);
   const accountSubtitle = authMode === 'dev' ? 'Modo desenvolvimento' : 'Conta e preferências';
   const accountActive = pathname === '/account';
 
@@ -134,8 +137,11 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                 : 'text-foreground hover:bg-surface-subtle',
             )}
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-primary">
-              <UserRound aria-hidden="true" className="h-4 w-4" />
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-feature font-serif text-xs font-semibold text-feature-foreground"
+            >
+              {accountInitials}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold leading-tight">

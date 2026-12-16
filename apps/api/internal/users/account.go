@@ -16,10 +16,13 @@ import (
 )
 
 const (
-	AccountExportSchemaVersion = "1.0.0"
-	AccountDeleteConfirmation  = "EXCLUIR"
-	DefaultReauthMaxAge        = 5 * time.Minute
-	maxDisplayNameRunes        = 80
+	AccountExportSchemaVersion    = "1.0.0"
+	AccountDeleteConfirmation     = "EXCLUIR"
+	DefaultReauthMaxAge           = 5 * time.Minute
+	maxDisplayNameRunes           = 80
+	DefaultDailyBibleReminderTime = "08:00"
+	DefaultWeeklyGoalsSummaryDay  = 0
+	DefaultWeeklyGoalsSummaryTime = "19:00"
 )
 
 var (
@@ -31,16 +34,30 @@ var (
 )
 
 type UserPreferences struct {
-	Theme            string `json:"theme" firestore:"theme"`
-	Locale           string `json:"locale" firestore:"locale"`
-	BibleTranslation string `json:"bibleTranslation" firestore:"bibleTranslation"`
+	Theme                     string `json:"theme" firestore:"theme"`
+	Locale                    string `json:"locale" firestore:"locale"`
+	BibleTranslation          string `json:"bibleTranslation" firestore:"bibleTranslation"`
+	ComfortableReading        bool   `json:"comfortableReading" firestore:"comfortableReading"`
+	ShowHomeStreak            bool   `json:"showHomeStreak" firestore:"showHomeStreak"`
+	DailyBibleReminderEnabled bool   `json:"dailyBibleReminderEnabled" firestore:"dailyBibleReminderEnabled"`
+	DailyBibleReminderTime    string `json:"dailyBibleReminderTime" firestore:"dailyBibleReminderTime"`
+	WeeklyGoalsSummaryEnabled bool   `json:"weeklyGoalsSummaryEnabled" firestore:"weeklyGoalsSummaryEnabled"`
+	WeeklyGoalsSummaryDay     int    `json:"weeklyGoalsSummaryDay" firestore:"weeklyGoalsSummaryDay"`
+	WeeklyGoalsSummaryTime    string `json:"weeklyGoalsSummaryTime" firestore:"weeklyGoalsSummaryTime"`
 }
 
 func DefaultPreferences() UserPreferences {
 	return UserPreferences{
-		Theme:            "system",
-		Locale:           "pt-BR",
-		BibleTranslation: bible.TranslationCode,
+		Theme:                     "system",
+		Locale:                    "pt-BR",
+		BibleTranslation:          bible.TranslationCode,
+		ComfortableReading:        false,
+		ShowHomeStreak:            true,
+		DailyBibleReminderEnabled: false,
+		DailyBibleReminderTime:    DefaultDailyBibleReminderTime,
+		WeeklyGoalsSummaryEnabled: false,
+		WeeklyGoalsSummaryDay:     DefaultWeeklyGoalsSummaryDay,
+		WeeklyGoalsSummaryTime:    DefaultWeeklyGoalsSummaryTime,
 	}
 }
 
@@ -55,6 +72,15 @@ func normalizePreferences(p UserPreferences) UserPreferences {
 	if !isValidBibleTranslation(p.BibleTranslation) {
 		p.BibleTranslation = def.BibleTranslation
 	}
+	if !isValidReminderTime(p.DailyBibleReminderTime) {
+		p.DailyBibleReminderTime = def.DailyBibleReminderTime
+	}
+	if !isValidWeekday(p.WeeklyGoalsSummaryDay) {
+		p.WeeklyGoalsSummaryDay = def.WeeklyGoalsSummaryDay
+	}
+	if !isValidReminderTime(p.WeeklyGoalsSummaryTime) {
+		p.WeeklyGoalsSummaryTime = def.WeeklyGoalsSummaryTime
+	}
 	return p
 }
 
@@ -68,6 +94,24 @@ func isValidLocale(v string) bool {
 
 func isValidBibleTranslation(v string) bool {
 	return v == "ARC" || v == "ARA" || v == "NVI" || v == "NTLH"
+}
+
+func isValidReminderTime(v string) bool {
+	if len(v) != 5 || v[2] != ':' {
+		return false
+	}
+	h0, h1 := v[0], v[1]
+	m0, m1 := v[3], v[4]
+	if h0 < '0' || h0 > '9' || h1 < '0' || h1 > '9' || m0 < '0' || m0 > '9' || m1 < '0' || m1 > '9' {
+		return false
+	}
+	hour := int(h0-'0')*10 + int(h1-'0')
+	minute := int(m0-'0')*10 + int(m1-'0')
+	return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
+}
+
+func isValidWeekday(v int) bool {
+	return v >= 0 && v <= 6
 }
 
 func ValidateDisplayName(raw string) (string, error) {
@@ -96,16 +140,32 @@ type UserProfile struct {
 }
 
 type UpdatePreferencesInput struct {
-	Theme            *string `json:"theme"`
-	Locale           *string `json:"locale"`
-	BibleTranslation *string `json:"bibleTranslation"`
+	Theme                     *string `json:"theme"`
+	Locale                    *string `json:"locale"`
+	BibleTranslation          *string `json:"bibleTranslation"`
+	ComfortableReading        *bool   `json:"comfortableReading"`
+	ShowHomeStreak            *bool   `json:"showHomeStreak"`
+	DailyBibleReminderEnabled *bool   `json:"dailyBibleReminderEnabled"`
+	DailyBibleReminderTime    *string `json:"dailyBibleReminderTime"`
+	WeeklyGoalsSummaryEnabled *bool   `json:"weeklyGoalsSummaryEnabled"`
+	WeeklyGoalsSummaryDay     *int    `json:"weeklyGoalsSummaryDay"`
+	WeeklyGoalsSummaryTime    *string `json:"weeklyGoalsSummaryTime"`
 }
 
 func (u *UpdatePreferencesInput) HasChanges() bool {
 	if u == nil {
 		return false
 	}
-	return u.Theme != nil || u.Locale != nil || u.BibleTranslation != nil
+	return u.Theme != nil ||
+		u.Locale != nil ||
+		u.BibleTranslation != nil ||
+		u.ComfortableReading != nil ||
+		u.ShowHomeStreak != nil ||
+		u.DailyBibleReminderEnabled != nil ||
+		u.DailyBibleReminderTime != nil ||
+		u.WeeklyGoalsSummaryEnabled != nil ||
+		u.WeeklyGoalsSummaryDay != nil ||
+		u.WeeklyGoalsSummaryTime != nil
 }
 
 type UpdateProfileInput struct {
@@ -142,6 +202,15 @@ func ValidateUpdateProfileInput(input UpdateProfileInput) error {
 		}
 		if input.Preferences.BibleTranslation != nil && !isValidBibleTranslation(strings.TrimSpace(*input.Preferences.BibleTranslation)) {
 			return fmt.Errorf("%w: bibleTranslation must be ARC, ARA, NVI, or NTLH", ErrInvalidPreference)
+		}
+		if input.Preferences.DailyBibleReminderTime != nil && !isValidReminderTime(strings.TrimSpace(*input.Preferences.DailyBibleReminderTime)) {
+			return fmt.Errorf("%w: dailyBibleReminderTime must be HH:MM (00:00-23:59)", ErrInvalidPreference)
+		}
+		if input.Preferences.WeeklyGoalsSummaryDay != nil && !isValidWeekday(*input.Preferences.WeeklyGoalsSummaryDay) {
+			return fmt.Errorf("%w: weeklyGoalsSummaryDay must be between 0 and 6", ErrInvalidPreference)
+		}
+		if input.Preferences.WeeklyGoalsSummaryTime != nil && !isValidReminderTime(strings.TrimSpace(*input.Preferences.WeeklyGoalsSummaryTime)) {
+			return fmt.Errorf("%w: weeklyGoalsSummaryTime must be HH:MM (00:00-23:59)", ErrInvalidPreference)
 		}
 	}
 	return nil
@@ -245,6 +314,27 @@ func applyPreferencePatch(base UserPreferences, patch *UpdatePreferencesInput) U
 	}
 	if patch.BibleTranslation != nil {
 		out.BibleTranslation = strings.TrimSpace(*patch.BibleTranslation)
+	}
+	if patch.ComfortableReading != nil {
+		out.ComfortableReading = *patch.ComfortableReading
+	}
+	if patch.ShowHomeStreak != nil {
+		out.ShowHomeStreak = *patch.ShowHomeStreak
+	}
+	if patch.DailyBibleReminderEnabled != nil {
+		out.DailyBibleReminderEnabled = *patch.DailyBibleReminderEnabled
+	}
+	if patch.DailyBibleReminderTime != nil {
+		out.DailyBibleReminderTime = strings.TrimSpace(*patch.DailyBibleReminderTime)
+	}
+	if patch.WeeklyGoalsSummaryEnabled != nil {
+		out.WeeklyGoalsSummaryEnabled = *patch.WeeklyGoalsSummaryEnabled
+	}
+	if patch.WeeklyGoalsSummaryDay != nil {
+		out.WeeklyGoalsSummaryDay = *patch.WeeklyGoalsSummaryDay
+	}
+	if patch.WeeklyGoalsSummaryTime != nil {
+		out.WeeklyGoalsSummaryTime = strings.TrimSpace(*patch.WeeklyGoalsSummaryTime)
 	}
 	return normalizePreferences(out)
 }

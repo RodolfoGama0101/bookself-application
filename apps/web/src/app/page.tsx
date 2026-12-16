@@ -40,6 +40,7 @@ import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { type BookItem, useBookself } from '@/lib/bookself-provider';
 import { bookResumeHref } from '@/lib/dashboard-resume';
+import { useTheme } from '@/lib/theme-provider';
 import { cn } from '@/lib/utils';
 
 interface HomeFeedback {
@@ -106,6 +107,7 @@ export default function DashboardPage() {
     retryDashboard,
     retryRecentBooks,
   } = useBookself();
+  const { showHomeStreak } = useTheme();
 
   const [pendingBookId, setPendingBookId] = useState<string | null>(null);
   const [pendingGroupKey, setPendingGroupKey] = useState<string | null>(null);
@@ -357,10 +359,13 @@ export default function DashboardPage() {
 
       <section
         aria-label="Indicadores principais"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className={cn(
+          'grid grid-cols-1 gap-4 sm:grid-cols-2',
+          showHomeStreak ? 'lg:grid-cols-4' : 'lg:grid-cols-3',
+        )}
       >
         {summaryLoading ? (
-          [0, 1, 2, 3].map((slot) => (
+          (showHomeStreak ? [0, 1, 2, 3] : [0, 1, 2]).map((slot) => (
             <Card key={slot} className="space-y-3 p-5" aria-busy="true">
               <Skeleton className="h-4 w-28" />
               <Skeleton className="h-8 w-24" />
@@ -417,45 +422,49 @@ export default function DashboardPage() {
               </div>
             </Card>
 
-            <Card className="flex flex-col justify-between space-y-3 p-5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-muted-foreground">Sequência Atual</span>
-                <Flame aria-hidden="true" className="h-4 w-4 text-warning" />
-              </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="font-metric text-2xl font-semibold text-foreground">
-                  {combinedStreak.currentStreakDays}{' '}
-                  {combinedStreak.currentStreakDays === 1 ? 'dia' : 'dias'}
-                </p>
-                <span className="font-metric text-[11px] text-muted-foreground">
-                  Recorde: {combinedStreak.longestStreakDays}d
-                </span>
-              </div>
-              <div
-                aria-label="Atividade dos últimos 7 dias"
-                className="flex items-center justify-between gap-1 pt-0.5"
-              >
-                {combinedStreak.weekDays.map((day) => (
-                  <span
-                    key={day.iso}
-                    title={`${day.iso}: ${day.count} ${day.count === 1 ? 'registro' : 'registros'}`}
-                    className={cn(
-                      'flex h-6 w-6 items-center justify-center rounded-full font-metric text-[11px] font-medium transition-colors',
-                      day.isToday && day.active
-                        ? 'bg-primary text-primary-foreground'
-                        : day.active
-                          ? 'bg-success-subtle text-success-foreground'
-                          : 'bg-surface-subtle text-muted-foreground',
-                      day.isToday &&
-                        !day.active &&
-                        'ring-2 ring-primary/40 ring-offset-1 ring-offset-card',
-                    )}
-                  >
-                    {day.label}
+            {showHomeStreak ? (
+              <Card className="flex flex-col justify-between space-y-3 p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    Sequência Atual
                   </span>
-                ))}
-              </div>
-            </Card>
+                  <Flame aria-hidden="true" className="h-4 w-4 text-warning" />
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="font-metric text-2xl font-semibold text-foreground">
+                    {combinedStreak.currentStreakDays}{' '}
+                    {combinedStreak.currentStreakDays === 1 ? 'dia' : 'dias'}
+                  </p>
+                  <span className="font-metric text-[11px] text-muted-foreground">
+                    Recorde: {combinedStreak.longestStreakDays}d
+                  </span>
+                </div>
+                <div
+                  aria-label="Atividade dos últimos 7 dias"
+                  className="flex items-center justify-between gap-1 pt-0.5"
+                >
+                  {combinedStreak.weekDays.map((day) => (
+                    <span
+                      key={day.iso}
+                      title={`${day.iso}: ${day.count} ${day.count === 1 ? 'registro' : 'registros'}`}
+                      className={cn(
+                        'flex h-6 w-6 items-center justify-center rounded-full font-metric text-[11px] font-medium transition-colors',
+                        day.isToday && day.active
+                          ? 'bg-primary text-primary-foreground'
+                          : day.active
+                            ? 'bg-success-subtle text-success-foreground'
+                            : 'bg-surface-subtle text-muted-foreground',
+                        day.isToday &&
+                          !day.active &&
+                          'ring-2 ring-primary/40 ring-offset-1 ring-offset-card',
+                      )}
+                    >
+                      {day.label}
+                    </span>
+                  ))}
+                </div>
+              </Card>
+            ) : null}
 
             <Card className="flex flex-col justify-between space-y-3 p-5">
               <div className="flex items-center justify-between gap-2">

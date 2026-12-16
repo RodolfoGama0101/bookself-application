@@ -5,7 +5,7 @@ import '@fontsource-variable/literata';
 import '@fontsource-variable/jetbrains-mono';
 import { AuthProvider } from '@/lib/auth-provider';
 import { ThemeProvider } from '@/lib/theme-provider';
-import { WEB_THEME_STORAGE_KEY } from '@/lib/theme-storage';
+import { WEB_COMFORTABLE_READING_STORAGE_KEY, WEB_THEME_STORAGE_KEY } from '@/lib/theme-storage';
 import { WebAuthGate } from '@/components/web-auth-gate';
 import './globals.css';
 
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
   },
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var k='${WEB_THEME_STORAGE_KEY}';var t=localStorage.getItem(k);var d=t==='dark'||((!t||t==='system')&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var k='${WEB_THEME_STORAGE_KEY}';var t=localStorage.getItem(k);var d=t==='dark'||((!t||t==='system')&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}var c=localStorage.getItem('${WEB_COMFORTABLE_READING_STORAGE_KEY}');if(c==='true'){document.documentElement.classList.add('comfortable-reading');}else{document.documentElement.classList.remove('comfortable-reading');}}catch(e){}})();`;
 
 const themeStyles = Object.entries(DESIGN_TOKENS.colors).map(([theme, palette]) => {
   const declarations = Object.entries(palette).map(([name, color]) => {

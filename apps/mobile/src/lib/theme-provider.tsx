@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   type ResolvedTheme,
   resolveThemeColors,
@@ -8,7 +9,9 @@ import { useColorScheme as useNativeWindColorScheme } from 'nativewind';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useColorScheme as useRNColorScheme } from 'react-native';
 
-const MOBILE_THEME_STORAGE_KEY = 'bookself.mobile.theme.v1';
+export const MOBILE_THEME_STORAGE_KEY = 'bookself.mobile.theme.v1';
+export const MOBILE_COMFORTABLE_READING_STORAGE_KEY = 'bookself.mobile.comfortable-reading.v1';
+export const MOBILE_SHOW_HOME_STREAK_STORAGE_KEY = 'bookself.mobile.show-home-streak.v1';
 
 interface MobileThemeContextValue {
   mode: ThemeMode;
@@ -16,36 +19,104 @@ interface MobileThemeContextValue {
   colors: SemanticColorPalette;
   setMode: (next: ThemeMode) => void;
   toggleTheme: () => void;
+  comfortableReading: boolean;
+  setComfortableReading: (enabled: boolean) => void;
+  showHomeStreak: boolean;
+  setShowHomeStreak: (visible: boolean) => void;
+  textScale: number;
+  scaleFont: (size: number) => number;
+  scaleLineHeight: (lineHeight: number) => number;
 }
 
 const MobileThemeContext = createContext<MobileThemeContextValue | null>(null);
 
-function readStoredMode(): ThemeMode {
+async function readStorageValue(key: string): Promise<string | null> {
+  try {
+    const value = await AsyncStorage.getItem(key);
+    if (value !== null) return value;
+  } catch {
+    // Fallback to web localStorage when AsyncStorage is unavailable.
+  }
   try {
     const storage = (globalThis as { localStorage?: Storage }).localStorage;
-    const raw = storage?.getItem(MOBILE_THEME_STORAGE_KEY);
-    if (raw === 'light' || raw === 'dark' || raw === 'system') {
-      return raw;
-    }
+    return storage?.getItem(key) ?? null;
   } catch {
-    // Ignore storage access issues on native or restricted runtimes.
+    return null;
+  }
+}
+
+async function writeStorageValue(key: string, value: string): Promise<void> {
+  try {
+    await AsyncStorage.setItem(key, value);
+  } catch {
+    // Fallback below
+  }
+  try {
+    const storage = (globalThis as { localStorage?: Storage }).localStorage;
+    storage?.setItem(key, value);
+  } catch {
+    // Ignore storage write errors on restricted runtimes.
+  }
+}
+
+function readSyncLocalStorage(key: string): string | null {
+  try {
+    const storage = (globalThis as { localStorage?: Storage }).localStorage;
+    return storage?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readInitialMode(): ThemeMode {
+  const raw = readSyncLocalStorage(MOBILE_THEME_STORAGE_KEY);
+  if (raw === 'light' || raw === 'dark' || raw === 'system') {
+    return raw;
   }
   return 'system';
 }
 
-function writeStoredMode(mode: ThemeMode) {
-  try {
-    const storage = (globalThis as { localStorage?: Storage }).localStorage;
-    storage?.setItem(MOBILE_THEME_STORAGE_KEY, mode);
-  } catch {
-    // Ignore storage write errors on native or restricted runtimes.
-  }
+function readInitialBool(key: string, fallback: boolean): boolean {
+  const raw = readSyncLocalStorage(key);
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return fallback;
 }
 
 export function MobileThemeProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   const systemScheme = useRNColorScheme();
   const { setColorScheme } = useNativeWindColorScheme();
-  const [mode, setModeState] = useState<ThemeMode>(() => readStoredMode());
+  const [mode, setModeState] = useState<ThemeMode>(() => readInitialMode());
+  const [comfortableReading, setComfortableReadingState] = useState<boolean>(() =>
+    readInitialBool(MOBILE_COMFORTABLE_READING_STORAGE_KEY, false),
+  );
+  const [showHomeStreak, setShowHomeStreakState] = useState<boolean>(() =>
+    readInitialBool(MOBILE_SHOW_HOME_STREAK_STORAGE_KEY, true),
+  );
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const [storedMode, storedComfort, storedStreak] = await Promise.all([
+        readStorageValue(MOBILE_THEME_STORAGE_KEY),
+        readStorageValue(MOBILE_COMFORTABLE_READING_STORAGE_KEY),
+        readStorageValue(MOBILE_SHOW_HOME_STREAK_STORAGE_KEY),
+      ]);
+      if (!active) return;
+      if (storedMode === 'light' || storedMode === 'dark' || storedMode === 'system') {
+        setModeState(storedMode);
+      }
+      if (storedComfort === 'true' || storedComfort === 'false') {
+        setComfortableReadingState(storedComfort === 'true');
+      }
+      if (storedStreak === 'true' || storedStreak === 'false') {
+        setShowHomeStreakState(storedStreak === 'true');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const resolvedTheme: ResolvedTheme =
     mode === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : mode;
@@ -56,12 +127,34 @@ export function MobileThemeProvider({ children }: Readonly<{ children: React.Rea
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
-    writeStoredMode(next);
+    void writeStorageValue(MOBILE_THEME_STORAGE_KEY, next);
+  }, []);
+
+  const setComfortableReading = useCallback((enabled: boolean) => {
+    setComfortableReadingState(enabled);
+    void writeStorageValue(MOBILE_COMFORTABLE_READING_STORAGE_KEY, String(enabled));
+  }, []);
+
+  const setShowHomeStreak = useCallback((visible: boolean) => {
+    setShowHomeStreakState(visible);
+    void writeStorageValue(MOBILE_SHOW_HOME_STREAK_STORAGE_KEY, String(visible));
   }, []);
 
   const toggleTheme = useCallback(() => {
     setMode(resolvedTheme === 'dark' ? 'light' : 'dark');
   }, [resolvedTheme, setMode]);
+
+  const textScale = comfortableReading ? 1.15 : 1;
+
+  const scaleFont = useCallback(
+    (size: number) => Math.round(size * (comfortableReading ? 1.15 : 1)),
+    [comfortableReading],
+  );
+
+  const scaleLineHeight = useCallback(
+    (lineHeight: number) => Math.round(lineHeight * (comfortableReading ? 1.24 : 1)),
+    [comfortableReading],
+  );
 
   const colors = useMemo(() => resolveThemeColors(resolvedTheme), [resolvedTheme]);
 
@@ -72,8 +165,28 @@ export function MobileThemeProvider({ children }: Readonly<{ children: React.Rea
       colors,
       setMode,
       toggleTheme,
+      comfortableReading,
+      setComfortableReading,
+      showHomeStreak,
+      setShowHomeStreak,
+      textScale,
+      scaleFont,
+      scaleLineHeight,
     }),
-    [colors, mode, resolvedTheme, setMode, toggleTheme],
+    [
+      colors,
+      comfortableReading,
+      mode,
+      resolvedTheme,
+      scaleFont,
+      scaleLineHeight,
+      setComfortableReading,
+      setMode,
+      setShowHomeStreak,
+      showHomeStreak,
+      textScale,
+      toggleTheme,
+    ],
   );
 
   return <MobileThemeContext.Provider value={value}>{children}</MobileThemeContext.Provider>;

@@ -27,7 +27,7 @@ Perfil e preferências básicas do usuário (`GET /v1/me` e `PATCH /v1/me`).
 - `displayName`: `string` (`0..80`, editável em `PATCH /v1/me`; quando omitido no perfil inicial, usa o nome do token Firebase verificado)
 - `email`: `string` (proveniente do token Firebase verificado; nunca sintetizado com domínio falso)
 - `timezone`: identificador IANA editável em `PATCH /v1/me`. Contas sem preferência usam `America/Sao_Paulo`.
-- `preferences`: `{ theme: "system" | "light" | "dark", locale: "pt-BR" | "en-US", bibleTranslation: "ARC" | "ARA" | "NVI" | "NTLH" }`
+- `preferences`: `{ theme: "system" | "light" | "dark", locale: "pt-BR" | "en-US", bibleTranslation: "ARC" | "ARA" | "NVI" | "NTLH", comfortableReading: boolean, showHomeStreak: boolean, dailyBibleReminderEnabled: boolean, dailyBibleReminderTime: "HH:MM", weeklyGoalsSummaryEnabled: boolean, weeklyGoalsSummaryDay: 0..6, weeklyGoalsSummaryTime: "HH:MM" }` (padrões: `comfortableReading: false`, `showHomeStreak: true`, `dailyBibleReminderEnabled: false`, `dailyBibleReminderTime: "08:00"`, `weeklyGoalsSummaryEnabled: false`, `weeklyGoalsSummaryDay: 0`, `weeklyGoalsSummaryTime: "19:00"`)
 - `activeBiblePlanId`: `string | null` (plano bíblico ativo autoritativo da conta, mantido em sincronia transacional com `stats/summary.bible.activePlanId`)
 - `readingGoal` (opcional): `{ metric: "pages" | "sessions" | "books_completed", period: "daily" | "weekly" | "monthly", target: number, active: boolean, updatedAt: timestamp }` — meta simples de leitura persistida no documento raiz da conta (`GET/PUT /v1/reading/goal`) para leitura conjunta com `timezone` em **1 read**.
 - `createdAt`, `updatedAt`: `timestamp`

@@ -12,7 +12,7 @@ export function PageHeader({
   description?: string;
   action?: ReactNode;
 }) {
-  const { colors } = useMobileTheme();
+  const { colors, scaleFont, scaleLineHeight } = useMobileTheme();
   const titleScale = DESIGN_TOKENS.typography.scale.displayLgMobile;
   const bodyScale = DESIGN_TOKENS.typography.scale.bodyMd;
 
@@ -30,8 +30,8 @@ export function PageHeader({
           accessibilityRole="header"
           style={{
             fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' }),
-            fontSize: titleScale.fontSize,
-            lineHeight: titleScale.lineHeight,
+            fontSize: scaleFont(titleScale.fontSize),
+            lineHeight: scaleLineHeight(titleScale.lineHeight),
             fontWeight: titleScale.fontWeight,
             letterSpacing: -0.4,
             color: colors.foreground,
@@ -42,8 +42,8 @@ export function PageHeader({
         {description ? (
           <Text
             style={{
-              fontSize: bodyScale.fontSize,
-              lineHeight: bodyScale.lineHeight,
+              fontSize: scaleFont(bodyScale.fontSize),
+              lineHeight: scaleLineHeight(bodyScale.lineHeight),
               color: colors.mutedForeground,
             }}
           >

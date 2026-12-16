@@ -13,6 +13,7 @@ export { PageHeader } from './page-header';
 export { ProgressBar, type ProgressBarProps, type ProgressTone } from './progress-bar';
 export { Screen, ScreenList, ScreenScrollView } from './screen';
 export { SegmentedControl } from './segmented-control';
+export { SettingsRow, type SettingsRowProps, SettingsSection } from './settings-group';
 export { Sheet } from './sheet';
 export { SkeletonBox, type SkeletonBoxProps } from './skeleton';
 export { SwitchField } from './switch';

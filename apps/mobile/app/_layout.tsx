@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { ActivityIndicator, Platform, Text, View } from 'react-native';
 import { ThemeToggle } from '../src/components/ui';
+import { MobileAccountProfileProvider } from '../src/lib/account-profile-context';
 import { MobileAuthProvider, useMobileAuth } from '../src/lib/auth-context';
 import { resolveMobileAuthRouteDecision } from '../src/lib/auth-helpers';
 import { BookselfProvider } from '../src/lib/bookself-context';
@@ -97,9 +98,11 @@ export default function RootLayout() {
   return (
     <MobileThemeProvider>
       <MobileAuthProvider>
-        <BookselfProvider>
-          <AuthNavigationGate />
-        </BookselfProvider>
+        <MobileAccountProfileProvider>
+          <BookselfProvider>
+            <AuthNavigationGate />
+          </BookselfProvider>
+        </MobileAccountProfileProvider>
       </MobileAuthProvider>
     </MobileThemeProvider>
   );

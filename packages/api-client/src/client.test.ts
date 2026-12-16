@@ -49,6 +49,13 @@ describe('createBookselfClient', () => {
             theme: 'system',
             locale: 'pt-BR',
             bibleTranslation: 'ARC',
+            comfortableReading: false,
+            showHomeStreak: true,
+            dailyBibleReminderEnabled: false,
+            dailyBibleReminderTime: '08:00',
+            weeklyGoalsSummaryEnabled: false,
+            weeklyGoalsSummaryDay: 0,
+            weeklyGoalsSummaryTime: '19:00',
           },
           createdAt: '2026-12-01T00:00:00Z',
           updatedAt: '2026-12-01T00:00:00Z',
@@ -751,6 +758,13 @@ describe('createBookselfClient', () => {
         theme: 'dark' as const,
         locale: 'pt-BR' as const,
         bibleTranslation: 'NVI' as const,
+        comfortableReading: true,
+        showHomeStreak: false,
+        dailyBibleReminderEnabled: true,
+        dailyBibleReminderTime: '07:30',
+        weeklyGoalsSummaryEnabled: true,
+        weeklyGoalsSummaryDay: 0,
+        weeklyGoalsSummaryTime: '19:00',
       },
       createdAt: '2026-12-01T00:00:00Z',
       updatedAt: '2026-12-07T12:00:00Z',
@@ -874,11 +888,25 @@ describe('createBookselfClient', () => {
       body: {
         displayName: 'Leitor Bookself',
         timezone: 'America/Recife',
-        preferences: { theme: 'dark', locale: 'pt-BR', bibleTranslation: 'NVI' },
+        preferences: {
+          theme: 'dark',
+          locale: 'pt-BR',
+          bibleTranslation: 'NVI',
+          comfortableReading: true,
+          showHomeStreak: false,
+          dailyBibleReminderEnabled: true,
+          dailyBibleReminderTime: '07:30',
+          weeklyGoalsSummaryEnabled: true,
+          weeklyGoalsSummaryDay: 0,
+          weeklyGoalsSummaryTime: '19:00',
+        },
       },
     });
     assert.equal(patchRes.error, undefined);
     assert.equal(patchRes.data?.preferences.bibleTranslation, 'NVI');
+    assert.equal(patchRes.data?.preferences.comfortableReading, true);
+    assert.equal(patchRes.data?.preferences.showHomeStreak, false);
+    assert.equal(patchRes.data?.preferences.dailyBibleReminderTime, '07:30');
 
     const exportRes = await client.GET('/v1/me/export');
     assert.equal(exportRes.error, undefined);
