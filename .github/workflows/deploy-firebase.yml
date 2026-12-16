@@ -27,6 +27,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Cache Firebase emulators
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ env.FIREBASE_CLI_VERSION }}-${{ runner.os }}
       - name: Validate configuration in the emulator
         run: |
           npx --yes "firebase-tools@${FIREBASE_CLI_VERSION}" emulators:exec \

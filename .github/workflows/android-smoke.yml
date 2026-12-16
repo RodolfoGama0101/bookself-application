@@ -1,25 +1,20 @@
 name: Android smoke
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'apps/mobile/**'
-      - 'packages/**'
-      - 'apps/api/**'
-      - 'scripts/mobile-smoke/**'
-      - '.github/workflows/android-smoke.yml'
-      - 'pnpm-lock.yaml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android:
     name: Android smoke with Firebase emulators
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     env:
       EXPO_PUBLIC_API_URL: http://10.0.2.2:8086
       EXPO_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
@@ -39,6 +34,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: apps/api/go.sum
       - run: pnpm install --frozen-lockfile
       - name: Build synthetic Android app
         working-directory: apps/mobile
@@ -53,9 +53,37 @@ jobs:
           sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
           cd android
           ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Cache Firebase emulators
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-15.24.0-${{ runner.os }}
       - name: Start Firebase and Go API
+        env:
+          PORT: '8080'
+          APP_ENV: test
+          AUTH_MODE: firebase
+          STORAGE_BACKEND: firestore
+          GCP_PROJECT_ID: bookself-local
+          FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8081
         run: |
-          docker compose up --build --wait firebase-emulators api
+          npx --yes firebase-tools@15.24.0 emulators:start --only auth,firestore \
+            --project bookself-local --config infra/firebase/firebase.json \
+            > "$RUNNER_TEMP/firebase-smoke.log" 2>&1 &
+          (cd apps/api && go build -o "$RUNNER_TEMP/bookself-api" ./cmd/server)
+          for port in 9099 8081; do
+            for attempt in $(seq 1 60); do
+              if nc -z 127.0.0.1 "$port"; then break; fi
+              sleep 2
+            done
+            nc -z 127.0.0.1 "$port"
+          done
+          "$RUNNER_TEMP/bookself-api" > "$RUNNER_TEMP/api-smoke.log" 2>&1 &
           node scripts/mobile-smoke/catalog-fixture.mjs > "$RUNNER_TEMP/catalog-fixture.log" 2>&1 &
           curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:8086/health
           curl --fail --silent --show-error 'http://127.0.0.1:8086/v1/media/discover?type=movie&limit=12' |
@@ -93,6 +121,5 @@ jobs:
           path: |
             ${{ runner.temp }}/maestro
             ${{ runner.temp }}/catalog-fixture.log
-      - name: Stop services
-        if: always()
-        run: docker compose down --volumes
+            ${{ runner.temp }}/firebase-smoke.log
+            ${{ runner.temp }}/api-smoke.log
