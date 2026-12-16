@@ -600,7 +600,7 @@ func (s *FirestoreAccountStore) DeleteAccountData(ctx context.Context, uid strin
 	}
 
 	for _, colName := range colOrder {
-		deleted, err := s.deleteCollectionInBatches(ctx, userRef.Collection(colName))
+		deleted, err := s.deleteCollectionInBatches(ctx, userRef.Collection(colName), colName == "collections")
 		if err != nil {
 			return counts, false, fmt.Errorf("delete subcollection %s: %w", colName, err)
 		}
@@ -625,8 +625,11 @@ func (s *FirestoreAccountStore) DeleteAccountData(ctx context.Context, uid strin
 	return counts, verifiedEmpty, nil
 }
 
-func (s *FirestoreAccountStore) deleteCollectionInBatches(ctx context.Context, col *firestore.CollectionRef) (int, error) {
-	const batchLimit = 400
+func (s *FirestoreAccountStore) deleteCollectionInBatches(ctx context.Context, col *firestore.CollectionRef, cleanupShared bool) (int, error) {
+	batchLimit := 400
+	if cleanupShared {
+		batchLimit = 200
+	}
 	total := 0
 	for {
 		docs, err := col.Limit(batchLimit).Documents(ctx).GetAll()
@@ -638,6 +641,16 @@ func (s *FirestoreAccountStore) deleteCollectionInBatches(ctx context.Context, c
 		}
 		batch := s.client.Batch()
 		for _, doc := range docs {
+			if cleanupShared {
+				var shareRefDoc struct {
+					ShareID *string `firestore:"shareId"`
+				}
+				if err := doc.DataTo(&shareRefDoc); err == nil && shareRefDoc.ShareID != nil {
+					if shareID := strings.TrimSpace(*shareRefDoc.ShareID); shareID != "" {
+						batch.Delete(s.client.Collection("sharedCollections").Doc(shareID))
+					}
+				}
+			}
 			batch.Delete(doc.Ref)
 		}
 		if _, err := batch.Commit(ctx); err != nil {

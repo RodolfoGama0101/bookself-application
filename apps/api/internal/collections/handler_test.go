@@ -19,7 +19,12 @@ type fakeMemberItem struct {
 	id            string
 	mediaType     catalog.MediaType
 	title         string
+	subtitle      *string
+	coverURL      *string
 	status        catalog.MediaStatus
+	rating        *int
+	tags          []string
+	notes         string
 	collectionIDs []string
 	updatedAt     time.Time
 }
@@ -47,14 +52,21 @@ func (s *fakeMemberStore) ListByCollection(uid, collectionID string) []Collectio
 		if !slices.Contains(it.collectionIDs, collectionID) {
 			continue
 		}
+		tags := slices.Clone(it.tags)
+		if tags == nil {
+			tags = []string{}
+		}
 		out = append(out, CollectionMemberItem{
 			ID:            it.id,
 			Type:          it.mediaType,
 			Title:         it.title,
+			Subtitle:      cloneStringPtr(it.subtitle),
+			CoverURL:      cloneStringPtr(it.coverURL),
 			Status:        it.status,
-			Tags:          []string{},
+			Rating:        cloneIntPtr(it.rating),
+			Tags:          tags,
 			CollectionIDs: slices.Clone(it.collectionIDs),
-			Notes:         "",
+			Notes:         it.notes,
 			CreatedAt:     it.updatedAt,
 			UpdatedAt:     it.updatedAt,
 		})
@@ -112,18 +124,25 @@ func (s *fakeMemberStore) RemoveCollectionFromAll(uid, collectionID string) {
 
 func newTestRouter(repo Repository) http.Handler {
 	handler := NewHandler(repo)
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/collections", handler.List)
-	mux.HandleFunc("POST /v1/collections", handler.Create)
-	mux.HandleFunc("GET /v1/collections/{collectionId}", handler.GetByID)
-	mux.HandleFunc("PATCH /v1/collections/{collectionId}", handler.Update)
-	mux.HandleFunc("DELETE /v1/collections/{collectionId}", handler.Delete)
-	mux.HandleFunc("GET /v1/collections/{collectionId}/items", handler.ListItems)
-	mux.HandleFunc("PUT /v1/collections/{collectionId}/items/{itemId}", handler.AddItem)
-	mux.HandleFunc("DELETE /v1/collections/{collectionId}/items/{itemId}", handler.RemoveItem)
-	return httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(
-		httpapi.IdempotencyKey()(mux),
-	)
+	publicMux := http.NewServeMux()
+	publicMux.HandleFunc("GET /v1/shared/collections/{shareId}", handler.GetSharedShowcase)
+
+	protectedMux := http.NewServeMux()
+	protectedMux.HandleFunc("GET /v1/collections", handler.List)
+	protectedMux.HandleFunc("POST /v1/collections", handler.Create)
+	protectedMux.HandleFunc("GET /v1/collections/{collectionId}", handler.GetByID)
+	protectedMux.HandleFunc("PATCH /v1/collections/{collectionId}", handler.Update)
+	protectedMux.HandleFunc("DELETE /v1/collections/{collectionId}", handler.Delete)
+	protectedMux.HandleFunc("GET /v1/collections/{collectionId}/items", handler.ListItems)
+	protectedMux.HandleFunc("PUT /v1/collections/{collectionId}/items/{itemId}", handler.AddItem)
+	protectedMux.HandleFunc("DELETE /v1/collections/{collectionId}/items/{itemId}", handler.RemoveItem)
+	protectedMux.HandleFunc("POST /v1/collections/{collectionId}/share", handler.PublishShare)
+	protectedMux.HandleFunc("DELETE /v1/collections/{collectionId}/share", handler.RevokeShare)
+
+	publicMux.Handle("/v1/", httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(
+		httpapi.IdempotencyKey()(protectedMux),
+	))
+	return publicMux
 }
 
 func TestCollectionsHandlersLifecycleAndMembership(t *testing.T) {
@@ -444,5 +463,151 @@ func TestCollectionsHandlersValidationAndBodyLimits(t *testing.T) {
 	router.ServeHTTP(recLarge, oversized)
 	if recLarge.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized status = %d, want 413", recLarge.Code)
+	}
+}
+
+func TestCollectionsShowcasePublishRefreshRevokeAndPrivacy(t *testing.T) {
+	repo := NewMemoryRepository()
+	store := newFakeMemberStore()
+	repo.SetMemberStore(store)
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	rating5 := 5
+	rating4 := 4
+	cover1 := "https://example.com/cover1.jpg"
+	sub1 := "C. S. Lewis"
+	store.put("user-1", &fakeMemberItem{
+		id:            "book-1",
+		mediaType:     catalog.MediaTypeBook,
+		title:         "Cristianismo Puro e Simples",
+		subtitle:      &sub1,
+		coverURL:      &cover1,
+		status:        catalog.StatusCompleted,
+		rating:        &rating5,
+		tags:          []string{"teologia"},
+		notes:         "Nota privada do livro",
+		collectionIDs: []string{},
+		updatedAt:     now,
+	})
+	store.put("user-1", &fakeMemberItem{
+		id:            "movie-1",
+		mediaType:     catalog.MediaTypeMovie,
+		title:         "O Grande Encontro",
+		status:        catalog.StatusInProgress,
+		rating:        &rating4,
+		notes:         "Nota privada do filme",
+		collectionIDs: []string{},
+		updatedAt:     now.Add(time.Second),
+	})
+
+	router := newTestRouter(repo)
+
+	createReq := httptest.NewRequest(http.MethodPost, "/v1/collections", bytes.NewBufferString(`{"name":"Curadoria","description":"Favoritos públicos"}`))
+	createReq.Header.Set("Authorization", "Bearer dev:user-1")
+	createRec := httptest.NewRecorder()
+	router.ServeHTTP(createRec, createReq)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d", createRec.Code)
+	}
+	var col Collection
+	_ = json.NewDecoder(createRec.Body).Decode(&col)
+
+	for _, itemID := range []string{"book-1", "movie-1"} {
+		req := httptest.NewRequest(http.MethodPut, "/v1/collections/"+col.ID+"/items/"+itemID, nil)
+		req.Header.Set("Authorization", "Bearer dev:user-1")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("add %s status = %d", itemID, rec.Code)
+		}
+	}
+
+	// Publish showcase with idempotency key
+	pubReq := httptest.NewRequest(http.MethodPost, "/v1/collections/"+col.ID+"/share", nil)
+	pubReq.Header.Set("Authorization", "Bearer dev:user-1")
+	pubReq.Header.Set("Idempotency-Key", "share-pub-1")
+	pubRec := httptest.NewRecorder()
+	router.ServeHTTP(pubRec, pubReq)
+	if pubRec.Code != http.StatusOK {
+		t.Fatalf("publish status = %d (%s)", pubRec.Code, pubRec.Body.String())
+	}
+	var pubRes ShareResult
+	_ = json.NewDecoder(pubRec.Body).Decode(&pubRes)
+	if pubRes.Collection.ShareID == nil || *pubRes.Collection.ShareID == "" {
+		t.Fatalf("expected non-empty shareId")
+	}
+	shareID := *pubRes.Collection.ShareID
+	if pubRes.Collection.SharedAt == nil {
+		t.Fatalf("expected sharedAt to be set")
+	}
+	if len(pubRes.Collection.PreviewItems) != 2 {
+		t.Fatalf("previewItems len = %d, want 2", len(pubRes.Collection.PreviewItems))
+	}
+	if pubRes.Showcase.CompletedCount != 1 || pubRes.Showcase.RatedCount != 2 || pubRes.Showcase.AverageRating == nil || *pubRes.Showcase.AverageRating != 4.5 {
+		t.Fatalf("unexpected showcase stats: %+v", pubRes.Showcase)
+	}
+	if pubRes.Showcase.TypeCounts.Book != 1 || pubRes.Showcase.TypeCounts.Movie != 1 {
+		t.Fatalf("unexpected typeCounts: %+v", pubRes.Showcase.TypeCounts)
+	}
+
+	// Idempotent replay returns exact same result
+	pubReplayReq := httptest.NewRequest(http.MethodPost, "/v1/collections/"+col.ID+"/share", nil)
+	pubReplayReq.Header.Set("Authorization", "Bearer dev:user-1")
+	pubReplayReq.Header.Set("Idempotency-Key", "share-pub-1")
+	pubReplayRec := httptest.NewRecorder()
+	router.ServeHTTP(pubReplayRec, pubReplayReq)
+	if pubReplayRec.Code != http.StatusOK {
+		t.Fatalf("publish replay status = %d", pubReplayRec.Code)
+	}
+	var replayRes ShareResult
+	_ = json.NewDecoder(pubReplayRec.Body).Decode(&replayRes)
+	if replayRes.Showcase.ShareID != shareID {
+		t.Fatalf("replay changed shareId %q -> %q", shareID, replayRes.Showcase.ShareID)
+	}
+
+	// Public GET requires no Authorization header and never exposes notes
+	getReq := httptest.NewRequest(http.MethodGet, "/v1/shared/collections/"+shareID, nil)
+	getRec := httptest.NewRecorder()
+	router.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("public GET status = %d (%s)", getRec.Code, getRec.Body.String())
+	}
+	if cc := getRec.Header().Get("Cache-Control"); cc != "public, max-age=60" {
+		t.Fatalf("Cache-Control = %q, want public, max-age=60", cc)
+	}
+	if strings.Contains(getRec.Body.String(), "Nota privada") || strings.Contains(getRec.Body.String(), "user-1") {
+		t.Fatalf("public showcase leaked private notes or uid: %s", getRec.Body.String())
+	}
+
+	// Cross-user publish/revoke must return 404
+	otherReq := httptest.NewRequest(http.MethodPost, "/v1/collections/"+col.ID+"/share", nil)
+	otherReq.Header.Set("Authorization", "Bearer dev:user-2")
+	otherRec := httptest.NewRecorder()
+	router.ServeHTTP(otherRec, otherReq)
+	if otherRec.Code != http.StatusNotFound {
+		t.Fatalf("cross-user publish status = %d, want 404", otherRec.Code)
+	}
+
+	// Revoke share
+	revReq := httptest.NewRequest(http.MethodDelete, "/v1/collections/"+col.ID+"/share", nil)
+	revReq.Header.Set("Authorization", "Bearer dev:user-1")
+	revReq.Header.Set("Idempotency-Key", "share-rev-1")
+	revRec := httptest.NewRecorder()
+	router.ServeHTTP(revRec, revReq)
+	if revRec.Code != http.StatusOK {
+		t.Fatalf("revoke status = %d", revRec.Code)
+	}
+	var revokedCol Collection
+	_ = json.NewDecoder(revRec.Body).Decode(&revokedCol)
+	if revokedCol.ShareID != nil || revokedCol.SharedAt != nil {
+		t.Fatalf("expected nil shareId/sharedAt after revoke, got %+v", revokedCol)
+	}
+
+	// Public GET returns 404 after revoke
+	afterRevReq := httptest.NewRequest(http.MethodGet, "/v1/shared/collections/"+shareID, nil)
+	afterRevRec := httptest.NewRecorder()
+	router.ServeHTTP(afterRevRec, afterRevReq)
+	if afterRevRec.Code != http.StatusNotFound {
+		t.Fatalf("public GET after revoke = %d, want 404", afterRevRec.Code)
 	}
 }

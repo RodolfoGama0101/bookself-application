@@ -103,6 +103,24 @@ func TestHealthAndAuthRouting(t *testing.T) {
 			authHeader: "Bearer dev:user-123",
 			wantStatus: http.StatusBadRequest,
 		},
+		{
+			name:       "allows unauthenticated GET /v1/shared/collections/{shareId} returning 404 when absent",
+			method:     http.MethodGet,
+			target:     "/v1/shared/collections/nonexistent-token",
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "rejects unauthenticated POST /v1/collections/{collectionId}/share",
+			method:     http.MethodPost,
+			target:     "/v1/collections/col-1/share",
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "rejects unauthenticated DELETE /v1/collections/{collectionId}/share",
+			method:     http.MethodDelete,
+			target:     "/v1/collections/col-1/share",
+			wantStatus: http.StatusUnauthorized,
+		},
 	}
 
 	for _, tc := range tests {

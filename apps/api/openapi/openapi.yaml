@@ -1264,6 +1264,102 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /v1/collections/{collectionId}/share:
+    post:
+      operationId: publishCollectionShare
+      summary: Publica ou atualiza a vitrine compartilhável somente leitura de uma coleção
+      description: >
+        Gera ou atualiza o snapshot público somente leitura de uma coleção preservando o link já
+        emitido (quando existente) e omitindo anotações privadas e dados da conta do autor.
+      tags:
+        - collections
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Vitrine compartilhável publicada ou atualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionShareResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: revokeCollectionShare
+      summary: Revoga o link público da vitrine compartilhável de uma coleção
+      tags:
+        - collections
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Link público revogado e coleção atualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/shared/collections/{shareId}:
+    get:
+      operationId: getSharedCollectionShowcase
+      summary: Carrega uma vitrine pública somente leitura de coleção em 1 leitura
+      description: >
+        Endpoint público sem autenticação para exibir o snapshot compartilhável de uma coleção,
+        contendo estatísticas agregadas, mosaico de capas e até 50 itens sem notas privadas.
+      tags:
+        - collections
+      parameters:
+        - name: shareId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Vitrine pública carregada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedCollectionShowcase'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
   /v1/media:
     get:
       operationId: listMediaItems
@@ -3200,6 +3296,48 @@ components:
         - active
         - archived
 
+    CollectionPreviewItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - title
+        - coverUrl
+      properties:
+        id:
+          type: string
+        type:
+          $ref: '#/components/schemas/MediaType'
+        title:
+          type: string
+        coverUrl:
+          type:
+            - string
+            - 'null'
+
+    CollectionTypeCounts:
+      type: object
+      additionalProperties: false
+      required:
+        - book
+        - movie
+        - series
+        - music
+      properties:
+        book:
+          type: integer
+          minimum: 0
+        movie:
+          type: integer
+          minimum: 0
+        series:
+          type: integer
+          minimum: 0
+        music:
+          type: integer
+          minimum: 0
+
     Collection:
       type: object
       additionalProperties: false
@@ -3210,6 +3348,9 @@ components:
         - status
         - allowedTypes
         - itemCount
+        - previewItems
+        - shareId
+        - sharedAt
         - createdAt
         - updatedAt
       properties:
@@ -3228,6 +3369,20 @@ components:
         itemCount:
           type: integer
           minimum: 0
+        previewItems:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/CollectionPreviewItem'
+        shareId:
+          type:
+            - string
+            - 'null'
+        sharedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
         createdAt:
           type: string
           format: date-time
@@ -3390,6 +3545,123 @@ components:
           type: array
           items:
             type: string
+
+    SharedCollectionItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - title
+        - subtitle
+        - coverUrl
+        - status
+        - rating
+        - tags
+      properties:
+        id:
+          type: string
+        type:
+          $ref: '#/components/schemas/MediaType'
+        title:
+          type: string
+        subtitle:
+          type:
+            - string
+            - 'null'
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/MediaStatus'
+        rating:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 5
+        tags:
+          type: array
+          items:
+            type: string
+
+    SharedCollectionShowcase:
+      type: object
+      additionalProperties: false
+      required:
+        - shareId
+        - name
+        - description
+        - allowedTypes
+        - itemCount
+        - completedCount
+        - averageRating
+        - ratedCount
+        - typeCounts
+        - previewItems
+        - items
+        - truncated
+        - sharedAt
+        - updatedAt
+      properties:
+        shareId:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        allowedTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaType'
+        itemCount:
+          type: integer
+          minimum: 0
+        completedCount:
+          type: integer
+          minimum: 0
+        averageRating:
+          type:
+            - number
+            - 'null'
+          minimum: 1
+          maximum: 5
+        ratedCount:
+          type: integer
+          minimum: 0
+        typeCounts:
+          $ref: '#/components/schemas/CollectionTypeCounts'
+        previewItems:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/CollectionPreviewItem'
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SharedCollectionItem'
+        truncated:
+          type: boolean
+        sharedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CollectionShareResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - collection
+        - showcase
+      properties:
+        collection:
+          $ref: '#/components/schemas/Collection'
+        showcase:
+          $ref: '#/components/schemas/SharedCollectionShowcase'
 
     CatalogMediaType:
       type: string
