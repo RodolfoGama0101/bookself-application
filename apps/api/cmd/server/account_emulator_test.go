@@ -239,12 +239,24 @@ func TestAccountLifecycleFirebaseEmulator(t *testing.T) {
 	}
 	_ = json.NewDecoder(bookARec.Body).Decode(&bookA)
 
-	if rec := apiCall(http.MethodPost, "/v1/media", sessionA.IDToken, `{"title":"Série A","type":"series","status":"in_progress"}`); rec.Code != http.StatusCreated {
-		t.Fatalf("create media A failed (%d): %s", rec.Code, rec.Body.String())
+	mediaARec := apiCall(http.MethodPost, "/v1/media", sessionA.IDToken, `{"title":"Série A","type":"series","status":"in_progress"}`)
+	if mediaARec.Code != http.StatusCreated {
+		t.Fatalf("create media A failed (%d): %s", mediaARec.Code, mediaARec.Body.String())
 	}
-	if rec := apiCall(http.MethodPost, "/v1/collections", sessionA.IDToken, `{"name":"Estante A"}`); rec.Code != http.StatusCreated {
-		t.Fatalf("create collection A failed (%d): %s", rec.Code, rec.Body.String())
+	var mediaA struct {
+		ID string `json:"id"`
 	}
+	_ = json.NewDecoder(mediaARec.Body).Decode(&mediaA)
+
+	colARec := apiCall(http.MethodPost, "/v1/collections", sessionA.IDToken, `{"name":"Estante A"}`)
+	if colARec.Code != http.StatusCreated {
+		t.Fatalf("create collection A failed (%d): %s", colARec.Code, colARec.Body.String())
+	}
+	var colA struct {
+		ID string `json:"id"`
+	}
+	_ = json.NewDecoder(colARec.Body).Decode(&colA)
+
 	if rec := apiCall(http.MethodPost, "/v1/reading/sessions", sessionA.IDToken, fmt.Sprintf(`{"bookId":%q,"kind":"reading","pagesDelta":15}`, bookA.ID)); rec.Code != http.StatusCreated {
 		t.Fatalf("create session A failed (%d): %s", rec.Code, rec.Body.String())
 	}
@@ -263,9 +275,19 @@ func TestAccountLifecycleFirebaseEmulator(t *testing.T) {
 		t.Fatalf("toggle chapters A failed (%d): %s", rec.Code, rec.Body.String())
 	}
 
-	// Seed User B
+	// Seed User B and verify cross-user HTTP isolation against User A's resources
 	if rec := apiCall(http.MethodPost, "/v1/books", sessionB.IDToken, `{"title":"Livro Preservado B","author":"Autor B","totalPages":180,"status":"planned","format":"ebook"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create book B failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	for _, target := range []string{
+		"/v1/books/" + bookA.ID,
+		"/v1/bible/plans/" + planA.ID,
+		"/v1/media/" + mediaA.ID,
+		"/v1/collections/" + colA.ID,
+	} {
+		if isoRec := apiCall(http.MethodGet, target, sessionB.IDToken, ""); isoRec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 cross-user isolation on GET %s, got %d: %s", target, isoRec.Code, isoRec.Body.String())
+		}
 	}
 
 	// 6. Export User A data and confirm completeness + isolation

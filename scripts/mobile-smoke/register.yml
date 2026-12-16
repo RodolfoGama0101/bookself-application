@@ -1,50 +1,29 @@
 appId: com.bookself.smoke
 ---
 - extendedWaitUntil:
-    visible: Criar conta
+    visible:
+      id: auth-mode-sign-up
     timeout: 30000
 - runFlow:
     when:
       visible: Fechar aviso
     commands:
       - tapOn: Fechar aviso
-- tapOn: Criar conta
+- tapOn:
+    id: auth-mode-sign-up
 - tapOn:
     id: auth-email
 - inputText: ${READER_EMAIL}
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - pressKey: Enter
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - hideKeyboard
+- hideKeyboard
 - scrollUntilVisible:
     element:
       id: auth-password
     direction: DOWN
     centerElement: true
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn: Mostrar senha
 - tapOn:
     id: auth-password
 - inputText: SyntheticAccount-13!
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - pressKey: Enter
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - hideKeyboard
+- hideKeyboard
 - scrollUntilVisible:
     element:
       id: auth-password-confirmation
@@ -53,20 +32,13 @@ appId: com.bookself.smoke
 - tapOn:
     id: auth-password-confirmation
 - inputText: SyntheticAccount-13!
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - pressKey: Enter
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - hideKeyboard
+- hideKeyboard
 - scrollUntilVisible:
-    element: Criar conta e entrar
+    element:
+      id: auth-submit-button
     direction: DOWN
-- tapOn: Criar conta e entrar
+- tapOn:
+    id: auth-submit-button
 - extendedWaitUntil:
     visible: Livros
     timeout: 30000
