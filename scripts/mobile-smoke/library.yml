@@ -130,8 +130,16 @@ appId: com.bookself.smoke
     element:
       id: account-sign-out
     direction: DOWN
+    speed: 75
+    timeout: 60000
+    centerElement: true
 - tapOn:
     id: account-sign-out
+- scrollUntilVisible:
+    element:
+      id: account-confirm-sign-out
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: account-confirm-sign-out
 - runFlow:
