@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import bookselfIcon from '@/app/icon.png';
 import { AppShell } from '@/components/app-shell';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { AccountProfileProvider } from '@/lib/account-profile-provider';
 import { useAuth } from '@/lib/auth-provider';
 import { normalizeWebPathname, resolveWebAuthRouteDecision } from '@/lib/auth-routing';
 import { BookselfProvider } from '@/lib/bookself-provider';
@@ -84,8 +85,10 @@ export function WebAuthGate({ children }: Readonly<{ children: React.ReactNode }
   }
 
   return (
-    <BookselfProvider>
-      <AppShell>{children}</AppShell>
-    </BookselfProvider>
+    <AccountProfileProvider>
+      <BookselfProvider>
+        <AppShell>{children}</AppShell>
+      </BookselfProvider>
+    </AccountProfileProvider>
   );
 }

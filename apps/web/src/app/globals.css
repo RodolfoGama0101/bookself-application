@@ -20,6 +20,19 @@
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
+  html.comfortable-reading {
+    font-size: 112.5%;
+  }
+
+  html.comfortable-reading body {
+    line-height: 1.72;
+    letter-spacing: 0.01em;
+  }
+
+  html.comfortable-reading .font-serif {
+    line-height: 1.38;
+  }
+
   :where(a, button, summary, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible {
     outline: 2px solid rgb(var(--ring));
     outline-offset: 2px;
