@@ -1,11 +1,11 @@
 module github.com/rodolfo/bookself-aplication/apps/api
 
-go 1.24
+go 1.26.0
 
 require (
 	cloud.google.com/go/firestore v1.18.0
 	firebase.google.com/go/v4 v4.15.2
-	golang.org/x/text v0.21.0
+	golang.org/x/text v0.45.0
 	google.golang.org/api v0.215.0
 	google.golang.org/grpc v1.67.3
 )
@@ -50,7 +50,7 @@ require (
 	golang.org/x/crypto v0.31.0 // indirect
 	golang.org/x/net v0.33.0 // indirect
 	golang.org/x/oauth2 v0.25.0 // indirect
-	golang.org/x/sync v0.10.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.28.0 // indirect
 	golang.org/x/time v0.8.0 // indirect
 	google.golang.org/appengine/v2 v2.0.6 // indirect
