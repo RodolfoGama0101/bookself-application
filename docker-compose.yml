@@ -73,7 +73,7 @@ services:
     volumes:
       - ./apps/api:/src
       - go-mod-cache:/go/pkg/mod
-    command: sh -c "go vet ./... && go test -v -race ./..."
+    command: sh -c "go vet ./... && go test -p 1 -v -race ./..."
 
   js-tests:
     image: node:24-alpine
@@ -81,7 +81,7 @@ services:
     working_dir: /workspace
     volumes:
       - .:/workspace
-    command: node --test packages/shared/src/*.test.ts packages/api-client/src/*.test.ts
+    command: node --test packages/shared/src/*.test.ts packages/api-client/src/*.test.ts apps/web/src/lib/*.test.ts apps/mobile/src/lib/*.test.ts
 
 volumes:
   api-data:

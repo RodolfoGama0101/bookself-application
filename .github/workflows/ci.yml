@@ -70,7 +70,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
-          cache-dependency-path: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -86,6 +86,9 @@ jobs:
       - name: Check Go formatting
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
+      - name: Report Go vulnerability advisories
+        continue-on-error: true
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
       - name: Run Firestore rules smoke and Go tests
         working-directory: .
         env:
@@ -150,10 +153,32 @@ jobs:
           if [ -d apps/web/public ]; then cp -r apps/web/public apps/web/.next/standalone/apps/web/public; fi
       - name: Run web smoke with Firebase emulators
         run: |
+          mkdir -p "$RUNNER_TEMP/web-smoke-diagnostics"
           cat <<'EOF' > "$RUNNER_TEMP/run-web-smoke.sh"
           #!/usr/bin/env bash
           set -euo pipefail
+          export BOOKSELF_SMOKE_DIAGNOSTICS_DIR="$RUNNER_TEMP/web-smoke-diagnostics"
           trap 'kill ${api_pid:-} ${web_pid:-} 2>/dev/null || true' EXIT
+          sanitize_log() {
+            sed -E \
+              -e 's/Bearer [A-Za-z0-9._-]+/Bearer [REDACTED]/g' \
+              -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/[REDACTED_EMAIL]/g'
+          }
+          on_smoke_failure() {
+            local status=$?
+            mkdir -p "$BOOKSELF_SMOKE_DIAGNOSTICS_DIR"
+            if [[ -f "$RUNNER_TEMP/api-smoke.log" ]]; then
+              sanitize_log < "$RUNNER_TEMP/api-smoke.log" > "$BOOKSELF_SMOKE_DIAGNOSTICS_DIR/api-smoke.log"
+              echo "=== Sanitized API log tail ==="
+              tail -n 60 "$BOOKSELF_SMOKE_DIAGNOSTICS_DIR/api-smoke.log" || true
+            fi
+            if [[ -f "$RUNNER_TEMP/web-smoke.log" ]]; then
+              sanitize_log < "$RUNNER_TEMP/web-smoke.log" > "$BOOKSELF_SMOKE_DIAGNOSTICS_DIR/web-smoke.log"
+              echo "=== Sanitized Web log tail ==="
+              tail -n 60 "$BOOKSELF_SMOKE_DIAGNOSTICS_DIR/web-smoke.log" || true
+            fi
+            exit "$status"
+          }
           PORT=8080 \
           APP_ENV=development \
           GCP_PROJECT_ID=bookself-local \
@@ -167,14 +192,21 @@ jobs:
           PORT=3000 HOSTNAME=127.0.0.1 \
             node apps/web/.next/standalone/apps/web/server.js > "$RUNNER_TEMP/web-smoke.log" 2>&1 &
           web_pid=$!
-          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/health
-          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:3000/login > /dev/null
-          node scripts/web-smoke.mjs
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/health || on_smoke_failure
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:3000/login > /dev/null || on_smoke_failure
+          node scripts/web-smoke.mjs || on_smoke_failure
           EOF
           chmod +x "$RUNNER_TEMP/run-web-smoke.sh"
           npx --yes firebase-tools@15.24.0 emulators:exec \
             --only auth,firestore --project bookself-local --config infra/firebase/firebase.json \
             "$RUNNER_TEMP/run-web-smoke.sh"
+      - name: Upload web smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-smoke-diagnostics
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/web-smoke-diagnostics
 
   deploy-hosting:
     name: Deploy Web to Firebase Hosting
