@@ -42,4 +42,33 @@ func TestSeriesProgressCoexistsWithLegacyCounter(t *testing.T) {
 	if err := validateSeriesProgress(MediaTypeMovie, &progress); !errors.Is(err, ErrInvalidSeriesProgress) {
 		t.Fatalf("movie progress error = %v", err)
 	}
+
+	combinedEpisode := 17
+	combinedProgress := SeriesProgress{Season: 2, Episode: 5}
+	combined, err := repo.Update(ctx, "reader", series.ID, UpdateMediaInput{
+		CurrentEpisode: httpapi.Some(combinedEpisode),
+		SeriesProgress: httpapi.Some(combinedProgress),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if combined.Details.CurrentEpisode == nil || *combined.Details.CurrentEpisode != combinedEpisode ||
+		combined.Details.SeriesProgress == nil || *combined.Details.SeriesProgress != combinedProgress {
+		t.Fatalf("combined update did not preserve both counters: %+v", combined.Details)
+	}
+
+	movie, err := repo.Create(ctx, "reader", CreateMediaInput{
+		Title: "Example movie", Type: MediaTypeMovie, Status: StatusPlanned,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Update(ctx, "reader", movie.ID, UpdateMediaInput{
+		SeriesProgress: httpapi.Some(combinedProgress),
+	}); !errors.Is(err, ErrInvalidSeriesProgress) {
+		t.Fatalf("movie update progress error = %v", err)
+	}
+	if gotMovie, err := repo.GetByID(ctx, "reader", movie.ID); err != nil || gotMovie.ID != movie.ID {
+		t.Fatalf("repository mutex remained locked after movie validation failure: %+v, %v", gotMovie, err)
+	}
 }

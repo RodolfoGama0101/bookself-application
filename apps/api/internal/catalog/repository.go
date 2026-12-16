@@ -457,6 +457,7 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, itemID string, input
 	}
 	if input.SeriesProgress.Set {
 		if err := validateSeriesProgress(item.Type, input.SeriesProgress.Value); err != nil {
+			r.mu.Unlock()
 			return MediaItem{}, err
 		}
 		item.Details.SeriesProgress = cloneSeriesProgress(input.SeriesProgress.Value)
