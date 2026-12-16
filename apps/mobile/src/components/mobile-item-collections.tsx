@@ -11,12 +11,16 @@ export function MobileItemCollections({
   itemTitle,
   itemType,
   collectionIds,
+  closedLabel = 'Estantes',
+  openLabel = 'Fechar estantes',
   onBanner,
 }: {
   itemId: string;
   itemTitle: string;
   itemType: MediaType;
   collectionIds: readonly string[];
+  closedLabel?: string;
+  openLabel?: string;
   onBanner?: (banner: { tone: 'success' | 'warning' | 'destructive'; message: string }) => void;
 }) {
   const router = useRouter();
@@ -69,7 +73,7 @@ export function MobileItemCollections({
           <Badge key={col.id} label={col.name} tone="info" />
         ))}
         <Button
-          label={open ? 'Fechar estantes' : 'Estantes'}
+          label={open ? openLabel : closedLabel}
           variant="outline"
           icon="layers-outline"
           disabled={pendingItem}

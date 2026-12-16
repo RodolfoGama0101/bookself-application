@@ -1,4 +1,6 @@
 import { DESIGN_TOKENS } from '@bookself/shared';
+import type { Ionicons } from '@expo/vector-icons';
+import type { ComponentProps } from 'react';
 import { View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 import { Button } from './button';
@@ -12,7 +14,12 @@ export function SegmentedControl<T extends string>({
 }: {
   label: string;
   value: T;
-  options: readonly { value: T; label: string }[];
+  options: readonly {
+    value: T;
+    label: string;
+    icon?: ComponentProps<typeof Ionicons>['name'];
+    testID?: string;
+  }[];
   onValueChange: (value: T) => void;
   role?: 'radio' | 'tab';
 }) {
@@ -37,7 +44,9 @@ export function SegmentedControl<T extends string>({
         return (
           <Button
             key={option.value}
+            testID={option.testID}
             label={option.label}
+            icon={option.icon}
             variant={selected ? 'primary' : 'ghost'}
             accessibilityRole={role}
             accessibilityState={role === 'radio' ? { checked: selected } : { selected }}
