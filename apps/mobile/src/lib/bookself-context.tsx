@@ -96,8 +96,11 @@ export type BookItem = components['schemas']['BookItem'];
 export type BookQuote = components['schemas']['BookQuote'];
 export type MediaItem = components['schemas']['MediaItem'];
 export type Collection = components['schemas']['Collection'];
+export type CollectionPreviewItem = components['schemas']['CollectionPreviewItem'];
+export type CollectionShareResponse = components['schemas']['CollectionShareResponse'];
 export type CollectionStatus = components['schemas']['CollectionStatus'];
 export type CollectionMemberItem = components['schemas']['CollectionMemberItem'];
+export type SharedCollectionShowcase = components['schemas']['SharedCollectionShowcase'];
 export type BooksSummary = components['schemas']['DashboardBooksSummary'];
 export type MediaSummary = components['schemas']['DashboardMediaSummary'];
 export type BibleSummary = components['schemas']['DashboardBibleSummary'];
@@ -527,6 +530,8 @@ interface BookselfContextValue {
     collectionId: string,
     itemId: string,
   ) => Promise<{ collection: Collection; collectionIds: string[] } | null>;
+  publishCollectionShare: (collectionId: string) => Promise<CollectionShareResponse | null>;
+  revokeCollectionShare: (collectionId: string) => Promise<Collection | null>;
   setActivePlan: (planId: string) => Promise<void>;
   createPlan: (input: CreateBiblePlanInput) => Promise<BiblePlan | null>;
   updatePlanSchedule: (planId: string, schedule: BiblePlanSchedule) => Promise<BiblePlan | null>;
@@ -4449,8 +4454,15 @@ function SessionBookselfProvider({
         throw classified;
       }
       setAuthState('authenticated');
+      const freshCollection = res.data.collection;
+      setState((prev) => ({
+        ...prev,
+        collections: prev.collections.map((c) =>
+          c.id === freshCollection.id ? freshCollection : c,
+        ),
+      }));
       return {
-        collection: res.data.collection,
+        collection: freshCollection,
         items: res.data.items,
         nextCursor: res.data.nextCursor ?? null,
       };
@@ -4561,6 +4573,89 @@ function SessionBookselfProvider({
       }
     },
     [applyMembershipChange, client, invalidateDomains, requireRemoteOnline],
+  );
+
+  const publishCollectionShare = useCallback(
+    async (collectionId: string): Promise<CollectionShareResponse | null> => {
+      requireRemoteOnline('gerar vitrine compartilhável');
+      const idempotencyKey = generateIdempotencyKey('col-share-pub');
+      try {
+        const res = await client.POST('/v1/collections/{collectionId}/share', {
+          params: {
+            path: { collectionId },
+            header: { 'Idempotency-Key': idempotencyKey },
+          },
+        });
+        if (res.error || !res.response.ok || !res.data) {
+          const err = classifyHttpError({
+            status: res.response.status,
+            error: res.error,
+            responseHeaders: res.response.headers,
+            fallbackMessage: 'Não foi possível publicar a vitrine da coleção.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
+        }
+        setAuthState('authenticated');
+        const updatedCol = res.data.collection;
+        setState((prev) => ({
+          ...prev,
+          collections: prev.collections.map((c) => (c.id === updatedCol.id ? updatedCol : c)),
+        }));
+        void invalidateDomains('collection:change');
+        return res.data;
+      } catch (err) {
+        const classified = classifyThrownError(
+          err,
+          'Não foi possível publicar a vitrine da coleção.',
+        );
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      }
+    },
+    [client, invalidateDomains, requireRemoteOnline],
+  );
+
+  const revokeCollectionShare = useCallback(
+    async (collectionId: string): Promise<Collection | null> => {
+      requireRemoteOnline('revogar vitrine compartilhável');
+      const idempotencyKey = generateIdempotencyKey('col-share-rev');
+      try {
+        const res = await client.DELETE('/v1/collections/{collectionId}/share', {
+          params: {
+            path: { collectionId },
+            header: { 'Idempotency-Key': idempotencyKey },
+          },
+        });
+        if (res.error || !res.response.ok || !res.data) {
+          const err = classifyHttpError({
+            status: res.response.status,
+            error: res.error,
+            responseHeaders: res.response.headers,
+            fallbackMessage: 'Não foi possível revogar o link da vitrine.',
+            isUpdateOrDelete: true,
+          });
+          if (err.kind === 'auth') setAuthState('expired');
+          throw err;
+        }
+        setAuthState('authenticated');
+        const updatedCol = res.data;
+        setState((prev) => ({
+          ...prev,
+          collections: prev.collections.map((c) => (c.id === updatedCol.id ? updatedCol : c)),
+        }));
+        void invalidateDomains('collection:change');
+        return updatedCol;
+      } catch (err) {
+        const classified = classifyThrownError(err, 'Não foi possível revogar o link da vitrine.');
+        if (classified.kind === 'auth') setAuthState('expired');
+        if (classified.kind === 'network') setConnectivity('offline');
+        throw classified;
+      }
+    },
+    [client, invalidateDomains, requireRemoteOnline],
   );
 
   const fetchBibleNotes = useCallback(
@@ -4921,6 +5016,8 @@ function SessionBookselfProvider({
       fetchCollectionItems,
       addItemToCollection,
       removeItemFromCollection,
+      publishCollectionShare,
+      revokeCollectionShare,
       setActivePlan,
       createPlan,
       updatePlanSchedule,
@@ -5035,6 +5132,7 @@ function SessionBookselfProvider({
       mediaFilter,
       mediaLoading,
       mediaLoadingMore,
+      publishCollectionShare,
       queries,
       queue,
       readingFilter,
@@ -5053,6 +5151,7 @@ function SessionBookselfProvider({
       retryPlans,
       retryReading,
       retryRecentBooks,
+      revokeCollectionShare,
       saveReadingGoal,
       searchExternalBooks,
       searchExternalMedia,
