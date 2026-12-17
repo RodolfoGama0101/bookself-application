@@ -25,7 +25,6 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import bookselfIcon from '@/app/icon.png';
 import { GoogleIcon } from '@/components/auth/google-icon';
-import { ThemeToggle } from '@/components/theme-toggle';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -216,10 +215,11 @@ export default function LoginPage() {
               Bookself
             </span>
           </div>
-          <div className="flex items-center gap-2 lg:hidden">
-            {emulatorMode ? <Badge variant="info">Emulator</Badge> : null}
-            <ThemeToggle />
-          </div>
+          {emulatorMode ? (
+            <div className="flex items-center gap-2 lg:hidden">
+              <Badge variant="info">Emulator</Badge>
+            </div>
+          ) : null}
         </div>
 
         <div className="mt-6 max-w-lg space-y-5 lg:my-auto">
@@ -272,11 +272,12 @@ export default function LoginPage() {
       </section>
 
       <div className="flex flex-col justify-between px-4 pb-10 pt-0 sm:px-8 lg:min-h-screen lg:px-12 lg:py-10 xl:px-16">
-        <div className="hidden items-center justify-end gap-2.5 lg:flex">
-          {emulatorMode ? <Badge variant="info">Emulator</Badge> : null}
-          {!firebaseConfigured ? <Badge variant="secondary">Ambiente local</Badge> : null}
-          <ThemeToggle />
-        </div>
+        {emulatorMode || !firebaseConfigured ? (
+          <div className="hidden items-center justify-end gap-2.5 lg:flex">
+            {emulatorMode ? <Badge variant="info">Emulator</Badge> : null}
+            {!firebaseConfigured ? <Badge variant="secondary">Ambiente local</Badge> : null}
+          </div>
+        ) : null}
 
         <div className="mx-auto -mt-7 w-full max-w-[440px] space-y-5 lg:my-auto">
           {sessionNotice ? (

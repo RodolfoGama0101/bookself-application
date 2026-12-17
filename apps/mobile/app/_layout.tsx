@@ -3,7 +3,6 @@ import { type Href, Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { ActivityIndicator, Platform, Text, View } from 'react-native';
-import { ThemeToggle } from '../src/components/ui';
 import { MobileAccountProfileProvider } from '../src/lib/account-profile-context';
 import { MobileAuthProvider, useMobileAuth } from '../src/lib/auth-context';
 import { resolveMobileAuthRouteDecision } from '../src/lib/auth-helpers';
@@ -72,7 +71,6 @@ function AuthNavigationGate() {
       fontWeight: '700' as const,
       fontSize: 20,
     },
-    headerRight: () => <ThemeToggle />,
   };
 
   return (

@@ -3,7 +3,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ThemeToggle } from '../../src/components/ui';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
 export default function TabsLayout() {
@@ -28,7 +27,6 @@ export default function TabsLayout() {
           fontSize: 22,
           letterSpacing: -0.4,
         },
-        headerRight: () => <ThemeToggle />,
         tabBarStyle: {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.border,

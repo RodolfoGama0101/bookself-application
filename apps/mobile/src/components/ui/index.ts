@@ -17,4 +17,3 @@ export { SettingsRow, type SettingsRowProps, SettingsSection } from './settings-
 export { Sheet } from './sheet';
 export { SkeletonBox, type SkeletonBoxProps } from './skeleton';
 export { SwitchField } from './switch';
-export { ThemeToggle } from './theme-toggle';
