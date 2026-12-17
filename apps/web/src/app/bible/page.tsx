@@ -17,7 +17,7 @@ import {
   calculateBibleProgress,
   computeUnreadChapters,
   createBibleNoteSchema,
-  createBiblePlanSchema,
+  type CreateBiblePlanInput,
   extractApiErrorMessage,
   formatShortCivilDatePt,
   getChapterButtonLabel,
@@ -55,6 +55,7 @@ import {
 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CreatePlanDialog } from '@/components/bible/create-plan-dialog';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
@@ -210,18 +211,10 @@ function BibleReader({
   const [highlightChapter, setHighlightChapter] = useState<number | null>(resumeChapter);
   const [viewingPlanId, setViewingPlanId] = useState<string | null>(planId);
   const [showPlanForm, setShowPlanForm] = useState(create);
-  const [newPlanName, setNewPlanName] = useState('');
-  const [newPlanType, setNewPlanType] = useState<'free' | 'sequential' | 'chronological'>(
-    'sequential',
-  );
   const defaultTodayIso = useMemo(
     () => bibleSummary?.today || new Date().toISOString().slice(0, 10),
     [bibleSummary?.today],
   );
-  const [newStartDate, setNewStartDate] = useState(defaultTodayIso);
-  const [newChaptersPerDay, setNewChaptersPerDay] = useState(3);
-  const [newFrequency, setNewFrequency] = useState<BibleReadingFrequency>('daily');
-  const [newCatchUpPolicy, setNewCatchUpPolicy] = useState<BibleCatchUpPolicy>('recalculate');
   const [scheduleDraft, setScheduleDraft] = useState<{
     planId: string;
     schedule: BiblePlanSchedule;
@@ -476,47 +469,24 @@ function BibleReader({
     }
   }
 
-  async function handleCreatePlan(event: React.FormEvent) {
-    event.preventDefault();
+  async function handleCreatePlan(input: CreateBiblePlanInput): Promise<boolean> {
     setPlanError(null);
-
-    const parsed = createBiblePlanSchema.safeParse({
-      name: newPlanName,
-      planType: newPlanType,
-      ...(newPlanType !== 'free'
-        ? {
-            schedule: {
-              startDate: newStartDate,
-              chaptersPerDay: Number(newChaptersPerDay),
-              frequency: newFrequency,
-              ...(newFrequency === 'custom' ? { daysOfWeek: [1, 2, 3, 4, 5] } : {}),
-              catchUpPolicy: newCatchUpPolicy,
-              pausedAt: null,
-            },
-          }
-        : {}),
-    });
-    if (!parsed.success) {
-      setPlanError(parsed.error.issues[0]?.message ?? 'Dados inválidos para o plano');
-      return;
-    }
-
     setPlanActionPending('create');
     try {
-      const created = await createPlan(parsed.data);
+      const created = await createPlan(input);
       if (created) {
         setViewingPlanId(created.id);
         setSelectedBookCode(null);
         setHighlightChapter(null);
       }
-      setNewPlanName('');
-      setShowPlanForm(false);
       setFeedback({
         tone: 'success',
-        message: `Plano "${parsed.data.name}" criado e definido como ativo.`,
+        message: `Plano "${input.name}" criado e definido como ativo.`,
       });
+      return true;
     } catch (err) {
       setPlanError(extractApiErrorMessage(err, 'Não foi possível criar o plano de leitura.'));
+      return false;
     } finally {
       setPlanActionPending((cur) => (cur === 'create' ? null : cur));
     }
@@ -1033,13 +1003,9 @@ function BibleReader({
                 </NativeSelect>
               </div>
             ) : null}
-            <Button
-              size="sm"
-              variant={showPlanForm ? 'outline' : 'default'}
-              onClick={() => setShowPlanForm((prev) => !prev)}
-            >
+            <Button size="sm" onClick={() => setShowPlanForm(true)}>
               <Plus className="h-4 w-4" />
-              {showPlanForm ? 'Fechar' : 'Novo ciclo'}
+              Novo ciclo
             </Button>
           </div>
         }
@@ -1047,113 +1013,6 @@ function BibleReader({
 
       {planId && queries.plans.status === 'ready' && !plans.some((plan) => plan.id === planId) ? (
         <Alert tone="info">O plano indicado neste link não está disponível.</Alert>
-      ) : null}
-
-      {showPlanForm ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-serif">
-              Criar plano de leitura ({BIBLE_TRANSLATION.code})
-            </CardTitle>
-            <CardDescription>
-              Inicie um novo ciclo sequencial, cronológico ou livre mantendo seu histórico separado.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleCreatePlan} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-[1fr_200px_auto]">
-                <Field>
-                  <Label htmlFor="plan-name">Nome do plano</Label>
-                  <Input
-                    id="plan-name"
-                    placeholder="Ex: Leitura ARC 2026"
-                    value={newPlanName}
-                    onChange={(e) => setNewPlanName(e.target.value)}
-                  />
-                </Field>
-                <Field>
-                  <Label htmlFor="plan-type">Estilo</Label>
-                  <NativeSelect
-                    id="plan-type"
-                    value={newPlanType}
-                    onChange={(e) =>
-                      setNewPlanType(e.target.value as 'free' | 'sequential' | 'chronological')
-                    }
-                  >
-                    <NativeSelectOption value="sequential">Sequencial</NativeSelectOption>
-                    <NativeSelectOption value="chronological">Cronológico</NativeSelectOption>
-                    <NativeSelectOption value="free">Livre</NativeSelectOption>
-                  </NativeSelect>
-                </Field>
-                <div className="flex items-end gap-2">
-                  <Button type="submit" disabled={planActionPending === 'create'}>
-                    {planActionPending === 'create' ? 'Criando...' : 'Criar plano'}
-                  </Button>
-                </div>
-              </div>
-
-              {newPlanType !== 'free' ? (
-                <div className="grid gap-3 rounded-xl border border-border/70 bg-surface-subtle/40 p-3 sm:grid-cols-4">
-                  <Field>
-                    <Label htmlFor="new-plan-start">Data de início</Label>
-                    <Input
-                      id="new-plan-start"
-                      type="date"
-                      value={newStartDate}
-                      onChange={(e) => setNewStartDate(e.target.value)}
-                    />
-                  </Field>
-                  <Field>
-                    <Label htmlFor="new-plan-pace">Capítulos/dia</Label>
-                    <Input
-                      id="new-plan-pace"
-                      type="number"
-                      min={1}
-                      max={30}
-                      value={newChaptersPerDay}
-                      onChange={(e) =>
-                        setNewChaptersPerDay(Math.max(1, Math.min(30, Number(e.target.value) || 1)))
-                      }
-                    />
-                  </Field>
-                  <Field>
-                    <Label htmlFor="new-plan-freq">Frequência</Label>
-                    <NativeSelect
-                      id="new-plan-freq"
-                      value={newFrequency}
-                      onChange={(e) => setNewFrequency(e.target.value as BibleReadingFrequency)}
-                    >
-                      <NativeSelectOption value="daily">Todos os dias</NativeSelectOption>
-                      <NativeSelectOption value="weekdays">Segunda a sexta</NativeSelectOption>
-                      <NativeSelectOption value="weekends">Fins de semana</NativeSelectOption>
-                      <NativeSelectOption value="custom">
-                        Dias específicos (seg–sex)
-                      </NativeSelectOption>
-                    </NativeSelect>
-                  </Field>
-                  <Field>
-                    <Label htmlFor="new-plan-catchup">Em caso de atraso</Label>
-                    <NativeSelect
-                      id="new-plan-catchup"
-                      value={newCatchUpPolicy}
-                      onChange={(e) => setNewCatchUpPolicy(e.target.value as BibleCatchUpPolicy)}
-                    >
-                      <NativeSelectOption value="recalculate">Recalcular ritmo</NativeSelectOption>
-                      <NativeSelectOption value="keep_schedule">
-                        Acumular para manter prazo
-                      </NativeSelectOption>
-                    </NativeSelect>
-                  </Field>
-                </div>
-              ) : null}
-            </form>
-            {planError ? (
-              <Alert tone="error" className="mt-4">
-                {planError}
-              </Alert>
-            ) : null}
-          </CardContent>
-        </Card>
       ) : null}
 
       {queries.plans.status === 'error' ? (
@@ -2440,6 +2299,16 @@ function BibleReader({
           ) : null}
         </>
       )}
+
+      <CreatePlanDialog
+        open={showPlanForm}
+        defaultStartDate={defaultTodayIso}
+        pending={planActionPending === 'create'}
+        serverError={planError}
+        onOpenChange={setShowPlanForm}
+        onClearServerError={() => setPlanError(null)}
+        onCreatePlan={handleCreatePlan}
+      />
 
       <ConfirmDialog
         open={confirmDialog.isOpen}
