@@ -147,9 +147,7 @@ export type UpdateUserProfileInput = z.infer<typeof updateUserProfileSchema>;
 export const deleteAccountRequestSchema = z
   .object({
     confirmation: z.literal(ACCOUNT_DELETE_CONFIRMATION, {
-      errorMap: () => ({
-        message: `Digite ${ACCOUNT_DELETE_CONFIRMATION} para confirmar a exclusão permanente.`,
-      }),
+      error: `Digite ${ACCOUNT_DELETE_CONFIRMATION} para confirmar a exclusão permanente.`,
     }),
   })
   .strict();
@@ -175,7 +173,7 @@ export const accountExportSchema = z
         readingGoal: z.unknown().nullable(),
       })
       .passthrough(),
-    summary: z.record(z.unknown()),
+    summary: z.record(z.string(), z.unknown()),
     books: z.array(z.unknown()),
     mediaItems: z.array(z.unknown()),
     collections: z.array(z.unknown()),
