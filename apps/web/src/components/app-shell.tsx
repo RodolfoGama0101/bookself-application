@@ -13,9 +13,7 @@ import {
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import bookselfIcon from '@/app/icon.png';
-import { ApiStatusBadge } from '@/components/api-status-badge';
 import { SyncStatusBanner } from '@/components/sync-status-banner';
-import { ThemeSidebarControl, ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { useAccountProfile } from '@/lib/account-profile-provider';
 import { useAuth } from '@/lib/auth-provider';
@@ -123,9 +121,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
           </nav>
         </div>
 
-        <div className="space-y-2.5 border-t border-border/80 pt-4">
-          <ApiStatusBadge variant="sidebar" />
-          <ThemeSidebarControl />
+        <div className="border-t border-border/80 pt-4">
           <Link
             href="/account"
             aria-label={accountLabel}
@@ -191,8 +187,6 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                 <CalendarRange aria-hidden="true" className="h-4 w-4" />
               </Link>
             </Button>
-            <ApiStatusBadge variant="compact" />
-            <ThemeToggle />
           </div>
         </div>
       </header>

@@ -4,7 +4,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import bookselfIcon from '@/app/icon.png';
 import { AppShell } from '@/components/app-shell';
-import { ThemeToggle } from '@/components/theme-toggle';
 import { AccountProfileProvider } from '@/lib/account-profile-provider';
 import { useAuth } from '@/lib/auth-provider';
 import { normalizeWebPathname, resolveWebAuthRouteDecision } from '@/lib/auth-routing';
@@ -86,7 +85,6 @@ export function WebAuthGate({ children }: Readonly<{ children: React.ReactNode }
               <img src={bookselfIcon.src} alt="" width={34} height={34} className="rounded-lg" />
               <span className="font-serif text-xl font-bold tracking-tight">Bookself</span>
             </div>
-            <ThemeToggle />
           </div>
         </header>
         <main
