@@ -34,6 +34,8 @@ func providerName(host string) string {
 	switch host {
 	case "www.googleapis.com", "books.googleapis.com":
 		return "google_books"
+	case "openlibrary.org":
+		return "open_library"
 	case "api.themoviedb.org":
 		return "tmdb"
 	case "v3-cinemeta.strem.io":
