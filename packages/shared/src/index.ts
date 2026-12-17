@@ -203,10 +203,17 @@ export {
   shouldConfirmClearBibleBook,
 } from './destructive-actions.ts';
 export {
+  extractQueryIsbn,
   type GoogleBookSuggestion,
   googleBookSuggestionSchema,
+  normalizeBookIsbn,
   normalizeGoogleBooksCoverUrl,
+  OPEN_LIBRARY_SEARCH_FIELDS,
   parseGoogleBooksResponse,
+  parseOpenLibraryResponse,
+  resetGoogleBooksCooldownForTests,
+  type SearchPublicBooksOptions,
+  searchPublicBooksFallback,
 } from './google-books.ts';
 export {
   MEDIA_SEARCH_SOURCE_LABELS,

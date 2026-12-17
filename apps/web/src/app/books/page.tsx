@@ -373,7 +373,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
     setGbError(null);
     const trimmed = gbQuery.trim();
     if (trimmed.length < 2) {
-      setGbError('Digite ao menos 2 caracteres para buscar no Google Books.');
+      setGbError('Digite ao menos 2 caracteres para buscar livros ou ISBN.');
       return;
     }
 
@@ -389,11 +389,11 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
       });
       setGbSuggestions(results);
       if (results.length === 0) {
-        setGbError('Nenhum livro encontrado no Google Books para essa busca.');
+        setGbError('Nenhum livro encontrado no catálogo para essa busca.');
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      setGbError(err instanceof Error ? err.message : 'Erro ao buscar no Google Books.');
+      setGbError(err instanceof Error ? err.message : 'Erro ao buscar no catálogo de livros.');
     } finally {
       setGbLoading(false);
     }
@@ -517,7 +517,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
       const results = await searchExternalBooks(query, { limit: 6 });
       setCoverLookupResults(results);
       if (results.length === 0) {
-        setCoverLookupError('Nenhuma capa encontrada no Google Books.');
+        setCoverLookupError('Nenhuma capa encontrada para este livro.');
       }
     } catch (err) {
       setCoverLookupError(err instanceof Error ? err.message : 'Falha ao buscar capa.');

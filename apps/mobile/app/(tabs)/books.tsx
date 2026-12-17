@@ -257,7 +257,7 @@ export default function BooksTabScreen() {
   async function handleSearchGoogleBooks(query = gbQuery) {
     setGbError(null);
     if (query.trim().length < 2) {
-      setGbError('Digite ao menos 2 caracteres para buscar no Google Books.');
+      setGbError('Digite ao menos 2 caracteres para buscar livros ou ISBN.');
       return;
     }
 
@@ -266,10 +266,10 @@ export default function BooksTabScreen() {
       const results = await searchExternalBooks(query);
       setGbResults(results);
       if (results.length === 0) {
-        setGbError('Nenhum resultado encontrado no Google Books.');
+        setGbError('Nenhum resultado encontrado no catálogo.');
       }
     } catch (err) {
-      setGbError(err instanceof Error ? err.message : 'Erro ao buscar no Google Books');
+      setGbError(err instanceof Error ? err.message : 'Erro ao buscar no catálogo de livros');
     } finally {
       setGbLoading(false);
     }

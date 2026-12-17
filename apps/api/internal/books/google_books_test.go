@@ -149,3 +149,114 @@ func TestGoogleBooksClientRedactsAPIKeyOnTransportError(t *testing.T) {
 		t.Fatalf("google books error leaked API key: %v", err)
 	}
 }
+
+func TestGoogleBooksFallsBackToOpenLibraryOnRateLimitAndEmptyResults(t *testing.T) {
+	var googleCalls atomic.Int32
+	var openLibCalls atomic.Int32
+
+	googleServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		googleCalls.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer googleServer.Close()
+
+	openLibServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		openLibCalls.Add(1)
+		q := r.URL.Query().Get("q")
+		if q == "both-fail" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if q == "isbn:9788577807000" {
+			_, _ = w.Write([]byte(`{
+				"docs": [{
+					"key": "/works/OL34945508W",
+					"title": "O Programador Pragmático",
+					"author_name": ["Andrew Hunt", "David Thomas"],
+					"publisher": ["Bookman"],
+					"first_publish_year": 2010,
+					"number_of_pages_median": 352,
+					"isbn": ["020161622X", "9788577807000"],
+					"cover_i": 13770015,
+					"subject": ["Software engineering"],
+					"language": ["por"],
+					"first_sentence": "Um clássico da engenharia de software."
+				}]
+			}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{
+			"docs": [{
+				"key": "/works/OL123W",
+				"title": "O Programador Pragmático",
+				"author_name": ["Andrew Hunt"],
+				"cover_i": 13770015
+			}]
+		}`))
+	}))
+	defer openLibServer.Close()
+
+	client := NewGoogleBooksClientWithProviders(googleServer.URL, openLibServer.URL, "", googleServer.Client())
+	handler := NewHandlerWithSearcher(NewMemoryRepository(), client)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/books/search", handler.Search)
+	authRouter := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(mux)
+
+	t.Run("falls back to Open Library when Google Books returns 429", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/v1/books/search?q=O+Programador+Pragmatico&limit=5", nil)
+		req.Header.Set("Authorization", "Bearer dev:user-1")
+		rec := httptest.NewRecorder()
+		authRouter.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		var payload searchBooksResponse
+		if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if len(payload.Items) != 1 || payload.Items[0].Title != "O Programador Pragmático" {
+			t.Fatalf("unexpected items: %+v", payload.Items)
+		}
+		if payload.Items[0].CoverURL == nil || !strings.Contains(*payload.Items[0].CoverURL, "covers.openlibrary.org/b/id/13770015-L.jpg") {
+			t.Fatalf("unexpected coverUrl: %v", payload.Items[0].CoverURL)
+		}
+	})
+
+	t.Run("skips rate-limited Google Books during cooldown and preserves ISBN match from Open Library", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/v1/books/search?q=9788577807000", nil)
+		req.Header.Set("Authorization", "Bearer dev:user-1")
+		rec := httptest.NewRecorder()
+		authRouter.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		if googleCalls.Load() != 1 {
+			t.Fatalf("googleCalls = %d, want 1 (cooldown should bypass Google Books)", googleCalls.Load())
+		}
+		var payload searchBooksResponse
+		if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if len(payload.Items) != 1 || payload.Items[0].ISBN == nil || *payload.Items[0].ISBN != "9788577807000" {
+			t.Fatalf("expected matching ISBN 9788577807000, got %+v", payload.Items)
+		}
+	})
+
+	t.Run("returns 502 when both Google Books and Open Library fail", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/v1/books/search?q=both-fail", nil)
+		req.Header.Set("Authorization", "Bearer dev:user-1")
+		rec := httptest.NewRecorder()
+		authRouter.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadGateway)
+		}
+		if openLibCalls.Load() != 3 {
+			t.Fatalf("openLibCalls = %d, want 3", openLibCalls.Load())
+		}
+	})
+}

@@ -3,6 +3,7 @@ package books
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -16,10 +17,15 @@ import (
 )
 
 const (
-	defaultGoogleBooksBaseURL = "https://www.googleapis.com/books/v1"
-	googleBooksCacheTTL       = 10 * time.Minute
-	googleBooksMaxCacheItems  = 100
+	defaultGoogleBooksBaseURL    = "https://www.googleapis.com/books/v1"
+	defaultOpenLibraryBaseURL    = "https://openlibrary.org"
+	openLibrarySearchFields      = "key,title,subtitle,author_name,publisher,first_publish_year,number_of_pages_median,isbn,cover_i,subject,language,first_sentence"
+	googleBooksCacheTTL          = 10 * time.Minute
+	googleBooksMaxCacheItems     = 100
+	googleBooksRateLimitCooldown = 60 * time.Second
 )
+
+var errGoogleBooksRateLimited = errors.New("google books rate limited (429)")
 
 var (
 	blockHTMLTagRe  = regexp.MustCompile(`(?i)</?(?:p|br|div|li|h[1-6])\b[^>]*>`)
@@ -56,36 +62,50 @@ type cachedSearchEntry struct {
 	expiresAt time.Time
 }
 
-// GoogleBooksClient queries Google Books Volumes API with an in-memory TTL cache.
+// GoogleBooksClient queries Google Books Volumes API (falling back to Open Library) with an in-memory TTL cache.
 type GoogleBooksClient struct {
-	baseURL    string
-	apiKey     string
-	httpClient *http.Client
+	baseURL            string
+	openLibraryBaseURL string
+	apiKey             string
+	httpClient         *http.Client
 
-	mu    sync.RWMutex
-	cache map[string]cachedSearchEntry
+	mu                  sync.RWMutex
+	cache               map[string]cachedSearchEntry
+	googleCooldownUntil time.Time
 }
 
-// NewGoogleBooksClient builds a GoogleBooksClient targeting the public Google Books API.
+// NewGoogleBooksClient builds a GoogleBooksClient targeting public Google Books and Open Library APIs.
 func NewGoogleBooksClient(apiKey string) *GoogleBooksClient {
-	return NewGoogleBooksClientWithConfig(defaultGoogleBooksBaseURL, apiKey, &http.Client{
+	return NewGoogleBooksClientWithConfig("", apiKey, &http.Client{
 		Timeout: 8 * time.Second,
 	})
 }
 
 // NewGoogleBooksClientWithConfig allows injecting a custom baseURL and http.Client (primarily for tests).
+// When baseURL is empty, both Google Books and Open Library public endpoints are enabled.
 func NewGoogleBooksClientWithConfig(baseURL, apiKey string, httpClient *http.Client) *GoogleBooksClient {
-	if baseURL == "" {
+	openLibraryURL := ""
+	if strings.TrimSpace(baseURL) == "" {
+		baseURL = defaultGoogleBooksBaseURL
+		openLibraryURL = defaultOpenLibraryBaseURL
+	}
+	return NewGoogleBooksClientWithProviders(baseURL, openLibraryURL, apiKey, httpClient)
+}
+
+// NewGoogleBooksClientWithProviders allows injecting both Google Books and Open Library URLs (primarily for tests).
+func NewGoogleBooksClientWithProviders(baseURL, openLibraryBaseURL, apiKey string, httpClient *http.Client) *GoogleBooksClient {
+	if strings.TrimSpace(baseURL) == "" {
 		baseURL = defaultGoogleBooksBaseURL
 	}
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 8 * time.Second}
 	}
 	return &GoogleBooksClient{
-		baseURL:    strings.TrimRight(baseURL, "/"),
-		apiKey:     strings.TrimSpace(apiKey),
-		httpClient: httpClient,
-		cache:      make(map[string]cachedSearchEntry),
+		baseURL:            strings.TrimRight(baseURL, "/"),
+		openLibraryBaseURL: strings.TrimRight(strings.TrimSpace(openLibraryBaseURL), "/"),
+		apiKey:             strings.TrimSpace(apiKey),
+		httpClient:         httpClient,
+		cache:              make(map[string]cachedSearchEntry),
 	}
 }
 
@@ -110,8 +130,68 @@ func (c *GoogleBooksClient) Search(ctx context.Context, query string, limit int)
 		c.mu.RUnlock()
 		return cloned, nil
 	}
+	inCooldown := now.Before(c.googleCooldownUntil)
 	c.mu.RUnlock()
 
+	var googleItems []GoogleBookSuggestion
+	var googleErr error
+	if inCooldown && c.openLibraryBaseURL != "" {
+		googleErr = errGoogleBooksRateLimited
+	} else {
+		googleItems, googleErr = c.fetchGoogleBooks(ctx, trimmed, limit)
+		if errors.Is(googleErr, errGoogleBooksRateLimited) {
+			c.mu.Lock()
+			c.googleCooldownUntil = time.Now().Add(googleBooksRateLimitCooldown)
+			c.mu.Unlock()
+		}
+		if googleErr == nil && len(googleItems) > 0 {
+			c.storeCache(cacheKey, googleItems, time.Now())
+			return googleItems, nil
+		}
+	}
+
+	if c.openLibraryBaseURL != "" {
+		openLibItems, openLibErr := c.fetchOpenLibrary(ctx, trimmed, limit)
+		if openLibErr == nil {
+			if len(openLibItems) > 0 || googleErr == nil {
+				c.storeCache(cacheKey, openLibItems, time.Now())
+			}
+			return openLibItems, nil
+		}
+		if googleErr == nil {
+			c.storeCache(cacheKey, googleItems, time.Now())
+			return googleItems, nil
+		}
+		return nil, fmt.Errorf("search books catalog: %w", errors.Join(googleErr, openLibErr))
+	}
+
+	if googleErr != nil {
+		return nil, googleErr
+	}
+	c.storeCache(cacheKey, googleItems, time.Now())
+	return googleItems, nil
+}
+
+func (c *GoogleBooksClient) storeCache(cacheKey string, items []GoogleBookSuggestion, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.cache) >= googleBooksMaxCacheItems {
+		for k, entry := range c.cache {
+			if now.After(entry.expiresAt) {
+				delete(c.cache, k)
+			}
+		}
+		if len(c.cache) >= googleBooksMaxCacheItems {
+			clear(c.cache)
+		}
+	}
+	c.cache[cacheKey] = cachedSearchEntry{
+		items:     cloneSuggestions(items),
+		expiresAt: now.Add(googleBooksCacheTTL),
+	}
+}
+
+func (c *GoogleBooksClient) fetchGoogleBooks(ctx context.Context, trimmed string, limit int) ([]GoogleBookSuggestion, error) {
 	params := url.Values{}
 	params.Set("q", trimmed)
 	params.Set("maxResults", strconv.Itoa(limit))
@@ -129,6 +209,8 @@ func (c *GoogleBooksClient) Search(ctx context.Context, query string, limit int)
 	if err != nil {
 		return nil, fmt.Errorf("build google books request: %w", err)
 	}
+	req.Header.Set("User-Agent", "BookselfAPI/1.0")
+	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -136,6 +218,9 @@ func (c *GoogleBooksClient) Search(ctx context.Context, query string, limit int)
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, errGoogleBooksRateLimited
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("google books returned status %d", resp.StatusCode)
 	}
@@ -145,26 +230,42 @@ func (c *GoogleBooksClient) Search(ctx context.Context, query string, limit int)
 		return nil, fmt.Errorf("decode google books response: %w", err)
 	}
 
-	items := normalizeGoogleBooksPayload(payload)
+	return normalizeGoogleBooksPayload(payload), nil
+}
 
-	c.mu.Lock()
-	if len(c.cache) >= googleBooksMaxCacheItems {
-		for k, entry := range c.cache {
-			if now.After(entry.expiresAt) {
-				delete(c.cache, k)
-			}
-		}
-		if len(c.cache) >= googleBooksMaxCacheItems {
-			clear(c.cache)
-		}
-	}
-	c.cache[cacheKey] = cachedSearchEntry{
-		items:     cloneSuggestions(items),
-		expiresAt: now.Add(googleBooksCacheTTL),
-	}
-	c.mu.Unlock()
+func (c *GoogleBooksClient) fetchOpenLibrary(ctx context.Context, trimmed string, limit int) ([]GoogleBookSuggestion, error) {
+	params := url.Values{}
+	params.Set("q", trimmed)
+	params.Set("limit", strconv.Itoa(limit))
+	params.Set("fields", openLibrarySearchFields)
 
-	return items, nil
+	reqURL := c.openLibraryBaseURL + "/search.json?" + params.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build open library request: %w", err)
+	}
+	req.Header.Set("User-Agent", "BookselfAPI/1.0")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request open library: %s", httpapi.SanitizeURLError(err))
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("open library returned status %d", resp.StatusCode)
+	}
+
+	var payload openLibraryAPIResponse
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, fmt.Errorf("decode open library response: %w", err)
+	}
+
+	isbnRaw, _ := strings.CutPrefix(strings.ToLower(trimmed), "isbn:")
+	preferredISBN, _ := normalizeISBN(isbnRaw)
+
+	return normalizeOpenLibraryPayload(payload, preferredISBN), nil
 }
 
 type googleBooksAPIResponse struct {
@@ -202,6 +303,39 @@ type googleBooksImageLinks struct {
 	Medium         string `json:"medium"`
 }
 
+type openLibraryAPIResponse struct {
+	Docs []openLibraryDoc `json:"docs"`
+}
+
+type openLibraryDoc struct {
+	Key                 string          `json:"key"`
+	Title               string          `json:"title"`
+	Subtitle            string          `json:"subtitle"`
+	AuthorName          []string        `json:"author_name"`
+	Publisher           []string        `json:"publisher"`
+	FirstPublishYear    int             `json:"first_publish_year"`
+	PublishDate         []string        `json:"publish_date"`
+	NumberOfPagesMedian int             `json:"number_of_pages_median"`
+	ISBN                []string        `json:"isbn"`
+	CoverI              int             `json:"cover_i"`
+	Subject             []string        `json:"subject"`
+	Language            []string        `json:"language"`
+	FirstSentence       json.RawMessage `json:"first_sentence"`
+}
+
+func normalizeAuthors(raw []string) (string, []string) {
+	authors := make([]string, 0, len(raw))
+	for _, a := range raw {
+		if trimmed := strings.TrimSpace(a); trimmed != "" {
+			authors = append(authors, trimmed)
+		}
+	}
+	if len(authors) == 0 {
+		return "Autor desconhecido", authors
+	}
+	return strings.Join(authors, ", "), authors
+}
+
 func normalizeGoogleBooksPayload(payload googleBooksAPIResponse) []GoogleBookSuggestion {
 	results := make([]GoogleBookSuggestion, 0, len(payload.Items))
 
@@ -215,16 +349,7 @@ func normalizeGoogleBooksPayload(payload googleBooksAPIResponse) []GoogleBookSug
 			continue
 		}
 
-		authors := make([]string, 0, len(info.Authors))
-		for _, a := range info.Authors {
-			if trimmed := strings.TrimSpace(a); trimmed != "" {
-				authors = append(authors, trimmed)
-			}
-		}
-		author := "Autor desconhecido"
-		if len(authors) > 0 {
-			author = strings.Join(authors, ", ")
-		}
+		author, authors := normalizeAuthors(info.Authors)
 
 		var totalPages *int
 		if info.PageCount > 0 {
@@ -251,6 +376,133 @@ func normalizeGoogleBooksPayload(payload googleBooksAPIResponse) []GoogleBookSug
 	}
 
 	return results
+}
+
+func normalizeOpenLibraryPayload(payload openLibraryAPIResponse, preferredISBN string) []GoogleBookSuggestion {
+	results := make([]GoogleBookSuggestion, 0, len(payload.Docs))
+
+	for i, doc := range payload.Docs {
+		title := strings.TrimSpace(doc.Title)
+		if title == "" {
+			continue
+		}
+
+		id := fmt.Sprintf("ol-%d-%s", i, title)
+		if trimmedKey := strings.TrimSpace(doc.Key); trimmedKey != "" {
+			id = "ol:" + strings.TrimPrefix(trimmedKey, "/works/")
+		}
+
+		author, authors := normalizeAuthors(doc.AuthorName)
+
+		var totalPages *int
+		if doc.NumberOfPagesMedian > 0 {
+			pages := doc.NumberOfPagesMedian
+			totalPages = &pages
+		}
+
+		rawPublishDate := firstNonEmptyTrimmed(doc.PublishDate)
+		var publishYear *int
+		if doc.FirstPublishYear > 0 {
+			y := doc.FirstPublishYear
+			publishYear = &y
+		} else if rawPublishDate != nil {
+			publishYear = extractPublishYear(*rawPublishDate)
+		}
+
+		publishedDate := rawPublishDate
+		if publishedDate == nil && publishYear != nil {
+			formatted := strconv.Itoa(*publishYear)
+			publishedDate = &formatted
+		}
+
+		var coverURL *string
+		if doc.CoverI > 0 {
+			u := fmt.Sprintf("https://covers.openlibrary.org/b/id/%d-L.jpg?default=false", doc.CoverI)
+			coverURL = &u
+		}
+
+		results = append(results, GoogleBookSuggestion{
+			ID:            id,
+			Title:         title,
+			Subtitle:      trimmedStringPtr(doc.Subtitle),
+			Author:        author,
+			Authors:       authors,
+			Publisher:     firstNonEmptyTrimmed(doc.Publisher),
+			PublishedDate: publishedDate,
+			PublishYear:   publishYear,
+			TotalPages:    totalPages,
+			ISBN:          extractPreferredOpenLibraryISBN(doc.ISBN, preferredISBN),
+			Categories:    normalizeCategories(doc.Subject),
+			Description:   cleanBookDescription(extractOpenLibraryFirstSentence(doc.FirstSentence)),
+			CoverURL:      coverURL,
+			Language:      firstNonEmptyTrimmed(doc.Language),
+		})
+	}
+
+	return results
+}
+
+func firstNonEmptyTrimmed(items []string) *string {
+	for _, item := range items {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			return &trimmed
+		}
+	}
+	return nil
+}
+
+func extractOpenLibraryFirstSentence(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil {
+		return single
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err == nil && len(list) > 0 {
+		return list[0]
+	}
+	return ""
+}
+
+func extractPreferredOpenLibraryISBN(candidates []string, preferredISBN string) *string {
+	var firstISBN13 string
+	var firstISBN10 string
+	var fallback string
+
+	for _, raw := range candidates {
+		val := strings.TrimSpace(raw)
+		if val == "" {
+			continue
+		}
+		if preferredISBN != "" {
+			if normalized, ok := normalizeISBN(val); ok && normalized == preferredISBN {
+				return &normalized
+			}
+		}
+
+		compact := strings.NewReplacer("-", "", " ", "").Replace(val)
+		switch {
+		case len(compact) == 13 && firstISBN13 == "":
+			firstISBN13 = compact
+		case len(compact) == 10 && firstISBN10 == "":
+			firstISBN10 = compact
+		case fallback == "":
+			fallback = val
+		}
+	}
+
+	if firstISBN13 != "" {
+		return &firstISBN13
+	}
+	if firstISBN10 != "" {
+		return &firstISBN10
+	}
+	if fallback != "" {
+		return &fallback
+	}
+	return nil
 }
 
 func pickBestGoogleBooksCover(links *googleBooksImageLinks) *string {
