@@ -7,5 +7,7 @@ export default {
       ['api', 'web', 'mobile', 'shared', 'api-client', 'config', 'infra', 'docs', 'repo'],
     ],
     'subject-case': [0],
+    'body-max-line-length': [0],
+    'footer-max-line-length': [0],
   },
 };
