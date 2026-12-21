@@ -1,5 +1,6 @@
 'use client';
 
+import * as SwitchPrimitive from '@radix-ui/react-switch';
 import { cn } from '@/lib/utils';
 
 export interface SwitchProps {
@@ -24,29 +25,24 @@ export function Switch({
   className,
 }: SwitchProps) {
   return (
-    <button
+    <SwitchPrimitive.Root
       id={id}
-      type="button"
-      role="switch"
-      aria-checked={checked}
+      data-slot="switch"
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
       aria-describedby={ariaDescribedBy}
-      disabled={disabled}
-      onClick={() => onCheckedChange(!checked)}
       className={cn(
-        'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50',
-        checked ? 'border-primary bg-primary' : 'border-input bg-surface-subtle hover:bg-muted',
+        'peer relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary data-[state=unchecked]:border-input data-[state=checked]:bg-primary data-[state=unchecked]:bg-surface-subtle data-[state=unchecked]:hover:bg-muted',
         className,
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none block h-5 w-5 rounded-full bg-white shadow-sm transition-transform',
-          checked ? 'translate-x-5' : 'translate-x-0',
-        )}
+      <SwitchPrimitive.Thumb
+        data-slot="switch-thumb"
+        className="pointer-events-none block h-5 w-5 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-5 data-[state=unchecked]:translate-x-0"
       />
-    </button>
+    </SwitchPrimitive.Root>
   );
 }

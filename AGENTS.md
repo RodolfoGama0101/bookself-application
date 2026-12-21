@@ -205,6 +205,20 @@ Crie sempre uma branch a partir de `origin/main` atualizado, usando o padrão:
 - Separe componentes visuais (shadcn/ui no Web; NativeWind no Mobile) de hooks, estado e chamadas à API (`packages/api-client`).
 - Regras puras (ex.: cálculo de progresso da Bíblia, validações Zod) ficam em `packages/shared`, nunca duplicadas entre Web e Mobile.
 
+#### Política Obrigatória de shadcn/ui e Responsividade Mobile-First (`apps/web`)
+
+- **Componentes obrigatórios**: todo elemento de UI interativo e estrutural em `apps/web` deve usar os componentes **shadcn/ui** em `apps/web/src/components/ui/` (`Button`, `Input`, `Textarea`, `Select`, `DatePicker`, `Checkbox`, `Switch`, `ToggleGroup`, `Collapsible`, `Dialog`, `AlertDialog`, `Popover`, `Calendar`, `Card`, `Badge`, `Alert`, `Progress`, `Separator`, `Skeleton`, `Label`, `Field`).
+- **Proibido HTML nativo cru fora de `components/ui/`**: páginas e componentes de domínio nunca devem renderizar `<button>`, `<input>`, `<select>`, `<textarea>`, `<input type="date">` ou `NativeSelect` diretamente.
+- **Evolução do design system**: quando um padrão de UI necessário ainda não existir em `apps/web/src/components/ui/`, adicione o componente oficial shadcn/ui (baseado em Radix UI, respeitando `apps/web/components.json`) em vez de criar um controle ad-hoc.
+- **Armadilha do Radix `Select`**: `<SelectItem value="">` não é suportado; para opções "Todos/Todas" com estado vazio (`""`), use um sentinela (ex.: `'__all__'`) e converta na borda do componente.
+- **Responsividade mobile-first**:
+  - Projetar sempre para `360px+` sem overflow horizontal (grades e toolbars colapsam com `grid-cols-1` / `flex-col` e expandem em `sm:`/`lg:`).
+  - Alvos de toque confortáveis (`>= 40px–44px` para ações principais e botões de ícone no mobile; `min-h-9` no mínimo para filtros/chips).
+  - Manter `text-base sm:text-sm` em campos de formulário para evitar zoom automático no iOS Safari.
+  - Respeitar `env(safe-area-inset-bottom)` em barras fixas inferiores e modais.
+  - Nunca depender apenas de `hover` para exibir detalhes ou ações essenciais (sempre suportar toque e foco via teclado).
+- **Verificação automatizada**: esta política é validada em CI pelo teste `apps/web/src/lib/a11y-audit.test.ts` (`pnpm test`).
+
 ---
 
 ## 7. Segurança, Variáveis de Ambiente e Segredos
@@ -225,7 +239,8 @@ Para agentes de IA e contribuidores, antes de concluir uma entrega:
 3. **Typecheck**: rodar `pnpm typecheck` sem erros em todos os pacotes TS.
 4. **Testes JS/TS**: rodar `pnpm test` e garantir que todos os testes passem.
 5. **Backend Go** _(sempre que alterar `apps/api`)_: rodar `gofmt -l .`, `go vet ./...` e `go test -race ./...` dentro de `apps/api`.
-6. **Contrato & Documentação**:
+6. **UI Web (`apps/web`)**: confirmar uso exclusivo de componentes shadcn/ui fora de `components/ui/` e responsividade mobile (`360px+`, alvos de toque, safe areas e sem dependência exclusiva de hover).
+7. **Contrato & Documentação**:
    - Se alterou endpoints ou payloads: atualizou `apps/api/openapi/openapi.yaml` e `packages/api-client`?
    - Se mudou modelagem ou decisão arquitetural: atualizou `docs/data-model.md`, `docs/architecture.md` ou criou um novo ADR em `docs/adr/`?
-7. **Conventional Commit & Pull Request**: garantir que todos os commits respeitam `commitlint.config.mjs`, fazer `git rebase origin/main` se necessário, enviar a branch e abrir o PR para `main` referenciando a issue (`Closes #<n>`).
+8. **Conventional Commit & Pull Request**: garantir que todos os commits respeitam `commitlint.config.mjs`, fazer `git rebase origin/main` se necessário, enviar a branch e abrir o PR para `main` referenciando a issue (`Closes #<n>`).

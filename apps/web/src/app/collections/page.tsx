@@ -46,11 +46,18 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   type Collection,
   type CollectionMemberItem,
@@ -1265,7 +1272,7 @@ export default function CollectionsPage() {
                             return (
                               <div
                                 key={candidate.id}
-                                className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-2.5"
+                                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-2.5 sm:flex-nowrap"
                               >
                                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                                   {candidate.type === 'book' ? (
@@ -1335,47 +1342,49 @@ export default function CollectionsPage() {
                     </div>
                   ) : null}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {([{ value: 'all', label: 'Todos' }, ...MEDIA_TYPE_OPTIONS] as const).map(
-                        (opt) => {
-                          const selected = itemsTypeFilter === opt.value;
-                          return (
-                            <Button
-                              variant="ghost"
-                              size="bare"
-                              key={opt.value}
-                              type="button"
-                              aria-pressed={selected}
-                              onClick={() => setItemsTypeFilter(opt.value)}
-                              className={cn(
-                                'rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors',
-                                selected
-                                  ? 'border-primary bg-primary text-primary-foreground'
-                                  : 'border-border bg-card text-muted-foreground hover:text-foreground',
-                              )}
-                            >
-                              {opt.label}
-                            </Button>
-                          );
-                        },
-                      )}
-                    </div>
-
-                    <NativeSelect
-                      id="collection-items-status-filter"
-                      aria-label="Filtrar itens da coleção por status"
-                      value={itemsStatusFilter}
-                      onChange={(e) => setItemsStatusFilter(e.target.value as 'all' | MediaStatus)}
-                      className="w-44"
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                    <ToggleGroup
+                      type="single"
+                      aria-label="Filtrar itens da coleção por tipo"
+                      value={itemsTypeFilter}
+                      onValueChange={(value) => {
+                        if (value) setItemsTypeFilter(value as 'all' | MediaType);
+                      }}
+                      className="gap-1.5"
                     >
-                      <NativeSelectOption value="all">Todos os status</NativeSelectOption>
-                      <NativeSelectOption value="planned">Planejado</NativeSelectOption>
-                      <NativeSelectOption value="in_progress">Em andamento</NativeSelectOption>
-                      <NativeSelectOption value="completed">Concluído</NativeSelectOption>
-                      <NativeSelectOption value="paused">Pausado</NativeSelectOption>
-                      <NativeSelectOption value="dropped">Abandonado</NativeSelectOption>
-                    </NativeSelect>
+                      {([{ value: 'all', label: 'Todos' }, ...MEDIA_TYPE_OPTIONS] as const).map(
+                        (opt) => (
+                          <ToggleGroupItem
+                            key={opt.value}
+                            value={opt.value}
+                            className="min-h-9 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:ring-0"
+                          >
+                            {opt.label}
+                          </ToggleGroupItem>
+                        ),
+                      )}
+                    </ToggleGroup>
+
+                    <Select
+                      value={itemsStatusFilter}
+                      onValueChange={(value) => setItemsStatusFilter(value as 'all' | MediaStatus)}
+                    >
+                      <SelectTrigger
+                        id="collection-items-status-filter"
+                        aria-label="Filtrar itens da coleção por status"
+                        className="w-full sm:w-48"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Todos os status</SelectItem>
+                        <SelectItem value="planned">Planejado</SelectItem>
+                        <SelectItem value="in_progress">Em andamento</SelectItem>
+                        <SelectItem value="completed">Concluído</SelectItem>
+                        <SelectItem value="paused">Pausado</SelectItem>
+                        <SelectItem value="dropped">Abandonado</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   {memberError ? (

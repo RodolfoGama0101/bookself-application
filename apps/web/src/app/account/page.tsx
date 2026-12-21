@@ -61,12 +61,20 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { PageHeader } from '@/components/ui/page-header';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useAccountProfile } from '@/lib/account-profile-provider';
 import { createWebApiClient } from '@/lib/api';
 import { useAuth } from '@/lib/auth-provider';
@@ -748,128 +756,141 @@ export default function AccountPage() {
       <div className="grid items-start gap-6 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
           <Card id="account-profile-editor">
-            <CardHeader>
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <CardTitle className="flex items-center gap-2">
-                    <UserCog aria-hidden="true" className="h-4 w-4 text-primary" />
-                    <span>Editar perfil e região</span>
-                  </CardTitle>
-                  <CardDescription>
-                    Nome exibido, fuso horário do calendário, idioma e tradução bíblica padrão.
-                  </CardDescription>
+            <Collapsible open={editProfileOpen} onOpenChange={setEditProfileOpen}>
+              <CardHeader>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <CardTitle className="flex items-center gap-2">
+                      <UserCog aria-hidden="true" className="h-4 w-4 text-primary" />
+                      <span>Editar perfil e região</span>
+                    </CardTitle>
+                    <CardDescription>
+                      Nome exibido, fuso horário do calendário, idioma e tradução bíblica padrão.
+                    </CardDescription>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-expanded={editProfileOpen}
+                    onClick={() => setEditProfileOpen((prev) => !prev)}
+                  >
+                    {editProfileOpen ? (
+                      <>
+                        <ChevronUp className="h-4 w-4" />
+                        <span>Recolher</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="h-4 w-4" />
+                        <span>Editar</span>
+                      </>
+                    )}
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-expanded={editProfileOpen}
-                  onClick={() => setEditProfileOpen((prev) => !prev)}
-                >
-                  {editProfileOpen ? (
-                    <>
-                      <ChevronUp className="h-4 w-4" />
-                      <span>Recolher</span>
-                    </>
+              </CardHeader>
+
+              <CollapsibleContent>
+                <CardContent>
+                  {profileLoading && !profile ? (
+                    <p className="text-sm text-muted-foreground">Carregando dados do perfil...</p>
                   ) : (
-                    <>
-                      <ChevronDown className="h-4 w-4" />
-                      <span>Editar</span>
-                    </>
-                  )}
-                </Button>
-              </div>
-            </CardHeader>
+                    <form onSubmit={handleSaveProfile} className="space-y-4">
+                      <Field>
+                        <Label htmlFor="profile-display-name">Nome de exibição</Label>
+                        <Input
+                          ref={displayNameInputRef}
+                          id="profile-display-name"
+                          value={displayNameInput}
+                          maxLength={80}
+                          placeholder="Como você quer ser chamado"
+                          onChange={(e) => setDisplayNameInput(e.target.value)}
+                        />
+                      </Field>
 
-            {editProfileOpen ? (
-              <CardContent>
-                {profileLoading && !profile ? (
-                  <p className="text-sm text-muted-foreground">Carregando dados do perfil...</p>
-                ) : (
-                  <form onSubmit={handleSaveProfile} className="space-y-4">
-                    <Field>
-                      <Label htmlFor="profile-display-name">Nome de exibição</Label>
-                      <Input
-                        ref={displayNameInputRef}
-                        id="profile-display-name"
-                        value={displayNameInput}
-                        maxLength={80}
-                        placeholder="Como você quer ser chamado"
-                        onChange={(e) => setDisplayNameInput(e.target.value)}
-                      />
-                    </Field>
-
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Label htmlFor="profile-timezone">Fuso horário (calendário e metas)</Label>
-                        <Button
-                          variant="link"
-                          size="bare"
-                          type="button"
-                          className="min-h-8 px-1.5 text-xs"
-                          onClick={() => setTimezoneInput(detectDeviceTimezone())}
-                        >
-                          Usar fuso do dispositivo
-                        </Button>
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Label htmlFor="profile-timezone">
+                            Fuso horário (calendário e metas)
+                          </Label>
+                          <Button
+                            variant="link"
+                            size="bare"
+                            type="button"
+                            className="min-h-8 px-1.5 text-xs"
+                            onClick={() => setTimezoneInput(detectDeviceTimezone())}
+                          >
+                            Usar fuso do dispositivo
+                          </Button>
+                        </div>
+                        <Select value={timezoneInput} onValueChange={setTimezoneInput}>
+                          <SelectTrigger id="profile-timezone">
+                            <SelectValue placeholder="Selecione um fuso horário" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {timezoneOptions.map((tz) => (
+                              <SelectItem key={tz.value} value={tz.value}>
+                                {tz.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
-                      <NativeSelect
-                        id="profile-timezone"
-                        value={timezoneInput}
-                        onChange={(e) => setTimezoneInput(e.target.value)}
-                      >
-                        {timezoneOptions.map((tz) => (
-                          <NativeSelectOption key={tz.value} value={tz.value}>
-                            {tz.label}
-                          </NativeSelectOption>
-                        ))}
-                      </NativeSelect>
-                    </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <Field>
-                        <Label htmlFor="profile-locale">Idioma</Label>
-                        <NativeSelect
-                          id="profile-locale"
-                          value={localeInput}
-                          onChange={(e) => setLocaleInput(e.target.value as UserLocale)}
-                        >
-                          {USER_LOCALE_VALUES.map((loc) => (
-                            <NativeSelectOption key={loc} value={loc}>
-                              {USER_LOCALE_LABELS[loc]}
-                            </NativeSelectOption>
-                          ))}
-                        </NativeSelect>
-                      </Field>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <Field>
+                          <Label htmlFor="profile-locale">Idioma</Label>
+                          <Select
+                            value={localeInput}
+                            onValueChange={(value) => setLocaleInput(value as UserLocale)}
+                          >
+                            <SelectTrigger id="profile-locale">
+                              <SelectValue placeholder="Selecione o idioma" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {USER_LOCALE_VALUES.map((loc) => (
+                                <SelectItem key={loc} value={loc}>
+                                  {USER_LOCALE_LABELS[loc]}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </Field>
 
-                      <Field>
-                        <Label htmlFor="profile-bible-translation">Tradução bíblica padrão</Label>
-                        <NativeSelect
-                          id="profile-bible-translation"
-                          value={translationInput}
-                          onChange={(e) =>
-                            setTranslationInput(e.target.value as BibleTranslationPreference)
-                          }
-                        >
-                          {BIBLE_TRANSLATION_VALUES.map((tr) => (
-                            <NativeSelectOption key={tr} value={tr}>
-                              {BIBLE_TRANSLATION_LABELS[tr]}
-                            </NativeSelectOption>
-                          ))}
-                        </NativeSelect>
-                      </Field>
-                    </div>
+                        <Field>
+                          <Label htmlFor="profile-bible-translation">Tradução bíblica padrão</Label>
+                          <Select
+                            value={translationInput}
+                            onValueChange={(value) =>
+                              setTranslationInput(value as BibleTranslationPreference)
+                            }
+                          >
+                            <SelectTrigger id="profile-bible-translation">
+                              <SelectValue placeholder="Selecione a tradução" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {BIBLE_TRANSLATION_VALUES.map((tr) => (
+                                <SelectItem key={tr} value={tr}>
+                                  {BIBLE_TRANSLATION_LABELS[tr]}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </Field>
+                      </div>
 
-                    {profileError ? <Alert tone="error">{profileError}</Alert> : null}
-                    {profileSuccess ? <Alert tone="success">{profileSuccess}</Alert> : null}
+                      {profileError ? <Alert tone="error">{profileError}</Alert> : null}
+                      {profileSuccess ? <Alert tone="success">{profileSuccess}</Alert> : null}
 
-                    <Button type="submit" disabled={profileSaving}>
-                      <Save className="h-4 w-4" />
-                      <span>{profileSaving ? 'Salvando...' : 'Salvar perfil e região'}</span>
-                    </Button>
-                  </form>
-                )}
-              </CardContent>
-            ) : null}
+                      <Button type="submit" disabled={profileSaving} className="w-full sm:w-auto">
+                        <Save className="h-4 w-4" />
+                        <span>{profileSaving ? 'Salvando...' : 'Salvar perfil e região'}</span>
+                      </Button>
+                    </form>
+                  )}
+                </CardContent>
+              </CollapsibleContent>
+            </Collapsible>
           </Card>
 
           <Card>
@@ -1017,7 +1038,7 @@ export default function AccountPage() {
                     />
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-[160px_1fr] sm:items-end">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[160px_1fr] sm:items-end">
                     <Field>
                       <Label htmlFor="pref-daily-reminder-time">Horário diário</Label>
                       <Input
@@ -1038,7 +1059,7 @@ export default function AccountPage() {
                           aria-pressed={dailyTimeInput === preset}
                           disabled={remindersSaving}
                           onClick={() => setDailyTimeInput(preset)}
-                          className="font-metric"
+                          className="min-h-9 font-metric"
                         >
                           {preset}
                         </Button>
@@ -1073,27 +1094,30 @@ export default function AccountPage() {
 
                   <div className="space-y-1.5">
                     <p className="text-xs font-medium text-foreground">Dia da semana</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {WEEKLY_SUMMARY_DAY_OPTIONS.map((day) => {
-                        const active = weeklyDayInput === day.value;
-                        return (
-                          <Button
-                            key={day.value}
-                            type="button"
-                            size="sm"
-                            variant={active ? 'secondary' : 'outline'}
-                            aria-pressed={active}
-                            disabled={remindersSaving}
-                            onClick={() => setWeeklyDayInput(day.value)}
-                          >
-                            {day.shortLabel}
-                          </Button>
-                        );
-                      })}
-                    </div>
+                    <ToggleGroup
+                      type="single"
+                      aria-label="Dia da semana do resumo semanal"
+                      value={String(weeklyDayInput)}
+                      onValueChange={(value) => {
+                        if (!value) return;
+                        setWeeklyDayInput(Number(value) as WeeklySummaryDay);
+                      }}
+                      className="gap-1.5"
+                    >
+                      {WEEKLY_SUMMARY_DAY_OPTIONS.map((day) => (
+                        <ToggleGroupItem
+                          key={day.value}
+                          value={String(day.value)}
+                          disabled={remindersSaving}
+                          className="min-h-9 border border-border bg-card px-3 text-xs data-[state=on]:border-primary/40 data-[state=on]:bg-secondary data-[state=on]:text-secondary-foreground data-[state=on]:ring-0"
+                        >
+                          {day.shortLabel}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-[160px_1fr] sm:items-end">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[160px_1fr] sm:items-end">
                     <Field>
                       <Label htmlFor="pref-weekly-summary-time">Horário semanal</Label>
                       <Input
@@ -1114,7 +1138,7 @@ export default function AccountPage() {
                           aria-pressed={weeklyTimeInput === preset}
                           disabled={remindersSaving}
                           onClick={() => setWeeklyTimeInput(preset)}
-                          className="font-metric"
+                          className="min-h-9 font-metric"
                         >
                           {preset}
                         </Button>

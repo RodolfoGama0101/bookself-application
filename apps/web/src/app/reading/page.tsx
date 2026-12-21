@@ -50,15 +50,23 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
+import { DatePicker } from '@/components/ui/date-picker';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { type ReadingSession, useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
 
@@ -507,68 +515,76 @@ function ReadingWorkspace({
       />
 
       {/* Period Preset Pills + Compact Book Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Período">
-          {PERIOD_PRESETS.map((preset) => {
-            const active = activePreset === preset;
-            return (
-              <button
-                key={preset}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  const range = getReadingPeriodPreset(preset, todayStr);
-                  setReadingFilter({ from: range.from, to: range.to });
-                }}
-                className={cn(
-                  'rounded-full px-3.5 py-1.5 font-metric text-xs font-medium transition-colors',
-                  active
-                    ? 'bg-secondary font-semibold text-primary'
-                    : 'bg-surface-subtle text-muted-foreground hover:bg-muted hover:text-foreground',
-                )}
-              >
-                {READING_PERIOD_PRESET_LABELS[preset]}
-              </button>
-            );
-          })}
-        </div>
+      <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+        <ToggleGroup
+          type="single"
+          aria-label="Período"
+          value={activePreset ?? ''}
+          onValueChange={(value) => {
+            if (!value) return;
+            const range = getReadingPeriodPreset(value as ReadingPeriodPresetKey, todayStr);
+            setReadingFilter({ from: range.from, to: range.to });
+          }}
+          className="gap-1.5"
+        >
+          {PERIOD_PRESETS.map((preset) => (
+            <ToggleGroupItem
+              key={preset}
+              value={preset}
+              className="min-h-9 rounded-full bg-surface-subtle px-3.5 font-metric text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground data-[state=on]:bg-secondary data-[state=on]:font-semibold data-[state=on]:text-primary data-[state=on]:shadow-none data-[state=on]:ring-0"
+            >
+              {READING_PERIOD_PRESET_LABELS[preset]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <NativeSelect
-            id="filter-book"
-            aria-label="Filtrar por livro"
-            value={readingFilter.bookId}
-            onChange={(e) => setReadingFilter({ bookId: e.target.value })}
-            className="h-9 w-52 text-xs"
+        <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+          <Select
+            value={readingFilter.bookId || '__all__'}
+            onValueChange={(value) =>
+              setReadingFilter({ bookId: value === '__all__' ? '' : value })
+            }
           >
-            <NativeSelectOption value="">Todos os livros</NativeSelectOption>
-            {books.map((book) => (
-              <NativeSelectOption key={book.id} value={book.id}>
-                {book.title}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+            <SelectTrigger
+              id="filter-book"
+              aria-label="Filtrar por livro"
+              className="h-9 w-full text-xs sm:w-52"
+            >
+              <SelectValue placeholder="Todos os livros" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">Todos os livros</SelectItem>
+              {books.map((book) => (
+                <SelectItem key={book.id} value={book.id}>
+                  {book.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-          <Input
-            id="filter-from"
-            aria-label="Data inicial"
-            type="date"
-            value={readingFilter.from}
-            onChange={(e) => {
-              if (e.target.value) setReadingFilter({ from: e.target.value });
-            }}
-            className="h-9 w-36 text-xs"
-          />
-          <Input
-            id="filter-to"
-            aria-label="Data final"
-            type="date"
-            value={readingFilter.to}
-            onChange={(e) => {
-              if (e.target.value) setReadingFilter({ to: e.target.value });
-            }}
-            className="h-9 w-36 text-xs"
-          />
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+            <DatePicker
+              id="filter-from"
+              ariaLabel="Data inicial"
+              format="numeric"
+              value={readingFilter.from}
+              onChange={(dateIso) => {
+                if (dateIso) setReadingFilter({ from: dateIso });
+              }}
+              className="h-9 w-full sm:w-36"
+            />
+            <DatePicker
+              id="filter-to"
+              ariaLabel="Data final"
+              format="numeric"
+              align="end"
+              value={readingFilter.to}
+              onChange={(dateIso) => {
+                if (dateIso) setReadingFilter({ to: dateIso });
+              }}
+              className="h-9 w-full sm:w-36"
+            />
+          </div>
         </div>
       </div>
 
@@ -615,32 +631,37 @@ function ReadingWorkspace({
               <form onSubmit={handleSaveSession} className="grid gap-4 sm:grid-cols-2">
                 <Field>
                   <Label htmlFor="session-book">Livro</Label>
-                  <NativeSelect
-                    id="session-book"
-                    value={selectedBookId}
-                    onChange={(e) => setSelectedBookId(e.target.value)}
-                  >
-                    {books.map((book) => (
-                      <NativeSelectOption key={book.id} value={book.id}>
-                        {book.title} ({book.details.currentPage}/{book.details.totalPages} pág.)
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
+                  <Select value={selectedBookId} onValueChange={setSelectedBookId}>
+                    <SelectTrigger id="session-book">
+                      <SelectValue placeholder="Selecione um livro" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {books.map((book) => (
+                        <SelectItem key={book.id} value={book.id}>
+                          {book.title} ({book.details.currentPage}/{book.details.totalPages} pág.)
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field>
                   <Label htmlFor="session-kind">Tipo de registro</Label>
-                  <NativeSelect
-                    id="session-kind"
+                  <Select
                     value={sessionKind}
-                    onChange={(e) => setSessionKind(e.target.value as ReadingSessionKind)}
+                    onValueChange={(value) => setSessionKind(value as ReadingSessionKind)}
                   >
-                    {(['reading', 'reread', 'correction', 'edition_change'] as const).map((k) => (
-                      <NativeSelectOption key={k} value={k}>
-                        {READING_SESSION_KIND_LABELS[k]}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
+                    <SelectTrigger id="session-kind">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(['reading', 'reread', 'correction', 'edition_change'] as const).map((k) => (
+                        <SelectItem key={k} value={k}>
+                          {READING_SESSION_KIND_LABELS[k]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 {sessionKind === 'edition_change' ? (
@@ -687,16 +708,18 @@ function ReadingWorkspace({
                   <>
                     <Field>
                       <Label htmlFor="session-input-mode">Informar por</Label>
-                      <NativeSelect
-                        id="session-input-mode"
+                      <Select
                         value={inputMode}
-                        onChange={(e) => setInputMode(e.target.value as 'delta' | 'toPage')}
+                        onValueChange={(value) => setInputMode(value as 'delta' | 'toPage')}
                       >
-                        <NativeSelectOption value="delta">
-                          Quantidade de páginas lidas
-                        </NativeSelectOption>
-                        <NativeSelectOption value="toPage">Página em que parei</NativeSelectOption>
-                      </NativeSelect>
+                        <SelectTrigger id="session-input-mode">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="delta">Quantidade de páginas lidas</SelectItem>
+                          <SelectItem value="toPage">Página em que parei</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </Field>
                     {inputMode === 'delta' ? (
                       <Field>
@@ -728,11 +751,10 @@ function ReadingWorkspace({
 
                 <Field>
                   <Label htmlFor="session-date">Data da leitura</Label>
-                  <Input
+                  <DatePicker
                     id="session-date"
-                    type="date"
                     value={loggedDateInput}
-                    onChange={(e) => setLoggedDateInput(e.target.value)}
+                    onChange={setLoggedDateInput}
                   />
                 </Field>
 
@@ -888,31 +910,39 @@ function ReadingWorkspace({
               >
                 <Field>
                   <Label htmlFor="goal-metric">Métrica</Label>
-                  <NativeSelect
-                    id="goal-metric"
+                  <Select
                     value={goalMetric}
-                    onChange={(e) => setGoalMetric(e.target.value as ReadingGoalMetric)}
+                    onValueChange={(value) => setGoalMetric(value as ReadingGoalMetric)}
                   >
-                    {(['pages', 'sessions', 'books_completed'] as const).map((m) => (
-                      <NativeSelectOption key={m} value={m}>
-                        {READING_GOAL_METRIC_LABELS[m]}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
+                    <SelectTrigger id="goal-metric">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(['pages', 'sessions', 'books_completed'] as const).map((m) => (
+                        <SelectItem key={m} value={m}>
+                          {READING_GOAL_METRIC_LABELS[m]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
                 <Field>
                   <Label htmlFor="goal-period">Periodicidade</Label>
-                  <NativeSelect
-                    id="goal-period"
+                  <Select
                     value={goalPeriod}
-                    onChange={(e) => setGoalPeriod(e.target.value as ReadingGoalPeriod)}
+                    onValueChange={(value) => setGoalPeriod(value as ReadingGoalPeriod)}
                   >
-                    {(['daily', 'weekly', 'monthly'] as const).map((p) => (
-                      <NativeSelectOption key={p} value={p}>
-                        {READING_GOAL_PERIOD_LABELS[p]}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
+                    <SelectTrigger id="goal-period">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(['daily', 'weekly', 'monthly'] as const).map((p) => (
+                        <SelectItem key={p} value={p}>
+                          {READING_GOAL_PERIOD_LABELS[p]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
                 <Field>
                   <Label htmlFor="goal-target">Alvo</Label>
@@ -1082,31 +1112,33 @@ function ReadingWorkspace({
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Tipo de sessão">
+            <ToggleGroup
+              type="single"
+              aria-label="Tipo de sessão"
+              value={readingFilter.kind}
+              onValueChange={(value) => {
+                if (value) {
+                  setReadingFilter({ kind: value as typeof readingFilter.kind });
+                }
+              }}
+              className="gap-1.5"
+            >
               {(['all', 'reading', 'reread', 'correction', 'edition_change'] as const).map(
                 (kind) => {
-                  const active = readingFilter.kind === kind;
                   const label =
                     kind === 'all' ? 'Todos os tipos' : READING_SESSION_KIND_LABELS[kind];
                   return (
-                    <button
+                    <ToggleGroupItem
                       key={kind}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setReadingFilter({ kind })}
-                      className={cn(
-                        'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                        active
-                          ? 'border-primary bg-secondary text-secondary-foreground'
-                          : 'border-border bg-card text-muted-foreground hover:text-foreground',
-                      )}
+                      value={kind}
+                      className="min-h-9 rounded-full border border-border bg-card px-3 text-xs font-medium text-muted-foreground hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-secondary data-[state=on]:text-secondary-foreground data-[state=on]:shadow-none data-[state=on]:ring-0"
                     >
                       {label}
-                    </button>
+                    </ToggleGroupItem>
                   );
                 },
               )}
-            </div>
+            </ToggleGroup>
           </CardHeader>
 
           <CardContent className="space-y-3">

@@ -167,8 +167,10 @@ export function DashboardResume() {
         </div>
 
         {switchTarget ? (
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() =>
               setPreferredKind((prev) => {
                 if (prev === 'auto') {
@@ -177,13 +179,13 @@ export function DashboardResume() {
                 return prev === 'bible' ? 'book' : 'bible';
               })
             }
-            className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-feature-accent/30 bg-feature-accent/10 px-3.5 py-1.5 font-metric text-xs text-feature-accent transition-colors hover:bg-feature-accent/20"
+            className="min-h-9 max-w-full rounded-full border-feature-accent/30 bg-feature-accent/10 px-3.5 font-metric text-xs text-feature-accent hover:bg-feature-accent/20 hover:text-feature-accent focus-visible:ring-feature-accent focus-visible:ring-offset-feature"
             aria-label={`Alternar destaque para ${switchTarget.switchLabel}`}
           >
             <BookOpen aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate max-w-[220px]">{switchTarget.switchLabel}</span>
+            <span className="max-w-[220px] truncate">{switchTarget.switchLabel}</span>
             <ArrowLeftRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          </button>
+          </Button>
         ) : null}
       </div>
 

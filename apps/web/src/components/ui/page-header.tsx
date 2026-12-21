@@ -17,7 +17,7 @@ export function PageHeader({ title, description, badge, actions, className }: Pa
         className,
       )}
     >
-      <div className="space-y-2">
+      <div className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-serif text-[28px] font-semibold leading-[1.25] tracking-[-0.02em] text-foreground sm:text-[32px] lg:text-[40px] lg:leading-[1.2]">
             {title}
@@ -30,7 +30,9 @@ export function PageHeader({ title, description, badge, actions, className }: Pa
           </p>
         ) : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2.5">{actions}</div> : null}
+      {actions ? (
+        <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">{actions}</div>
+      ) : null}
     </div>
   );
 }

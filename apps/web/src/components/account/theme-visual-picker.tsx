@@ -2,6 +2,7 @@
 
 import type { ThemeMode } from '@bookself/shared';
 import { CheckCircle2, Monitor, Moon, Sun } from 'lucide-react';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 
 const VISUAL_THEME_OPTIONS: ReadonlyArray<{
@@ -120,21 +121,27 @@ export function ThemeVisualPicker({
   disabled?: boolean;
 }) {
   return (
-    <div role="group" aria-label="Selecionar tema visual" className="grid gap-3 sm:grid-cols-3">
+    <ToggleGroup
+      type="single"
+      aria-label="Selecionar tema visual"
+      value={value}
+      onValueChange={(next) => {
+        if (next) onChange(next as ThemeMode);
+      }}
+      className="grid gap-3 sm:grid-cols-3"
+    >
       {VISUAL_THEME_OPTIONS.map((option) => {
         const Icon = option.icon;
         const active = value === option.value;
         return (
-          <button
+          <ToggleGroupItem
             key={option.value}
-            type="button"
-            aria-pressed={active}
+            value={option.value}
             disabled={disabled}
-            onClick={() => onChange(option.value)}
             className={cn(
-              'flex min-h-[112px] flex-col gap-2.5 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60',
+              'flex h-auto min-h-[112px] w-full flex-col items-stretch justify-start gap-2.5 whitespace-normal rounded-xl border p-3 text-left transition-colors',
               active
-                ? 'border-primary bg-secondary/45 ring-1 ring-primary/35'
+                ? 'border-primary bg-secondary/45 ring-1 ring-primary/35 data-[state=on]:bg-secondary/45 data-[state=on]:ring-primary/35'
                 : 'border-border bg-card hover:border-primary/40 hover:bg-surface-subtle/60',
             )}
           >
@@ -151,15 +158,17 @@ export function ThemeVisualPicker({
                   />
                   <span>{option.label}</span>
                 </p>
-                <p className="truncate text-[11px] text-muted-foreground">{option.description}</p>
+                <p className="truncate text-[11px] font-normal text-muted-foreground">
+                  {option.description}
+                </p>
               </div>
               {active ? (
                 <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
               ) : null}
             </div>
-          </button>
+          </ToggleGroupItem>
         );
       })}
-    </div>
+    </ToggleGroup>
   );
 }

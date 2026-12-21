@@ -7,6 +7,7 @@ import {
 } from '@bookself/shared';
 import { Flame } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
@@ -49,7 +50,7 @@ export function ConsistencyHeatmap({ daily, todayStr, loading = false }: Consist
             Calendário de Constância ({yearLabel})
           </CardTitle>
           <p className="text-xs text-muted-foreground">
-            {selectedLabel ?? 'Passe o cursor ou foque em um dia para ver os detalhes.'}
+            {selectedLabel ?? 'Toque, passe o cursor ou foque em um dia para ver os detalhes.'}
           </p>
         </div>
 
@@ -111,15 +112,18 @@ export function ConsistencyHeatmap({ daily, todayStr, loading = false }: Consist
                   {heatmap.weeks.flatMap((week) =>
                     week.days.map((cell) =>
                       cell.inRange ? (
-                        <button
+                        <Button
                           key={cell.date}
                           type="button"
+                          variant="ghost"
+                          size="bare"
                           title={cell.label}
                           aria-label={cell.label}
+                          onClick={() => setSelectedLabel(cell.label)}
                           onMouseEnter={() => setSelectedLabel(cell.label)}
                           onFocus={() => setSelectedLabel(cell.label)}
                           className={cn(
-                            'h-3 w-3 rounded-[3px] transition-transform hover:scale-125 focus-visible:scale-125',
+                            'h-3 w-3 rounded-[3px] p-0 transition-transform hover:scale-125 hover:opacity-90 focus-visible:scale-125',
                             LEVEL_CLASSES[cell.level],
                             cell.isToday && 'ring-1 ring-primary ring-offset-1 ring-offset-card',
                           )}
