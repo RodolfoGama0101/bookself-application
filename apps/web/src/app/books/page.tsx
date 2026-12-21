@@ -54,12 +54,19 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 import { Textarea } from '@/components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { type BookItem, useBookself } from '@/lib/bookself-provider';
 import { readResumeBook, useResumeTarget } from '@/lib/use-resume-target';
 import { cn } from '@/lib/utils';
@@ -939,30 +946,32 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
 
                 <Field>
                   <Label htmlFor="book-status">Status</Label>
-                  <NativeSelect
-                    id="book-status"
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as MediaStatus)}
-                  >
-                    <NativeSelectOption value="planned">Quero ler</NativeSelectOption>
-                    <NativeSelectOption value="in_progress">Lendo</NativeSelectOption>
-                    <NativeSelectOption value="completed">Concluído</NativeSelectOption>
-                    <NativeSelectOption value="paused">Pausado</NativeSelectOption>
-                    <NativeSelectOption value="dropped">Abandonado</NativeSelectOption>
-                  </NativeSelect>
+                  <Select value={status} onValueChange={(v) => setStatus(v as MediaStatus)}>
+                    <SelectTrigger id="book-status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="planned">Quero ler</SelectItem>
+                      <SelectItem value="in_progress">Lendo</SelectItem>
+                      <SelectItem value="completed">Concluído</SelectItem>
+                      <SelectItem value="paused">Pausado</SelectItem>
+                      <SelectItem value="dropped">Abandonado</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field>
                   <Label htmlFor="book-format">Formato</Label>
-                  <NativeSelect
-                    id="book-format"
-                    value={format}
-                    onChange={(e) => setFormat(e.target.value as BookFormat)}
-                  >
-                    <NativeSelectOption value="physical">Físico</NativeSelectOption>
-                    <NativeSelectOption value="ebook">E-book</NativeSelectOption>
-                    <NativeSelectOption value="audiobook">Audiobook</NativeSelectOption>
-                  </NativeSelect>
+                  <Select value={format} onValueChange={(v) => setFormat(v as BookFormat)}>
+                    <SelectTrigger id="book-format">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="physical">Físico</SelectItem>
+                      <SelectItem value="ebook">E-book</SelectItem>
+                      <SelectItem value="audiobook">Audiobook</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field>
@@ -1217,29 +1226,37 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                   </Field>
                   <Field>
                     <Label htmlFor="edit-status">Status</Label>
-                    <NativeSelect
-                      id="edit-status"
+                    <Select
                       value={editStatus}
-                      onChange={(e) => setEditStatus(e.target.value as MediaStatus)}
+                      onValueChange={(v) => setEditStatus(v as MediaStatus)}
                     >
-                      <NativeSelectOption value="planned">Quero ler</NativeSelectOption>
-                      <NativeSelectOption value="in_progress">Lendo</NativeSelectOption>
-                      <NativeSelectOption value="completed">Concluído</NativeSelectOption>
-                      <NativeSelectOption value="paused">Pausado</NativeSelectOption>
-                      <NativeSelectOption value="dropped">Abandonado</NativeSelectOption>
-                    </NativeSelect>
+                      <SelectTrigger id="edit-status">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="planned">Quero ler</SelectItem>
+                        <SelectItem value="in_progress">Lendo</SelectItem>
+                        <SelectItem value="completed">Concluído</SelectItem>
+                        <SelectItem value="paused">Pausado</SelectItem>
+                        <SelectItem value="dropped">Abandonado</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <Field>
                     <Label htmlFor="edit-format">Formato</Label>
-                    <NativeSelect
-                      id="edit-format"
+                    <Select
                       value={editFormat}
-                      onChange={(e) => setEditFormat(e.target.value as BookFormat)}
+                      onValueChange={(v) => setEditFormat(v as BookFormat)}
                     >
-                      <NativeSelectOption value="physical">Físico</NativeSelectOption>
-                      <NativeSelectOption value="ebook">E-book</NativeSelectOption>
-                      <NativeSelectOption value="audiobook">Audiobook</NativeSelectOption>
-                    </NativeSelect>
+                      <SelectTrigger id="edit-format">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="physical">Físico</SelectItem>
+                        <SelectItem value="ebook">E-book</SelectItem>
+                        <SelectItem value="audiobook">Audiobook</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <Field>
                     <Label htmlFor="edit-publisher">Editora</Label>
@@ -1302,7 +1319,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     </Alert>
                   ) : null}
 
-                  <div className="flex justify-end gap-2 sm:col-span-2">
+                  <div className="flex flex-col-reverse gap-2 sm:col-span-2 sm:flex-row sm:justify-end">
                     <Button type="button" variant="outline" onClick={closeEditing}>
                       Cancelar
                     </Button>
@@ -1336,67 +1353,74 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               />
             </div>
 
-            <NativeSelect
-              id="books-sort-select"
-              aria-label="Ordenar estante de livros"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as BookShelfSort)}
-              className="w-full sm:w-52"
-            >
-              {(Object.keys(BOOK_SHELF_SORT_LABELS) as BookShelfSort[]).map((key) => (
-                <NativeSelectOption key={key} value={key}>
-                  Ordenar: {BOOK_SHELF_SORT_LABELS[key]}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-
-            <NativeSelect
-              id="books-collection-select"
-              aria-label="Filtrar por coleção"
-              value={booksFilter.collectionId}
-              onChange={(e) => setBooksFilter({ collectionId: e.target.value })}
-              className="w-full sm:w-52"
-            >
-              <NativeSelectOption value="">Todas as coleções</NativeSelectOption>
-              {collections
-                .filter((col) => col.allowedTypes.length === 0 || col.allowedTypes.includes('book'))
-                .map((col) => (
-                  <NativeSelectOption key={col.id} value={col.id}>
-                    {col.name}
-                    {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
-                  </NativeSelectOption>
+            <Select value={sortBy} onValueChange={(v) => setSortBy(v as BookShelfSort)}>
+              <SelectTrigger
+                id="books-sort-select"
+                aria-label="Ordenar estante de livros"
+                className="w-full sm:w-52"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(BOOK_SHELF_SORT_LABELS) as BookShelfSort[]).map((key) => (
+                  <SelectItem key={key} value={key}>
+                    Ordenar: {BOOK_SHELF_SORT_LABELS[key]}
+                  </SelectItem>
                 ))}
-            </NativeSelect>
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={booksFilter.collectionId || '__all__'}
+              onValueChange={(v) => setBooksFilter({ collectionId: v === '__all__' ? '' : v })}
+            >
+              <SelectTrigger
+                id="books-collection-select"
+                aria-label="Filtrar por coleção"
+                className="w-full sm:w-52"
+              >
+                <SelectValue placeholder="Todas as coleções" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">Todas as coleções</SelectItem>
+                {collections
+                  .filter(
+                    (col) => col.allowedTypes.length === 0 || col.allowedTypes.includes('book'),
+                  )
+                  .map((col) => (
+                    <SelectItem key={col.id} value={col.id}>
+                      {col.name}
+                      {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
           </div>
 
-          <div
-            role="group"
+          <ToggleGroup
+            type="single"
             aria-label="Modo de visualização"
+            value={viewMode}
+            onValueChange={(value) => {
+              if (value === 'grid' || value === 'list') setViewMode(value);
+            }}
             className="inline-flex self-start rounded-xl border border-border bg-surface-subtle p-1"
           >
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === 'grid' ? 'default' : 'ghost'}
-              aria-pressed={viewMode === 'grid'}
-              onClick={() => setViewMode('grid')}
-              className="h-8 gap-1.5 px-3 text-xs"
+            <ToggleGroupItem
+              value="grid"
+              className="min-h-9 gap-1.5 px-3 text-xs data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:ring-0"
             >
               <LayoutGrid className="h-3.5 w-3.5" />
               Grade
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === 'list' ? 'default' : 'ghost'}
-              aria-pressed={viewMode === 'list'}
-              onClick={() => setViewMode('list')}
-              className="h-8 gap-1.5 px-3 text-xs"
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="list"
+              className="min-h-9 gap-1.5 px-3 text-xs data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:ring-0"
             >
               <List className="h-3.5 w-3.5" />
               Lista
-            </Button>
-          </div>
+            </ToggleGroupItem>
+          </ToggleGroup>
         </div>
 
         <div

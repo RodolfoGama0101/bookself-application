@@ -70,9 +70,15 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 import { Textarea } from '@/components/ui/textarea';
@@ -802,15 +808,17 @@ function MediaLibrary({
               aria-label="Modo de visualização"
               className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface-subtle p-1"
             >
-              <button
+              <Button
                 ref={savedButtonRef}
                 type="button"
+                size="sm"
+                variant="ghost"
                 aria-pressed={viewMode === 'saved'}
                 onClick={() => switchView('saved')}
                 className={cn(
-                  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors',
+                  'min-h-9 gap-1.5 rounded-lg px-3 text-xs font-semibold',
                   viewMode === 'saved'
-                    ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
+                    ? 'bg-card text-foreground shadow-sm ring-1 ring-border hover:bg-card hover:text-foreground'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -826,22 +834,24 @@ function MediaLibrary({
                 >
                   {totalCount}
                 </span>
-              </button>
-              <button
+              </Button>
+              <Button
                 ref={exploreButtonRef}
                 type="button"
+                size="sm"
+                variant="ghost"
                 aria-pressed={viewMode === 'explore'}
                 onClick={() => switchView('explore')}
                 className={cn(
-                  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors',
+                  'min-h-9 gap-1.5 rounded-lg px-3 text-xs font-semibold',
                   viewMode === 'explore'
-                    ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
+                    ? 'bg-card text-foreground shadow-sm ring-1 ring-border hover:bg-card hover:text-foreground'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 <Compass aria-hidden="true" className="h-3.5 w-3.5" />
                 <span>Explorar</span>
-              </button>
+              </Button>
             </div>
 
             {!focusedItem ? (
@@ -976,16 +986,20 @@ function MediaLibrary({
                   </Field>
                   <Field>
                     <Label htmlFor="new-media-type">Tipo</Label>
-                    <NativeSelect
-                      id="new-media-type"
+                    <Select
                       name="type"
                       value={manualType}
-                      onChange={(e) => setManualType(e.target.value as CatalogMediaType)}
+                      onValueChange={(value) => setManualType(value as CatalogMediaType)}
                     >
-                      <NativeSelectOption value="movie">Filme</NativeSelectOption>
-                      <NativeSelectOption value="series">Série</NativeSelectOption>
-                      <NativeSelectOption value="music">Música / Álbum</NativeSelectOption>
-                    </NativeSelect>
+                      <SelectTrigger id="new-media-type">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="movie">Filme</SelectItem>
+                        <SelectItem value="series">Série</SelectItem>
+                        <SelectItem value="music">Música / Álbum</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <Field>
                     <Label htmlFor="new-media-creator">
@@ -1107,38 +1121,49 @@ function MediaLibrary({
 
             {viewMode === 'saved' ? (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:w-auto">
-                <NativeSelect
-                  aria-label="Filtrar minha lista por status"
+                <Select
                   value={mediaFilter.status}
-                  onChange={(event) =>
-                    setMediaFilter({ status: event.target.value as typeof mediaFilter.status })
+                  onValueChange={(value) =>
+                    setMediaFilter({ status: value as typeof mediaFilter.status })
                   }
                 >
-                  <NativeSelectOption value="all">Todos os status</NativeSelectOption>
-                  {Object.entries(STATUS_LABELS).map(([status, label]) => (
-                    <NativeSelectOption key={status} value={status}>
-                      {label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-                <NativeSelect
-                  aria-label="Filtrar mídias por coleção"
-                  value={mediaFilter.collectionId}
-                  onChange={(event) => setMediaFilter({ collectionId: event.target.value })}
-                >
-                  <NativeSelectOption value="">Todas as coleções</NativeSelectOption>
-                  {collections
-                    .filter(
-                      (col) =>
-                        col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
-                    )
-                    .map((col) => (
-                      <NativeSelectOption key={col.id} value={col.id}>
-                        {col.name}
-                        {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
-                      </NativeSelectOption>
+                  <SelectTrigger aria-label="Filtrar minha lista por status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos os status</SelectItem>
+                    {Object.entries(STATUS_LABELS).map(([status, label]) => (
+                      <SelectItem key={status} value={status}>
+                        {label}
+                      </SelectItem>
                     ))}
-                </NativeSelect>
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={mediaFilter.collectionId || '__all__'}
+                  onValueChange={(value) =>
+                    setMediaFilter({ collectionId: value === '__all__' ? '' : value })
+                  }
+                >
+                  <SelectTrigger aria-label="Filtrar mídias por coleção">
+                    <SelectValue placeholder="Todas as coleções" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Todas as coleções</SelectItem>
+                    {collections
+                      .filter(
+                        (col) =>
+                          col.allowedTypes.length === 0 ||
+                          col.allowedTypes.some((t) => t !== 'book'),
+                      )
+                      .map((col) => (
+                        <SelectItem key={col.id} value={col.id}>
+                          {col.name}
+                          {col.status === 'archived' ? ' (Arquivada)' : ''} ({col.itemCount})
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
               </div>
             ) : (
               <div className="flex items-center justify-end gap-2">
@@ -1689,17 +1714,18 @@ function MediaLibrary({
                           </Field>
                           <Field>
                             <Label htmlFor={`media-status-${item.id}`}>Status</Label>
-                            <NativeSelect
-                              id={`media-status-${item.id}`}
-                              name="status"
-                              defaultValue={item.status}
-                            >
-                              {(Object.keys(STATUS_LABELS) as MediaStatus[]).map((status) => (
-                                <NativeSelectOption key={status} value={status}>
-                                  {STATUS_LABELS[status]}
-                                </NativeSelectOption>
-                              ))}
-                            </NativeSelect>
+                            <Select name="status" defaultValue={item.status}>
+                              <SelectTrigger id={`media-status-${item.id}`}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {(Object.keys(STATUS_LABELS) as MediaStatus[]).map((status) => (
+                                  <SelectItem key={status} value={status}>
+                                    {STATUS_LABELS[status]}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                           </Field>
                           {item.type === 'series' ? (
                             <div className="grid grid-cols-2 gap-2">

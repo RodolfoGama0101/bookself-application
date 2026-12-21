@@ -57,7 +57,7 @@ describe('web TSX accessibility audit', () => {
 
       for (const controlTag of [
         'Input',
-        'NativeSelect',
+        'SelectTrigger',
         'Checkbox',
         'Textarea',
         'input',
@@ -104,6 +104,31 @@ describe('web TSX accessibility audit', () => {
         if (hasJsxSpread(tag.text)) continue;
         if (!hasJsxAttribute(tag.text, 'label')) {
           violations.push(`${relPath}:${tag.line} <Progress> missing required label prop`);
+        }
+      }
+    }
+
+    assert.deepEqual(violations, []);
+  });
+
+  it('enforces shadcn/ui components instead of raw native controls outside components/ui', () => {
+    const violations: string[] = [];
+
+    for (const filePath of files) {
+      const relPath = path.relative(WEB_SRC_DIR, filePath).replaceAll('\\', '/');
+      if (relPath.startsWith('components/ui/')) continue;
+
+      const source = fs.readFileSync(filePath, 'utf8');
+
+      if (/native-select|NativeSelect/.test(source)) {
+        violations.push(`${relPath}: must use shadcn/ui Select instead of NativeSelect`);
+      }
+
+      for (const rawTag of ['button', 'input', 'select', 'textarea']) {
+        for (const tag of findJsxOpeningTags(source, rawTag)) {
+          violations.push(
+            `${relPath}:${tag.line} raw <${rawTag}> is forbidden outside components/ui; use shadcn/ui component`,
+          );
         }
       }
     }

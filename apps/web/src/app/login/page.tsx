@@ -32,6 +32,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Separator } from '@/components/ui/separator';
 import { useAuth } from '@/lib/auth-provider';
 import { cn } from '@/lib/utils';
 
@@ -319,32 +320,34 @@ export default function LoginPage() {
 
               {mode !== 'reset' ? (
                 <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface-subtle p-1">
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
                     aria-pressed={mode === 'sign_in'}
                     onClick={() => switchMode('sign_in')}
                     className={cn(
-                      'min-h-10 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'min-h-10 rounded-lg px-3 text-sm font-semibold',
                       mode === 'sign_in'
-                        ? 'bg-card text-foreground shadow-sm'
+                        ? 'bg-card text-foreground shadow-sm hover:bg-card hover:text-foreground'
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
                     Entrar
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="ghost"
                     aria-pressed={mode === 'sign_up'}
                     onClick={() => switchMode('sign_up')}
                     className={cn(
-                      'min-h-10 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'min-h-10 rounded-lg px-3 text-sm font-semibold',
                       mode === 'sign_up'
-                        ? 'bg-card text-foreground shadow-sm'
+                        ? 'bg-card text-foreground shadow-sm hover:bg-card hover:text-foreground'
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
                     Criar conta
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <div className="flex items-center">
@@ -513,12 +516,10 @@ export default function LoginPage() {
 
               {mode !== 'reset' ? (
                 <>
-                  <div className="relative flex items-center py-0.5" aria-hidden="true">
-                    <div className="w-full border-t border-border" />
-                    <span className="shrink-0 bg-card px-3 text-xs text-muted-foreground">
-                      ou continue com
-                    </span>
-                    <div className="w-full border-t border-border" />
+                  <div className="relative flex items-center gap-3 py-0.5" aria-hidden="true">
+                    <Separator className="flex-1" />
+                    <span className="shrink-0 text-xs text-muted-foreground">ou continue com</span>
+                    <Separator className="flex-1" />
                   </div>
 
                   <Button

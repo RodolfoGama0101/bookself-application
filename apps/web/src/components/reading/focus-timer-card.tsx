@@ -16,7 +16,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { BiblePlan, BookItem, CreateReadingSessionResult } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
 
@@ -437,64 +444,56 @@ export function FocusTimerCard({
             <Label htmlFor="focus-target" className="text-xs font-medium text-feature-muted">
               Leitura em foco
             </Label>
-            <NativeSelect
-              id="focus-target"
-              value={timer.targetKey}
+            <Select
+              value={hasTargets ? timer.targetKey || undefined : undefined}
               disabled={!hasTargets}
-              onChange={(e) => setTimer((prev) => ({ ...prev, targetKey: e.target.value }))}
-              className="border-feature-accent/30 bg-white/10 text-feature-foreground focus-visible:ring-feature-accent [&>option]:bg-card [&>option]:text-foreground"
+              onValueChange={(value) => setTimer((prev) => ({ ...prev, targetKey: value }))}
             >
-              {!hasTargets ? (
-                <NativeSelectOption value="">Nenhum livro ou plano cadastrado</NativeSelectOption>
-              ) : null}
-              {books.map((book) => (
-                <NativeSelectOption key={book.id} value={`book:${book.id}`}>
-                  {book.title} ({book.details.currentPage}/{book.details.totalPages} pág.)
-                </NativeSelectOption>
-              ))}
-              {activePlan ? (
-                <NativeSelectOption value="bible">
-                  Plano Bíblico: {activePlan.name}
-                </NativeSelectOption>
-              ) : null}
-            </NativeSelect>
+              <SelectTrigger
+                id="focus-target"
+                className="border-feature-accent/30 bg-white/10 text-feature-foreground focus-visible:ring-feature-accent data-[placeholder]:text-feature-muted [&>svg]:text-feature-muted"
+              >
+                <SelectValue placeholder="Nenhum livro ou plano cadastrado" />
+              </SelectTrigger>
+              <SelectContent>
+                {books.map((book) => (
+                  <SelectItem key={book.id} value={`book:${book.id}`}>
+                    {book.title} ({book.details.currentPage}/{book.details.totalPages} pág.)
+                  </SelectItem>
+                ))}
+                {activePlan ? (
+                  <SelectItem value="bible">Plano Bíblico: {activePlan.name}</SelectItem>
+                ) : null}
+              </SelectContent>
+            </Select>
           </div>
 
-          <div
-            role="group"
+          <ToggleGroup
+            type="single"
             aria-label="Modo do cronômetro"
-            className="inline-flex items-center gap-1 rounded-full border border-feature-accent/20 bg-black/20 p-1"
+            value={timer.mode}
+            onValueChange={(value) => {
+              if (value === 'livre' || value === 'pomodoro') {
+                setTimer((prev) => ({ ...prev, mode: value }));
+              }
+            }}
+            className="inline-flex w-fit items-center gap-1 rounded-full border border-feature-accent/20 bg-black/20 p-1"
           >
             {(
               [
                 { key: 'livre', label: 'Livre' },
                 { key: 'pomodoro', label: 'Pomodoro 25m' },
               ] as const
-            ).map((option) => {
-              const active = timer.mode === option.key;
-              return (
-                <button
-                  key={option.key}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() =>
-                    setTimer((prev) => ({
-                      ...prev,
-                      mode: option.key,
-                    }))
-                  }
-                  className={cn(
-                    'rounded-full px-3 py-1.5 font-metric text-xs font-medium transition-colors',
-                    active
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-feature-muted hover:text-feature-foreground',
-                  )}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
+            ).map((option) => (
+              <ToggleGroupItem
+                key={option.key}
+                value={option.key}
+                className="min-h-9 rounded-full px-3 font-metric text-xs font-medium text-feature-muted hover:bg-white/10 hover:text-feature-foreground data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-none data-[state=on]:ring-0"
+              >
+                {option.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
         </div>
 
         {/* Clock Readout */}
@@ -646,15 +645,21 @@ export function FocusTimerCard({
                     <Label htmlFor="focus-mode-field" className="text-xs text-feature-muted">
                       Informar progresso por
                     </Label>
-                    <NativeSelect
-                      id="focus-mode-field"
+                    <Select
                       value={finishInputMode}
-                      onChange={(e) => setFinishInputMode(e.target.value as 'delta' | 'toPage')}
-                      className="h-9 border-feature-accent/30 bg-white/10 text-xs text-white [&>option]:bg-card [&>option]:text-foreground"
+                      onValueChange={(value) => setFinishInputMode(value as 'delta' | 'toPage')}
                     >
-                      <NativeSelectOption value="delta">Páginas lidas agora</NativeSelectOption>
-                      <NativeSelectOption value="toPage">Página em que parei</NativeSelectOption>
-                    </NativeSelect>
+                      <SelectTrigger
+                        id="focus-mode-field"
+                        className="h-9 border-feature-accent/30 bg-white/10 text-xs text-white focus-visible:ring-feature-accent [&>svg]:text-feature-muted"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="delta">Páginas lidas agora</SelectItem>
+                        <SelectItem value="toPage">Página em que parei</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   {finishInputMode === 'delta' ? (

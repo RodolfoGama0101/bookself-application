@@ -6,19 +6,12 @@ import {
   type BiblePlanSchedule,
   type BibleReadingFrequency,
 } from '@bookself/shared';
-import { Calendar as CalendarIcon, Minus, Plus } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import {
-  formatCivilDateLongPt,
-  parseCivilDateLocal,
-  toCivilDateIso,
-} from '@/components/bible/date-utils';
+import { Minus, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Calendar } from '@/components/ui/calendar';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
   SelectContent,
@@ -65,9 +58,6 @@ export function BibleScheduleFields({
   columns = 2,
   onChange,
 }: BibleScheduleFieldsProps) {
-  const [datePickerOpen, setDatePickerOpen] = useState(false);
-
-  const selectedDateObj = useMemo(() => parseCivilDateLocal(value.startDate), [value.startDate]);
   const selectedDays = value.daysOfWeek?.length ? value.daysOfWeek : [1, 2, 3, 4, 5];
 
   return (
@@ -80,40 +70,12 @@ export function BibleScheduleFields({
       >
         <Field>
           <Label htmlFor={`${idPrefix}-start`}>Data de início</Label>
-          <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
-            <PopoverTrigger asChild>
-              <Button
-                id={`${idPrefix}-start`}
-                type="button"
-                variant="outline"
-                disabled={disabled}
-                className={cn(
-                  'h-10 w-full justify-start bg-background px-3 font-normal shadow-sm hover:bg-background',
-                  !selectedDateObj && 'text-muted-foreground',
-                )}
-              >
-                <CalendarIcon
-                  aria-hidden="true"
-                  className="h-4 w-4 shrink-0 text-muted-foreground"
-                />
-                <span className="truncate font-mono text-xs tabular-nums">
-                  {selectedDateObj ? formatCivilDateLongPt(value.startDate) : 'Selecionar data'}
-                </span>
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-auto p-2.5">
-              <Calendar
-                mode="single"
-                selected={selectedDateObj}
-                defaultMonth={selectedDateObj}
-                onSelect={(date) => {
-                  if (!date) return;
-                  onChange({ ...value, startDate: toCivilDateIso(date) });
-                  setDatePickerOpen(false);
-                }}
-              />
-            </PopoverContent>
-          </Popover>
+          <DatePicker
+            id={`${idPrefix}-start`}
+            value={value.startDate}
+            disabled={disabled}
+            onChange={(startDate) => onChange({ ...value, startDate })}
+          />
         </Field>
 
         <Field>

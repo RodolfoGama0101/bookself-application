@@ -15,6 +15,7 @@ import { usePathname } from 'next/navigation';
 import bookselfIcon from '@/app/icon.png';
 import { SyncStatusBanner } from '@/components/sync-status-banner';
 import { Button } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
 import { useAccountProfile } from '@/lib/account-profile-provider';
 import { useAuth } from '@/lib/auth-provider';
 import { cn } from '@/lib/utils';
@@ -121,7 +122,8 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
           </nav>
         </div>
 
-        <div className="border-t border-border/80 pt-4">
+        <div>
+          <Separator className="mb-4 bg-border/80" />
           <Link
             href="/account"
             aria-label={accountLabel}
@@ -166,7 +168,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               variant={pathname === '/collections' ? 'secondary' : 'ghost'}
               aria-label="Coleções"
               title="Coleções"
-              className="rounded-lg border border-border bg-card"
+              className="h-10 w-10 rounded-lg border border-border bg-card"
             >
               <Link
                 href="/collections"
@@ -181,7 +183,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               variant={pathname === '/reading' ? 'secondary' : 'ghost'}
               aria-label="Leitura"
               title="Leitura"
-              className="rounded-lg border border-border bg-card"
+              className="h-10 w-10 rounded-lg border border-border bg-card"
             >
               <Link href="/reading" aria-current={pathname === '/reading' ? 'page' : undefined}>
                 <CalendarRange aria-hidden="true" className="h-4 w-4" />
@@ -203,7 +205,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               asChild
               size="bare"
               variant={active ? 'secondary' : 'ghost'}
-              className="relative flex min-h-12 min-w-0 flex-col gap-0.5 px-1 py-1.5 text-[11px] font-semibold"
+              className="relative flex min-h-[52px] min-w-0 flex-col gap-0.5 px-1 py-1.5 text-[11px] font-semibold"
             >
               <Link
                 href={href}
@@ -214,7 +216,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                   aria-hidden="true"
                   className={cn('h-4 w-4 shrink-0', active && 'text-primary')}
                 />
-                <span>{label}</span>
+                <span className="max-w-full truncate">{label}</span>
                 {active ? (
                   <span
                     aria-hidden="true"

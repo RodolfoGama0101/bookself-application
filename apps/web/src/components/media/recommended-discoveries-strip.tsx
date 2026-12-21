@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { MediaItem } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
 
@@ -98,31 +99,27 @@ export function RecommendedDiscoveriesStrip({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
+          <ToggleGroup
+            type="single"
             aria-label="Categoria de descobertas recomendadas"
+            value={activeType}
+            onValueChange={(value) => {
+              if (value === 'movie' || value === 'series' || value === 'music') {
+                onSelectType(value);
+              }
+            }}
             className="inline-flex rounded-xl border border-border bg-surface-subtle p-1"
           >
-            {(['movie', 'series', 'music'] as const).map((type) => {
-              const selected = activeType === type;
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => onSelectType(type)}
-                  className={cn(
-                    'min-h-8 rounded-lg px-2.5 text-xs font-semibold transition-colors',
-                    selected
-                      ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {TYPE_CHIP_LABELS[type]}
-                </button>
-              );
-            })}
-          </div>
+            {(['movie', 'series', 'music'] as const).map((type) => (
+              <ToggleGroupItem
+                key={type}
+                value={type}
+                className="min-h-9 rounded-lg px-3 text-xs font-semibold text-muted-foreground hover:text-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-sm data-[state=on]:ring-1 data-[state=on]:ring-inset data-[state=on]:ring-border"
+              >
+                {TYPE_CHIP_LABELS[type]}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
 
           <Button
             type="button"

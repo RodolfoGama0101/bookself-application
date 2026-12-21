@@ -9,7 +9,13 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Field } from '@/components/ui/field';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { useBookself } from '@/lib/bookself-provider';
 import {
   CSV_MAX_BYTES,
@@ -160,29 +166,33 @@ export function BookCsvImport({ defaultOpen = false }: { defaultOpen?: boolean }
         ) : null}
         {headers.length > 0 ? (
           <>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {importFields.map(({ name, label }) => (
                 <Field key={name}>
                   <Label htmlFor={`${id}-${name}`}>{label}</Label>
-                  <NativeSelect
-                    id={`${id}-${name}`}
-                    value={mapping[name]}
+                  <Select
+                    value={String(mapping[name])}
                     disabled={busy}
-                    onChange={(event) => {
+                    onValueChange={(val) => {
                       setReviewed([]);
                       setMapping((current) => ({
                         ...current,
-                        [name]: Number(event.target.value),
+                        [name]: Number(val),
                       }));
                     }}
                   >
-                    <NativeSelectOption value={-1}>Sem coluna</NativeSelectOption>
-                    {headers.map((header, index) => (
-                      <NativeSelectOption key={index} value={index}>
-                        {header || 'Coluna ' + (index + 1)}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
+                    <SelectTrigger id={`${id}-${name}`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="-1">Sem coluna</SelectItem>
+                      {headers.map((header, index) => (
+                        <SelectItem key={index} value={String(index)}>
+                          {header || 'Coluna ' + (index + 1)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
               ))}
             </div>
