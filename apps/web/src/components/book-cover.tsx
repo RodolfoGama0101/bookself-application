@@ -43,7 +43,7 @@ export function BookCover({ title, author, coverUrl, size = 'md', className }: B
   return (
     <div
       className={cn(
-        'relative shrink-0 overflow-hidden border border-border/80 bg-surface-subtle shadow-sm',
+        'relative shrink-0 overflow-hidden border border-border/80 bg-surface-subtle',
         radius,
         className,
       )}
@@ -63,7 +63,7 @@ export function BookCover({ title, author, coverUrl, size = 'md', className }: B
           >
             <span
               className={cn(
-                'font-serif font-semibold leading-tight tracking-tight line-clamp-3',
+                'font-semibold leading-tight tracking-tight line-clamp-3',
                 size === 'xs' ? 'text-[8px]' : size === 'sm' ? 'text-[10px]' : 'text-[11px]',
               )}
             >

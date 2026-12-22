@@ -29,10 +29,6 @@
     letter-spacing: 0.01em;
   }
 
-  html.comfortable-reading .font-serif {
-    line-height: 1.38;
-  }
-
   :where(a, button, summary, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible {
     outline: 2px solid rgb(var(--ring));
     outline-offset: 2px;
@@ -42,10 +38,6 @@
 @layer utilities {
   .font-metric {
     @apply font-sans tabular-nums;
-  }
-
-  .reading-feature {
-    background-image: none;
   }
 
   .scrollbar-thin {

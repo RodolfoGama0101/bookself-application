@@ -64,7 +64,7 @@ export function MediaCover({
     <div
       aria-hidden="true"
       className={cn(
-        'relative shrink-0 overflow-hidden border border-border/80 bg-surface-subtle shadow-sm',
+        'relative shrink-0 overflow-hidden border border-border/80 bg-surface-subtle',
         radius,
         !showFrame && className,
       )}
@@ -84,7 +84,7 @@ export function MediaCover({
           >
             <span
               className={cn(
-                'font-serif font-semibold leading-tight tracking-tight line-clamp-3',
+                'font-semibold leading-tight tracking-tight line-clamp-3',
                 size === 'xs' ? 'text-[8px]' : size === 'sm' ? 'text-[10px]' : 'text-[11px]',
               )}
             >
@@ -117,7 +117,7 @@ export function MediaCover({
     <div
       aria-hidden="true"
       className={cn(
-        'inline-flex shrink-0 items-center justify-center border border-border/90 bg-surface-subtle shadow-sm',
+        'inline-flex shrink-0 items-center justify-center border border-border/90 bg-surface-subtle',
         FRAME_PADDING[size],
         className,
       )}

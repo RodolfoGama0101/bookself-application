@@ -1063,7 +1063,7 @@ function BibleReader({
         <Alert tone="info">O plano indicado neste link não está disponível.</Alert>
       ) : null}
 
-      {queries.plans.status === 'error' ? (
+      {queries.plans.status === 'error' && plans.length > 0 ? (
         <Alert tone="error">
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <span>
@@ -2136,21 +2136,21 @@ function BibleReader({
                           <Skeleton className="h-24 w-full rounded-xl" />
                         </div>
                       ) : notesError ? (
-                        <Alert
-                          tone="error"
-                          className="flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <span>{notesError}</span>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              void loadNotesForBook(selectedBook.code, noteChapterFilter)
-                            }
-                          >
-                            Tentar novamente
-                          </Button>
+                        <Alert tone="error">
+                          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                            <span>{notesError}</span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="w-full shrink-0 sm:w-auto"
+                              onClick={() =>
+                                void loadNotesForBook(selectedBook.code, noteChapterFilter)
+                              }
+                            >
+                              Tentar novamente
+                            </Button>
+                          </div>
                         </Alert>
                       ) : notes.length === 0 ? (
                         <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed border-border bg-surface-subtle/30 px-4 py-6 text-center">

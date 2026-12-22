@@ -166,12 +166,12 @@ export function BookQuotesPanel({ book, onClose, onFeedback }: BookQuotesPanelPr
         }
       }}
     >
-      <Card className="border-primary/25 bg-card">
+      <Card className="border-border bg-card">
         <CardHeader className="flex-row flex-wrap items-start justify-between gap-4 border-b border-border/60 pb-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <Quote className="h-4 w-4 text-primary" aria-hidden="true" />
-              <CardTitle id="book-quotes-heading" className="font-serif text-lg">
+              <CardTitle id="book-quotes-heading" className="text-base font-semibold">
                 Citações &amp; Notas Salvas
               </CardTitle>
               <Badge variant="secondary" className="font-metric text-[11px]">
@@ -222,7 +222,7 @@ export function BookQuotesPanel({ book, onClose, onFeedback }: BookQuotesPanelPr
           {showAddForm ? (
             <form
               onSubmit={handleCreateQuote}
-              className="space-y-3 rounded-xl border border-primary/20 bg-secondary/25 p-4"
+              className="space-y-3 rounded-xl border border-border bg-surface-subtle/60 p-4"
             >
               <Field>
                 <Label htmlFor="quote-text-input">Texto da citação</Label>
@@ -290,11 +290,19 @@ export function BookQuotesPanel({ book, onClose, onFeedback }: BookQuotesPanelPr
           ) : null}
 
           {error ? (
-            <Alert tone="error" className="flex flex-wrap items-center justify-between gap-2">
-              <span>{error}</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => void loadInitial()}>
-                Tentar novamente
-              </Button>
+            <Alert tone="error">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <span>{error}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="w-full shrink-0 sm:w-auto"
+                  onClick={() => void loadInitial()}
+                >
+                  Tentar novamente
+                </Button>
+              </div>
             </Alert>
           ) : null}
 
@@ -320,7 +328,7 @@ export function BookQuotesPanel({ book, onClose, onFeedback }: BookQuotesPanelPr
                   className="flex flex-col justify-between gap-3 rounded-xl border border-border/80 bg-surface-subtle/40 p-4"
                 >
                   <div className="space-y-2">
-                    <blockquote className="font-serif text-sm italic leading-relaxed text-foreground">
+                    <blockquote className="text-sm italic leading-relaxed text-foreground">
                       “{quote.text}”
                     </blockquote>
                     {quote.note ? (

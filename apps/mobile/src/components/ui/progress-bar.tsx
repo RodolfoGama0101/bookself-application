@@ -46,7 +46,7 @@ export function ProgressBar({
         width: '100%',
         overflow: 'hidden',
         borderRadius: 9999,
-        backgroundColor: tone === 'feature' ? 'rgba(166, 198, 255, 0.25)' : colors.muted,
+        backgroundColor: colors.muted,
       }}
     >
       <View

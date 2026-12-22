@@ -576,20 +576,19 @@ export default function CollectionsPage() {
       ) : null}
 
       {collectionsError && collections.length > 0 ? (
-        <Alert
-          tone="error"
-          className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <span>{collectionsError}</span>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="w-full shrink-0 sm:w-auto"
-            onClick={retryCollections}
-          >
-            Tentar novamente
-          </Button>
+        <Alert tone="error">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <span>{collectionsError}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="w-full shrink-0 sm:w-auto"
+              onClick={retryCollections}
+            >
+              Tentar novamente
+            </Button>
+          </div>
         </Alert>
       ) : null}
 
@@ -1408,20 +1407,19 @@ export default function CollectionsPage() {
                   </div>
 
                   {memberError ? (
-                    <Alert
-                      tone="error"
-                      className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <span>{memberError}</span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="w-full shrink-0 sm:w-auto"
-                        onClick={() => void loadMembers(activeCollection.id, null, false)}
-                      >
-                        Tentar novamente
-                      </Button>
+                    <Alert tone="error">
+                      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                        <span>{memberError}</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="w-full shrink-0 sm:w-auto"
+                          onClick={() => void loadMembers(activeCollection.id, null, false)}
+                        >
+                          Tentar novamente
+                        </Button>
+                      </div>
                     </Alert>
                   ) : null}
 

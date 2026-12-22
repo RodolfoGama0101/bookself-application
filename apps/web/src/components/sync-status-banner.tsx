@@ -42,7 +42,7 @@ export function SyncStatusBanner() {
         tone={isCritical ? 'error' : 'warning'}
         showIcon={false}
         aria-live={isCritical ? 'assertive' : 'polite'}
-        className="mb-6 rounded-2xl shadow-sm"
+        className="mb-6 rounded-xl"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
