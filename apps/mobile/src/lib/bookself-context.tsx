@@ -2128,6 +2128,25 @@ function SessionBookselfProvider({
     const ok = await flushIfNeeded(sessionSeq);
     if (!ok || sessionSeq !== sessionSeqRef.current) return;
 
+    const cachedSummary = stateRef.current.dashboardSummary;
+    const canParallelizeRecent =
+      needSummary &&
+      Boolean(cachedSummary) &&
+      (shouldLoadDashboardRecentBooks(cachedSummary as DashboardSummaryData) ||
+        stateRef.current.recentBooks.length > 0);
+
+    if (canParallelizeRecent) {
+      const [summary] = await Promise.all([
+        fetchSummaryInternal(sessionSeq),
+        fetchRecentBooksInternal(sessionSeq, cachedSummary),
+      ]);
+      if (sessionSeq !== sessionSeqRef.current) return;
+      if (summary && !shouldLoadDashboardRecentBooks(summary as DashboardSummaryData)) {
+        setState((prev) => (prev.recentBooks.length === 0 ? prev : { ...prev, recentBooks: [] }));
+      }
+      return;
+    }
+
     const summary = needSummary
       ? await fetchSummaryInternal(sessionSeq)
       : stateRef.current.dashboardSummary;

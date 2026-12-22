@@ -141,10 +141,11 @@ export function MobileMediaDiscoveries({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 12, paddingEnd: 4 }}
         >
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const key = getExternalMediaKey(item.type, item.source, item.id);
             const savedItem = savedLookup.get(key);
             const isSaving = savingId === item.id;
+            const priority = idx < 3 ? 'high' : 'normal';
 
             return (
               <Card
@@ -177,6 +178,7 @@ export function MobileMediaDiscoveries({
                         width={112}
                         height={112}
                         framed
+                        priority={priority}
                       />
                     ) : (
                       <MobileCover
@@ -185,6 +187,7 @@ export function MobileMediaDiscoveries({
                         coverUrl={item.coverUrl}
                         width={96}
                         height={144}
+                        priority={priority}
                       />
                     )}
                   </View>

@@ -27,7 +27,8 @@ interface MobileCollectionMosaicProps {
 function MosaicCell({ slot, cellSize }: { slot: CollectionPreviewSlot; cellSize: number }) {
   const { colors } = useMobileTheme();
   const original = getCoverImageUrl(slot.coverUrl);
-  const sized = getCoverImageUrl(original, PixelRatio.getPixelSizeForLayoutSize(cellSize));
+  const targetPx = Math.round(cellSize * Math.min(PixelRatio.get(), 2));
+  const sized = getCoverImageUrl(original, targetPx);
   const [attempt, setAttempt] = useState<'sized' | 'original' | 'failed'>('sized');
   const uri = attempt === 'sized' ? sized : attempt === 'original' ? original : null;
 
@@ -54,6 +55,8 @@ function MosaicCell({ slot, cellSize }: { slot: CollectionPreviewSlot; cellSize:
           source={uri}
           cachePolicy="memory-disk"
           contentFit="cover"
+          transition={180}
+          recyclingKey={uri}
           accessible={false}
           onError={() => setAttempt(uri !== original ? 'original' : 'failed')}
           style={StyleSheet.absoluteFill}
