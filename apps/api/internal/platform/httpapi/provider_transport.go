@@ -6,6 +6,27 @@ import (
 	"time"
 )
 
+// NewPooledTransport clones http.DefaultTransport with higher per-host idle connection pooling
+// so concurrent catalog requests reuse TLS connections across external providers.
+func NewPooledTransport() *http.Transport {
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		t := base.Clone()
+		t.MaxIdleConns = 100
+		t.MaxIdleConnsPerHost = 20
+		t.MaxConnsPerHost = 32
+		t.IdleConnTimeout = 90 * time.Second
+		t.ForceAttemptHTTP2 = true
+		return t
+	}
+	return &http.Transport{
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 20,
+		MaxConnsPerHost:     32,
+		IdleConnTimeout:     90 * time.Second,
+		ForceAttemptHTTP2:   true,
+	}
+}
+
 // ProviderTransport logs only bounded provider names and outcomes. URLs and headers
 // can contain search terms and API keys, so they are excluded from the event.
 type ProviderTransport struct {
