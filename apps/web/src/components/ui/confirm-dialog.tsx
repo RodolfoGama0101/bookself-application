@@ -94,7 +94,7 @@ export function ConfirmDialog({
           </div>
 
           <div className="min-w-0 flex-1 space-y-1.5">
-            <AlertDialogTitle className="font-serif text-lg font-semibold leading-snug tracking-[-0.01em] text-foreground">
+            <AlertDialogTitle className="text-lg font-semibold leading-snug tracking-[-0.01em] text-foreground">
               {copy.title}
             </AlertDialogTitle>
             <AlertDialogDescription className="text-sm leading-relaxed text-muted-foreground">

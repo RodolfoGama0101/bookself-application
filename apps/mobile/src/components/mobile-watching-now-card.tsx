@@ -1,11 +1,11 @@
 import { computeNextEpisodeUpdate, DESIGN_TOKENS, formatSeriesPosition } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import type { MediaItem } from '../lib/bookself-context';
 import { useMobileTheme } from '../lib/theme-provider';
 import { MobileCover } from './mobile-cover';
-import { Card, ProgressBar } from './ui';
+import { Badge, Card, ProgressBar } from './ui';
 
 interface MobileWatchingNowCardProps {
   seriesList: readonly MediaItem[];
@@ -20,7 +20,6 @@ export function MobileWatchingNowCard({
 }: MobileWatchingNowCardProps) {
   const { colors } = useMobileTheme();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const serifFont = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' });
 
   const activeIndex = useMemo(() => {
     if (seriesList.length === 0) return -1;
@@ -48,7 +47,7 @@ export function MobileWatchingNowCard({
   }
 
   return (
-    <Card style={{ backgroundColor: colors.feature, borderColor: colors.feature, gap: 14 }}>
+    <Card style={{ backgroundColor: colors.card, borderColor: colors.border, gap: 14 }}>
       <View
         style={{
           flexDirection: 'row',
@@ -58,16 +57,15 @@ export function MobileWatchingNowCard({
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Ionicons name="tv-outline" size={14} color={colors.featureAccent} accessible={false} />
+          <Ionicons name="tv-outline" size={14} color={colors.mutedForeground} accessible={false} />
           <Text
             style={{
-              fontSize: 11,
-              fontWeight: '700',
-              letterSpacing: 0.6,
-              color: colors.featureAccent,
+              fontSize: 12,
+              fontWeight: '600',
+              color: colors.mutedForeground,
             }}
           >
-            ASSISTINDO AGORA
+            Assistindo agora
           </Text>
         </View>
 
@@ -80,8 +78,10 @@ export function MobileWatchingNowCard({
               minHeight: DESIGN_TOKENS.layout.minTouchTarget,
               paddingHorizontal: 12,
               paddingVertical: 6,
-              borderRadius: 9999,
-              backgroundColor: 'rgba(166, 198, 255, 0.18)',
+              borderRadius: DESIGN_TOKENS.radius.md,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.surfaceSubtle,
               flexDirection: 'row',
               alignItems: 'center',
               gap: 6,
@@ -89,9 +89,9 @@ export function MobileWatchingNowCard({
           >
             <Text
               style={{
-                fontSize: 11,
-                fontWeight: '600',
-                color: colors.featureAccent,
+                fontSize: 12,
+                fontWeight: '500',
+                color: colors.foreground,
                 fontVariant: ['tabular-nums'],
               }}
             >
@@ -114,46 +114,25 @@ export function MobileWatchingNowCard({
           <Text
             numberOfLines={2}
             style={{
-              fontFamily: serifFont,
-              fontSize: 18,
-              fontWeight: '700',
-              color: colors.featureForeground,
+              fontSize: 17,
+              fontWeight: '600',
+              color: colors.foreground,
             }}
           >
             {active.title}
           </Text>
-          <Text numberOfLines={1} style={{ fontSize: 12, color: colors.featureMuted }}>
+          <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
             {active.details.creator ?? 'Série em andamento'}
             {active.details.releaseYear ? ` · ${active.details.releaseYear}` : ''}
           </Text>
 
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-            {position.badge ? (
-              <View
-                style={{
-                  backgroundColor: 'rgba(166, 198, 255, 0.2)',
-                  borderRadius: 6,
-                  paddingHorizontal: 8,
-                  paddingVertical: 2,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: '700',
-                    color: colors.featureAccent,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {position.badge}
-                </Text>
-              </View>
-            ) : null}
+            {position.badge ? <Badge label={position.badge} tone="secondary" /> : null}
             {position.progressLabel ? (
               <Text
                 style={{
-                  fontSize: 11,
-                  color: colors.featureAccent,
+                  fontSize: 12,
+                  color: colors.mutedForeground,
                   fontVariant: ['tabular-nums'],
                 }}
               >
@@ -163,9 +142,9 @@ export function MobileWatchingNowCard({
             {position.percentage !== null ? (
               <Text
                 style={{
-                  fontSize: 11,
-                  fontWeight: '700',
-                  color: colors.featureMuted,
+                  fontSize: 12,
+                  fontWeight: '600',
+                  color: colors.foreground,
                   fontVariant: ['tabular-nums'],
                 }}
               >
@@ -173,7 +152,7 @@ export function MobileWatchingNowCard({
               </Text>
             ) : null}
             {!position.badge && !position.progressLabel ? (
-              <Text style={{ fontSize: 11, color: colors.featureMuted }}>
+              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
                 Pronta para registrar o 1º episódio
               </Text>
             ) : null}
@@ -184,7 +163,7 @@ export function MobileWatchingNowCard({
               value={position.percentage}
               label={`Progresso de ${active.title}`}
               valueText={position.progressLabel ?? `${position.percentage}%`}
-              tone="feature"
+              tone="success"
               height={6}
             />
           ) : null}
@@ -202,7 +181,7 @@ export function MobileWatchingNowCard({
           style={{
             minHeight: DESIGN_TOKENS.layout.minTouchTarget,
             borderRadius: DESIGN_TOKENS.radius.md,
-            backgroundColor: colors.featureAccent,
+            backgroundColor: colors.primary,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
@@ -215,10 +194,10 @@ export function MobileWatchingNowCard({
           <Ionicons
             name="play-skip-forward-outline"
             size={18}
-            color={colors.feature}
+            color={colors.primaryForeground}
             accessible={false}
           />
-          <Text style={{ fontSize: 13, fontWeight: '700', color: colors.feature }}>
+          <Text style={{ fontSize: 13, fontWeight: '600', color: colors.primaryForeground }}>
             {isPending ? 'Salvando...' : `+1 ep (${next.displayLabel})`}
           </Text>
         </Pressable>

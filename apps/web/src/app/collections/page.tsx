@@ -42,6 +42,14 @@ import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -536,8 +544,9 @@ export default function CollectionsPage() {
   return (
     <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-6 focus:outline-none">
       <PageHeader
+        className="border-0 pb-0"
         title="Coleções"
-        description="Reúna livros, filmes, séries e músicas em estantes curadas com mosaico 2×2, progresso e vitrine pública."
+        description="Reúna livros, filmes, séries e músicas em estantes curadas."
         badge={
           <Badge variant="secondary" className="font-metric tabular-nums">
             {collections.length} {collections.length === 1 ? 'coleção' : 'coleções'}
@@ -547,18 +556,13 @@ export default function CollectionsPage() {
           <Button
             type="button"
             size="sm"
-            variant={showCreateForm ? 'outline' : 'default'}
             onClick={() => {
               setCreateError(null);
-              setShowCreateForm((prev) => !prev);
+              setShowCreateForm(true);
             }}
           >
-            {showCreateForm ? (
-              <X className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Plus className="h-4 w-4" aria-hidden="true" />
-            )}
-            <span>{showCreateForm ? 'Fechar formulário' : 'Nova coleção'}</span>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Nova coleção</span>
           </Button>
         }
       />
@@ -571,115 +575,138 @@ export default function CollectionsPage() {
         />
       ) : null}
 
-      {collectionsError ? (
-        <Alert tone="error" className="flex flex-wrap items-center justify-between gap-2">
-          <span>{collectionsError}</span>
-          <Button type="button" size="sm" variant="outline" onClick={retryCollections}>
-            Tentar novamente
-          </Button>
+      {collectionsError && collections.length > 0 ? (
+        <Alert tone="error">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <span>{collectionsError}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="w-full shrink-0 sm:w-auto"
+              onClick={retryCollections}
+            >
+              Tentar novamente
+            </Button>
+          </div>
         </Alert>
       ) : null}
 
-      {showCreateForm ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Nova coleção personalizada</CardTitle>
-            <CardDescription>
+      <Dialog
+        open={showCreateForm}
+        onOpenChange={(open) => {
+          if (!createPending) {
+            setShowCreateForm(open);
+            if (!open) setCreateError(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Nova coleção</DialogTitle>
+            <DialogDescription>
               Deixe todos os tipos desmarcados para criar uma coleção mista ou restrinja aos tipos
               desejados.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={(e) => void handleCreateSubmit(e)} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field>
-                  <Label htmlFor="create-collection-name">Nome da coleção</Label>
-                  <Input
-                    id="create-collection-name"
-                    placeholder="Ex: Favoritos 2026"
-                    value={createName}
-                    onChange={(e) => setCreateName(e.target.value)}
-                    maxLength={80}
-                    required
-                  />
-                </Field>
-                <Field>
-                  <Label htmlFor="create-collection-desc">Descrição (opcional)</Label>
-                  <Input
-                    id="create-collection-desc"
-                    placeholder="Ex: Obras e filmes para reler e rever"
-                    value={createDescription}
-                    onChange={(e) => setCreateDescription(e.target.value)}
-                    maxLength={300}
-                  />
-                </Field>
-              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleCreateSubmit(e)} className="space-y-4">
+            <Field>
+              <Label htmlFor="create-collection-name">Nome da coleção</Label>
+              <Input
+                id="create-collection-name"
+                placeholder="Ex: Favoritos 2026"
+                value={createName}
+                onChange={(e) => setCreateName(e.target.value)}
+                maxLength={80}
+                required
+              />
+            </Field>
+            <Field>
+              <Label htmlFor="create-collection-desc">Descrição (opcional)</Label>
+              <Input
+                id="create-collection-desc"
+                placeholder="Ex: Obras e filmes para reler e rever"
+                value={createDescription}
+                onChange={(e) => setCreateDescription(e.target.value)}
+                maxLength={300}
+              />
+            </Field>
 
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-foreground">
-                  Tipos aceitos (opcional — vazio aceita qualquer mídia)
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {MEDIA_TYPE_OPTIONS.map((option) => {
-                    const selected = createAllowedTypes.includes(option.value);
-                    return (
-                      <Button
-                        variant="ghost"
-                        size="bare"
-                        key={option.value}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() =>
-                          setCreateAllowedTypes((prev) => toggleTypeInList(prev, option.value))
-                        }
-                        className={cn(
-                          'inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors',
-                          selected
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-border bg-card text-foreground hover:bg-secondary',
-                        )}
-                      >
-                        {selected ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
-                        <span>{option.label}</span>
-                      </Button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {createError ? <Alert tone="error">{createError}</Alert> : null}
-
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-foreground">
+                Tipos aceitos (opcional — vazio aceita qualquer mídia)
+              </p>
               <div className="flex flex-wrap gap-2">
-                <Button type="submit" disabled={createPending}>
-                  {createPending ? 'Criando…' : 'Criar coleção'}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setShowCreateForm(false)}
-                  disabled={createPending}
-                >
-                  Cancelar
-                </Button>
+                {MEDIA_TYPE_OPTIONS.map((option) => {
+                  const selected = createAllowedTypes.includes(option.value);
+                  return (
+                    <Button
+                      variant="ghost"
+                      size="bare"
+                      key={option.value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() =>
+                        setCreateAllowedTypes((prev) => toggleTypeInList(prev, option.value))
+                      }
+                      className={cn(
+                        'inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+                        selected
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-card text-foreground hover:bg-secondary',
+                      )}
+                    >
+                      {selected ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+                      <span>{option.label}</span>
+                    </Button>
+                  );
+                })}
               </div>
-            </form>
-          </CardContent>
-        </Card>
-      ) : null}
+            </div>
+
+            {createError ? <Alert tone="error">{createError}</Alert> : null}
+
+            <DialogFooter className="gap-2 sm:gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowCreateForm(false)}
+                disabled={createPending}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={createPending}>
+                {createPending ? 'Criando…' : 'Criar coleção'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {collectionsLoading && collections.length === 0 ? (
-        <div className="grid gap-6 lg:grid-cols-[minmax(320px,420px)_1fr]">
+        <div className="grid gap-5 lg:grid-cols-[310px_1fr]">
           <div className="space-y-3">
-            <Skeleton className="h-32 w-full rounded-2xl" />
-            <Skeleton className="h-32 w-full rounded-2xl" />
+            <Skeleton className="h-28 w-full rounded-xl" />
+            <Skeleton className="h-28 w-full rounded-xl" />
           </div>
-          <Skeleton className="h-96 w-full rounded-2xl" />
+          <Skeleton className="h-80 w-full rounded-xl" />
         </div>
+      ) : collectionsError && collections.length === 0 ? (
+        <EmptyState
+          icon={Layers}
+          title="Não foi possível carregar suas coleções"
+          description={collectionsError}
+          action={
+            <Button type="button" size="sm" variant="outline" onClick={retryCollections}>
+              Tentar novamente
+            </Button>
+          }
+        />
       ) : collections.length === 0 ? (
         <EmptyState
           icon={Layers}
           title="Nenhuma coleção criada ainda"
-          description="Crie coleções para reunir livros, filmes, séries e músicas com mosaico de capas e link compartilhável."
+          description="Crie coleções para reunir livros, filmes, séries e músicas com mosaico de capas e vitrine compartilhável."
           action={
             <Button type="button" size="sm" onClick={() => setShowCreateForm(true)}>
               <Plus className="h-4 w-4" aria-hidden="true" />
@@ -688,13 +715,13 @@ export default function CollectionsPage() {
           }
         />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(320px,420px)_1fr] xl:grid-cols-[minmax(360px,440px)_1fr] lg:items-start">
+        <div className="grid gap-5 lg:grid-cols-[310px_1fr] lg:items-start">
           {/* Coluna mestre: abas, busca, filtro por mídia e cards com mosaico 2x2 */}
           <div className="space-y-4">
             <Card>
-              <CardContent className="space-y-3">
+              <CardContent className="space-y-3 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex rounded-xl border border-border bg-surface-subtle p-1">
+                  <div className="inline-flex rounded-lg border border-border bg-surface-subtle p-1">
                     {(
                       [
                         { value: 'active', label: 'Ativas' },
@@ -714,9 +741,9 @@ export default function CollectionsPage() {
                           aria-pressed={active}
                           onClick={() => setStatusTab(tab.value)}
                           className={cn(
-                            'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors tabular-nums',
+                            'min-h-8 rounded-md px-3 py-1 text-xs font-medium transition-colors tabular-nums',
                             active
-                              ? 'bg-primary text-primary-foreground shadow-sm'
+                              ? 'bg-primary text-primary-foreground'
                               : 'text-muted-foreground hover:text-foreground',
                           )}
                         >
@@ -844,7 +871,7 @@ export default function CollectionsPage() {
                       interactive
                       className={cn(
                         'overflow-hidden transition-colors',
-                        selected ? 'border-primary ring-2 ring-primary/20' : '',
+                        selected ? 'border-foreground bg-surface-subtle/50' : '',
                       )}
                     >
                       <Button
@@ -858,19 +885,19 @@ export default function CollectionsPage() {
                           setShowAddPicker(false);
                           setShareError(null);
                         }}
-                        className="flex w-full items-start gap-3.5 p-3.5 text-left"
+                        className="flex w-full items-start gap-3 p-3.5 text-left"
                       >
                         <CollectionMosaic
                           items={computed.mosaicItems}
                           name={col.name}
                           totalCount={computed.totalItems}
-                          size="md"
+                          size="sm"
                         />
 
                         <div className="min-w-0 flex-1 space-y-2">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0 flex-1">
-                              <p className="font-serif text-base font-bold leading-snug text-foreground break-words">
+                              <p className="text-sm font-semibold leading-snug text-foreground break-words">
                                 {col.name}
                               </p>
                               {col.description ? (
@@ -907,15 +934,12 @@ export default function CollectionsPage() {
                               valueText={`${computed.completionPercent}%`}
                             />
                             <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
-                              <span className="font-metric font-semibold text-foreground">
+                              <span className="font-metric font-medium text-foreground">
                                 {computed.completionPercent}% concluído
                               </span>
                               {computed.averageRating !== null ? (
-                                <span className="font-metric inline-flex items-center gap-1 font-semibold text-foreground">
-                                  <Star
-                                    className="h-3 w-3 text-amber-500 dark:text-amber-400"
-                                    aria-hidden="true"
-                                  />
+                                <span className="font-metric inline-flex items-center gap-1 font-medium text-foreground">
+                                  <Star className="h-3 w-3 text-warning" aria-hidden="true" />
                                   <span>{computed.averageRating.toFixed(1)}</span>
                                 </span>
                               ) : (
@@ -936,14 +960,14 @@ export default function CollectionsPage() {
           {activeCollection && activeStats ? (
             <div className="space-y-4 lg:sticky lg:top-6">
               <Card>
-                <CardContent className="space-y-5">
+                <CardContent className="space-y-5 p-5 sm:p-6">
                   <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex items-start gap-4 min-w-0">
+                    <div className="flex min-w-0 items-start gap-4">
                       <CollectionMosaic
                         items={activeStats.mosaicItems}
                         name={activeCollection.name}
                         totalCount={activeStats.totalItems}
-                        size="lg"
+                        size="md"
                       />
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -958,7 +982,7 @@ export default function CollectionsPage() {
                             <Badge variant="warning">Arquivada</Badge>
                           ) : null}
                         </div>
-                        <h2 className="font-serif text-xl font-bold tracking-tight text-foreground sm:text-2xl break-words">
+                        <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl break-words">
                           {activeCollection.name}
                         </h2>
                         <p className="text-sm text-muted-foreground break-words">
@@ -968,7 +992,7 @@ export default function CollectionsPage() {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5 shrink-0">
+                    <div className="flex shrink-0 flex-wrap gap-1.5">
                       <Button
                         type="button"
                         size="sm"
@@ -1040,12 +1064,10 @@ export default function CollectionsPage() {
                     </div>
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="rounded-xl border border-border bg-surface-subtle p-3.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Acervo
-                      </p>
-                      <p className="font-metric mt-1 text-2xl font-bold text-foreground tabular-nums">
+                  <div className="grid grid-cols-1 divide-y divide-border rounded-xl border border-border bg-surface-subtle/50 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                    <div className="p-4">
+                      <p className="text-xs font-medium text-muted-foreground">Acervo</p>
+                      <p className="font-metric mt-1 text-2xl font-semibold text-foreground tabular-nums">
                         {activeStats.totalItems}
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
@@ -1055,12 +1077,10 @@ export default function CollectionsPage() {
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-border bg-surface-subtle p-3.5 space-y-2">
+                    <div className="space-y-2 p-4">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                          Conclusão
-                        </p>
-                        <span className="font-metric text-sm font-bold text-foreground tabular-nums">
+                        <p className="text-xs font-medium text-muted-foreground">Conclusão</p>
+                        <span className="font-metric text-sm font-semibold text-foreground tabular-nums">
                           {activeStats.completionPercent}%
                         </span>
                       </div>
@@ -1078,15 +1098,10 @@ export default function CollectionsPage() {
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-border bg-surface-subtle p-3.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Nota média
-                      </p>
-                      <p className="font-metric mt-1 flex items-center gap-1.5 text-2xl font-bold text-foreground tabular-nums">
-                        <Star
-                          className="h-5 w-5 text-amber-500 dark:text-amber-400"
-                          aria-hidden="true"
-                        />
+                    <div className="p-4">
+                      <p className="text-xs font-medium text-muted-foreground">Nota média</p>
+                      <p className="font-metric mt-1 flex items-center gap-1.5 text-2xl font-semibold text-foreground tabular-nums">
+                        <Star className="h-5 w-5 text-warning" aria-hidden="true" />
                         <span>
                           {activeStats.averageRating !== null
                             ? activeStats.averageRating.toFixed(1)
@@ -1101,7 +1116,7 @@ export default function CollectionsPage() {
                     </div>
                   </div>
 
-                  {shareOpenId === activeCollection.id || activeCollection.shareId ? (
+                  {shareOpenId === activeCollection.id ? (
                     <CollectionSharePanel
                       collection={activeCollection}
                       stats={activeStats}
@@ -1115,96 +1130,100 @@ export default function CollectionsPage() {
                 </CardContent>
               </Card>
 
-              {editingId === activeCollection.id ? (
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Editar coleção</CardTitle>
-                    <CardDescription>
+              <Dialog
+                open={editingId === activeCollection.id}
+                onOpenChange={(open) => {
+                  if (!open && !editPending) {
+                    setEditingId(null);
+                    setEditError(null);
+                  }
+                }}
+              >
+                <DialogContent className="sm:max-w-lg">
+                  <DialogHeader>
+                    <DialogTitle>Editar coleção</DialogTitle>
+                    <DialogDescription>
                       Atualize nome, descrição ou tipos aceitos. Os itens já associados permanecem
                       preservados.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-4">
-                      <Field>
-                        <Label htmlFor="edit-collection-name">Nome da coleção</Label>
-                        <Input
-                          id="edit-collection-name"
-                          value={editName}
-                          onChange={(e) => setEditName(e.target.value)}
-                          maxLength={80}
-                          required
-                        />
-                      </Field>
-                      <Field>
-                        <Label htmlFor="edit-collection-desc">Descrição</Label>
-                        <Textarea
-                          id="edit-collection-desc"
-                          rows={2}
-                          value={editDescription}
-                          onChange={(e) => setEditDescription(e.target.value)}
-                          maxLength={300}
-                        />
-                      </Field>
-                      <div className="space-y-2">
-                        <p className="text-xs font-semibold text-foreground">
-                          Tipos aceitos (vazio = coleção mista)
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {MEDIA_TYPE_OPTIONS.map((option) => {
-                            const selected = editAllowedTypes.includes(option.value);
-                            return (
-                              <Button
-                                variant="ghost"
-                                size="bare"
-                                key={option.value}
-                                type="button"
-                                aria-pressed={selected}
-                                onClick={() =>
-                                  setEditAllowedTypes((prev) =>
-                                    toggleTypeInList(prev, option.value),
-                                  )
-                                }
-                                className={cn(
-                                  'inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors',
-                                  selected
-                                    ? 'border-primary bg-primary text-primary-foreground'
-                                    : 'border-border bg-card text-foreground hover:bg-secondary',
-                                )}
-                              >
-                                {selected ? (
-                                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                                ) : null}
-                                <span>{option.label}</span>
-                              </Button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                      {editError ? <Alert tone="error">{editError}</Alert> : null}
+                    </DialogDescription>
+                  </DialogHeader>
+                  <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-4">
+                    <Field>
+                      <Label htmlFor="edit-collection-name">Nome da coleção</Label>
+                      <Input
+                        id="edit-collection-name"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        maxLength={80}
+                        required
+                      />
+                    </Field>
+                    <Field>
+                      <Label htmlFor="edit-collection-desc">Descrição</Label>
+                      <Textarea
+                        id="edit-collection-desc"
+                        rows={2}
+                        value={editDescription}
+                        onChange={(e) => setEditDescription(e.target.value)}
+                        maxLength={300}
+                      />
+                    </Field>
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-foreground">
+                        Tipos aceitos (vazio = coleção mista)
+                      </p>
                       <div className="flex flex-wrap gap-2">
-                        <Button type="submit" disabled={editPending}>
-                          {editPending ? 'Salvando…' : 'Salvar alterações'}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          disabled={editPending}
-                          onClick={() => setEditingId(null)}
-                        >
-                          Cancelar
-                        </Button>
+                        {MEDIA_TYPE_OPTIONS.map((option) => {
+                          const selected = editAllowedTypes.includes(option.value);
+                          return (
+                            <Button
+                              variant="ghost"
+                              size="bare"
+                              key={option.value}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() =>
+                                setEditAllowedTypes((prev) => toggleTypeInList(prev, option.value))
+                              }
+                              className={cn(
+                                'inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+                                selected
+                                  ? 'border-primary bg-primary text-primary-foreground'
+                                  : 'border-border bg-card text-foreground hover:bg-secondary',
+                              )}
+                            >
+                              {selected ? (
+                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                              ) : null}
+                              <span>{option.label}</span>
+                            </Button>
+                          );
+                        })}
                       </div>
-                    </form>
-                  </CardContent>
-                </Card>
-              ) : null}
+                    </div>
+                    {editError ? <Alert tone="error">{editError}</Alert> : null}
+                    <DialogFooter className="gap-2 sm:gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={editPending}
+                        onClick={() => setEditingId(null)}
+                      >
+                        Cancelar
+                      </Button>
+                      <Button type="submit" disabled={editPending}>
+                        {editPending ? 'Salvando…' : 'Salvar alterações'}
+                      </Button>
+                    </DialogFooter>
+                  </form>
+                </DialogContent>
+              </Dialog>
 
               <Card>
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <CardTitle className="font-serif text-lg">Obras nesta coleção</CardTitle>
+                      <CardTitle className="text-base font-semibold">Obras nesta coleção</CardTitle>
                       <CardDescription>
                         {formatAllowedTypesSummary(activeCollection.allowedTypes)}
                       </CardDescription>
@@ -1388,16 +1407,19 @@ export default function CollectionsPage() {
                   </div>
 
                   {memberError ? (
-                    <Alert tone="error" className="flex items-center justify-between gap-2">
-                      <span>{memberError}</span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void loadMembers(activeCollection.id, null, false)}
-                      >
-                        Tentar novamente
-                      </Button>
+                    <Alert tone="error">
+                      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                        <span>{memberError}</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="w-full shrink-0 sm:w-auto"
+                          onClick={() => void loadMembers(activeCollection.id, null, false)}
+                        >
+                          Tentar novamente
+                        </Button>
+                      </div>
                     </Alert>
                   ) : null}
 
@@ -1469,7 +1491,7 @@ export default function CollectionsPage() {
                                     </Badge>
                                   ) : null}
                                 </div>
-                                <p className="font-serif text-base font-bold text-foreground break-words">
+                                <p className="text-sm font-semibold text-foreground break-words">
                                   {item.title}
                                 </p>
                                 {item.subtitle ? (

@@ -326,7 +326,7 @@ export default function LoginPage() {
                         variant="link"
                         size="bare"
                         type="button"
-                        className="min-h-8 px-1 text-xs text-muted-foreground hover:text-foreground"
+                        className="min-h-9 px-1 text-xs text-muted-foreground hover:text-foreground"
                         onClick={() => switchMode('reset', { focusEmail: true })}
                       >
                         Esqueci minha senha
@@ -435,14 +435,14 @@ export default function LoginPage() {
 
         {!firebaseConfigured ? (
           <Card>
-            <CardHeader className="pb-3">
+            <CardHeader className="p-6 pb-3">
               <CardTitle className="text-sm font-semibold">Modo dev local</CardTitle>
               <CardDescription className="text-xs">
                 Entre com um UID local para testar a aplicação sem Firebase.
               </CardDescription>
             </CardHeader>
 
-            <CardContent>
+            <CardContent className="p-6 pt-0">
               <form onSubmit={handleSaveDevUid} noValidate className="space-y-3">
                 <Field>
                   <Label htmlFor="dev-uid">UID de desenvolvimento</Label>

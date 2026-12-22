@@ -36,7 +36,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   AlertBanner,
@@ -246,8 +246,6 @@ export default function AccountTabScreen() {
     updateProfile,
     clearProfile,
   } = useMobileAccountProfile();
-
-  const serifFont = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' });
 
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
@@ -764,8 +762,8 @@ export default function AccountTabScreen() {
         <>
           <Card
             style={{
-              backgroundColor: colors.feature,
-              borderColor: colors.feature,
+              backgroundColor: colors.card,
+              borderColor: colors.border,
               gap: 14,
             }}
           >
@@ -774,20 +772,19 @@ export default function AccountTabScreen() {
                 style={{
                   width: 56,
                   height: 56,
-                  borderRadius: 16,
+                  borderRadius: 28,
                   borderWidth: 1,
-                  borderColor: 'rgba(166, 198, 255, 0.4)',
-                  backgroundColor: 'rgba(255, 255, 255, 0.12)',
+                  borderColor: colors.border,
+                  backgroundColor: colors.secondary,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
                 <Text
                   style={{
-                    fontFamily: serifFont,
-                    fontSize: scaleFont(20),
-                    fontWeight: '700',
-                    color: colors.featureForeground,
+                    fontSize: scaleFont(18),
+                    fontWeight: '600',
+                    color: colors.foreground,
                   }}
                 >
                   {heroInitials}
@@ -798,11 +795,10 @@ export default function AccountTabScreen() {
                 <Text
                   numberOfLines={1}
                   style={{
-                    fontFamily: serifFont,
-                    fontSize: scaleFont(21),
-                    lineHeight: scaleLineHeight(27),
-                    fontWeight: '700',
-                    color: colors.featureForeground,
+                    fontSize: scaleFont(20),
+                    lineHeight: scaleLineHeight(26),
+                    fontWeight: '600',
+                    color: colors.foreground,
                   }}
                 >
                   {heroName}
@@ -812,7 +808,7 @@ export default function AccountTabScreen() {
                   style={{
                     fontSize: scaleFont(12),
                     lineHeight: scaleLineHeight(17),
-                    color: colors.featureMuted,
+                    color: colors.mutedForeground,
                   }}
                 >
                   {heroEmail}
@@ -821,7 +817,7 @@ export default function AccountTabScreen() {
                   numberOfLines={1}
                   style={{
                     fontSize: 11,
-                    color: colors.featureAccent,
+                    color: colors.mutedForeground,
                     fontVariant: ['tabular-nums'],
                   }}
                 >
@@ -831,7 +827,7 @@ export default function AccountTabScreen() {
             </View>
 
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {emulatorMode ? <Badge label="Emulator" tone="info" /> : null}
+              {emulatorMode ? <Badge label="Emulator" tone="secondary" /> : null}
               <Badge label={providerLabel} tone="secondary" />
               <Badge
                 label={
@@ -843,55 +839,29 @@ export default function AccountTabScreen() {
                   isEmailVerified || profile?.authProvider === 'google.com' ? 'success' : 'warning'
                 }
               />
-              <Badge label={syncSummary.label} tone={syncSummary.tone} />
+              <Badge
+                label={syncSummary.label}
+                tone={syncSummary.tone === 'info' ? 'secondary' : syncSummary.tone}
+              />
             </View>
 
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Pressable
-                accessibilityRole="button"
+              <Button
+                label={editProfileOpen ? 'Fechar edição' : 'Editar perfil'}
+                icon="create-outline"
+                variant="outline"
                 accessibilityLabel={editProfileOpen ? 'Fechar edição de perfil' : 'Editar perfil'}
+                style={{ flex: 1 }}
                 onPress={() => setEditProfileOpen((prev) => !prev)}
-                style={{
-                  flex: 1,
-                  minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                  borderRadius: DESIGN_TOKENS.radius.md,
-                  backgroundColor: colors.featureAccent,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  paddingHorizontal: 12,
-                }}
-              >
-                <Ionicons name="create-outline" size={16} color={colors.feature} />
-                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.feature }}>
-                  {editProfileOpen ? 'Fechar edição' : 'Editar perfil'}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
+              />
+              <Button
+                label={syncingQueue ? 'Sincronizando' : 'Sincronizar'}
+                icon="refresh-outline"
+                variant="outline"
                 accessibilityLabel="Sincronizar conta na nuvem"
                 disabled={syncingQueue}
                 onPress={() => void syncNow()}
-                style={{
-                  minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                  borderRadius: DESIGN_TOKENS.radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.featureAccent,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  paddingHorizontal: 14,
-                  opacity: syncingQueue ? 0.6 : 1,
-                }}
-              >
-                <Ionicons name="refresh-outline" size={16} color={colors.featureForeground} />
-                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.featureForeground }}>
-                  {syncingQueue ? 'Sincronizando' : 'Sincronizar'}
-                </Text>
-              </Pressable>
+              />
             </View>
 
             {isPasswordProvider && !isEmailVerified ? (
@@ -1165,14 +1135,13 @@ export default function AccountTabScreen() {
               >
                 <Text
                   style={{
-                    fontFamily: serifFont,
                     fontSize: scaleFont(15),
                     lineHeight: scaleLineHeight(21),
-                    fontWeight: '700',
+                    fontWeight: '600',
                     color: colors.foreground,
                   }}
                 >
-                  Tipografia editorial {comfortableReading ? 'ampliada (+15%)' : 'padrão'}
+                  {comfortableReading ? 'Leitura confortável ampliada (+15%)' : 'Escala padrão'}
                 </Text>
                 <Text
                   style={{
@@ -1652,9 +1621,8 @@ export default function AccountTabScreen() {
             <Text
               accessibilityRole="header"
               style={{
-                fontFamily: serifFont,
                 fontSize: scaleFont(20),
-                fontWeight: '700',
+                fontWeight: '600',
                 color: colors.foreground,
                 flex: 1,
               }}

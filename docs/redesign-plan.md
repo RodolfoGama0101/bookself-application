@@ -22,14 +22,14 @@ A v2 descarta o visual anterior e reconstrói a interface **uma tela por vez**, 
 | **Tela 2** | Início                                                                      | `/` focado em continuar lendo + leitura do dia              | `(tabs)/index`                                          | Concluída |
 | **Tela 3** | Bíblia                                                                      | `/bible` direto com progresso, hoje, livro e capítulos      | `(tabs)/bible`                                          | Concluída |
 | **Tela 4** | Livros                                                                      | `/books` com busca, filtros simples e cadastro em modal     | `(tabs)/books`                                          | Concluída |
-| **Tela 5** | Mídias                                                                      | `/media` alternando Minha lista e Explorar                  | `(tabs)/media`                                          | Pendente  |
-| **Tela 6** | Conta                                                                       | `/account` agrupada (perfil, tema, atalhos, sessão)         | `(tabs)/account`                                        | Pendente  |
-| **Tela 7** | Coleções & Vitrine                                                          | `/collections`, `/vitrine`                                  | `/collections`, `/collection/[id]`                      | Pendente  |
-| **Tela 8** | Leitura & Metas + Legais                                                    | `/reading`, `/termos`, `/privacidade`                       | `/reading`                                              | Pendente  |
+| **Tela 5** | Mídias                                                                      | `/media` alternando Minha lista e Explorar                  | `(tabs)/media`                                          | Concluída |
+| **Tela 6** | Conta                                                                       | `/account` agrupada (perfil, tema, atalhos, sessão)         | `(tabs)/account`                                        | Concluída |
+| **Tela 7** | Coleções & Vitrine                                                          | `/collections`, `/vitrine`                                  | `/collections`, `/collection/[id]`                      | Concluída |
+| **Tela 8** | Leitura & Metas + Legais e 404                                              | `/reading`, `/termos`, `/privacidade`, `not-found`          | `/reading`                                              | Concluída |
 
-## O que já foi desenvolvido (Fase 0 + Telas 1–4)
+## O que foi desenvolvido (Fase 0 + Telas 1–8 + Polimento Geral)
 
-> Este trabalho parte da base `shadcn/ui` e da política mobile-first já integradas em `main` (PR #91).
+> Este trabalho partiu da base `shadcn/ui` e da política mobile-first integradas em `main` (PR #91), concluiu Fase 0 + Telas 1–4 no PR #92 e finalizou Telas 5–8 + polimento geral nesta entrega.
 
 ### Fase 0 — Fundação e Shell
 
@@ -37,7 +37,6 @@ A v2 descarta o visual anterior e reconstrói a interface **uma tela por vez**, 
 - **Tipografia:** removidas `Literata`, `Open Sans` e `JetBrains Mono`; adotada `@fontsource-variable/plus-jakarta-sans` em `apps/web/package.json`, `apps/web/src/app/layout.tsx`, `apps/web/tailwind.config.ts` e `apps/web/src/app/globals.css`.
 - **Shell Web e Mobile:** reconstruídos `apps/web/src/components/app-shell.tsx` (sidebar `224px` + conteúdo `max-w-4xl` no desktop, header `h-14` + barra inferior de 5 abas no mobile) e `apps/web/src/components/web-auth-gate.tsx`; atualizados `apps/mobile/app/_layout.tsx` e `apps/mobile/app/(tabs)/_layout.tsx`.
 - **Primitivos flat:** ajustados `card`, `button`, `input`, `select`, `page-header`, `dialog`, `stat-card` e `empty-state` na Web, além de `page-header`, `card`, `input`, `empty-state` e `screen` no Mobile.
-- **Limpeza de cores legadas:** substituídos hexes do _Editorial Cobalt_ em `theme-visual-picker.tsx`, `apps/mobile/app/(tabs)/account.tsx`, `consistency-heatmap.tsx`, `mobile-consistency-heatmap.tsx`, `collection-mosaic.tsx`, `mobile-collection-mosaic.tsx`, `reminders.ts` e `auth.tsx`.
 - **Previsibilidade de env vars:** adicionado `.trim()` em `isFirebaseAuthConfigured()` (`apps/web/src/lib/firebase.ts`).
 - **Documentação:** atualizados `AGENTS.md`, `docs/design-system.md` e este plano.
 
@@ -45,35 +44,67 @@ A v2 descarta o visual anterior e reconstrói a interface **uma tela por vez**, 
 
 - **Arquivos:** `apps/web/src/app/login/page.tsx` e `apps/mobile/app/auth.tsx`.
 - **Mudanças:** layout centrado em coluna única (`max-w-[400px]`) com card flat; removidos split-screen hero azul-marinho, header curvo escuro, citações editoriais, sombras pesadas e callout com `ShieldCheck`.
-- **Redução de bundle Web:** `/login` caiu de `11.4 kB` para `9.05 kB`.
 
 ### Tela 2 — Início
 
 - **Arquivos:** `apps/web/src/app/page.tsx`, `apps/mobile/app/(tabs)/index.tsx` e remoção de `apps/web/src/components/dashboard-resume.tsx` (mantidos `apps/web/src/lib/dashboard-resume.ts` e `dashboard-resume.test.ts`).
 - **Mudanças:** 3 blocos focados — faixa única de métricas (`4` colunas no desktop / `2×2` no mobile), **Leitura bíblica de hoje** e **Lendo agora** (com atalhos discretos para **Coleções** e **Leitura & Metas** no Mobile).
-- **Redução de bundle Web:** `/` caiu de `14.2 kB` para `8.1 kB` (**-43%**).
 
 ### Tela 3 — Bíblia
 
 - **Arquivos:** `apps/web/src/app/bible/page.tsx`, `apps/web/src/components/bible/create-plan-dialog.tsx` e `apps/mobile/app/(tabs)/bible.tsx`.
 - **Mudanças:** removidos hero escuro (`feature`), `rgba` azul hardcoded, fonte Georgia serif, 66 mini barras de progresso e grade inline duplicada no Mobile; opções secundárias de ciclo, cronograma, histórico mensal e notas ficam sob demanda (_progressive disclosure_).
-- **Redução de bundle Web:** `/bible` caiu de `23.3 kB` para `18.1 kB` (após consolidação de chunks compartilhados com a Tela 4).
 
 ### Tela 4 — Livros
 
 - **Arquivos:** `apps/web/src/app/books/page.tsx` e `apps/mobile/app/(tabs)/books.tsx`.
-- **Mudanças:** removidos os 4 KPI cards separados na Web; formulários de criação e edição movidos para `Dialog` (`shadcn/ui`); toolbar simplificada e alternador Grade/Lista oculto no mobile; deduplicado alerta de erro sobre o `EmptyState` de erro; barras de progresso em verde-musgo. No Mobile, ação `+ Novo livro` (`testID="book-new"`) movida para o `PageHeader`, removendo botões duplicados (`Coleções`/`Leitura`) e FAB com sombra.
+- **Mudanças:** removidos os 4 KPI cards separados na Web; formulários de criação e edição movidos para `Dialog` (`shadcn/ui`); toolbar simplificada e alternador Grade/Lista oculto no mobile; deduplicado alerta de erro sobre o `EmptyState` de erro; barras de progresso em verde-musgo. No Mobile, ação `+ Novo livro` (`testID="book-new"`) movida para o `PageHeader`, removendo botões duplicados e FAB com sombra.
 
-## Como continuar (Telas 5–8 — próximo PR)
+### Tela 5 — Mídias
 
-Cada tela deve seguir o mesmo ritual: planejar isoladamente, implementar Web + Mobile usando `DESIGN_TOKENS` e `shadcn/ui`, validar no navegador (Desktop + Mobile, Claro + Escuro) e rodar toda a suíte de verificações.
+- **Arquivos:** `apps/web/src/app/media/page.tsx`, `apps/web/src/components/media/watching-now-hero.tsx`, `apps/web/src/components/media/recommended-discoveries-strip.tsx`, `apps/mobile/app/(tabs)/media.tsx`, `apps/mobile/src/components/mobile-watching-now-card.tsx` e `apps/mobile/src/components/mobile-media-discoveries.tsx`.
+- **Mudanças:** removidos os 4 KPI cards na Web (resumo compacto no `PageHeader`), alternância flat **Minha lista** / **Explorar**, cadastro manual movido para `Dialog`, hero de "Assistindo agora" convertido para card flat neutro com progresso verde-musgo (`tone="success"`), alertas responsivos e deduplicados sobre `EmptyState`. No Mobile, ação `Nova mídia` (`testID="media-new"`) movida para o `PageHeader`, removendo FAB com sombra, `serifFont` e `colors.feature`.
 
-| Etapa      | Arquivos Web                                                                                                                                                                                                                                                          | Arquivos Mobile                                                                                                                     | Foco de simplificação                                                                                                                 |
-| :--------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
-| **Tela 5** | `apps/web/src/app/media/page.tsx`, `apps/web/src/components/media/recommended-discoveries-strip.tsx`                                                                                                                                                                  | `apps/mobile/app/(tabs)/media.tsx`                                                                                                  | Remover os 4 KPI cards, simplificar alternância **Minha lista** / **Explorar**, limpar filtros e deixar ações secundárias sob demanda |
-| **Tela 6** | `apps/web/src/app/account/page.tsx`, `apps/web/src/components/account/theme-visual-picker.tsx`                                                                                                                                                                        | `apps/mobile/app/(tabs)/account.tsx`                                                                                                | Agrupar perfil, aparência, atalhos e sessão em cards flat; remover texto legado `"papel azul"` e badge azul `"Offline"`               |
-| **Tela 7** | `apps/web/src/app/collections/page.tsx`, `apps/web/src/app/vitrine/page.tsx`, `apps/web/src/components/collections/collection-mosaic.tsx`                                                                                                                             | `apps/mobile/app/collections.tsx`, `apps/mobile/app/collection/[id].tsx`, `apps/mobile/src/components/mobile-collection-mosaic.tsx` | Unificar estética flat neutra, alinhar hierarquia de coleções/vitrine e remover classes `font-serif` legadas                          |
-| **Tela 8** | `apps/web/src/app/reading/page.tsx`, `apps/web/src/components/reading/focus-timer-card.tsx`, `apps/web/src/components/reading/consistency-heatmap.tsx`, `apps/web/src/app/termos/page.tsx`, `apps/web/src/app/privacidade/page.tsx`, `apps/web/src/app/not-found.tsx` | `apps/mobile/app/reading.tsx`, `apps/mobile/src/components/reading/mobile-consistency-heatmap.tsx`                                  | Alinhar timer de foco, mapa de consistência, metas e páginas legais/erro ao sistema minimalista                                       |
+### Tela 6 — Conta
+
+- **Arquivos:** `apps/web/src/app/account/page.tsx` e `apps/mobile/app/(tabs)/account.tsx`.
+- **Mudanças:** hero escuro substituído por card flat de perfil, layout em coluna única agrupada (`space-y-5`), removidos caixas decorativas de ícones, `font-serif` e texto legado `"papel azul"`, badges neutros/offline migrados de `'info'` azul para `'secondary'`, e atalhos adicionados para `/collections` e `/reading`. Preservados `'Sair da conta Firebase'` e `testID`s mobile (`account-sign-out`, `account-confirm-sign-out`).
+
+### Tela 7 — Coleções & Vitrine
+
+- **Arquivos:** `apps/web/src/app/collections/page.tsx`, `apps/web/src/app/vitrine/page.tsx`, `apps/web/src/components/collections/collection-share-panel.tsx`, `apps/web/src/components/collections/vitrine-showcase-client.tsx`, `apps/web/src/components/collections/collection-mosaic.tsx`, `apps/mobile/app/collections.tsx`, `apps/mobile/app/collection/[id].tsx` e `apps/mobile/src/components/mobile-collection-mosaic.tsx`.
+- **Mudanças:** formulários de criação e edição movidos para modais `Dialog` (`shadcn/ui`), master-detail em `lg:grid-cols-[310px_1fr]`, borda flat no card selecionado (sem glow `ring-2`), faixa única dividida para métricas (`Acervo`, `Conclusão`, `Nota média`) com progresso `tone="success"` e estrela `text-warning`, `CollectionSharePanel` sob demanda (_progressive disclosure_), mosaicos flat sem gradientes/serifa/azul legado e erro deduplicado em `EmptyState`.
+
+### Tela 8 — Leitura & Metas, Páginas Legais e 404
+
+- **Arquivos:** `apps/web/src/app/reading/page.tsx`, `apps/web/src/components/reading/focus-timer-card.tsx`, `apps/web/src/components/reading/consistency-heatmap.tsx`, `apps/web/src/app/termos/page.tsx`, `apps/web/src/app/privacidade/page.tsx`, `apps/web/src/app/not-found.tsx`, `apps/mobile/app/reading.tsx`, `apps/mobile/src/components/reading/mobile-focus-timer.tsx` e `apps/mobile/src/components/reading/mobile-consistency-heatmap.tsx`.
+- **Mudanças:** timer de foco convertido de bloco escuro `reading-feature`/`bg-feature` para card flat neutro com ponto pulsante `bg-success`, seletor flat `Livre` / `Pomodoro 25m` e `data-testid="focus-timer-clock"` preservado; formulário manual de sessão movido para `Dialog` (Web) e `Sheet` (Mobile); `ConsistencyHeatmap` e `Histórico de sessões` em largura total; `Ritmo semanal` e `Marcos de leitura` em `lg:grid-cols-2` com barras/ícones em verde-musgo; editor de metas ajustado para 2 colunas (sem truncamento de `Select`); páginas legais em coluna única (`max-w-3xl`) com links neutros; página 404 com borda sólida `border-border` e rótulo `Erro 404` sem `ALL CAPS`.
+
+### Polimento Geral e Limpeza de Resíduos
+
+- **Deduplicação e alertas responsivos:** deduplicado `<Alert>` superior em `apps/web/src/app/bible/page.tsx` quando `plans.length === 0 && queries.plans.status === 'error'`; wrappers flex movidos para dentro de `<Alert>` em `reading/page.tsx`, `collections/page.tsx`, `bible/page.tsx` (notas) e `book-quotes-panel.tsx` (garantindo ícone + espaçamento limpo entre texto e botão).
+- **Login:** altura mínima de toque de `"Esqueci minha senha"` elevada para `min-h-9` (`36px`) e padding uniforme `p-6` no card **Modo dev local** (`apps/web/src/app/login/page.tsx`).
+- **Componentes compartilhados:** removidos `font-serif`, `reading-feature`, `colors.feature`, `rgba(166, 198, 255, 0.25)` e `shadow-sm` legados em `progress-bar.tsx`, `confirm-dialog.tsx`, `book-quotes-panel.tsx`, `sync-status-banner.tsx`, `book-cover.tsx`, `media-cover.tsx`, `mobile-collection-mosaic.tsx` e `globals.css`.
+- **Preservações intencionais:** chaves `feature` em `packages/shared/src/design-tokens.ts` (exigidas por `accessibility.test.ts` e `design-tokens.test.ts`) e `apps/web/src/app/icon.png` (decisão de produto em aberto).
+
+## Tamanhos de bundle Web (`pnpm web:build:hosting`)
+
+| Rota           |      Size | First Load JS |
+| :------------- | --------: | ------------: |
+| `/`            | `8.09 kB` |      `244 kB` |
+| `/_not-found`  |   `122 B` |      `103 kB` |
+| `/account`     |   `17 kB` |      `306 kB` |
+| `/bible`       | `17.8 kB` |      `339 kB` |
+| `/books`       | `12.6 kB` |      `316 kB` |
+| `/collections` | `10.2 kB` |      `294 kB` |
+| `/login`       | `9.23 kB` |      `223 kB` |
+| `/media`       | `13.9 kB` |      `298 kB` |
+| `/privacidade` |   `166 B` |      `106 kB` |
+| `/reading`     | `16.7 kB` |      `342 kB` |
+| `/termos`      |   `166 B` |      `106 kB` |
+| `/vitrine`     | `5.59 kB` |      `189 kB` |
+
+`First Load JS shared by all`: **`103 kB`** (`17/17` páginas estáticas geradas e copiadas para `infra/firebase/public`).
 
 ## Estratégia de testes e validação
 
@@ -85,7 +116,10 @@ pnpm format:check            # no Windows, validar ao menos os arquivos tocados 
 pnpm typecheck
 pnpm test
 pnpm web:build:hosting
+pnpm api:generate && git diff --exit-code -- packages/api-client/src/generated/schema.ts
 ```
+
+_(Na VM Linux utilizada nesta execução, o wrapper `/opt/nvm/current/bin/pnpm` não possui shebang para o `turbo`, então `typecheck` e `test` foram executados via `pnpm -r --if-present run typecheck` e `pnpm -r --if-present run test`, com todos os 4 pacotes TS verdes: `@bookself/shared`, `@bookself/api-client`, `@bookself/web` e `@bookself/mobile`.)_
 
 ### O que a suíte automatizada (`pnpm test`) garante
 
@@ -103,8 +137,6 @@ pnpm web:build:hosting
 
 ### Contratos de Smoke E2E preservados
 
-Ao refatorar as telas, manter estes seletores, rótulos e textos intactos:
-
 - **`scripts/web-smoke.mjs`:**
   - `/login`: botão `'Criar conta'`, labels `'E-mail'` e `'Senha'`, submit `'Criar conta'` e ausência de `'Modo demonstração'`.
   - `/`: heading `'Sua biblioteca'`.
@@ -116,12 +148,15 @@ Ao refatorar as telas, manter estes seletores, rótulos e textos intactos:
   - Auth: `auth-mode-sign-up`, `auth-email`, `auth-password`, `auth-password-confirmation`, `auth-submit-button`, `'Fechar aviso'`.
   - Livros: `book-new`, `book-title`, `book-author`, `book-save`, `book-advance-pages`, `'10 / 250 págs'`, `'Nenhum livro encontrado'`.
   - Bíblia: `bible-new-plan`, `bible-plan-title`, `bible-save-plan`, `bible-book-GEN`, `bible-close-chapters`, `bible-chapter-1`, `'1 de 50 capítulos'`.
+  - Mídias & Conta: `media-new`, `media-mode-saved`, `media-mode-explore`, `media-save-catalog-item`, `account-sign-out`, `account-confirm-sign-out`.
 
-### Validação visual no navegador (ritual por tela)
+### Validação visual geral (todas as 12 rotas)
 
-1. Viewports: **Desktop (`1440×900`)** e **Mobile (`390×844`)**.
-2. Temas: **Claro** e **Escuro**.
-3. Checagens: `document.documentElement.scrollWidth <= window.innerWidth` (zero overflow horizontal), zero erros JS no console, contraste, alinhamento, alvos de toque confortáveis (no mobile: ícones do header `40×40px`, barra inferior `min-h-[52px]`) e interações principais (abas, modais, painéis expansíveis, estados de erro/vazio).
+Validada ao vivo no navegador em **Desktop (`1440×900`)** e **Mobile (`390×844`)**, temas **Claro** e **Escuro**, cobrindo `/login`, `/`, `/bible`, `/books`, `/media`, `/account`, `/collections`, `/vitrine`, `/reading`, `/termos`, `/privacidade` e `/404-check`:
+
+- **Overflow horizontal:** `0px` em todas as 12 rotas, em ambos viewports e temas.
+- **Erros JS / React hydration:** nenhum em nenhuma rota (apenas erros de rede CORS/`net::ERR_FAILED` esperados contra a API local offline e HTTP `404` esperado em `/404-check`).
+- **Consistência visual:** zero ocorrências de `font-serif`, `bg-feature`, `reading-feature` ou `"papel azul"`; alertas responsivos com espaçamento correto; `/bible` e `/collections` sem erro duplicado; `/reading` com editor de metas sem truncamento e timer neutro; `/login` com `"Esqueci minha senha"` (`36px`) e card **Modo dev local** com padding `p-6`.
 
 ### Subir a Web localmente em Modo dev local (sem alterar `.env.local`)
 
@@ -137,24 +172,22 @@ Depois, abra `http://localhost:3000/login` e entre via **Modo dev local** (`dev-
 
 ### Ajustes descobertos e corrigidos durante a validação visual
 
-1. **Fallback do `.env.local` no PowerShell:** adicionado `.trim()` em `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` e `NEXT_PUBLIC_FIREBASE_PROJECT_ID` (`apps/web/src/lib/firebase.ts`) para permitir preview em modo dev local com `" "` sem tocar em `.env.local`.
-2. **Truncamento no `ThemeVisualPicker` (desktop):** descrições truncavam com reticências (`"Superfície clara ne..."`); trocado `truncate` por `leading-snug` em `apps/web/src/components/account/theme-visual-picker.tsx`.
-3. **Botão espremido no `<Alert>` offline (mobile `390px`):** como `<Alert>` envolve `children` em um `div` interno, classes `flex` no container externo não quebravam linha. Adicionado wrapper interno `flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between` com botão `w-full shrink-0 sm:w-auto` em `/`, `/bible` e `/books`.
-4. **Variáveis não usadas em `apps/mobile/app/(tabs)/bible.tsx`:** após remover a grade inline duplicada, `pnpm lint` apontou `inlinePct`, `inlineTodaySet`, `inlineReadCount` e `inlineReadList`; todas foram removidas.
-5. **Erro duplicado em `/books`:** removido o `<Alert>` superior quando `books.length === 0` e o estado já mostra o `EmptyState` de erro.
-6. **Truncamento na ordenação de `/books` (desktop):** `"Atualizados recentemente"` truncava em `sm:w-48`; ajustadas as larguras mínimas dos controles da toolbar (`sm:min-w-[210px]` busca, `sm:min-w-[200px]` ordenação, `sm:min-w-[165px]` coleção).
+1. **Fallback do `.env.local` no PowerShell:** adicionado `.trim()` em `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` e `NEXT_PUBLIC_FIREBASE_PROJECT_ID` (`apps/web/src/lib/firebase.ts`).
+2. **Truncamento no `ThemeVisualPicker` (desktop):** trocado `truncate` por `leading-snug` em `apps/web/src/components/account/theme-visual-picker.tsx`.
+3. **Botão espremido ou colado no `<Alert>`:** como `<Alert>` envolve `children` em um `div` interno, classes `flex` no container externo ignoram o `gap` ou não quebram linha no mobile. Padronizado wrapper interno `<div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">` com botão `w-full shrink-0 sm:w-auto` em `/`, `/bible` (planos e notas), `/books`, `/media`, `/collections`, `/vitrine`, `/reading` e `book-quotes-panel.tsx`.
+4. **Variáveis não usadas em `apps/mobile/app/(tabs)/bible.tsx`:** removidos `inlinePct`, `inlineTodaySet`, `inlineReadCount` e `inlineReadList` após eliminar a grade inline duplicada.
+5. **Erros duplicados sobre `EmptyState`:** deduplicados em `/books`, `/media`, `/bible` e `/collections`.
+6. **Truncamento em `Select`:** ajustadas larguras mínimas na toolbar de `/books` e alterado o editor de metas em `/reading` de 3 colunas para 2 colunas (`sm:grid-cols-2`).
+7. **Tipografia e tokens legados:** removidos `font-serif`, `reading-feature`, `colors.feature`, `rgba(166, 198, 255, 0.25)`, texto `"papel azul"` e sombras residuais em todas as telas e componentes compartilhados (Web e Mobile).
+8. **Polimento em `/login`:** área de clique de `"Esqueci minha senha"` ampliada para `min-h-9` e padding do card **Modo dev local** padronizado em `p-6`.
 
-### Decisões em aberto e pendências menores (não bloqueantes)
+### Decisões em aberto e escopo
 
-1. **Ícone da marca (`apps/web/src/app/icon.png`):** ainda exibe o fundo azul do tema anterior na sidebar, cabeçalho mobile e `/login`. **Decisão pendente:** manter ou substituir por ícone neutro/monocromático alinhado à paleta Papel Neutro.
-2. **Deduplicação de erro em `/bible`:** quando `plans.length === 0 && queries.plans.status === 'error'`, a tela ainda renderiza o `<Alert>` superior e o `<EmptyState>` de erro com a mesma mensagem/botão `"Tentar novamente"` (aplicar o mesmo padrão já feito em `/books`).
-3. **Polimentos menores em `/login`:** o link inline `"Esqueci minha senha"` mede `32px` de altura (pode receber área clicável mais confortável) e o card de **Modo dev local** usa `p-4` no mobile contra `p-6` no card principal.
-4. **Resíduos visuais em telas pendentes (Telas 5–8):** texto `"papel azul"` e badge azul `info` (`"Offline"`) em `/account`; 4 KPI cards em `/media`; classes `font-serif` legadas em páginas ainda não redesenhadas (atualmente renderizadas em `Plus Jakarta Sans` pela configuração do Tailwind, aguardando limpeza estrutural).
-5. **Escopo da validação visual local:** o preview no navegador local rodou com a API (`localhost:8080`) offline — portanto, shell, navegação, temas Claro/Escuro, responsividade, modais, painéis expansíveis e estados vazios/erro foram validados ao vivo; os fluxos autenticados com dados populados são cobertos pelos testes unitários, contratos de smoke preservados e pelo job `Web smoke with Firebase emulators` no CI.
+1. **Ícone da marca (`apps/web/src/app/icon.png`):** ainda exibe o fundo azul do tema anterior na sidebar, cabeçalho mobile e `/login`. Mantido inalterado intencionalmente por se tratar de decisão de produto/marca em aberto desde o PR #92.
+2. **Escopo da validação visual local:** o preview local rodou com a API (`localhost:8080`) offline — portanto, shell, navegação, temas Claro/Escuro, responsividade, modais, painéis expansíveis e estados vazios/erro foram validados ao vivo; fluxos autenticados com dados populados são cobertos pelos testes unitários, contratos de smoke preservados e pelo job `Web smoke with Firebase emulators` no CI. (No modo offline sem API local, `/account` exibe o badge neutro `"Sincronizando"` enquanto tenta consultar `/v1/me`.)
 
-## Critério de aceite por tela
+## Critério de aceite cumprido
 
-1. Planejamento objetivo da tela antes da implementação (1 foco principal, estados vazio/erro/carregamento).
-2. Implementação usando apenas `DESIGN_TOKENS` e componentes `shadcn/ui` (Web) / primitivos compartilhados (Mobile).
-3. Inspeção visual no navegador em **Desktop (`1440×900`)** e **Mobile (`390×844`)**, nos temas **Claro** e **Escuro**, com zero overflow horizontal.
-4. `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test` e `pnpm web:build:hosting` verdes.
+1. Todas as etapas (Fase 0 + Telas 1–8 + Polimento Geral) implementadas usando apenas `DESIGN_TOKENS` e componentes `shadcn/ui` (Web) / primitivos compartilhados (Mobile).
+2. Inspeção visual concluída em todas as 12 rotas em **Desktop (`1440×900`)** e **Mobile (`390×844`)**, nos temas **Claro** e **Escuro**, com zero overflow horizontal e zero erros JS/React.
+3. `pnpm lint`, `pnpm format:check`, `typecheck`, `test`, `pnpm web:build:hosting`, `pnpm api:generate` (diff check), `gofmt` e `go vet ./...` verdes.

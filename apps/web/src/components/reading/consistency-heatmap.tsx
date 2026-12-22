@@ -43,11 +43,11 @@ export function ConsistencyHeatmap({ daily, todayStr, loading = false }: Consist
   const yearLabel = todayStr.slice(0, 4);
 
   return (
-    <Card className="flex flex-col justify-between shadow-sm">
+    <Card className="flex flex-col justify-between">
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 pb-3">
         <div className="space-y-1">
-          <CardTitle className="font-serif text-xl">
-            Calendário de Constância ({yearLabel})
+          <CardTitle className="text-base font-semibold">
+            Calendário de constância ({yearLabel})
           </CardTitle>
           <p className="text-xs text-muted-foreground">
             {selectedLabel ?? 'Toque, passe o cursor ou foque em um dia para ver os detalhes.'}
@@ -75,7 +75,7 @@ export function ConsistencyHeatmap({ daily, todayStr, loading = false }: Consist
           <Skeleton className="h-32 w-full rounded-xl" />
         ) : (
           <div className="scrollbar-thin overflow-x-auto pb-1">
-            <div className="inline-flex flex-col gap-1.5 min-w-[660px]">
+            <div className="inline-flex min-w-[660px] flex-col gap-1.5">
               {/* Month row */}
               <div className="flex items-center gap-1 pl-8">
                 {heatmap.weeks.map((week) => {
@@ -125,7 +125,7 @@ export function ConsistencyHeatmap({ daily, todayStr, loading = false }: Consist
                           className={cn(
                             'h-3 w-3 rounded-[3px] p-0 transition-transform hover:scale-125 hover:opacity-90 focus-visible:scale-125',
                             LEVEL_CLASSES[cell.level],
-                            cell.isToday && 'ring-1 ring-primary ring-offset-1 ring-offset-card',
+                            cell.isToday && 'ring-1 ring-foreground ring-offset-1 ring-offset-card',
                           )}
                         />
                       ) : (
@@ -140,7 +140,7 @@ export function ConsistencyHeatmap({ daily, todayStr, loading = false }: Consist
         )}
 
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-subtle px-3.5 py-2.5 font-metric text-xs text-foreground">
-          <Flame className="h-4 w-4 shrink-0 text-primary" />
+          <Flame className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
           <span>
             Sequência atual: <strong>{heatmap.streaks.currentStreak} dias</strong> · Recorde:{' '}
             <strong>{heatmap.streaks.bestStreak} dias</strong> ·{' '}

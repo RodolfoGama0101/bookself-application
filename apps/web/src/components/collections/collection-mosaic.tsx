@@ -37,17 +37,17 @@ const SIZE_CONFIG: Record<
   },
   lg: {
     frameClass: 'h-28 w-28',
-    radiusClass: 'rounded-2xl',
+    radiusClass: 'rounded-xl',
     cellSize: 56,
     monogramClass: 'text-3xl',
   },
 };
 
 const CELL_PALETTES: Record<MediaType, string> = {
-  book: 'from-[#27272A] to-[#18181B] text-[#FAFAFA]',
-  movie: 'from-[#3F3F46] to-[#18181B] text-[#FAFAFA]',
-  series: 'from-[#0369A1] to-[#0C4A6E] text-[#F0F9FF]',
-  music: 'from-[#15803D] to-[#14532D] text-[#F0FDF4]',
+  book: 'bg-[#27272A] text-[#FAFAFA]',
+  movie: 'bg-[#3F3F46] text-[#FAFAFA]',
+  series: 'bg-[#18181B] text-[#FAFAFA]',
+  music: 'bg-[#15803D] text-[#FAFAFA]',
 };
 
 function MediaTypeMiniIcon({ type, className }: { type: MediaType; className?: string }) {
@@ -75,7 +75,7 @@ export function CollectionMosaic({
       <div
         aria-hidden="true"
         className={cn(
-          'relative shrink-0 overflow-hidden border border-border bg-gradient-to-br from-[#27272A] to-[#18181B] text-white select-none',
+          'relative shrink-0 overflow-hidden border border-border bg-[#18181B] text-white select-none',
           frameClass,
           radiusClass,
           className,
@@ -83,10 +83,7 @@ export function CollectionMosaic({
       >
         <div className="relative flex h-full w-full flex-col justify-between p-2">
           <span
-            className={cn(
-              'font-serif font-bold tracking-tight leading-none text-white',
-              monogramClass,
-            )}
+            className={cn('font-semibold tracking-tight leading-none text-white', monogramClass)}
           >
             {monogram}
           </span>
@@ -102,7 +99,7 @@ export function CollectionMosaic({
     <div
       aria-hidden="true"
       className={cn(
-        'relative shrink-0 overflow-hidden border border-border bg-surface-subtle shadow-sm',
+        'relative shrink-0 overflow-hidden border border-border bg-surface-subtle',
         frameClass,
         radiusClass,
         className,
@@ -125,11 +122,11 @@ export function CollectionMosaic({
                   fallback={
                     <div
                       className={cn(
-                        'flex h-full w-full flex-col justify-between bg-gradient-to-br p-1 select-none',
+                        'flex h-full w-full flex-col justify-between p-1 select-none',
                         CELL_PALETTES[slot.type],
                       )}
                     >
-                      <span className="font-serif text-[8px] font-semibold leading-tight line-clamp-2">
+                      <span className="text-[8px] font-semibold leading-tight line-clamp-2">
                         {slot.title || 'Sem título'}
                       </span>
                       <MediaTypeMiniIcon type={slot.type} className="h-2.5 w-2.5 opacity-80" />
@@ -146,7 +143,7 @@ export function CollectionMosaic({
               className="flex h-full w-full items-center justify-center rounded-[4px] bg-surface-subtle text-muted-foreground select-none"
             >
               {idx === visible.length ? (
-                <span className="font-serif text-[10px] font-bold tracking-tight">{monogram}</span>
+                <span className="text-[10px] font-semibold tracking-tight">{monogram}</span>
               ) : (
                 <span className="h-1.5 w-1.5 rounded-full bg-current opacity-35" />
               )}
@@ -156,7 +153,7 @@ export function CollectionMosaic({
       </div>
 
       {extraCount > 0 ? (
-        <span className="font-metric pointer-events-none absolute bottom-1 right-1 rounded-md bg-[#18181B]/90 px-1.5 py-0.5 text-[10px] font-bold text-white ring-1 ring-white/15 tabular-nums">
+        <span className="font-metric pointer-events-none absolute bottom-1 right-1 rounded-md bg-[#18181B]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white ring-1 ring-white/15 tabular-nums">
           +{extraCount}
         </span>
       ) : null}

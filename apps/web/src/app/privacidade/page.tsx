@@ -11,8 +11,9 @@ export const metadata: Metadata = {
 
 export default function PrivacyPolicyPage() {
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
+        className="border-0 pb-0"
         title="Política de Privacidade"
         description="Transparência sobre os dados tratados pelo Bookself, onde ficam armazenados e como você pode exportá-los ou removê-los."
         actions={
@@ -22,10 +23,10 @@ export default function PrivacyPolicyPage() {
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="space-y-4">
         <Card>
           <CardHeader>
-            <CardTitle>1. Dados coletados</CardTitle>
+            <CardTitle className="text-base font-semibold">1. Dados coletados</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2.5 text-sm leading-relaxed text-muted-foreground">
             <p>
@@ -44,7 +45,7 @@ export default function PrivacyPolicyPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>2. Finalidade e armazenamento</CardTitle>
+            <CardTitle className="text-base font-semibold">2. Finalidade e armazenamento</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2.5 text-sm leading-relaxed text-muted-foreground">
             <p>
@@ -61,7 +62,9 @@ export default function PrivacyPolicyPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>3. Cache local e provedores externos</CardTitle>
+            <CardTitle className="text-base font-semibold">
+              3. Cache local e provedores externos
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2.5 text-sm leading-relaxed text-muted-foreground">
             <p>
@@ -78,7 +81,9 @@ export default function PrivacyPolicyPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>4. Seus direitos (LGPD — Exportação e Exclusão)</CardTitle>
+            <CardTitle className="text-base font-semibold">
+              4. Seus direitos (LGPD — Exportação e Exclusão)
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm leading-relaxed text-muted-foreground">
             <p>
@@ -87,7 +92,7 @@ export default function PrivacyPolicyPage() {
               do Firebase Authentication — diretamente na página{' '}
               <Link
                 href="/account"
-                className="font-medium text-primary underline underline-offset-4"
+                className="font-medium text-foreground underline underline-offset-4"
               >
                 Conta e preferências
               </Link>

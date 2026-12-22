@@ -16,7 +16,7 @@ import {
 } from '@bookself/shared';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, ScrollView, Share, Text, View } from 'react-native';
 import { MobileCollectionMosaic } from '../../src/components/mobile-collection-mosaic';
 import { MobileCover } from '../../src/components/mobile-cover';
 import {
@@ -158,7 +158,6 @@ export default function CollectionDetailScreen() {
   } | null>(null);
 
   const requestSeqRef = useRef(0);
-  const serifFont = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' });
 
   useEffect(() => {
     void ensureCollectionsLoaded();
@@ -540,9 +539,9 @@ export default function CollectionDetailScreen() {
 
       {!collection && (collectionsLoading || memberLoading) ? (
         <View style={{ gap: DESIGN_TOKENS.spacing.md }}>
-          <SkeletonBox height={220} borderRadius={DESIGN_TOKENS.radius.xl} />
-          <SkeletonBox height={88} borderRadius={DESIGN_TOKENS.radius.xl} />
-          <SkeletonBox height={88} borderRadius={DESIGN_TOKENS.radius.xl} />
+          <SkeletonBox height={220} borderRadius={DESIGN_TOKENS.radius.lg} />
+          <SkeletonBox height={88} borderRadius={DESIGN_TOKENS.radius.lg} />
+          <SkeletonBox height={88} borderRadius={DESIGN_TOKENS.radius.lg} />
         </View>
       ) : !collection || !stats ? (
         <EmptyState
@@ -575,9 +574,8 @@ export default function CollectionDetailScreen() {
               <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
                 <Text
                   style={{
-                    fontFamily: serifFont,
-                    fontSize: 22,
-                    fontWeight: '700',
+                    fontSize: 20,
+                    fontWeight: '600',
                     color: colors.foreground,
                   }}
                 >
@@ -595,11 +593,11 @@ export default function CollectionDetailScreen() {
                     label={collection.status === 'active' ? 'Ativa' : 'Arquivada'}
                     tone={collection.status === 'active' ? 'success' : 'muted'}
                   />
-                  {collection.shareId ? <Badge label="Vitrine pública" tone="info" /> : null}
+                  {collection.shareId ? <Badge label="Vitrine pública" tone="success" /> : null}
                   {collection.allowedTypes.length > 0 ? (
                     <Badge
                       label={collection.allowedTypes.map((t) => MEDIA_TYPE_SINGULAR[t]).join(' • ')}
-                      tone="primary"
+                      tone="secondary"
                     />
                   ) : (
                     <Badge label="Todos os formatos" tone="secondary" />
@@ -624,7 +622,7 @@ export default function CollectionDetailScreen() {
                 <Text
                   style={{
                     fontSize: 18,
-                    fontWeight: '700',
+                    fontWeight: '600',
                     color: colors.foreground,
                     fontVariant: ['tabular-nums'],
                   }}
@@ -648,8 +646,8 @@ export default function CollectionDetailScreen() {
                 <Text
                   style={{
                     fontSize: 18,
-                    fontWeight: '700',
-                    color: colors.primary,
+                    fontWeight: '600',
+                    color: colors.success,
                     fontVariant: ['tabular-nums'],
                   }}
                 >
@@ -672,7 +670,7 @@ export default function CollectionDetailScreen() {
                 <Text
                   style={{
                     fontSize: 18,
-                    fontWeight: '700',
+                    fontWeight: '600',
                     color: colors.foreground,
                     fontVariant: ['tabular-nums'],
                   }}
@@ -690,7 +688,7 @@ export default function CollectionDetailScreen() {
                   ? `${stats.completedCount}/${stats.knownItemsCount} concluídos`
                   : `${stats.completionPercent}%`
               }
-              tone="primary"
+              tone="success"
               height={8}
             />
 
@@ -753,9 +751,8 @@ export default function CollectionDetailScreen() {
             >
               <Text
                 style={{
-                  fontFamily: serifFont,
-                  fontSize: 20,
-                  fontWeight: '700',
+                  fontSize: 18,
+                  fontWeight: '600',
                   color: colors.foreground,
                 }}
               >
@@ -927,9 +924,8 @@ export default function CollectionDetailScreen() {
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text
                     style={{
-                      fontFamily: serifFont,
-                      fontSize: 20,
-                      fontWeight: '700',
+                      fontSize: 18,
+                      fontWeight: '600',
                       color: colors.foreground,
                     }}
                   >
@@ -1036,9 +1032,8 @@ export default function CollectionDetailScreen() {
               >
                 <Text
                   style={{
-                    fontFamily: serifFont,
-                    fontSize: 20,
-                    fontWeight: '700',
+                    fontSize: 18,
+                    fontWeight: '600',
                     color: colors.foreground,
                   }}
                 >
@@ -1136,9 +1131,8 @@ export default function CollectionDetailScreen() {
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text
                     style={{
-                      fontFamily: serifFont,
-                      fontSize: 20,
-                      fontWeight: '700',
+                      fontSize: 18,
+                      fontWeight: '600',
                       color: colors.foreground,
                     }}
                   >

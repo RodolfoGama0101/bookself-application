@@ -11,8 +11,9 @@ export const metadata: Metadata = {
 
 export default function TermsOfUsePage() {
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
+        className="border-0 pb-0"
         title="Termos de Uso"
         description="Condições gerais para utilização do Bookself na organização de livros, leitura bíblica e mídias pessoais."
         actions={
@@ -22,10 +23,10 @@ export default function TermsOfUsePage() {
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="space-y-4">
         <Card>
           <CardHeader>
-            <CardTitle>1. Sobre o serviço</CardTitle>
+            <CardTitle className="text-base font-semibold">1. Sobre o serviço</CardTitle>
           </CardHeader>
           <CardContent className="text-sm leading-relaxed text-muted-foreground">
             O Bookself é uma plataforma de uso pessoal para catalogar livros, filmes, séries e
@@ -35,7 +36,7 @@ export default function TermsOfUsePage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>2. Conta e responsabilidade</CardTitle>
+            <CardTitle className="text-base font-semibold">2. Conta e responsabilidade</CardTitle>
           </CardHeader>
           <CardContent className="text-sm leading-relaxed text-muted-foreground">
             Você é responsável por manter a confidencialidade de suas credenciais de acesso
@@ -46,7 +47,9 @@ export default function TermsOfUsePage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>3. Uso aceitável e limites de serviço</CardTitle>
+            <CardTitle className="text-base font-semibold">
+              3. Uso aceitável e limites de serviço
+            </CardTitle>
           </CardHeader>
           <CardContent className="text-sm leading-relaxed text-muted-foreground">
             Não é permitido tentar acessar dados de outros usuários, contornar controles de
@@ -57,7 +60,9 @@ export default function TermsOfUsePage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>4. Metadados externos e disponibilidade</CardTitle>
+            <CardTitle className="text-base font-semibold">
+              4. Metadados externos e disponibilidade
+            </CardTitle>
           </CardHeader>
           <CardContent className="text-sm leading-relaxed text-muted-foreground">
             Informações e capas obtidas de catálogos públicos externos pertencem aos respectivos
@@ -66,9 +71,11 @@ export default function TermsOfUsePage() {
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-2">
+        <Card>
           <CardHeader>
-            <CardTitle>5. Encerramento da conta e privacidade</CardTitle>
+            <CardTitle className="text-base font-semibold">
+              5. Encerramento da conta e privacidade
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm leading-relaxed text-muted-foreground">
             <p>
@@ -76,14 +83,14 @@ export default function TermsOfUsePage() {
               qualquer momento em{' '}
               <Link
                 href="/account"
-                className="font-medium text-primary underline underline-offset-4"
+                className="font-medium text-foreground underline underline-offset-4"
               >
                 Conta e preferências
               </Link>
               . O tratamento de dados segue a nossa{' '}
               <Link
                 href="/privacidade"
-                className="font-medium text-primary underline underline-offset-4"
+                className="font-medium text-foreground underline underline-offset-4"
               >
                 Política de Privacidade
               </Link>

@@ -7,7 +7,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { type ComponentProps, useState } from 'react';
-import { PixelRatio, Platform, StyleSheet, Text, View } from 'react-native';
+import { PixelRatio, StyleSheet, Text, View } from 'react-native';
 import { useMobileTheme } from '../lib/theme-provider';
 
 const COVER_ICONS: Record<MediaType, ComponentProps<typeof Ionicons>['name']> = {
@@ -34,8 +34,8 @@ function MosaicCell({ slot, cellSize }: { slot: CollectionPreviewSlot; cellSize:
   const palette = {
     book: { background: '#18181B', text: '#FAFAFA', icon: '#D4D4D8' },
     movie: { background: '#27272A', text: '#FAFAFA', icon: '#D4D4D8' },
-    series: { background: '#0C4A6E', text: '#F0F9FF', icon: '#7DD3FC' },
-    music: { background: '#14532D', text: '#F0FDF4', icon: '#86EFAC' },
+    series: { background: '#3F3F46', text: '#FAFAFA', icon: '#E4E4E7' },
+    music: { background: '#15803D', text: '#F0FDF4', icon: '#BBF7D0' },
   }[slot.type];
 
   return (
@@ -84,7 +84,6 @@ export function MobileCollectionMosaic({
   const monogram = buildCollectionMonogram(name);
   const effectiveTotal = Math.max(totalCount ?? visible.length, visible.length);
   const extraCount = Math.max(0, effectiveTotal - 4);
-  const serifFont = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' });
 
   if (visible.length === 0) {
     return (
@@ -93,10 +92,10 @@ export function MobileCollectionMosaic({
         style={{
           width: size,
           height: size,
-          borderRadius: 14,
+          borderRadius: 12,
           borderWidth: 1,
-          borderColor: colors.primary,
-          backgroundColor: colors.feature,
+          borderColor: colors.border,
+          backgroundColor: '#18181B',
           padding: 10,
           justifyContent: 'space-between',
           flexShrink: 0,
@@ -104,16 +103,15 @@ export function MobileCollectionMosaic({
       >
         <Text
           style={{
-            fontFamily: serifFont,
             fontSize: size >= 96 ? 28 : 22,
-            fontWeight: '700',
-            color: colors.featureForeground,
+            fontWeight: '600',
+            color: '#FAFAFA',
           }}
         >
           {monogram}
         </Text>
         <View style={{ alignItems: 'flex-end' }}>
-          <Ionicons name="layers-outline" size={16} color={colors.featureAccent} />
+          <Ionicons name="layers-outline" size={16} color="rgba(255, 255, 255, 0.75)" />
         </View>
       </View>
     );
@@ -129,7 +127,7 @@ export function MobileCollectionMosaic({
       style={{
         width: size,
         height: size,
-        borderRadius: 14,
+        borderRadius: 12,
         borderWidth: 1,
         borderColor: colors.border,
         backgroundColor: colors.surfaceSubtle,
@@ -162,9 +160,8 @@ export function MobileCollectionMosaic({
                 {idx === visible.length ? (
                   <Text
                     style={{
-                      fontFamily: serifFont,
                       fontSize: 10,
-                      fontWeight: '700',
+                      fontWeight: '600',
                       color: colors.secondaryForeground,
                     }}
                   >
@@ -176,8 +173,8 @@ export function MobileCollectionMosaic({
                       width: 5,
                       height: 5,
                       borderRadius: 9999,
-                      backgroundColor: colors.primary,
-                      opacity: 0.35,
+                      backgroundColor: colors.mutedForeground,
+                      opacity: 0.4,
                     }}
                   />
                 )}
@@ -196,15 +193,15 @@ export function MobileCollectionMosaic({
             borderRadius: 6,
             paddingHorizontal: 5,
             paddingVertical: 1,
-            backgroundColor: 'rgba(16, 38, 87, 0.92)',
+            backgroundColor: 'rgba(24, 24, 27, 0.92)',
             borderWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.25)',
+            borderColor: 'rgba(255, 255, 255, 0.2)',
           }}
         >
           <Text
             style={{
               fontSize: 10,
-              fontWeight: '700',
+              fontWeight: '600',
               color: '#FFFFFF',
               fontVariant: ['tabular-nums'],
             }}

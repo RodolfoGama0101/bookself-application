@@ -22,7 +22,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { MobileConsistencyHeatmap } from '../src/components/reading/mobile-consistency-heatmap';
 import { MobileFocusTimer } from '../src/components/reading/mobile-focus-timer';
 import { MobileItemSyncBadge } from '../src/components/sync-status-card';
@@ -39,6 +39,7 @@ import {
   ProgressBar,
   Screen,
   ScreenList,
+  Sheet,
   showAlertDialog,
   SkeletonBox,
   SwitchField,
@@ -46,9 +47,9 @@ import {
 import { type ReadingSession, useBookselfMobile } from '../src/lib/bookself-context';
 import { useMobileTheme } from '../src/lib/theme-provider';
 
-const KIND_TONE: Record<ReadingSessionKind, 'primary' | 'info' | 'warning' | 'muted'> = {
-  reading: 'primary',
-  reread: 'info',
+const KIND_TONE: Record<ReadingSessionKind, 'secondary' | 'warning' | 'muted'> = {
+  reading: 'secondary',
+  reread: 'secondary',
   correction: 'warning',
   edition_change: 'muted',
 };
@@ -485,17 +486,12 @@ export default function ReadingScreen() {
               >
                 <Text
                   style={{
-                    fontFamily: Platform.select({
-                      ios: 'Georgia',
-                      android: 'serif',
-                      default: 'Georgia',
-                    }),
-                    fontSize: 18,
+                    fontSize: 16,
                     fontWeight: '600',
                     color: colors.foreground,
                   }}
                 >
-                  Metas Ativas
+                  Metas ativas
                 </Text>
                 <Button
                   label={showGoalEditor ? 'Cancelar' : readingGoal ? 'Editar meta' : 'Definir meta'}
@@ -542,7 +538,7 @@ export default function ReadingScreen() {
                           style={{
                             fontSize: 12,
                             fontWeight: '700',
-                            color: goal.achieved ? colors.success : colors.primary,
+                            color: goal.achieved ? colors.success : colors.foreground,
                             fontVariant: ['tabular-nums'],
                           }}
                         >
@@ -565,7 +561,7 @@ export default function ReadingScreen() {
                         value={goal.percentage}
                         label={goal.title}
                         valueText={`${goal.current} de ${goal.target}`}
-                        tone={goal.tone}
+                        tone="success"
                       />
                       <View
                         style={{
@@ -647,17 +643,12 @@ export default function ReadingScreen() {
               >
                 <Text
                   style={{
-                    fontFamily: Platform.select({
-                      ios: 'Georgia',
-                      android: 'serif',
-                      default: 'Georgia',
-                    }),
-                    fontSize: 17,
+                    fontSize: 16,
                     fontWeight: '600',
                     color: colors.foreground,
                   }}
                 >
-                  Marcos de Leitura
+                  Marcos de leitura
                 </Text>
                 <Text
                   style={{
@@ -680,16 +671,12 @@ export default function ReadingScreen() {
                     ? colors.muted
                     : milestone.tone === 'success'
                       ? colors.success
-                      : milestone.tone === 'feature'
-                        ? colors.feature
-                        : milestone.tone === 'secondary'
-                          ? colors.secondary
-                          : colors.primary;
+                      : colors.secondary;
                   const iconColor = !milestone.unlocked
                     ? colors.mutedForeground
-                    : milestone.tone === 'secondary'
-                      ? colors.secondaryForeground
-                      : '#FFFFFF';
+                    : milestone.tone === 'success'
+                      ? '#FFFFFF'
+                      : colors.foreground;
 
                   return (
                     <View
@@ -745,99 +732,7 @@ export default function ReadingScreen() {
               </ScrollView>
             </Card>
 
-            {/* 5. Collapsible Manual Session Form */}
-            {showForm ? (
-              <Card style={{ gap: 10 }}>
-                <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-                  Registrar evento de leitura
-                </Text>
-                <FilterList>
-                  {books.map((b) => (
-                    <FilterChip
-                      key={b.id}
-                      label={b.title}
-                      active={selectedBookId === b.id}
-                      onPress={() => setSelectedBookId(b.id)}
-                    />
-                  ))}
-                </FilterList>
-                <FilterList>
-                  {(['reading', 'reread', 'correction', 'edition_change'] as const).map((k) => (
-                    <FilterChip
-                      key={k}
-                      label={READING_SESSION_KIND_LABELS[k]}
-                      active={kind === k}
-                      onPress={() => setKind(k)}
-                    />
-                  ))}
-                </FilterList>
-
-                {kind === 'edition_change' ? (
-                  <>
-                    <InputField
-                      label="Novo total de páginas"
-                      keyboardType="numeric"
-                      value={toTotalPagesInput}
-                      onChangeText={setToTotalPagesInput}
-                    />
-                    <InputField
-                      label="Página equivalente atual"
-                      keyboardType="numeric"
-                      value={toPageInput}
-                      onChangeText={setToPageInput}
-                    />
-                  </>
-                ) : kind === 'correction' ? (
-                  <InputField
-                    label={`Nova página atual (antes: ${selectedBook?.details.currentPage ?? 0})`}
-                    keyboardType="numeric"
-                    value={toPageInput}
-                    onChangeText={setToPageInput}
-                  />
-                ) : (
-                  <InputField
-                    label="Páginas lidas"
-                    keyboardType="numeric"
-                    value={pagesInput}
-                    onChangeText={setPagesInput}
-                  />
-                )}
-
-                <InputField
-                  label="Data (YYYY-MM-DD)"
-                  value={loggedDateInput}
-                  onChangeText={setLoggedDateInput}
-                />
-                <InputField
-                  label="Duração em minutos (opcional)"
-                  keyboardType="numeric"
-                  value={durationInput}
-                  onChangeText={setDurationInput}
-                />
-                <InputField
-                  label="Observação (opcional)"
-                  value={noteInput}
-                  onChangeText={setNoteInput}
-                />
-                {kind !== 'edition_change' ? (
-                  <SwitchField
-                    label="Atualizar página do livro"
-                    checked={syncBookProgress}
-                    onCheckedChange={setSyncBookProgress}
-                  />
-                ) : null}
-                {formError ? (
-                  <Text style={{ fontSize: 12, color: colors.destructive }}>{formError}</Text>
-                ) : null}
-                <Button
-                  label={savingSession ? 'Salvando...' : 'Salvar registro'}
-                  disabled={savingSession}
-                  onPress={() => void handleCreateSession()}
-                />
-              </Card>
-            ) : null}
-
-            {/* 6. Period & Book Filters + Weekly Evolution */}
+            {/* 5. Period & Book Filters + Weekly Evolution */}
             <FilterList>
               {PERIOD_PRESETS.map((preset) => (
                 <FilterChip
@@ -915,7 +810,7 @@ export default function ReadingScreen() {
                     value={Math.round((Math.abs(week.pagesRead) / weeklyStats.maxPages) * 100)}
                     label={`Leitura da semana ${week.label}`}
                     valueText={`${week.pagesRead} páginas`}
-                    tone={week.pagesRead < 0 ? 'warning' : 'primary'}
+                    tone={week.pagesRead < 0 ? 'warning' : 'success'}
                   />
                 </View>
               ))}
@@ -975,6 +870,122 @@ export default function ReadingScreen() {
           ) : undefined
         }
       />
+
+      <Sheet
+        open={showForm}
+        onClose={() => {
+          if (!savingSession) {
+            setShowForm(false);
+            setFormError(null);
+          }
+        }}
+      >
+        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <View style={{ gap: 12 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.foreground }}>
+                Registrar sessão de leitura
+              </Text>
+              <Button
+                label="Fechar"
+                variant="ghost"
+                disabled={savingSession}
+                onPress={() => setShowForm(false)}
+              />
+            </View>
+            <FilterList>
+              {books.map((b) => (
+                <FilterChip
+                  key={b.id}
+                  label={b.title}
+                  active={selectedBookId === b.id}
+                  onPress={() => setSelectedBookId(b.id)}
+                />
+              ))}
+            </FilterList>
+            <FilterList>
+              {(['reading', 'reread', 'correction', 'edition_change'] as const).map((k) => (
+                <FilterChip
+                  key={k}
+                  label={READING_SESSION_KIND_LABELS[k]}
+                  active={kind === k}
+                  onPress={() => setKind(k)}
+                />
+              ))}
+            </FilterList>
+
+            {kind === 'edition_change' ? (
+              <>
+                <InputField
+                  label="Novo total de páginas"
+                  keyboardType="numeric"
+                  value={toTotalPagesInput}
+                  onChangeText={setToTotalPagesInput}
+                />
+                <InputField
+                  label="Página equivalente atual"
+                  keyboardType="numeric"
+                  value={toPageInput}
+                  onChangeText={setToPageInput}
+                />
+              </>
+            ) : kind === 'correction' ? (
+              <InputField
+                label={`Nova página atual (antes: ${selectedBook?.details.currentPage ?? 0})`}
+                keyboardType="numeric"
+                value={toPageInput}
+                onChangeText={setToPageInput}
+              />
+            ) : (
+              <InputField
+                label="Páginas lidas"
+                keyboardType="numeric"
+                value={pagesInput}
+                onChangeText={setPagesInput}
+              />
+            )}
+
+            <InputField
+              label="Data (YYYY-MM-DD)"
+              value={loggedDateInput}
+              onChangeText={setLoggedDateInput}
+            />
+            <InputField
+              label="Duração em minutos (opcional)"
+              keyboardType="numeric"
+              value={durationInput}
+              onChangeText={setDurationInput}
+            />
+            <InputField
+              label="Observação (opcional)"
+              value={noteInput}
+              onChangeText={setNoteInput}
+            />
+            {kind !== 'edition_change' ? (
+              <SwitchField
+                label="Atualizar página do livro"
+                checked={syncBookProgress}
+                onCheckedChange={setSyncBookProgress}
+              />
+            ) : null}
+            {formError ? (
+              <Text style={{ fontSize: 12, color: colors.destructive }}>{formError}</Text>
+            ) : null}
+            <Button
+              label={savingSession ? 'Salvando...' : 'Salvar registro'}
+              disabled={savingSession}
+              onPress={() => void handleCreateSession()}
+            />
+          </View>
+        </ScrollView>
+      </Sheet>
     </Screen>
   );
 }

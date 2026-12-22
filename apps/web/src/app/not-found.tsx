@@ -6,15 +6,13 @@ import { Card, CardContent } from '@/components/ui/card';
 export default function NotFoundPage() {
   return (
     <div className="flex min-h-[60vh] items-center justify-center py-10">
-      <Card className="w-full max-w-lg border-dashed">
+      <Card className="w-full max-w-lg border-border">
         <CardContent className="flex flex-col items-center px-6 py-12 text-center sm:px-8">
-          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border/70 bg-secondary text-secondary-foreground">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-secondary text-secondary-foreground">
             <BookOpen aria-hidden="true" className="h-5 w-5" />
           </div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-            Erro 404
-          </p>
-          <h1 className="mt-1.5 font-serif text-2xl font-semibold text-foreground sm:text-3xl">
+          <p className="font-metric text-xs font-medium text-muted-foreground">Erro 404</p>
+          <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
             Página não encontrada
           </h1>
           <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">

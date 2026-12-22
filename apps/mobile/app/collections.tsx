@@ -13,7 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { type Href, useRouter } from 'expo-router';
 import { type ComponentProps, useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { MobileCollectionMosaic } from '../src/components/mobile-collection-mosaic';
 import {
   AlertBanner,
@@ -99,8 +99,6 @@ export default function CollectionsScreen() {
     tone: 'info' | 'success' | 'warning' | 'error';
     message: string;
   } | null>(null);
-
-  const serifFont = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' });
 
   const libraryItems = useMemo<CollectionLibraryItemLike[]>(() => {
     return [
@@ -281,9 +279,9 @@ export default function CollectionsScreen() {
 
       {collectionsLoading && collections.length === 0 ? (
         <View style={{ gap: DESIGN_TOKENS.spacing.md }}>
-          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.xl} />
-          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.xl} />
-          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.xl} />
+          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.lg} />
+          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.lg} />
+          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.lg} />
         </View>
       ) : collectionsError ? (
         <AlertBanner
@@ -355,9 +353,9 @@ export default function CollectionsScreen() {
                 }
                 style={({ pressed }) => ({
                   minHeight: 112,
-                  borderRadius: DESIGN_TOKENS.radius.xl,
+                  borderRadius: DESIGN_TOKENS.radius.lg,
                   borderWidth: 1,
-                  borderColor: col.shareId ? colors.primary : colors.border,
+                  borderColor: colors.border,
                   backgroundColor: pressed ? colors.surfaceSubtle : colors.card,
                   padding: DESIGN_TOKENS.spacing.lg,
                   opacity: pressed ? 0.92 : 1,
@@ -384,9 +382,8 @@ export default function CollectionsScreen() {
                         numberOfLines={2}
                         style={{
                           flex: 1,
-                          fontFamily: serifFont,
-                          fontSize: 18,
-                          fontWeight: '700',
+                          fontSize: 17,
+                          fontWeight: '600',
                           color: colors.foreground,
                         }}
                       >
@@ -414,12 +411,12 @@ export default function CollectionsScreen() {
                       {breakdown.map((entry) => (
                         <Badge key={entry.type} label={entry.label} tone="muted" />
                       ))}
-                      {col.shareId ? <Badge label="Vitrine" tone="info" /> : null}
+                      {col.shareId ? <Badge label="Vitrine" tone="success" /> : null}
                       {col.status === 'archived' ? <Badge label="Arquivada" tone="muted" /> : null}
                       {col.allowedTypes.length > 0 ? (
                         <Badge
                           label={col.allowedTypes.map((t) => MEDIA_TYPE_SINGULAR[t]).join(' • ')}
-                          tone="primary"
+                          tone="secondary"
                         />
                       ) : null}
                     </View>
@@ -428,7 +425,7 @@ export default function CollectionsScreen() {
                       value={stats.completionPercent}
                       label={`Progresso de conclusão de ${col.name}`}
                       valueText={`${stats.completionPercent}%`}
-                      tone="primary"
+                      tone="success"
                       height={6}
                     />
 
@@ -504,9 +501,8 @@ export default function CollectionsScreen() {
             <View style={{ flex: 1, gap: 2 }}>
               <Text
                 style={{
-                  fontFamily: serifFont,
-                  fontSize: 20,
-                  fontWeight: '700',
+                  fontSize: 18,
+                  fontWeight: '600',
                   color: colors.foreground,
                 }}
               >
