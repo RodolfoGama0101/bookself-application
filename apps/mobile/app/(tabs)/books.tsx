@@ -711,7 +711,7 @@ export default function BooksTabScreen() {
                   </Text>
                 )}
               </View>
-            ) : null
+            ) : undefined
           }
         />
 

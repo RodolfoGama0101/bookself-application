@@ -1,7 +1,7 @@
 import { AUTH_EDITORIAL_PILLARS, AUTH_EDITORIAL_QUOTE, DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
-import { type ComponentProps, useCallback, useRef, useState } from 'react';
+import { type ComponentProps, type ComponentRef, useCallback, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Linking,
@@ -71,9 +71,9 @@ export default function AuthScreen() {
   const [googleNotice, setGoogleNotice] = useState<string | null>(null);
   const [legalSheet, setLegalSheet] = useState<'privacy' | 'terms' | null>(null);
 
-  const emailInputRef = useRef<TextInput | null>(null);
-  const passwordInputRef = useRef<TextInput | null>(null);
-  const confirmPasswordInputRef = useRef<TextInput | null>(null);
+  const emailInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const passwordInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const confirmPasswordInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
 
   const focusEmailField = useCallback(() => {
     requestAnimationFrame(() => {
