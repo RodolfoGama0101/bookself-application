@@ -71,6 +71,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
+import { PageSkeleton } from '@/components/ui/page-skeleton';
 import { Progress } from '@/components/ui/progress';
 import {
   Select,
@@ -148,7 +149,7 @@ function formatNoteReference(bookName: string, chapter: number, verse: string | 
 
 export default function BiblePage() {
   return (
-    <Suspense fallback={<p role="status">Carregando leitura bíblica…</p>}>
+    <Suspense fallback={<PageSkeleton variant="bible" label="Carregando leitura bíblica…" />}>
       <BibleRoute />
     </Suspense>
   );

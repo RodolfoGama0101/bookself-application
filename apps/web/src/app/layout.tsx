@@ -50,10 +50,34 @@ const radiusStyles = Object.entries(DESIGN_TOKENS.radius)
   .map(([name, value]) => `--radius-${name}:${value}px;`)
   .join('');
 
+const IMAGE_DNS_PREFETCH_ORIGINS = [
+  'https://image.tmdb.org',
+  'https://books.google.com',
+  'https://covers.openlibrary.org',
+  'https://images.metahub.space',
+  'https://m.media-amazon.com',
+] as const;
+
+function resolveApiOrigin(): string | null {
+  const raw = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (!raw) return null;
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return null;
+  }
+}
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const apiOrigin = resolveApiOrigin();
+
   return (
     <html lang="pt-BR" suppressHydrationWarning>
       <head>
+        {apiOrigin ? <link rel="preconnect" href={apiOrigin} crossOrigin="anonymous" /> : null}
+        {IMAGE_DNS_PREFETCH_ORIGINS.map((origin) => (
+          <link key={origin} rel="dns-prefetch" href={origin} />
+        ))}
         <style>{`${themeStyles.join('')}:root{${radiusStyles}}`}</style>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>

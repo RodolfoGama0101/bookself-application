@@ -14,6 +14,7 @@ export interface MediaCoverProps {
   coverUrl?: string | null;
   size?: MediaCoverSize;
   framed?: boolean;
+  priority?: boolean;
   className?: string;
 }
 
@@ -54,6 +55,7 @@ export function MediaCover({
   coverUrl,
   size = 'md',
   framed,
+  priority = false,
   className,
 }: MediaCoverProps) {
   const { width, height, radius } = (type === 'music' ? SQUARE_SIZES : POSTER_SIZES)[size];
@@ -75,6 +77,7 @@ export function MediaCover({
         title={title}
         width={width}
         height={height}
+        priority={priority}
         fallback={
           <div
             className={cn(

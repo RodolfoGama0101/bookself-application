@@ -34,12 +34,11 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
-import { BookCsvImport } from '@/components/book-csv-import';
-import { BookQuotesPanel } from '@/components/book-quotes-panel';
 import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
@@ -61,6 +60,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
+import { PageSkeleton } from '@/components/ui/page-skeleton';
 import { Progress } from '@/components/ui/progress';
 import {
   Select,
@@ -119,9 +119,25 @@ function parseTagsInput(raw: string): string[] {
   );
 }
 
+const BookCsvImport = dynamic(
+  () => import('@/components/book-csv-import').then((mod) => mod.BookCsvImport),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-28 w-full rounded-xl" />,
+  },
+);
+
+const BookQuotesPanel = dynamic(
+  () => import('@/components/book-quotes-panel').then((mod) => mod.BookQuotesPanel),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-48 w-full rounded-xl" />,
+  },
+);
+
 export default function BooksPage() {
   return (
-    <Suspense fallback={<p role="status">Carregando estante…</p>}>
+    <Suspense fallback={<PageSkeleton variant="books" label="Carregando estante…" />}>
       <BooksRoute />
     </Suspense>
   );
@@ -778,17 +794,18 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               {gbError ? <Alert tone="error">{gbError}</Alert> : null}
 
               {gbLoading ? (
-                <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
+                <div className="grid gap-2.5 pt-1 sm:grid-cols-2" aria-busy="true">
                   {[1, 2, 3, 4].map((slot) => (
                     <div
                       key={slot}
-                      className="flex animate-pulse items-center gap-3 rounded-xl border border-border bg-card p-3"
+                      aria-hidden="true"
+                      className="flex items-center gap-3 rounded-xl border border-border bg-card p-3"
                     >
-                      <div className="h-[78px] w-[52px] shrink-0 rounded-lg bg-muted" />
+                      <Skeleton className="h-[78px] w-[52px] shrink-0 rounded-lg" />
                       <div className="flex-1 space-y-2">
-                        <div className="h-3.5 w-3/4 rounded bg-muted" />
-                        <div className="h-3 w-1/2 rounded bg-muted" />
-                        <div className="h-2.5 w-1/3 rounded bg-muted" />
+                        <Skeleton className="h-3.5 w-3/4 rounded" />
+                        <Skeleton className="h-3 w-1/2 rounded" />
+                        <Skeleton className="h-2.5 w-1/3 rounded" />
                       </div>
                     </div>
                   ))}
@@ -1537,7 +1554,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
             />
           )
         ) : (
-          sortedBooks.map((book) => {
+          sortedBooks.map((book, index) => {
             const progress = calculateBookProgress(
               book.details.currentPage,
               book.details.totalPages,
@@ -1563,6 +1580,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                         author={book.details.author}
                         coverUrl={book.coverUrl}
                         size={viewMode === 'list' ? 'sm' : 'md'}
+                        priority={index < 4}
                         className="shadow-none"
                       />
 

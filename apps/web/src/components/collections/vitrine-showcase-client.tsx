@@ -204,6 +204,7 @@ export function VitrineShowcaseClient() {
               name={showcase.name}
               totalCount={showcase.itemCount}
               size="lg"
+              priority
             />
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -326,7 +327,7 @@ export function VitrineShowcaseClient() {
         />
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
-          {filteredItems.map((item) => (
+          {filteredItems.map((item, idx) => (
             <Card key={item.id}>
               <CardContent className="flex items-start gap-3.5">
                 {item.type === 'book' ? (
@@ -335,6 +336,7 @@ export function VitrineShowcaseClient() {
                     author={item.subtitle ?? undefined}
                     coverUrl={item.coverUrl}
                     size="sm"
+                    priority={idx < 4}
                   />
                 ) : (
                   <MediaCover
@@ -343,6 +345,7 @@ export function VitrineShowcaseClient() {
                     creator={item.subtitle}
                     coverUrl={item.coverUrl}
                     size="sm"
+                    priority={idx < 4}
                   />
                 )}
 

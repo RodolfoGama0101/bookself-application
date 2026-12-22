@@ -16,6 +16,7 @@ export interface CollectionMosaicProps {
   name: string;
   totalCount?: number;
   size?: CollectionMosaicSize;
+  priority?: boolean;
   className?: string;
 }
 
@@ -62,6 +63,7 @@ export function CollectionMosaic({
   name,
   totalCount,
   size = 'md',
+  priority = false,
   className,
 }: CollectionMosaicProps) {
   const { frameClass, radiusClass, cellSize, monogramClass } = SIZE_CONFIG[size];
@@ -119,6 +121,7 @@ export function CollectionMosaic({
                   title={slot.title}
                   width={cellSize}
                   height={cellSize}
+                  priority={priority}
                   fallback={
                     <div
                       className={cn(

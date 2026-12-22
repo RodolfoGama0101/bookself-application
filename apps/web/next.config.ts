@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   output: isStaticExport ? 'export' : 'standalone',
   ...(isStaticExport ? { images: { unoptimized: true } } : {}),
   transpilePackages: ['@bookself/shared', '@bookself/api-client'],
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'date-fns', '@bookself/shared'],
+  },
 };
 
 export default nextConfig;
