@@ -9,9 +9,10 @@ import {
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import type { BiblePlan, BookItem, CreateReadingSessionResult } from '../../lib/bookself-context';
 import { useMobileTheme } from '../../lib/theme-provider';
+import { Button, Card, FilterChip, InputField } from '../ui';
 
 type TimerMode = 'pomodoro' | 'livre';
 type TimerStatus = 'idle' | 'running' | 'paused';
@@ -257,14 +258,7 @@ export function MobileFocusTimer({
   }
 
   return (
-    <View
-      style={{
-        backgroundColor: colors.feature,
-        borderRadius: DESIGN_TOKENS.radius.xl,
-        padding: 18,
-        gap: 14,
-      }}
-    >
+    <Card style={{ gap: 14 }}>
       {/* Header */}
       <View
         style={{
@@ -280,25 +274,24 @@ export function MobileFocusTimer({
               width: 8,
               height: 8,
               borderRadius: 9999,
-              backgroundColor: status === 'running' ? colors.featureAccent : colors.featureMuted,
+              backgroundColor: status === 'running' ? colors.success : colors.mutedForeground,
             }}
           />
           <Text
             style={{
-              fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' }),
-              fontSize: 19,
+              fontSize: 16,
               fontWeight: '600',
-              color: colors.featureForeground,
+              color: colors.foreground,
             }}
           >
-            Sessão de Foco ao Vivo
+            Sessão de foco ao vivo
           </Text>
         </View>
         <Text
           style={{
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: '600',
-            color: colors.featureAccent,
+            color: colors.mutedForeground,
             fontVariant: ['tabular-nums'],
           }}
         >
@@ -315,70 +308,26 @@ export function MobileFocusTimer({
         >
           {books.map((book) => {
             const key = `book:${book.id}`;
-            const active = targetKey === key;
             return (
-              <Pressable
+              <FilterChip
                 key={book.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Selecionar livro ${book.title}`}
-                accessibilityState={{ selected: active }}
+                label={book.title}
+                active={targetKey === key}
                 onPress={() => setTargetKey(key)}
-                style={{
-                  minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                  paddingHorizontal: 14,
-                  borderRadius: 9999,
-                  justifyContent: 'center',
-                  backgroundColor: active ? colors.primary : 'rgba(255,255,255,0.1)',
-                  borderWidth: 1,
-                  borderColor: active ? colors.featureAccent : 'rgba(255,255,255,0.16)',
-                }}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    color: colors.featureForeground,
-                    maxWidth: 180,
-                  }}
-                >
-                  {book.title}
-                </Text>
-              </Pressable>
+              />
             );
           })}
 
           {activePlan ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Selecionar plano bíblico ${activePlan.name}`}
-              accessibilityState={{ selected: targetKey === 'bible' }}
+            <FilterChip
+              label="Plano Bíblico"
+              active={targetKey === 'bible'}
               onPress={() => setTargetKey('bible')}
-              style={{
-                minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                paddingHorizontal: 14,
-                borderRadius: 9999,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-                backgroundColor: targetKey === 'bible' ? colors.primary : 'rgba(255,255,255,0.1)',
-                borderWidth: 1,
-                borderColor:
-                  targetKey === 'bible' ? colors.featureAccent : 'rgba(255,255,255,0.16)',
-              }}
-            >
-              <Ionicons name="book-outline" size={14} color={colors.featureForeground} />
-              <Text
-                numberOfLines={1}
-                style={{ fontSize: 12, fontWeight: '600', color: colors.featureForeground }}
-              >
-                Plano Bíblico
-              </Text>
-            </Pressable>
+            />
           ) : null}
         </ScrollView>
       ) : (
-        <Text style={{ fontSize: 12, color: colors.featureMuted }}>
+        <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
           Cadastre um livro ou inicie um plano bíblico para cronometrar sua leitura.
         </Text>
       )}
@@ -388,8 +337,10 @@ export function MobileFocusTimer({
         <View
           style={{
             flexDirection: 'row',
-            borderRadius: 9999,
-            backgroundColor: 'rgba(0,0,0,0.22)',
+            borderRadius: DESIGN_TOKENS.radius.md,
+            backgroundColor: colors.surfaceSubtle,
+            borderWidth: 1,
+            borderColor: colors.border,
             padding: 4,
             gap: 4,
           }}
@@ -410,7 +361,7 @@ export function MobileFocusTimer({
                 style={{
                   flex: 1,
                   minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                  borderRadius: 9999,
+                  borderRadius: DESIGN_TOKENS.radius.sm,
                   alignItems: 'center',
                   justifyContent: 'center',
                   backgroundColor: active ? colors.primary : 'transparent',
@@ -420,7 +371,7 @@ export function MobileFocusTimer({
                   style={{
                     fontSize: 13,
                     fontWeight: '600',
-                    color: active ? colors.primaryForeground : colors.featureMuted,
+                    color: active ? colors.primaryForeground : colors.mutedForeground,
                   }}
                 >
                   {opt.label}
@@ -430,14 +381,12 @@ export function MobileFocusTimer({
           })}
         </View>
 
-        <View style={{ alignItems: 'center', paddingVertical: 6, gap: 4 }}>
+        <View style={{ alignItems: 'center', paddingVertical: 8, gap: 4 }}>
           <Text
             style={{
-              fontSize: 11,
-              fontWeight: '600',
-              letterSpacing: 0.6,
-              textTransform: 'uppercase',
-              color: colors.featureMuted,
+              fontSize: 12,
+              fontWeight: '500',
+              color: colors.mutedForeground,
             }}
           >
             {mode === 'pomodoro'
@@ -448,21 +397,16 @@ export function MobileFocusTimer({
           </Text>
           <Text
             style={{
-              fontFamily: Platform.select({
-                ios: 'Menlo',
-                android: 'monospace',
-                default: 'monospace',
-              }),
               fontSize: 44,
-              fontWeight: '700',
-              color: '#FFFFFF',
+              fontWeight: '600',
+              color: colors.foreground,
               fontVariant: ['tabular-nums'],
             }}
           >
             {clockText}
           </Text>
           {pomodoroCompleted ? (
-            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.featureAccent }}>
+            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.success }}>
               Ciclo de 25 min concluído
             </Text>
           ) : null}
@@ -470,34 +414,16 @@ export function MobileFocusTimer({
       </View>
 
       {/* Action Buttons (48px+ targets) */}
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={!hasTargets}
-          onPress={handleStartOrPause}
-          style={{
-            flex: 1,
-            minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-            borderRadius: DESIGN_TOKENS.radius.md,
-            borderWidth: 1,
-            borderColor: 'rgba(255,255,255,0.24)',
-            backgroundColor: 'rgba(255,255,255,0.12)',
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            opacity: hasTargets ? 1 : 0.5,
-          }}
-        >
-          <Ionicons
-            name={status === 'running' ? 'pause' : 'play'}
-            size={16}
-            color={colors.featureForeground}
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <View style={{ flex: 1 }}>
+          <Button
+            label={status === 'running' ? 'Pausar' : status === 'paused' ? 'Retomar' : 'Iniciar'}
+            icon={status === 'running' ? 'pause' : 'play'}
+            variant="outline"
+            disabled={!hasTargets}
+            onPress={handleStartOrPause}
           />
-          <Text style={{ fontSize: 13, fontWeight: '600', color: colors.featureForeground }}>
-            {status === 'running' ? 'Pausar' : status === 'paused' ? 'Retomar' : 'Iniciar'}
-          </Text>
-        </Pressable>
+        </View>
 
         {elapsedSeconds > 0 || status !== 'idle' ? (
           <Pressable
@@ -508,58 +434,46 @@ export function MobileFocusTimer({
               minWidth: DESIGN_TOKENS.layout.minTouchTarget,
               minHeight: DESIGN_TOKENS.layout.minTouchTarget,
               borderRadius: DESIGN_TOKENS.radius.md,
-              backgroundColor: 'rgba(255,255,255,0.08)',
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.surfaceSubtle,
               alignItems: 'center',
               justifyContent: 'center',
               paddingHorizontal: 12,
             }}
           >
-            <Ionicons name="refresh" size={18} color={colors.featureMuted} />
+            <Ionicons name="refresh" size={18} color={colors.foreground} />
           </Pressable>
         ) : null}
 
-        <Pressable
-          accessibilityRole="button"
-          disabled={!hasTargets}
-          onPress={handleOpenFinish}
-          style={{
-            flex: 1.4,
-            minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-            borderRadius: DESIGN_TOKENS.radius.md,
-            backgroundColor: '#FFFFFF',
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            paddingHorizontal: 12,
-            opacity: hasTargets ? 1 : 0.5,
-          }}
-        >
-          <Ionicons name="checkmark-circle-outline" size={17} color={colors.feature} />
-          <Text style={{ fontSize: 13, fontWeight: '700', color: colors.feature }}>
-            Finalizar e registrar
-          </Text>
-        </Pressable>
+        <View style={{ flex: 1.4 }}>
+          <Button
+            label="Finalizar e registrar"
+            icon="checkmark-circle-outline"
+            disabled={!hasTargets}
+            onPress={handleOpenFinish}
+          />
+        </View>
       </View>
 
       {/* Inline Finish Form */}
       {showFinishForm ? (
         <View
           style={{
-            backgroundColor: 'rgba(0,0,0,0.24)',
+            backgroundColor: colors.surfaceSubtle,
             borderRadius: DESIGN_TOKENS.radius.md,
             borderWidth: 1,
-            borderColor: 'rgba(255,255,255,0.16)',
+            borderColor: colors.border,
             padding: 14,
             gap: 10,
           }}
         >
           {targetKey === 'bible' && activePlan && bibleGuidance ? (
             <>
-              <Text style={{ fontSize: 13, fontWeight: '700', color: '#FFFFFF' }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}>
                 Registrar leitura bíblica ({durationMinutes} min)
               </Text>
-              <Text style={{ fontSize: 12, color: colors.featureMuted }}>
+              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
                 {bibleGuidance.todaySummaryLabel
                   ? `Sugestão de hoje: ${bibleGuidance.todaySummaryLabel}`
                   : bibleGuidance.nextChapter
@@ -567,115 +481,57 @@ export function MobileFocusTimer({
                     : 'Plano bíblico concluído!'}
               </Text>
               {finishError ? (
-                <Text style={{ fontSize: 12, color: '#FCA5A5' }}>{finishError}</Text>
+                <Text style={{ fontSize: 12, color: colors.destructive }}>{finishError}</Text>
               ) : null}
               {bibleGuidance.todayGroups.length > 0 || bibleGuidance.nextChapter ? (
-                <Pressable
-                  accessibilityRole="button"
+                <Button
+                  label={saving ? 'Registrando...' : 'Marcar leitura concluída'}
                   disabled={saving}
                   onPress={() => void handleConfirmBibleReading()}
-                  style={{
-                    minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                    borderRadius: DESIGN_TOKENS.radius.md,
-                    backgroundColor: '#FFFFFF',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    paddingHorizontal: 14,
-                  }}
-                >
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.feature }}>
-                    {saving ? 'Registrando...' : 'Marcar leitura concluída'}
-                  </Text>
-                </Pressable>
+                />
               ) : null}
             </>
           ) : selectedBook ? (
             <>
-              <Text style={{ fontSize: 13, fontWeight: '700', color: '#FFFFFF' }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}>
                 Salvar {durationMinutes} min em {selectedBook.title}
               </Text>
-              <View style={{ gap: 6 }}>
-                <Text style={{ fontSize: 12, color: colors.featureMuted }}>
-                  Páginas lidas (atual: {selectedBook.details.currentPage}/
-                  {selectedBook.details.totalPages})
-                </Text>
-                <TextInput
-                  keyboardType="numeric"
-                  value={pagesDeltaInput}
-                  onChangeText={setPagesDeltaInput}
-                  placeholder="15"
-                  placeholderTextColor={colors.featureMuted}
-                  style={{
-                    minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                    borderRadius: DESIGN_TOKENS.radius.md,
-                    borderWidth: 1,
-                    borderColor: 'rgba(255,255,255,0.22)',
-                    backgroundColor: 'rgba(255,255,255,0.1)',
-                    paddingHorizontal: 12,
-                    color: '#FFFFFF',
-                    fontSize: 14,
-                  }}
-                />
-              </View>
-              <TextInput
+              <InputField
+                label={`Páginas lidas (atual: ${selectedBook.details.currentPage}/${selectedBook.details.totalPages})`}
+                keyboardType="numeric"
+                value={pagesDeltaInput}
+                onChangeText={setPagesDeltaInput}
+                placeholder="15"
+              />
+              <InputField
+                label="Nota rápida (opcional)"
                 value={noteInput}
                 onChangeText={setNoteInput}
-                placeholder="Nota rápida (opcional)"
-                placeholderTextColor={colors.featureMuted}
-                style={{
-                  minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                  borderRadius: DESIGN_TOKENS.radius.md,
-                  borderWidth: 1,
-                  borderColor: 'rgba(255,255,255,0.22)',
-                  backgroundColor: 'rgba(255,255,255,0.1)',
-                  paddingHorizontal: 12,
-                  color: '#FFFFFF',
-                  fontSize: 13,
-                }}
+                placeholder="Ex.: Capítulo 4, reflexões sobre o texto..."
               />
               {finishError ? (
-                <Text style={{ fontSize: 12, color: '#FCA5A5' }}>{finishError}</Text>
+                <Text style={{ fontSize: 12, color: colors.destructive }}>{finishError}</Text>
               ) : null}
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setShowFinishForm(false)}
-                  style={{
-                    flex: 1,
-                    minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                    borderRadius: DESIGN_TOKENS.radius.md,
-                    borderWidth: 1,
-                    borderColor: 'rgba(255,255,255,0.2)',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text style={{ fontSize: 13, fontWeight: '600', color: colors.featureMuted }}>
-                    Cancelar
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={saving}
-                  onPress={() => void handleConfirmBookSession()}
-                  style={{
-                    flex: 1.5,
-                    minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                    borderRadius: DESIGN_TOKENS.radius.md,
-                    backgroundColor: '#FFFFFF',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.feature }}>
-                    {saving ? 'Salvando...' : 'Salvar sessão'}
-                  </Text>
-                </Pressable>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    label="Cancelar"
+                    variant="outline"
+                    onPress={() => setShowFinishForm(false)}
+                  />
+                </View>
+                <View style={{ flex: 1.4 }}>
+                  <Button
+                    label={saving ? 'Salvando...' : 'Salvar sessão'}
+                    disabled={saving}
+                    onPress={() => void handleConfirmBookSession()}
+                  />
+                </View>
               </View>
             </>
           ) : null}
         </View>
       ) : null}
-    </View>
+    </Card>
   );
 }

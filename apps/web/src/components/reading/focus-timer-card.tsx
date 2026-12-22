@@ -413,7 +413,7 @@ export function FocusTimerCard({
   return (
     <section
       aria-label="Cronômetro de sessão de foco ao vivo"
-      className="reading-feature flex flex-col justify-between gap-5 rounded-2xl border border-feature-accent/20 bg-feature p-6 text-feature-foreground shadow-sm"
+      className="flex flex-col justify-between gap-5 rounded-xl border border-border bg-card p-5 text-foreground sm:p-6"
     >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -421,19 +421,15 @@ export function FocusTimerCard({
             <span
               className={cn(
                 'h-2.5 w-2.5 rounded-full',
-                timer.status === 'running'
-                  ? 'animate-pulse bg-feature-accent'
-                  : 'bg-feature-accent/45',
+                timer.status === 'running' ? 'animate-pulse bg-success' : 'bg-muted-foreground/40',
               )}
               aria-hidden="true"
             />
-            <h2 className="font-serif text-xl font-semibold text-feature-foreground">
-              Sessão de Foco ao Vivo
-            </h2>
+            <h2 className="text-lg font-semibold text-foreground">Sessão de foco ao vivo</h2>
           </div>
 
-          <Badge className="max-w-full truncate border border-feature-accent/25 bg-white/10 font-metric text-xs text-feature-foreground">
-            <BookOpen className="h-3.5 w-3.5 shrink-0 text-feature-accent" />
+          <Badge variant="secondary" className="max-w-full truncate font-metric text-xs">
+            <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate">{targetBadgeLabel}</span>
           </Badge>
         </div>
@@ -441,7 +437,7 @@ export function FocusTimerCard({
         {/* Target selector */}
         <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
           <div className="space-y-1.5">
-            <Label htmlFor="focus-target" className="text-xs font-medium text-feature-muted">
+            <Label htmlFor="focus-target" className="text-xs font-medium text-muted-foreground">
               Leitura em foco
             </Label>
             <Select
@@ -449,10 +445,7 @@ export function FocusTimerCard({
               disabled={!hasTargets}
               onValueChange={(value) => setTimer((prev) => ({ ...prev, targetKey: value }))}
             >
-              <SelectTrigger
-                id="focus-target"
-                className="border-feature-accent/30 bg-white/10 text-feature-foreground focus-visible:ring-feature-accent data-[placeholder]:text-feature-muted [&>svg]:text-feature-muted"
-              >
+              <SelectTrigger id="focus-target">
                 <SelectValue placeholder="Nenhum livro ou plano cadastrado" />
               </SelectTrigger>
               <SelectContent>
@@ -477,7 +470,7 @@ export function FocusTimerCard({
                 setTimer((prev) => ({ ...prev, mode: value }));
               }
             }}
-            className="inline-flex w-fit items-center gap-1 rounded-full border border-feature-accent/20 bg-black/20 p-1"
+            className="inline-flex w-fit items-center gap-1 rounded-lg border border-border bg-surface-subtle p-1"
           >
             {(
               [
@@ -488,7 +481,7 @@ export function FocusTimerCard({
               <ToggleGroupItem
                 key={option.key}
                 value={option.key}
-                className="min-h-9 rounded-full px-3 font-metric text-xs font-medium text-feature-muted hover:bg-white/10 hover:text-feature-foreground data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-none data-[state=on]:ring-0"
+                className="min-h-8 rounded-md px-3 font-metric text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-none data-[state=on]:ring-0"
               >
                 {option.label}
               </ToggleGroupItem>
@@ -499,7 +492,7 @@ export function FocusTimerCard({
         {/* Clock Readout */}
         <div className="flex flex-wrap items-end justify-between gap-4 py-1">
           <div className="space-y-1">
-            <p className="font-metric text-[11px] uppercase tracking-wider text-feature-muted">
+            <p className="text-xs font-medium text-muted-foreground">
               {timer.mode === 'pomodoro'
                 ? pomodoroCompleted
                   ? 'Tempo extra após 25m'
@@ -507,7 +500,7 @@ export function FocusTimerCard({
                 : 'Tempo decorrido'}
             </p>
             <div
-              className="font-metric text-5xl font-bold leading-none tracking-tight text-white sm:text-[56px]"
+              className="font-metric text-5xl font-semibold leading-none tracking-tight text-foreground sm:text-[56px]"
               data-testid="focus-timer-clock"
             >
               {clockDisplay}
@@ -515,12 +508,12 @@ export function FocusTimerCard({
           </div>
 
           {pomodoroCompleted ? (
-            <Badge className="gap-1.5 border border-success/40 bg-success-subtle text-success-foreground">
-              <Sparkles className="h-3.5 w-3.5" />
+            <Badge variant="success" className="gap-1.5">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               25 min concluídos
             </Badge>
           ) : elapsedSeconds > 0 ? (
-            <span className="font-metric text-xs text-feature-muted">
+            <span className="font-metric text-xs text-muted-foreground">
               Duração estimada: {durationMinutes} min
             </span>
           ) : null}
@@ -528,23 +521,22 @@ export function FocusTimerCard({
       </div>
 
       {/* Controls */}
-      <div className="space-y-4 border-t border-feature-accent/15 pt-4">
-        <div className="flex flex-wrap items-center gap-2.5">
+      <div className="space-y-4 border-t border-border pt-4">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             onClick={handleStartOrToggle}
             disabled={!hasTargets}
-            className="border border-feature-accent/30 bg-white/10 text-white hover:bg-white/20 hover:text-white"
           >
             {timer.status === 'running' ? (
               <>
-                <Pause className="h-4 w-4" />
+                <Pause className="h-4 w-4" aria-hidden="true" />
                 Pausar
               </>
             ) : (
               <>
-                <Play className="h-4 w-4" />
+                <Play className="h-4 w-4" aria-hidden="true" />
                 {timer.status === 'paused' ? 'Retomar' : 'Iniciar'}
               </>
             )}
@@ -555,10 +547,9 @@ export function FocusTimerCard({
               type="button"
               variant="ghost"
               onClick={handleReset}
-              className="text-feature-muted hover:bg-white/10 hover:text-white"
               aria-label="Reiniciar cronômetro"
             >
-              <RotateCcw className="h-4 w-4" />
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
               Reiniciar
             </Button>
           ) : null}
@@ -567,24 +558,24 @@ export function FocusTimerCard({
             type="button"
             disabled={!hasTargets}
             onClick={handleOpenFinish}
-            className="flex-1 bg-white font-semibold text-feature hover:bg-secondary sm:flex-none"
+            className="flex-1 sm:flex-none"
           >
-            <CheckCircle2 className="h-4 w-4" />
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
             Finalizar e registrar
           </Button>
         </div>
 
         {/* Inline Completion Drawer */}
         {showFinishDrawer ? (
-          <div className="rounded-xl border border-feature-accent/25 bg-black/25 p-4 text-feature-foreground">
+          <div className="rounded-xl border border-border bg-surface-subtle p-4 text-foreground">
             {timer.targetKey === 'bible' && activePlan && bibleGuidance ? (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="space-y-0.5">
-                    <p className="text-sm font-semibold text-white">
+                    <p className="text-sm font-semibold text-foreground">
                       Registrar leitura bíblica ({durationMinutes} min)
                     </p>
-                    <p className="text-xs text-feature-muted">
+                    <p className="text-xs text-muted-foreground">
                       {bibleGuidance.todaySummaryLabel
                         ? `Sugestão de hoje: ${bibleGuidance.todaySummaryLabel}`
                         : bibleGuidance.nextChapter
@@ -603,9 +594,8 @@ export function FocusTimerCard({
                       size="sm"
                       disabled={saving}
                       onClick={() => void handleFinishBibleReading()}
-                      className="bg-white text-feature hover:bg-secondary"
                     >
-                      <CheckCircle2 className="h-4 w-4" />
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                       {saving
                         ? 'Registrando...'
                         : bibleGuidance.todayGroups.length > 0
@@ -613,15 +603,14 @@ export function FocusTimerCard({
                           : 'Marcar próximo capítulo'}
                     </Button>
                   ) : (
-                    <Button asChild size="sm" className="bg-white text-feature hover:bg-secondary">
+                    <Button asChild size="sm">
                       <Link href="/bible">Abrir Bíblia</Link>
                     </Button>
                   )}
                   <Button
                     type="button"
                     size="sm"
-                    variant="ghost"
-                    className="text-feature-muted hover:bg-white/10 hover:text-white"
+                    variant="outline"
                     onClick={() => setShowFinishDrawer(false)}
                   >
                     Cancelar
@@ -631,28 +620,25 @@ export function FocusTimerCard({
             ) : selectedBook ? (
               <form onSubmit={handleFinishBookSession} className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-white">
+                  <p className="text-sm font-semibold text-foreground">
                     Salvar sessão em {selectedBook.title}
                   </p>
-                  <span className="inline-flex items-center gap-1 font-metric text-xs text-feature-accent">
-                    <Timer className="h-3.5 w-3.5" />
+                  <span className="inline-flex items-center gap-1 font-metric text-xs text-muted-foreground">
+                    <Timer className="h-3.5 w-3.5" aria-hidden="true" />
                     {durationMinutes} min registrados
                   </span>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <Label htmlFor="focus-mode-field" className="text-xs text-feature-muted">
+                    <Label htmlFor="focus-mode-field" className="text-xs text-muted-foreground">
                       Informar progresso por
                     </Label>
                     <Select
                       value={finishInputMode}
                       onValueChange={(value) => setFinishInputMode(value as 'delta' | 'toPage')}
                     >
-                      <SelectTrigger
-                        id="focus-mode-field"
-                        className="h-9 border-feature-accent/30 bg-white/10 text-xs text-white focus-visible:ring-feature-accent [&>svg]:text-feature-muted"
-                      >
+                      <SelectTrigger id="focus-mode-field" className="h-9 text-xs">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -664,7 +650,7 @@ export function FocusTimerCard({
 
                   {finishInputMode === 'delta' ? (
                     <div className="space-y-1">
-                      <Label htmlFor="focus-pages-delta" className="text-xs text-feature-muted">
+                      <Label htmlFor="focus-pages-delta" className="text-xs text-muted-foreground">
                         Páginas lidas (atual: {selectedBook.details.currentPage})
                       </Label>
                       <Input
@@ -674,12 +660,12 @@ export function FocusTimerCard({
                         max={50000}
                         value={pagesDeltaInput}
                         onChange={(e) => setPagesDeltaInput(e.target.value)}
-                        className="h-9 border-feature-accent/30 bg-white/10 text-white placeholder:text-feature-muted"
+                        className="h-9 text-base sm:text-sm"
                       />
                     </div>
                   ) : (
                     <div className="space-y-1">
-                      <Label htmlFor="focus-to-page" className="text-xs text-feature-muted">
+                      <Label htmlFor="focus-to-page" className="text-xs text-muted-foreground">
                         Página final (de {selectedBook.details.totalPages})
                       </Label>
                       <Input
@@ -689,14 +675,14 @@ export function FocusTimerCard({
                         max={selectedBook.details.totalPages}
                         value={toPageInput}
                         onChange={(e) => setToPageInput(e.target.value)}
-                        className="h-9 border-feature-accent/30 bg-white/10 text-white placeholder:text-feature-muted"
+                        className="h-9 text-base sm:text-sm"
                       />
                     </div>
                   )}
                 </div>
 
                 <div className="space-y-1">
-                  <Label htmlFor="focus-note" className="text-xs text-feature-muted">
+                  <Label htmlFor="focus-note" className="text-xs text-muted-foreground">
                     Nota rápida (opcional)
                   </Label>
                   <Input
@@ -704,7 +690,7 @@ export function FocusTimerCard({
                     placeholder="Ex.: Capítulo 4, reflexões sobre o texto..."
                     value={noteInput}
                     onChange={(e) => setNoteInput(e.target.value)}
-                    className="h-9 border-feature-accent/30 bg-white/10 text-white placeholder:text-feature-muted/70"
+                    className="h-9 text-base sm:text-sm"
                   />
                 </div>
 
@@ -714,24 +700,18 @@ export function FocusTimerCard({
                   <Button
                     type="button"
                     size="sm"
-                    variant="ghost"
-                    className="text-feature-muted hover:bg-white/10 hover:text-white"
+                    variant="outline"
                     onClick={() => setShowFinishDrawer(false)}
                   >
                     Cancelar
                   </Button>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={saving}
-                    className="bg-white font-semibold text-feature hover:bg-secondary"
-                  >
+                  <Button type="submit" size="sm" disabled={saving}>
                     {saving ? 'Salvando...' : 'Salvar sessão'}
                   </Button>
                 </div>
               </form>
             ) : (
-              <p className="text-xs text-feature-muted">
+              <p className="text-xs text-muted-foreground">
                 Cadastre um livro ou inicie um plano bíblico para registrar sessões de foco.
               </p>
             )}

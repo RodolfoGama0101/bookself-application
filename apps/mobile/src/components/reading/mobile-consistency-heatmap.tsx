@@ -6,7 +6,7 @@ import {
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 import { Card } from '../ui';
 
@@ -44,8 +44,7 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
         <View style={{ flex: 1, gap: 2 }}>
           <Text
             style={{
-              fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' }),
-              fontSize: 17,
+              fontSize: 16,
               fontWeight: '600',
               color: colors.foreground,
             }}
@@ -93,7 +92,7 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
                     borderRadius: 4,
                     backgroundColor: levelColor[cell.level],
                     borderWidth: cell.isToday ? 1.5 : 0,
-                    borderColor: cell.isToday ? colors.primary : 'transparent',
+                    borderColor: cell.isToday ? colors.foreground : 'transparent',
                   }}
                 />
               ) : (
@@ -123,7 +122,7 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
           paddingVertical: 10,
         }}
       >
-        <Ionicons name="flame" size={16} color={colors.primary} />
+        <Ionicons name="flame" size={16} color={colors.success} />
         <Text
           style={{
             flex: 1,
