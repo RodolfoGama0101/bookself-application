@@ -20,11 +20,11 @@ export function EmptyState({ icon, title, description, actionLabel, onAction }: 
       style={{
         alignItems: 'center',
         justifyContent: 'center',
-        borderRadius: 16,
+        borderRadius: 12,
         borderWidth: 1,
         borderStyle: 'dashed',
         borderColor: colors.border,
-        backgroundColor: colors.surfaceSubtle,
+        backgroundColor: colors.card,
         paddingHorizontal: 24,
         paddingVertical: 32,
         gap: 8,
@@ -32,16 +32,18 @@ export function EmptyState({ icon, title, description, actionLabel, onAction }: 
     >
       <View
         style={{
-          height: 48,
-          width: 48,
-          borderRadius: 14,
+          height: 44,
+          width: 44,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: colors.border,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: colors.secondary,
+          backgroundColor: colors.surfaceSubtle,
           marginBottom: 4,
         }}
       >
-        <Ionicons name={icon} size={22} color={colors.primary} />
+        <Ionicons name={icon} size={20} color={colors.mutedForeground} />
       </View>
       <Text
         style={{

@@ -14,13 +14,13 @@ const VISUAL_THEME_OPTIONS: ReadonlyArray<{
   {
     value: 'light',
     label: 'Claro',
-    description: 'Papel azul de baixo brilho',
+    description: 'Superfície clara neutra',
     icon: Sun,
   },
   {
     value: 'dark',
     label: 'Escuro',
-    description: 'Tinta azul noturna',
+    description: 'Fundo escuro neutro',
     icon: Moon,
   },
   {
@@ -36,22 +36,22 @@ function ThemeMiniPreview({ mode }: { mode: ThemeMode }) {
     return (
       <div
         aria-hidden="true"
-        className="flex h-16 w-full overflow-hidden rounded-lg border border-[#D9E4FA] bg-[#F3F7FF] p-1.5"
+        className="flex h-16 w-full overflow-hidden rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] p-1.5"
       >
-        <div className="flex w-1/3 flex-col justify-between rounded bg-[#FFFFFF] p-1">
-          <span className="h-1.5 w-5 rounded-full bg-[#102657]" />
+        <div className="flex w-1/3 flex-col justify-between rounded bg-[#FFFFFF] p-1 border border-[#E4E4E7]/70">
+          <span className="h-1.5 w-5 rounded-full bg-[#18181B]" />
           <div className="space-y-1">
-            <span className="block h-1 w-full rounded-full bg-[#E7EFFF]" />
-            <span className="block h-1 w-3/4 rounded-full bg-[#D9E4FA]" />
+            <span className="block h-1 w-full rounded-full bg-[#F1F1F3]" />
+            <span className="block h-1 w-3/4 rounded-full bg-[#E4E4E7]" />
           </div>
         </div>
         <div className="flex flex-1 flex-col gap-1.5 pl-1.5">
-          <div className="h-5 rounded bg-[#102657] p-1">
-            <span className="block h-1 w-7 rounded-full bg-[#A6C6FF]" />
+          <div className="h-5 rounded bg-[#FFFFFF] border border-[#E4E4E7]/70 p-1">
+            <span className="block h-1 w-7 rounded-full bg-[#15803D]" />
           </div>
-          <div className="flex flex-1 items-end justify-between rounded bg-[#FFFFFF] p-1">
-            <span className="h-1.5 w-8 rounded-full bg-[#122344]/25" />
-            <span className="h-2.5 w-5 rounded bg-[#234CD4]" />
+          <div className="flex flex-1 items-end justify-between rounded bg-[#FFFFFF] border border-[#E4E4E7]/70 p-1">
+            <span className="h-1.5 w-8 rounded-full bg-[#111827]/20" />
+            <span className="h-2.5 w-5 rounded bg-[#18181B]" />
           </div>
         </div>
       </div>
@@ -62,22 +62,22 @@ function ThemeMiniPreview({ mode }: { mode: ThemeMode }) {
     return (
       <div
         aria-hidden="true"
-        className="flex h-16 w-full overflow-hidden rounded-lg border border-[#273C60] bg-[#081327] p-1.5"
+        className="flex h-16 w-full overflow-hidden rounded-lg border border-[#27272A] bg-[#09090B] p-1.5"
       >
-        <div className="flex w-1/3 flex-col justify-between rounded bg-[#0F1E37] p-1">
-          <span className="h-1.5 w-5 rounded-full bg-[#EFF5FF]" />
+        <div className="flex w-1/3 flex-col justify-between rounded bg-[#111113] border border-[#27272A] p-1">
+          <span className="h-1.5 w-5 rounded-full bg-[#FAFAFA]" />
           <div className="space-y-1">
-            <span className="block h-1 w-full rounded-full bg-[#182E59]" />
-            <span className="block h-1 w-3/4 rounded-full bg-[#273C60]" />
+            <span className="block h-1 w-full rounded-full bg-[#1F1F23]" />
+            <span className="block h-1 w-3/4 rounded-full bg-[#27272A]" />
           </div>
         </div>
         <div className="flex flex-1 flex-col gap-1.5 pl-1.5">
-          <div className="h-5 rounded bg-[#152C5D] p-1">
-            <span className="block h-1 w-7 rounded-full bg-[#A6C6FF]" />
+          <div className="h-5 rounded bg-[#111113] border border-[#27272A] p-1">
+            <span className="block h-1 w-7 rounded-full bg-[#4ADE80]" />
           </div>
-          <div className="flex flex-1 items-end justify-between rounded bg-[#0F1E37] p-1">
-            <span className="h-1.5 w-8 rounded-full bg-[#EFF5FF]/25" />
-            <span className="h-2.5 w-5 rounded bg-[#78AAFF]" />
+          <div className="flex flex-1 items-end justify-between rounded bg-[#111113] border border-[#27272A] p-1">
+            <span className="h-1.5 w-8 rounded-full bg-[#FAFAFA]/20" />
+            <span className="h-2.5 w-5 rounded bg-[#FAFAFA]" />
           </div>
         </div>
       </div>
@@ -89,22 +89,22 @@ function ThemeMiniPreview({ mode }: { mode: ThemeMode }) {
       aria-hidden="true"
       className="grid h-16 w-full grid-cols-2 overflow-hidden rounded-lg border border-border"
     >
-      <div className="flex flex-col justify-between bg-[#F3F7FF] p-1.5">
-        <div className="h-4 rounded bg-[#102657] p-1">
-          <span className="block h-1 w-5 rounded-full bg-[#A6C6FF]" />
+      <div className="flex flex-col justify-between bg-[#FAFAFA] p-1.5">
+        <div className="h-4 rounded bg-[#FFFFFF] border border-[#E4E4E7] p-1">
+          <span className="block h-1 w-5 rounded-full bg-[#15803D]" />
         </div>
-        <div className="flex items-center justify-between rounded bg-[#FFFFFF] p-1">
-          <span className="h-1.5 w-4 rounded-full bg-[#122344]/30" />
-          <span className="h-2 w-3 rounded bg-[#234CD4]" />
+        <div className="flex items-center justify-between rounded bg-[#FFFFFF] border border-[#E4E4E7] p-1">
+          <span className="h-1.5 w-4 rounded-full bg-[#111827]/25" />
+          <span className="h-2 w-3 rounded bg-[#18181B]" />
         </div>
       </div>
-      <div className="flex flex-col justify-between bg-[#081327] p-1.5">
-        <div className="h-4 rounded bg-[#152C5D] p-1">
-          <span className="block h-1 w-5 rounded-full bg-[#A6C6FF]" />
+      <div className="flex flex-col justify-between bg-[#09090B] p-1.5">
+        <div className="h-4 rounded bg-[#111113] border border-[#27272A] p-1">
+          <span className="block h-1 w-5 rounded-full bg-[#4ADE80]" />
         </div>
-        <div className="flex items-center justify-between rounded bg-[#0F1E37] p-1">
-          <span className="h-1.5 w-4 rounded-full bg-[#EFF5FF]/30" />
-          <span className="h-2 w-3 rounded bg-[#78AAFF]" />
+        <div className="flex items-center justify-between rounded bg-[#111113] border border-[#27272A] p-1">
+          <span className="h-1.5 w-4 rounded-full bg-[#FAFAFA]/25" />
+          <span className="h-2 w-3 rounded bg-[#FAFAFA]" />
         </div>
       </div>
     </div>
@@ -158,7 +158,7 @@ export function ThemeVisualPicker({
                   />
                   <span>{option.label}</span>
                 </p>
-                <p className="truncate text-[11px] font-normal text-muted-foreground">
+                <p className="text-[11px] font-normal leading-snug text-muted-foreground">
                   {option.description}
                 </p>
               </div>

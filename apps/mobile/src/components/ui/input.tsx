@@ -48,7 +48,7 @@ export function InputField({
           backgroundColor: colors.card,
           borderColor,
           borderWidth: 1,
-          borderRadius: 10,
+          borderRadius: DESIGN_TOKENS.radius.md,
           paddingStart: 12,
           paddingEnd: rightAdornment ? 4 : 12,
           minHeight: DESIGN_TOKENS.layout.minTouchTarget,

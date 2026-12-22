@@ -32,10 +32,10 @@ function MosaicCell({ slot, cellSize }: { slot: CollectionPreviewSlot; cellSize:
   const uri = attempt === 'sized' ? sized : attempt === 'original' ? original : null;
 
   const palette = {
-    book: { background: '#1E3A8A', text: '#EFF6FF', icon: '#A6C6FF' },
-    movie: { background: '#102657', text: '#EFF6FF', icon: '#78AAFF' },
+    book: { background: '#18181B', text: '#FAFAFA', icon: '#D4D4D8' },
+    movie: { background: '#27272A', text: '#FAFAFA', icon: '#D4D4D8' },
     series: { background: '#0C4A6E', text: '#F0F9FF', icon: '#7DD3FC' },
-    music: { background: '#134E4A', text: '#F0FDFA', icon: '#5EEAD4' },
+    music: { background: '#14532D', text: '#F0FDF4', icon: '#86EFAC' },
   }[slot.type];
 
   return (

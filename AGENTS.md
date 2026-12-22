@@ -205,19 +205,41 @@ Crie sempre uma branch a partir de `origin/main` atualizado, usando o padrão:
 - Separe componentes visuais (shadcn/ui no Web; NativeWind no Mobile) de hooks, estado e chamadas à API (`packages/api-client`).
 - Regras puras (ex.: cálculo de progresso da Bíblia, validações Zod) ficam em `packages/shared`, nunca duplicadas entre Web e Mobile.
 
-#### Política Obrigatória de shadcn/ui e Responsividade Mobile-First (`apps/web`)
+#### Sistema Visual, Simplicidade Progressiva e Validação por Tela (`apps/web` e `apps/mobile`)
 
-- **Componentes obrigatórios**: todo elemento de UI interativo e estrutural em `apps/web` deve usar os componentes **shadcn/ui** em `apps/web/src/components/ui/` (`Button`, `Input`, `Textarea`, `Select`, `DatePicker`, `Checkbox`, `Switch`, `ToggleGroup`, `Collapsible`, `Dialog`, `AlertDialog`, `Popover`, `Calendar`, `Card`, `Badge`, `Alert`, `Progress`, `Separator`, `Skeleton`, `Label`, `Field`).
-- **Proibido HTML nativo cru fora de `components/ui/`**: páginas e componentes de domínio nunca devem renderizar `<button>`, `<input>`, `<select>`, `<textarea>`, `<input type="date">` ou `NativeSelect` diretamente.
-- **Evolução do design system**: quando um padrão de UI necessário ainda não existir em `apps/web/src/components/ui/`, adicione o componente oficial shadcn/ui (baseado em Radix UI, respeitando `apps/web/components.json`) em vez de criar um controle ad-hoc.
-- **Armadilha do Radix `Select`**: `<SelectItem value="">` não é suportado; para opções "Todos/Todas" com estado vazio (`""`), use um sentinela (ex.: `'__all__'`) e converta na borda do componente.
+- **Identidade visual única — Papel Neutro + Tinta & Verde-Musgo**:
+  - Os tokens compartilhados em `packages/shared/src/design-tokens.ts` (`DESIGN_TOKENS`) são a **única fonte de verdade** para Web Desktop, Web Mobile e Mobile Native (Expo).
+  - Tema Claro: fundo `#FAFAFA`, cartões `#FFFFFF`, superfícies sutis `#F4F4F5`, bordas `#E4E4E7`, texto `#111827`, ação principal `#18181B`, destaque de progresso/conclusão `#15803D`.
+  - Tema Escuro: fundo `#09090B`, cartões `#111113`, superfícies sutis `#18181B`, bordas `#27272A`, texto `#FAFAFA`, ação principal `#FAFAFA`, destaque de progresso/conclusão `#4ADE80`.
+  - Superfícies flat com bordas hairline de `1px` (`rounded-xl` em cards, `rounded-lg` em controles), sem sombras pesadas, gradientes decorativos ou excesso de cores.
+- **Tipografia única**:
+  - **Web**: `Plus Jakarta Sans` (`@fontsource-variable/plus-jakarta-sans`) em todo o app (títulos, corpo e métricas com `tabular-nums` via `.font-metric`).
+  - **Mobile Native (Expo)**: fonte do sistema (`SF Pro` no iOS / `Roboto` no Android) com a mesma escala de tamanhos, pesos e `fontVariant: ['tabular-nums']`.
+  - Evitar serifas decorativas, caixa alta (`ALL CAPS`) em rótulos e múltiplas fontes competindo na mesma tela.
+- **Navegação unificada (Web Desktop = Web Mobile = Mobile Native)**:
+  - **Web Desktop (`lg:` ≥ 1024 px)**: barra lateral fixa estreita de `224 px` com 4 links principais (**Início**, **Bíblia**, **Livros**, **Mídias**), grupo secundário (**Coleções**, **Leitura**) separado por divisor e acesso à **Conta** no rodapé; área de conteúdo centralizada em `max-w-4xl` (`960 px`).
+  - **Web Mobile (`< 1024 px`)**: cabeçalho compacto `h-14` com marca e atalhos sutis para **Coleções** e **Leitura**, mais barra inferior fixa com 5 destinos (**Início**, **Bíblia**, **Livros**, **Mídias**, **Conta**).
+  - **Mobile Native (Expo)**: mesmas 5 abas na barra inferior nativa e rotas secundárias (**Coleções**, **Leitura**) em navegação _push_.
+- **Simplicidade Progressiva**:
+  - **1 foco principal por tela**: comece pelo essencial e direto ao ponto; recursos secundários ou avançados (importação, filtros extras, citações, compartilhamento) ficam em modais, gavetas ou abas sob demanda.
+  - Priorize espaço em branco, alinhamento consistente e hierarquia tipográfica clara em vez de empilhar cartões.
+- **Política obrigatória de `shadcn/ui` na Web**:
+  - Todo elemento de UI interativo e estrutural em `apps/web` deve usar os componentes **shadcn/ui** em `apps/web/src/components/ui/` (`Button`, `Input`, `Textarea`, `Select`, `DatePicker`, `Checkbox`, `Switch`, `ToggleGroup`, `Collapsible`, `Dialog`, `AlertDialog`, `Popover`, `Calendar`, `Card`, `Badge`, `Alert`, `Progress`, `Separator`, `Skeleton`, `Label`, `Field`).
+  - **Proibido HTML nativo cru fora de `components/ui/`**: páginas e componentes de domínio nunca devem renderizar `<button>`, `<input>`, `<select>`, `<textarea>`, `<input type="date">` ou `NativeSelect` diretamente.
+  - **Evolução do design system**: quando um padrão de UI necessário ainda não existir em `apps/web/src/components/ui/`, adicione o componente oficial shadcn/ui (baseado em Radix UI, respeitando `apps/web/components.json`) em vez de criar um controle ad-hoc.
+  - **Armadilha do Radix `Select`**: `<SelectItem value="">` não é suportado; para opções "Todos/Todas" com estado vazio (`""`), use um sentinela (ex.: `'__all__'`) e converta na borda do componente.
 - **Responsividade mobile-first**:
   - Projetar sempre para `360px+` sem overflow horizontal (grades e toolbars colapsam com `grid-cols-1` / `flex-col` e expandem em `sm:`/`lg:`).
-  - Alvos de toque confortáveis (`>= 40px–44px` para ações principais e botões de ícone no mobile; `min-h-9` no mínimo para filtros/chips).
+  - Alvos de toque confortáveis (`>= 40px–44px` no Web mobile e `>= 48px` no Mobile Native; `min-h-9` no mínimo para filtros/chips).
   - Manter `text-base sm:text-sm` em campos de formulário para evitar zoom automático no iOS Safari.
   - Respeitar `env(safe-area-inset-bottom)` em barras fixas inferiores e modais.
   - Nunca depender apenas de `hover` para exibir detalhes ou ações essenciais (sempre suportar toque e foco via teclado).
-- **Verificação automatizada**: esta política é validada em CI pelo teste `apps/web/src/lib/a11y-audit.test.ts` (`pnpm test`).
+- **Ritual obrigatório de entrega por tela**:
+  1. Planejar a tela isoladamente (objetivo, hierarquia visual, estados vazio/erro/carregamento e paridade Web ↔ Mobile).
+  2. Implementar Web e Mobile seguindo `DESIGN_TOKENS` e `shadcn/ui`.
+  3. Validar visualmente no navegador (`browser` / Playwright) em **Desktop (`1440×900`)** e **Mobile (`390×844`)**, nos temas **Claro** e **Escuro**, conferindo ausência de overflow horizontal (`scrollWidth <= innerWidth`), contraste, alinhamento e interações principais.
+  4. Executar `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test` e `pnpm web:build:hosting`.
+- **Verificação automatizada**: esta política é validada em CI pelos testes `packages/shared/src/accessibility.test.ts`, `packages/shared/src/design-tokens.test.ts`, `apps/web/src/lib/a11y-audit.test.ts` e `apps/mobile/src/lib/a11y-audit.test.ts` (`pnpm test`).
 
 ---
 

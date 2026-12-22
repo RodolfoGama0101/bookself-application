@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 export type StatCardTone = 'primary' | 'info' | 'success' | 'warning';
 
 const TONE_ICON_STYLES: Record<StatCardTone, string> = {
-  primary: 'bg-secondary text-primary',
+  primary: 'bg-surface-subtle text-muted-foreground',
   info: 'bg-info-subtle text-info-foreground',
   success: 'bg-success-subtle text-success-foreground',
   warning: 'bg-warning-subtle text-warning-foreground',
@@ -45,7 +45,7 @@ export function StatCard({
             <Icon className="h-4 w-4" />
           </div>
         </div>
-        <p className="pt-1 font-mono text-2xl font-bold tracking-tight tabular-nums text-foreground sm:text-3xl">
+        <p className="font-metric pt-1 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
           {value}
         </p>
       </CardHeader>

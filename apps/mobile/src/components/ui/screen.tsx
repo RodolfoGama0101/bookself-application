@@ -20,7 +20,7 @@ const styles = StyleSheet.create({
   frame: {
     flex: 1,
     width: '100%',
-    maxWidth: 760,
+    maxWidth: DESIGN_TOKENS.layout.maxContentWidth,
     alignSelf: 'center',
     paddingHorizontal: spacing.lg,
   },

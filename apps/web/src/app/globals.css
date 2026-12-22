@@ -41,15 +41,11 @@
 
 @layer utilities {
   .font-metric {
-    @apply font-mono tabular-nums;
+    @apply font-sans tabular-nums;
   }
 
   .reading-feature {
-    background-image: radial-gradient(
-      ellipse at top right,
-      rgb(var(--feature-accent) / 0.13),
-      transparent 64%
-    );
+    background-image: none;
   }
 
   .scrollbar-thin {

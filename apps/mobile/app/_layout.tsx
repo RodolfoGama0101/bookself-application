@@ -2,7 +2,7 @@ import '../global.css';
 import { type Href, Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { ActivityIndicator, Platform, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { MobileAccountProfileProvider } from '../src/lib/account-profile-context';
 import { MobileAuthProvider, useMobileAuth } from '../src/lib/auth-context';
 import { resolveMobileAuthRouteDecision } from '../src/lib/auth-helpers';
@@ -40,17 +40,17 @@ function AuthNavigationGate() {
           flex: 1,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: colors.feature,
+          backgroundColor: colors.background,
           padding: 24,
           gap: 12,
         }}
       >
-        <StatusBar style="light" />
-        <ActivityIndicator size="large" color={colors.featureAccent} />
-        <Text style={{ fontSize: 15, fontWeight: '600', color: colors.featureForeground }}>
+        <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={{ fontSize: 15, fontWeight: '600', color: colors.foreground }}>
           Verificando sessão salva…
         </Text>
-        <Text style={{ fontSize: 12, textAlign: 'center', color: colors.featureMuted }}>
+        <Text style={{ fontSize: 12, textAlign: 'center', color: colors.mutedForeground }}>
           Restaurando sua conta e preferências no aparelho.
         </Text>
       </View>
@@ -62,14 +62,14 @@ function AuthNavigationGate() {
     headerBackTitle: 'Voltar',
     animation: 'slide_from_right' as const,
     headerStyle: {
-      backgroundColor: colors.card,
+      backgroundColor: colors.background,
     },
     headerShadowVisible: false,
     headerTintColor: colors.foreground,
     headerTitleStyle: {
-      fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' }),
-      fontWeight: '700' as const,
-      fontSize: 20,
+      fontWeight: '600' as const,
+      fontSize: 17,
+      letterSpacing: -0.3,
     },
   };
 

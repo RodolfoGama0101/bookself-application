@@ -44,10 +44,10 @@ const SIZE_CONFIG: Record<
 };
 
 const CELL_PALETTES: Record<MediaType, string> = {
-  book: 'from-[#1E3A8A] to-[#172554] text-[#EFF6FF]',
-  movie: 'from-[#102657] to-[#234CD4] text-[#EFF6FF]',
+  book: 'from-[#27272A] to-[#18181B] text-[#FAFAFA]',
+  movie: 'from-[#3F3F46] to-[#18181B] text-[#FAFAFA]',
   series: 'from-[#0369A1] to-[#0C4A6E] text-[#F0F9FF]',
-  music: 'from-[#0F766E] to-[#134E4A] text-[#F0FDFA]',
+  music: 'from-[#15803D] to-[#14532D] text-[#F0FDF4]',
 };
 
 function MediaTypeMiniIcon({ type, className }: { type: MediaType; className?: string }) {
@@ -75,13 +75,12 @@ export function CollectionMosaic({
       <div
         aria-hidden="true"
         className={cn(
-          'relative shrink-0 overflow-hidden border border-primary/25 bg-gradient-to-br from-[#102657] via-[#1B3A7A] to-[#234CD4] text-white shadow-sm select-none',
+          'relative shrink-0 overflow-hidden border border-border bg-gradient-to-br from-[#27272A] to-[#18181B] text-white select-none',
           frameClass,
           radiusClass,
           className,
         )}
       >
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(166,198,255,0.28),transparent_55%)]" />
         <div className="relative flex h-full w-full flex-col justify-between p-2">
           <span
             className={cn(
@@ -144,7 +143,7 @@ export function CollectionMosaic({
           return (
             <div
               key={`empty-${idx}`}
-              className="flex h-full w-full items-center justify-center rounded-[4px] bg-gradient-to-br from-[#EEF4FF] to-[#DCE7FA] text-[#234CD4]/75 dark:from-[#15284A] dark:to-[#0F1E37] dark:text-[#78AAFF]/70 select-none"
+              className="flex h-full w-full items-center justify-center rounded-[4px] bg-surface-subtle text-muted-foreground select-none"
             >
               {idx === visible.length ? (
                 <span className="font-serif text-[10px] font-bold tracking-tight">{monogram}</span>
@@ -157,7 +156,7 @@ export function CollectionMosaic({
       </div>
 
       {extraCount > 0 ? (
-        <span className="font-metric pointer-events-none absolute bottom-1 right-1 rounded-md bg-[#102657]/90 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm ring-1 ring-white/20 tabular-nums">
+        <span className="font-metric pointer-events-none absolute bottom-1 right-1 rounded-md bg-[#18181B]/90 px-1.5 py-0.5 text-[10px] font-bold text-white ring-1 ring-white/15 tabular-nums">
           +{extraCount}
         </span>
       ) : null}

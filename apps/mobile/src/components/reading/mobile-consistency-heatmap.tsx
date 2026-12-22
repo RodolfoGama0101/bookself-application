@@ -23,12 +23,12 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
   const levelColor = useMemo<Record<ReadingHeatmapLevel, string>>(
     () => ({
       0: colors.muted,
-      1: resolvedTheme === 'dark' ? '#1E3A70' : '#BDDAFF',
-      2: resolvedTheme === 'dark' ? '#2E5EC9' : '#78AAFF',
-      3: colors.primary,
-      4: resolvedTheme === 'dark' ? '#A6C6FF' : colors.feature,
+      1: resolvedTheme === 'dark' ? '#14532D' : '#BBF7D0',
+      2: resolvedTheme === 'dark' ? '#166534' : '#86EFAC',
+      3: resolvedTheme === 'dark' ? '#15803D' : '#22C55E',
+      4: resolvedTheme === 'dark' ? '#4ADE80' : '#15803D',
     }),
-    [colors.feature, colors.muted, colors.primary, resolvedTheme],
+    [colors.muted, resolvedTheme],
   );
 
   return (

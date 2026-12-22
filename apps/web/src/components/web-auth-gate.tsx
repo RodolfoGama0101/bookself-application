@@ -44,8 +44,8 @@ export function WebAuthGate({ children }: Readonly<{ children: React.ReactNode }
           aria-live="polite"
           className="flex flex-col items-center gap-3 text-center"
         >
-          <img src={bookselfIcon.src} alt="" width={44} height={44} className="rounded-xl" />
-          <p className="font-serif text-lg font-semibold tracking-tight">Bookself</p>
+          <img src={bookselfIcon.src} alt="" width={40} height={40} className="rounded-lg" />
+          <p className="text-base font-semibold tracking-tight">Bookself</p>
           <p className="text-sm text-muted-foreground">{statusLabel}</p>
         </div>
       </div>
@@ -80,17 +80,17 @@ export function WebAuthGate({ children }: Readonly<{ children: React.ReactNode }
           Pular para o conteúdo
         </a>
         <header className="border-b border-border bg-background">
-          <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-2 px-4 sm:px-7">
-            <div className="flex items-center gap-2.5">
-              <img src={bookselfIcon.src} alt="" width={34} height={34} className="rounded-lg" />
-              <span className="font-serif text-xl font-bold tracking-tight">Bookself</span>
+          <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-4 sm:px-6">
+            <div className="flex items-center gap-2">
+              <img src={bookselfIcon.src} alt="" width={28} height={28} className="rounded-lg" />
+              <span className="text-base font-semibold tracking-tight">Bookself</span>
             </div>
           </div>
         </header>
         <main
           id="conteudo-principal"
           tabIndex={-1}
-          className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-5xl items-start px-4 py-8 focus:outline-none sm:px-7 sm:py-12"
+          className="mx-auto flex min-h-[calc(100vh-3.5rem)] max-w-4xl items-start px-4 py-8 focus:outline-none sm:px-6 sm:py-10"
         >
           <div className="w-full">{children}</div>
         </main>

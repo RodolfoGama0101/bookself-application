@@ -1,7 +1,6 @@
 import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import { Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
@@ -14,7 +13,7 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerStyle: {
-          backgroundColor: colors.card,
+          backgroundColor: colors.background,
           borderBottomColor: colors.border,
           borderBottomWidth: 1,
         },
@@ -22,26 +21,25 @@ export default function TabsLayout() {
         headerTintColor: colors.foreground,
         headerTitle: 'Bookself',
         headerTitleStyle: {
-          fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' }),
-          fontWeight: '700',
-          fontSize: 22,
-          letterSpacing: -0.4,
+          fontWeight: '600',
+          fontSize: 18,
+          letterSpacing: -0.3,
         },
         tabBarStyle: {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          height: 70 + bottom,
+          height: 60 + bottom,
           paddingTop: 6,
           paddingBottom: 6 + bottom,
-          paddingHorizontal: 6,
+          paddingHorizontal: 4,
         },
         tabBarLabelPosition: 'below-icon',
-        tabBarActiveBackgroundColor: colors.secondary,
+        tabBarActiveBackgroundColor: 'transparent',
         tabBarItemStyle: {
           minHeight: minTouch,
           minWidth: minTouch,
-          borderRadius: DESIGN_TOKENS.radius.lg,
+          borderRadius: DESIGN_TOKENS.radius.md,
           marginHorizontal: 2,
           paddingVertical: 2,
         },
@@ -50,7 +48,7 @@ export default function TabsLayout() {
           lineHeight: 14,
           fontWeight: '600',
         },
-        tabBarActiveTintColor: colors.secondaryForeground,
+        tabBarActiveTintColor: colors.foreground,
         tabBarInactiveTintColor: colors.mutedForeground,
       }}
     >

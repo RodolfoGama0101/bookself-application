@@ -354,7 +354,7 @@ export default function AuthScreen() {
                 borderRadius: 24,
                 padding: 20,
                 gap: 16,
-                shadowColor: '#081327',
+                shadowColor: '#09090B',
                 shadowOffset: { width: 0, height: 10 },
                 shadowOpacity: isDark ? 0.35 : 0.1,
                 shadowRadius: 20,
