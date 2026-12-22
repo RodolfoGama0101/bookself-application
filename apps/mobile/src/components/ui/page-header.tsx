@@ -1,6 +1,6 @@
 import { DESIGN_TOKENS } from '@bookself/shared';
 import type { ReactNode } from 'react';
-import { Platform, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 
 export function PageHeader({
@@ -29,7 +29,6 @@ export function PageHeader({
         <Text
           accessibilityRole="header"
           style={{
-            fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' }),
             fontSize: scaleFont(titleScale.fontSize),
             lineHeight: scaleLineHeight(titleScale.lineHeight),
             fontWeight: titleScale.fontWeight,

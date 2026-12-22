@@ -20,7 +20,7 @@ export function Card({ children, style, subtle = false, className }: CardProps) 
           backgroundColor: subtle ? colors.surfaceSubtle : colors.card,
           borderColor: colors.border,
           borderWidth: 1,
-          borderRadius: DESIGN_TOKENS.radius.xl,
+          borderRadius: DESIGN_TOKENS.radius.lg,
           padding: DESIGN_TOKENS.spacing.lg,
         },
         style,

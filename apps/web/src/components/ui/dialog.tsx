@@ -92,7 +92,7 @@ export function DialogTitle({ className, ...props }: ComponentProps<typeof Dialo
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        'font-serif text-lg font-semibold leading-snug tracking-[-0.015em] text-foreground sm:text-xl',
+        'text-lg font-semibold leading-snug tracking-[-0.015em] text-foreground',
         className,
       )}
       {...props}

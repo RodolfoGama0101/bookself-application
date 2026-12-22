@@ -10,8 +10,8 @@ export function Card({ className, interactive = false, ...props }: CardProps) {
     <div
       data-slot="card"
       className={cn(
-        'rounded-2xl border border-border bg-card text-card-foreground',
-        interactive && 'transition-colors duration-150 hover:border-primary/40',
+        'rounded-xl border border-border bg-card text-card-foreground',
+        interactive && 'transition-colors duration-150 hover:border-foreground/25',
         className,
       )}
       {...props}

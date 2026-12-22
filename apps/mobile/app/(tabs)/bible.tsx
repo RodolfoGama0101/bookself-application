@@ -17,6 +17,7 @@ import {
   computeUnreadChapters,
   createBibleNoteSchema,
   createBiblePlanSchema,
+  DESIGN_TOKENS,
   extractApiErrorMessage,
   formatShortCivilDatePt,
   getChapterButtonLabel,
@@ -31,7 +32,7 @@ import {
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, ScrollView, Text, View } from 'react-native';
+import { Alert, ScrollView, Text, View } from 'react-native';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   Badge,
@@ -102,6 +103,7 @@ export default function BibleTabScreen() {
   const [showMonthlyHistory, setShowMonthlyHistory] = useState(false);
   const [showCalendarPanel, setShowCalendarPanel] = useState(false);
   const [showCycleActions, setShowCycleActions] = useState(false);
+  const [showNotesSection, setShowNotesSection] = useState(false);
   const [showFullSearch, setShowFullSearch] = useState(false);
   const [testamentTab, setTestamentTab] = useState<TestamentTab>('OT');
   const [search, setSearch] = useState('');
@@ -227,11 +229,6 @@ export default function BibleTabScreen() {
     return map;
   }, [guidance]);
 
-  const inlineReadList = completedMap[inlineBook.code] ?? [];
-  const inlineReadCount = inlineReadList.length;
-  const inlinePct = Math.round((inlineReadCount / inlineBook.chapters) * 100);
-  const inlineTodaySet = todayChaptersByBook.get(inlineBook.code);
-
   const loadNotesForBook = useCallback(
     async (bookCode: string) => {
       setNotesLoading(true);
@@ -251,18 +248,21 @@ export default function BibleTabScreen() {
     [fetchBibleNotes],
   );
 
-  const inlineReadCountRef = useRef(inlineReadCount);
-  inlineReadCountRef.current = inlineReadCount;
+  const activeBookForNotes = selectedBook ?? inlineBook;
+  const activeBookReadCountRef = useRef(0);
+  activeBookReadCountRef.current = (completedMap[activeBookForNotes.code] ?? []).length;
   const viewingPlanIdForNotes = viewingPlan?.id ?? null;
 
   useEffect(() => {
-    if (!viewingPlanIdForNotes) return;
+    if (!viewingPlanIdForNotes || !selectedBook) return;
     setNoteChapterInput(
-      String(Math.min(inlineBook.chapters, Math.max(1, inlineReadCountRef.current + 1))),
+      String(Math.min(selectedBook.chapters, Math.max(1, activeBookReadCountRef.current + 1))),
     );
     setNoteFormError(null);
-    void loadNotesForBook(inlineBook.code);
-  }, [inlineBook.chapters, inlineBook.code, loadNotesForBook, viewingPlanIdForNotes]);
+    setShowNoteForm(false);
+    setShowNotesSection(false);
+    void loadNotesForBook(selectedBook.code);
+  }, [loadNotesForBook, selectedBook, viewingPlanIdForNotes]);
 
   async function handleLoadMoreNotes() {
     if (!notesNextCursor || notesLoadingMore) return;
@@ -270,7 +270,7 @@ export default function BibleTabScreen() {
     setNotesError(null);
     try {
       const res = await fetchBibleNotes({
-        bookCode: inlineBook.code,
+        bookCode: activeBookForNotes.code,
         limit: 20,
         cursor: notesNextCursor,
       });
@@ -296,7 +296,7 @@ export default function BibleTabScreen() {
   async function handleCreateNote() {
     setNoteFormError(null);
     const parsed = createBibleNoteSchema.safeParse({
-      bookCode: inlineBook.code,
+      bookCode: activeBookForNotes.code,
       chapter: Number(noteChapterInput) || 1,
       verse: noteVerseInput.trim() ? noteVerseInput.trim() : null,
       verseText: noteVerseTextInput.trim() ? noteVerseTextInput.trim() : null,
@@ -325,7 +325,11 @@ export default function BibleTabScreen() {
   }
 
   function handleDeleteNote(item: BibleNote) {
-    const refLabel = formatNoteReference(inlineBook.namePt, item.chapter, item.verse ?? null);
+    const refLabel = formatNoteReference(
+      activeBookForNotes.namePt,
+      item.chapter,
+      item.verse ?? null,
+    );
     showAlertDialog(
       {
         title: `Excluir anotação de ${refLabel}?`,
@@ -635,8 +639,6 @@ export default function BibleTabScreen() {
   function renderBook({ item }: { item: BibleBook }) {
     const readCount = (completedMap[item.code] ?? []).length;
     const isDone = readCount === item.chapters;
-    const pct = Math.round((readCount / item.chapters) * 100);
-    const tone = isDone ? 'success' : readCount > 0 ? 'secondary' : 'muted';
 
     return (
       <Button
@@ -652,64 +654,56 @@ export default function BibleTabScreen() {
         accessibilityLabel={`${item.namePt}: ${readCount} de ${item.chapters} capítulos lidos`}
         accessibilityHint="Abre os capítulos"
         style={{
-          flexDirection: 'column',
-          alignItems: 'stretch',
-          marginBottom: 10,
-          borderRadius: 14,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: 8,
+          minHeight: MIN_TOUCH_TARGET,
+          borderRadius: DESIGN_TOKENS.radius.md,
           borderWidth: 1,
-          borderColor: inlineBook.code === item.code ? colors.primary : colors.border,
+          borderColor: colors.border,
           backgroundColor: colors.card,
-          padding: 14,
-          gap: 10,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+          gap: 12,
         }}
       >
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View
-                style={{
-                  borderRadius: 6,
-                  backgroundColor: colors.muted,
-                  paddingHorizontal: 6,
-                  paddingVertical: 2,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: '700',
-                    color: colors.mutedForeground,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {item.abbrPt}
-                </Text>
-              </View>
-              <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-                {item.namePt}
-              </Text>
-            </View>
-            <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 3 }}>
-              {item.testament === 'OT' ? 'Antigo Testamento' : 'Novo Testamento'} ({item.division})
-            </Text>
-          </View>
-          <Badge label={`${readCount}/${item.chapters} cap.`} tone={tone} />
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Text
+            style={{
+              width: 34,
+              fontSize: 12,
+              fontWeight: '500',
+              color: colors.mutedForeground,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {item.abbrPt}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={{ flex: 1, fontSize: 15, fontWeight: '500', color: colors.foreground }}
+          >
+            {item.namePt}
+          </Text>
         </View>
-
-        <ProgressBar
-          value={pct}
-          label={`Progresso em ${item.namePt}`}
-          valueText={`${readCount} de ${item.chapters} capítulos (${pct}%)`}
-          tone={isDone ? 'success' : 'primary'}
-          height={5}
-        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text
+            style={{
+              fontSize: 12,
+              color: isDone ? colors.success : colors.mutedForeground,
+              fontWeight: isDone ? '600' : '400',
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {readCount}/{item.chapters}
+          </Text>
+          {isDone ? (
+            <Ionicons name="checkmark" size={16} color={colors.success} />
+          ) : (
+            <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground} />
+          )}
+        </View>
       </Button>
     );
   }
@@ -853,15 +847,7 @@ export default function BibleTabScreen() {
 
             {viewingPlan ? (
               <>
-                {/* Deep Navy Featured Progress Banner + Leitura de Hoje */}
-                <View
-                  style={{
-                    borderRadius: 16,
-                    backgroundColor: colors.feature,
-                    padding: 16,
-                    gap: 12,
-                  }}
-                >
+                <Card style={{ gap: 14 }}>
                   <View
                     style={{
                       flexDirection: 'row',
@@ -871,173 +857,96 @@ export default function BibleTabScreen() {
                     }}
                   >
                     <View style={{ flex: 1, gap: 4 }}>
-                      <Text
+                      <View
                         style={{
-                          fontSize: 11,
-                          fontWeight: '600',
-                          letterSpacing: 0.6,
-                          color: colors.featureMuted,
+                          flexDirection: 'row',
+                          flexWrap: 'wrap',
+                          alignItems: 'baseline',
+                          gap: 8,
                         }}
                       >
-                        PROGRESSO DO PLANO · {viewingPlan.name.toUpperCase()}
-                      </Text>
-                      <Text
-                        style={{
-                          fontFamily: Platform.select({
-                            ios: 'Georgia',
-                            android: 'serif',
-                            default: 'Georgia',
-                          }),
-                          fontSize: 20,
-                          fontWeight: '700',
-                          color: colors.featureForeground,
-                          fontVariant: ['tabular-nums'],
-                        }}
-                      >
-                        {summary.completedChapters.toLocaleString('pt-BR')} /{' '}
-                        {TOTAL_BIBLE_CHAPTERS.toLocaleString('pt-BR')} capítulos
-                      </Text>
-                    </View>
-                    <View
-                      style={{
-                        borderRadius: 9999,
-                        backgroundColor: colors.primary,
-                        paddingHorizontal: 10,
-                        paddingVertical: 5,
-                      }}
-                    >
+                        <Text
+                          style={{
+                            fontSize: 18,
+                            fontWeight: '600',
+                            color: colors.foreground,
+                            fontVariant: ['tabular-nums'],
+                          }}
+                        >
+                          {summary.completedChapters.toLocaleString('pt-BR')} de{' '}
+                          {TOTAL_BIBLE_CHAPTERS.toLocaleString('pt-BR')} capítulos
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: '600',
+                            color: summary.percentage > 0 ? colors.success : colors.mutedForeground,
+                            fontVariant: ['tabular-nums'],
+                          }}
+                        >
+                          {summary.percentage}%
+                        </Text>
+                      </View>
                       <Text
                         style={{
                           fontSize: 12,
-                          fontWeight: '700',
-                          color: colors.primaryForeground,
+                          color: colors.mutedForeground,
                           fontVariant: ['tabular-nums'],
                         }}
                       >
-                        {summary.percentage}%
+                        {viewingPlan.name} · {BIBLE_PLAN_TYPE_LABELS[viewingPlan.planType]} · AT{' '}
+                        {summary.oldTestament.completed}/{summary.oldTestament.total} · NT{' '}
+                        {summary.newTestament.completed}/{summary.newTestament.total}
                       </Text>
                     </View>
+                    <MobileItemSyncBadge state={getItemSyncState('bible_plan', viewingPlan.id)} />
                   </View>
 
-                  <View
-                    accessible
-                    accessibilityRole="progressbar"
-                    accessibilityLabel={`Progresso do ciclo ${viewingPlan.name}`}
-                    accessibilityValue={{
-                      min: 0,
-                      max: 100,
-                      now: Math.round(summary.percentage),
-                      text: `${summary.completedChapters} de ${TOTAL_BIBLE_CHAPTERS} capítulos`,
-                    }}
-                    style={{
-                      height: 8,
-                      width: '100%',
-                      borderRadius: 9999,
-                      backgroundColor: 'rgba(255,255,255,0.16)',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <View
-                      style={{
-                        height: '100%',
-                        width: `${summary.percentage}%`,
-                        borderRadius: 9999,
-                        backgroundColor: colors.featureAccent,
-                      }}
-                    />
-                  </View>
-
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: colors.featureMuted,
-                        fontVariant: ['tabular-nums'],
-                      }}
-                    >
-                      AT {summary.oldTestament.completed}/{summary.oldTestament.total} · NT{' '}
-                      {summary.newTestament.completed}/{summary.newTestament.total}
-                    </Text>
-                    {guidance && (viewingPlan.planType !== 'free' || viewingPlan.schedule) ? (
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          color: colors.featureMuted,
-                          fontVariant: ['tabular-nums'],
-                        }}
-                      >
-                        Meta: {guidance.schedule.chaptersPerDay} cap./dia
-                      </Text>
-                    ) : null}
-                  </View>
+                  <ProgressBar
+                    value={summary.percentage}
+                    label={`Progresso do ciclo ${viewingPlan.name}`}
+                    valueText={`${summary.completedChapters} de ${TOTAL_BIBLE_CHAPTERS} capítulos`}
+                    tone="success"
+                    height={6}
+                  />
 
                   {guidance ? (
                     <View
                       style={{
-                        borderRadius: 12,
-                        borderWidth: 1,
-                        borderColor: 'rgba(166, 198, 255, 0.25)',
-                        backgroundColor: 'rgba(0, 0, 0, 0.2)',
-                        padding: 12,
+                        borderTopWidth: 1,
+                        borderColor: colors.border,
+                        paddingTop: 12,
                         gap: 10,
                       }}
                     >
-                      <View
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 10,
-                        }}
-                      >
-                        <View
-                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}
+                      <View style={{ gap: 2 }}>
+                        <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                          Leitura de hoje
+                          {viewingPlan.planType !== 'free' || viewingPlan.schedule
+                            ? ` · ${guidance.schedule.chaptersPerDay} cap./dia`
+                            : ''}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: 15,
+                            fontWeight: '600',
+                            color: colors.foreground,
+                          }}
                         >
-                          <View
-                            style={{
-                              width: 34,
-                              height: 34,
-                              borderRadius: 8,
-                              backgroundColor: 'rgba(35, 76, 212, 0.5)',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <Ionicons name="today-outline" size={18} color={colors.featureAccent} />
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Text style={{ fontSize: 11, color: colors.featureMuted }}>
-                              Leitura de Hoje · {BIBLE_PLAN_TYPE_LABELS[viewingPlan.planType]}
-                            </Text>
-                            <Text
-                              numberOfLines={1}
-                              style={{
-                                fontSize: 14,
-                                fontWeight: '700',
-                                color: colors.featureForeground,
-                              }}
-                            >
-                              {guidance.status === 'completed'
-                                ? 'Ciclo concluído'
-                                : guidance.status === 'paused'
-                                  ? 'Leitura pausada'
-                                  : guidance.todaySummaryLabel
-                                    ? guidance.todaySummaryLabel
-                                    : guidance.nextChapter
-                                      ? `${guidance.nextChapter.book.namePt} ${guidance.nextChapter.chapter}`
-                                      : 'Em dia'}
-                            </Text>
-                          </View>
-                        </View>
+                          {guidance.status === 'completed'
+                            ? 'Ciclo concluído'
+                            : guidance.status === 'paused'
+                              ? 'Leitura pausada'
+                              : guidance.todaySummaryLabel
+                                ? guidance.todaySummaryLabel
+                                : guidance.nextChapter
+                                  ? `${guidance.nextChapter.book.namePt} ${guidance.nextChapter.chapter}`
+                                  : 'Em dia'}
+                        </Text>
+                      </View>
 
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                         {guidance.status === 'paused' ? (
                           <Button
                             label="Retomar"
@@ -1051,51 +960,82 @@ export default function BibleTabScreen() {
                           />
                         ) : guidance.todayGroups.length > 0 && guidance.status !== 'completed' ? (
                           <Button
-                            label={batchBusy ? 'Salvando...' : 'Marcar lidos'}
-                            icon="checkmark-done-outline"
+                            label={batchBusy ? 'Salvando...' : 'Concluir hoje'}
+                            icon="checkmark-outline"
                             disabled={batchBusy}
                             onPress={() => void handleCompleteTodayBatch()}
                           />
                         ) : null}
-                      </View>
 
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                         {guidance.nextChapter ? (
                           <Button
-                            label={`Ir para ${guidance.nextChapter.book.abbrPt} ${guidance.nextChapter.chapter}`}
+                            label={`Abrir ${guidance.nextChapter.book.abbrPt} ${guidance.nextChapter.chapter}`}
                             icon="arrow-forward-outline"
-                            variant="secondary"
+                            variant="outline"
                             onPress={() => {
                               setTestamentTab(guidance.nextChapter!.book.testament);
                               setInlineBookCode(guidance.nextChapter!.bookCode);
                               setHighlightedChapter(guidance.nextChapter!.chapter);
+                              setSelectedBook(guidance.nextChapter!.book);
                             }}
                           />
                         ) : null}
-                        <Button
-                          label={showCycleActions ? 'Menos opções' : 'Opções do ciclo'}
-                          icon="options-outline"
-                          variant="secondary"
-                          onPress={() => setShowCycleActions((prev) => !prev)}
-                        />
-                        <Button
-                          label={showCalendarPanel ? 'Ocultar ritmo' : 'Ritmo'}
-                          icon="calendar-outline"
-                          variant="secondary"
-                          onPress={() => setShowCalendarPanel((prev) => !prev)}
-                        />
                       </View>
                     </View>
                   ) : null}
 
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                      borderTopWidth: 1,
+                      borderColor: colors.border,
+                      paddingTop: 10,
+                    }}
+                  >
+                    <Button
+                      label={showCalendarPanel ? 'Ocultar ritmo' : 'Ritmo'}
+                      icon="calendar-outline"
+                      variant={showCalendarPanel ? 'secondary' : 'ghost'}
+                      onPress={() => setShowCalendarPanel((prev) => !prev)}
+                    />
+                    <Button
+                      label={showMonthlyHistory ? 'Ocultar histórico' : 'Histórico'}
+                      icon="time-outline"
+                      variant={showMonthlyHistory ? 'secondary' : 'ghost'}
+                      onPress={() => {
+                        const next = !showMonthlyHistory;
+                        setShowMonthlyHistory(next);
+                        if (next) {
+                          void ensureActivityLoaded(viewingPlan.id);
+                        }
+                      }}
+                    />
+                    <Button
+                      label={showCycleActions ? 'Menos' : 'Opções'}
+                      icon="ellipsis-horizontal"
+                      variant={showCycleActions ? 'secondary' : 'ghost'}
+                      onPress={() => setShowCycleActions((prev) => !prev)}
+                    />
+                  </View>
+
                   {showCycleActions ? (
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                      <MobileItemSyncBadge state={getItemSyncState('bible_plan', viewingPlan.id)} />
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        flexWrap: 'wrap',
+                        gap: 8,
+                        borderRadius: DESIGN_TOKENS.radius.md,
+                        backgroundColor: colors.surfaceSubtle,
+                        padding: 10,
+                      }}
+                    >
                       {viewingPlan.id !== activePlanId && viewingPlan.status !== 'archived' ? (
                         <Button
                           label="Definir como ativo"
                           icon="star-outline"
-                          variant="secondary"
+                          variant="outline"
                           disabled={planBusy}
                           onPress={() => void handleActivatePlan(viewingPlan)}
                         />
@@ -1104,7 +1044,7 @@ export default function BibleTabScreen() {
                         <Button
                           label="Restaurar"
                           icon="arrow-undo-outline"
-                          variant="secondary"
+                          variant="outline"
                           disabled={planBusy}
                           onPress={() => void handleRestorePlan(viewingPlan)}
                         />
@@ -1134,8 +1074,10 @@ export default function BibleTabScreen() {
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 10,
-                        borderRadius: 12,
-                        backgroundColor: colors.card,
+                        borderRadius: DESIGN_TOKENS.radius.md,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surfaceSubtle,
                         paddingHorizontal: 12,
                         paddingVertical: 8,
                       }}
@@ -1152,7 +1094,7 @@ export default function BibleTabScreen() {
                       />
                     </View>
                   ) : null}
-                </View>
+                </Card>
 
                 {guidance && showCalendarPanel && activeScheduleDraft ? (
                   <Card style={{ gap: 10 }}>
@@ -1411,386 +1353,15 @@ export default function BibleTabScreen() {
                   />
                 ) : null}
 
-                {/* Horizontal Scrollable Book Chips */}
-                <FilterList>
-                  {testamentBooks.map((book) => {
-                    const count = (completedMap[book.code] ?? []).length;
-                    const done = count === book.chapters;
-                    const active = inlineBook.code === book.code;
-                    return (
-                      <FilterChip
-                        key={book.code}
-                        label={done ? book.namePt : `${book.namePt} (${count}/${book.chapters})`}
-                        icon={done ? 'checkmark-circle' : undefined}
-                        active={active}
-                        onPress={() => {
-                          setHighlightedChapter(null);
-                          setInlineBookCode(book.code);
-                        }}
-                      />
-                    );
-                  })}
-                </FilterList>
-
-                {/* Inline Tactile 5-Column Chapter Grid (48x48px min cells) */}
-                <Card style={{ gap: 12 }}>
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'flex-start',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                    }}
-                  >
-                    <View style={{ flex: 1, gap: 4 }}>
-                      <View
-                        style={{
-                          flexDirection: 'row',
-                          flexWrap: 'wrap',
-                          alignItems: 'center',
-                          gap: 8,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontFamily: Platform.select({
-                              ios: 'Georgia',
-                              android: 'serif',
-                              default: 'Georgia',
-                            }),
-                            fontSize: 20,
-                            fontWeight: '700',
-                            color: colors.foreground,
-                          }}
-                        >
-                          {inlineBook.namePt}
-                        </Text>
-                        <Badge label={inlineBook.abbrPt} tone="muted" />
-                      </View>
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          color: colors.mutedForeground,
-                          fontVariant: ['tabular-nums'],
-                        }}
-                      >
-                        {inlineReadCount} de {inlineBook.chapters} capítulos ({inlinePct}%)
-                      </Text>
-                    </View>
-                    <Button
-                      label="Expandir"
-                      icon="expand-outline"
-                      variant="outline"
-                      onPress={() => setSelectedBook(inlineBook)}
-                    />
-                  </View>
-
-                  <ProgressBar
-                    value={inlinePct}
-                    label={`Progresso em ${inlineBook.namePt}`}
-                    valueText={`${inlineReadCount} de ${inlineBook.chapters} capítulos (${inlinePct}%)`}
-                    tone={inlineReadCount === inlineBook.chapters ? 'success' : 'primary'}
-                    height={6}
-                  />
-
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                      <View
-                        style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: 3,
-                          backgroundColor: colors.primary,
-                        }}
-                      />
-                      <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Lido</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                      <View
-                        style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: 3,
-                          borderWidth: 2,
-                          borderColor: colors.primary,
-                          backgroundColor: colors.secondary,
-                        }}
-                      />
-                      <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Hoje</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                      <View
-                        style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: 3,
-                          borderWidth: 1,
-                          borderColor: colors.border,
-                          backgroundColor: colors.surfaceSubtle,
-                        }}
-                      />
-                      <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Pendente</Text>
-                    </View>
-                  </View>
-
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {Array.from({ length: inlineBook.chapters }, (_, idx) => idx + 1).map(
-                      (chapter) => {
-                        const isRead = inlineReadList.includes(chapter);
-                        const isToday = inlineTodaySet?.has(chapter) ?? false;
-                        const isHighlighted = highlightedChapter === chapter;
-                        return (
-                          <Checkbox
-                            key={chapter}
-                            testID={'bible-inline-chapter-' + chapter}
-                            label={String(chapter)}
-                            disabled={batchBusy}
-                            checked={isRead}
-                            highlighted={isHighlighted || (!isRead && isToday)}
-                            accessibilityLabel={`${getChapterButtonLabel(inlineBook.namePt, chapter)}, ${isRead ? 'lido' : isToday ? 'sugerido para hoje' : 'pendente'}`}
-                            onCheckedChange={(checked) =>
-                              void handleSingleChapterToggle(inlineBook.code, chapter, checked)
-                            }
-                            style={[
-                              {
-                                width: '18%',
-                                minWidth: MIN_TOUCH_TARGET,
-                                minHeight: MIN_TOUCH_TARGET,
-                              },
-                              !isRead && isToday
-                                ? {
-                                    backgroundColor: colors.secondary,
-                                    borderColor: colors.primary,
-                                  }
-                                : undefined,
-                            ]}
-                          />
-                        );
-                      },
-                    )}
-                  </View>
-
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    <Button
-                      label="Marcar livro inteiro"
-                      icon="checkmark-done-outline"
-                      disabled={batchBusy || inlineReadCount === inlineBook.chapters}
-                      onPress={() => void runMarkWholeBook(inlineBook)}
-                    />
-                    <Button
-                      label="Limpar"
-                      variant="outline"
-                      icon="refresh-outline"
-                      disabled={batchBusy || inlineReadCount === 0}
-                      onPress={() => handleClearBook(inlineBook)}
-                    />
-                  </View>
-                </Card>
-
-                {/* Notas e Versículos em Destaque */}
-                <Card style={{ gap: 12 }}>
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-                        Notas e Versículos — {inlineBook.namePt}
-                      </Text>
-                      <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                        Anotações de estudo e versículos salvos neste livro.
-                      </Text>
-                    </View>
-                    <Button
-                      label={showNoteForm ? 'Fechar' : 'Nova nota'}
-                      icon={showNoteForm ? 'close' : 'add'}
-                      variant={showNoteForm ? 'outline' : 'secondary'}
-                      onPress={() => {
-                        setNoteFormError(null);
-                        setShowNoteForm((prev) => !prev);
-                      }}
-                    />
-                  </View>
-
-                  {showNoteForm ? (
-                    <View
-                      style={{
-                        gap: 10,
-                        borderRadius: 12,
-                        borderWidth: 1,
-                        borderColor: colors.border,
-                        backgroundColor: colors.surfaceSubtle,
-                        padding: 12,
-                      }}
-                    >
-                      <View style={{ flexDirection: 'row', gap: 10 }}>
-                        <View style={{ flex: 1 }}>
-                          <InputField
-                            label={`Capítulo (1–${inlineBook.chapters})`}
-                            keyboardType="number-pad"
-                            value={noteChapterInput}
-                            onChangeText={setNoteChapterInput}
-                          />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <InputField
-                            label="Versículo (opcional)"
-                            placeholder="Ex: 1 ou 1-3"
-                            value={noteVerseInput}
-                            onChangeText={setNoteVerseInput}
-                          />
-                        </View>
-                      </View>
-                      <InputField
-                        label="Versículo em destaque (opcional)"
-                        placeholder="Trecho bíblico para destacar..."
-                        multiline
-                        value={noteVerseTextInput}
-                        onChangeText={setNoteVerseTextInput}
-                      />
-                      <InputField
-                        label="Anotação"
-                        placeholder="Escreva sua reflexão ou estudo..."
-                        multiline
-                        value={noteTextInput}
-                        onChangeText={setNoteTextInput}
-                      />
-                      {noteFormError ? (
-                        <Text
-                          style={{ fontSize: 12, fontWeight: '600', color: colors.destructive }}
-                        >
-                          {noteFormError}
-                        </Text>
-                      ) : null}
-                      <Button
-                        label={noteSaving ? 'Salvando...' : 'Salvar anotação'}
-                        icon="bookmark-outline"
-                        disabled={noteSaving}
-                        onPress={() => void handleCreateNote()}
-                      />
-                    </View>
-                  ) : null}
-
-                  {notesLoading ? (
-                    <SkeletonBox height={68} borderRadius={12} />
-                  ) : notesError ? (
-                    <View style={{ gap: 8 }}>
-                      <Text style={{ fontSize: 12, color: colors.destructive }}>{notesError}</Text>
-                      <Button
-                        label="Tentar novamente"
-                        variant="outline"
-                        onPress={() => void loadNotesForBook(inlineBook.code)}
-                      />
-                    </View>
-                  ) : notes.length === 0 ? (
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                      Nenhuma anotação salva em {inlineBook.namePt}.
-                    </Text>
-                  ) : (
-                    <View style={{ gap: 10 }}>
-                      {notes.map((item) => {
-                        const refLabel = formatNoteReference(
-                          inlineBook.namePt,
-                          item.chapter,
-                          item.verse ?? null,
-                        );
-                        return (
-                          <View
-                            key={item.id}
-                            style={{
-                              borderRadius: 12,
-                              borderWidth: 1,
-                              borderColor: colors.border,
-                              backgroundColor: colors.surfaceSubtle,
-                              padding: 12,
-                              gap: 8,
-                            }}
-                          >
-                            <View
-                              style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: 8,
-                              }}
-                            >
-                              <Text
-                                style={{
-                                  fontSize: 12,
-                                  fontWeight: '700',
-                                  color: colors.primary,
-                                  fontVariant: ['tabular-nums'],
-                                }}
-                              >
-                                {refLabel} · {formatMobileNoteDate(item.createdAt)}
-                              </Text>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                icon="trash-outline"
-                                accessibilityLabel={`Excluir anotação de ${refLabel}`}
-                                onPress={() => handleDeleteNote(item)}
-                                style={{ minWidth: MIN_TOUCH_TARGET, minHeight: MIN_TOUCH_TARGET }}
-                              />
-                            </View>
-                            {item.verseText ? (
-                              <View
-                                style={{
-                                  borderLeftWidth: 2,
-                                  borderLeftColor: colors.primary,
-                                  paddingLeft: 10,
-                                }}
-                              >
-                                <Text
-                                  style={{
-                                    fontFamily: Platform.select({
-                                      ios: 'Georgia',
-                                      android: 'serif',
-                                      default: 'Georgia',
-                                    }),
-                                    fontSize: 13,
-                                    fontStyle: 'italic',
-                                    color: colors.foreground,
-                                  }}
-                                >
-                                  “{item.verseText}”
-                                </Text>
-                              </View>
-                            ) : null}
-                            <Text
-                              style={{ fontSize: 13, lineHeight: 20, color: colors.foreground }}
-                            >
-                              {item.note}
-                            </Text>
-                          </View>
-                        );
-                      })}
-
-                      {notesNextCursor ? (
-                        <Button
-                          label={notesLoadingMore ? 'Carregando...' : 'Carregar mais anotações'}
-                          variant="outline"
-                          disabled={notesLoadingMore}
-                          onPress={() => void handleLoadMoreNotes()}
-                        />
-                      ) : null}
-                    </View>
-                  )}
-                </Card>
-
                 <Text
                   style={{
                     fontSize: 13,
-                    fontWeight: '700',
-                    color: colors.foreground,
-                    paddingTop: 4,
+                    fontWeight: '600',
+                    color: colors.mutedForeground,
+                    paddingTop: 2,
                   }}
                 >
-                  Lista completa ({books.length} {books.length === 1 ? 'livro' : 'livros'})
+                  {books.length} {books.length === 1 ? 'livro' : 'livros'}
                 </Text>
               </>
             ) : null}
@@ -1834,7 +1405,7 @@ export default function BibleTabScreen() {
           )
         }
         ListFooterComponent={
-          viewingPlan ? (
+          viewingPlan && showMonthlyHistory ? (
             <Card style={{ marginTop: 12, gap: 10 }}>
               <View
                 style={{
@@ -1845,57 +1416,49 @@ export default function BibleTabScreen() {
                 }}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: colors.foreground }}>
                     Histórico mensal
                   </Text>
-                  <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
-                    Consultado sob demanda para economizar dados.
+                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                    Consultado sob demanda.
                   </Text>
                 </View>
                 <Button
-                  label={showMonthlyHistory ? 'Ocultar' : 'Ver mês'}
-                  variant="outline"
-                  onPress={() => {
-                    const next = !showMonthlyHistory;
-                    setShowMonthlyHistory(next);
-                    if (next) {
-                      void ensureActivityLoaded(viewingPlan.id);
-                    }
-                  }}
+                  label="Ocultar"
+                  variant="ghost"
+                  onPress={() => setShowMonthlyHistory(false)}
                 />
               </View>
-              {showMonthlyHistory ? (
-                queries.activity.status === 'loading' ? (
-                  <SkeletonBox height={44} borderRadius={10} />
-                ) : queries.activity.status === 'error' ? (
-                  <View style={{ gap: 8 }}>
-                    <Text style={{ fontSize: 12, color: colors.destructive }}>
-                      {queries.activity.error ?? 'Não foi possível carregar o histórico mensal.'}
-                    </Text>
-                    <Button
-                      label="Tentar novamente"
-                      variant="outline"
-                      onPress={() => void ensureActivityLoaded(viewingPlan.id)}
-                    />
-                  </View>
-                ) : activity && Object.keys(activity.days).length > 0 ? (
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      color: colors.mutedForeground,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {activity.totalChaptersInMonth} capítulos lidos em {activity.month} · Sequência
-                    atual: {activity.currentStreakDays} dias (recorde: {activity.longestStreakDays}{' '}
-                    dias)
+              {queries.activity.status === 'loading' ? (
+                <SkeletonBox height={44} borderRadius={10} />
+              ) : queries.activity.status === 'error' ? (
+                <View style={{ gap: 8 }}>
+                  <Text style={{ fontSize: 12, color: colors.destructive }}>
+                    {queries.activity.error ?? 'Não foi possível carregar o histórico mensal.'}
                   </Text>
-                ) : (
-                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                    Nenhuma leitura registrada neste mês para o plano selecionado.
-                  </Text>
-                )
-              ) : null}
+                  <Button
+                    label="Tentar novamente"
+                    variant="outline"
+                    onPress={() => void ensureActivityLoaded(viewingPlan.id)}
+                  />
+                </View>
+              ) : activity && Object.keys(activity.days).length > 0 ? (
+                <Text
+                  style={{
+                    fontSize: 12,
+                    color: colors.mutedForeground,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {activity.totalChaptersInMonth} capítulos lidos em {activity.month} · Sequência
+                  atual: {activity.currentStreakDays} dias (recorde: {activity.longestStreakDays}{' '}
+                  dias)
+                </Text>
+              ) : (
+                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                  Nenhuma leitura registrada neste mês para o plano selecionado.
+                </Text>
+              )}
             </Card>
           ) : undefined
         }
@@ -1923,13 +1486,8 @@ export default function BibleTabScreen() {
                   <Text
                     accessibilityRole="header"
                     style={{
-                      fontFamily: Platform.select({
-                        ios: 'Georgia',
-                        android: 'serif',
-                        default: 'Georgia',
-                      }),
-                      fontSize: 22,
-                      fontWeight: '700',
+                      fontSize: 20,
+                      fontWeight: '600',
                       color: colors.foreground,
                     }}
                   >
@@ -1968,7 +1526,7 @@ export default function BibleTabScreen() {
               value={selectedPct}
               label={`Progresso em ${selectedBook.namePt}`}
               valueText={`${selectedReadCount} de ${selectedBook.chapters} capítulos (${selectedPct}%)`}
-              tone={selectedReadCount === selectedBook.chapters ? 'success' : 'primary'}
+              tone="success"
               height={6}
             />
 
@@ -2054,14 +1612,222 @@ export default function BibleTabScreen() {
                       },
                       !isRead && isToday
                         ? {
-                            backgroundColor: colors.secondary,
-                            borderColor: colors.primary,
+                            backgroundColor: colors.card,
+                            borderWidth: 2,
+                            borderColor: colors.foreground,
                           }
-                        : undefined,
+                        : isRead
+                          ? {
+                              backgroundColor: colors.successSubtle,
+                              borderColor: colors.success,
+                            }
+                          : undefined,
                     ]}
                   />
                 );
               })}
+            </View>
+
+            <View
+              style={{
+                borderTopWidth: 1,
+                borderColor: colors.border,
+                paddingTop: 14,
+                gap: 12,
+                paddingBottom: 12,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <Text style={{ fontSize: 14, fontWeight: '600', color: colors.foreground }}>
+                  Anotações ({notes.length})
+                </Text>
+                <Button
+                  label={showNotesSection ? 'Ocultar' : 'Ver anotações'}
+                  variant="ghost"
+                  onPress={() => setShowNotesSection((prev) => !prev)}
+                />
+              </View>
+
+              {showNotesSection ? (
+                <View style={{ gap: 10 }}>
+                  <Button
+                    label={showNoteForm ? 'Fechar formulário' : 'Nova anotação'}
+                    icon={showNoteForm ? 'close' : 'add'}
+                    variant={showNoteForm ? 'outline' : 'secondary'}
+                    onPress={() => {
+                      setNoteFormError(null);
+                      setShowNoteForm((prev) => !prev);
+                    }}
+                  />
+
+                  {showNoteForm ? (
+                    <View
+                      style={{
+                        gap: 10,
+                        borderRadius: DESIGN_TOKENS.radius.md,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surfaceSubtle,
+                        padding: 12,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', gap: 10 }}>
+                        <View style={{ flex: 1 }}>
+                          <InputField
+                            label={`Capítulo (1–${selectedBook.chapters})`}
+                            keyboardType="number-pad"
+                            value={noteChapterInput}
+                            onChangeText={setNoteChapterInput}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <InputField
+                            label="Versículo (opcional)"
+                            placeholder="Ex: 1 ou 1-3"
+                            value={noteVerseInput}
+                            onChangeText={setNoteVerseInput}
+                          />
+                        </View>
+                      </View>
+                      <InputField
+                        label="Versículo em destaque (opcional)"
+                        placeholder="Trecho bíblico para destacar..."
+                        multiline
+                        value={noteVerseTextInput}
+                        onChangeText={setNoteVerseTextInput}
+                      />
+                      <InputField
+                        label="Anotação"
+                        placeholder="Escreva sua reflexão ou estudo..."
+                        multiline
+                        value={noteTextInput}
+                        onChangeText={setNoteTextInput}
+                      />
+                      {noteFormError ? (
+                        <Text
+                          style={{ fontSize: 12, fontWeight: '600', color: colors.destructive }}
+                        >
+                          {noteFormError}
+                        </Text>
+                      ) : null}
+                      <Button
+                        label={noteSaving ? 'Salvando...' : 'Salvar anotação'}
+                        icon="bookmark-outline"
+                        disabled={noteSaving}
+                        onPress={() => void handleCreateNote()}
+                      />
+                    </View>
+                  ) : null}
+
+                  {notesLoading ? (
+                    <SkeletonBox height={68} borderRadius={10} />
+                  ) : notesError ? (
+                    <View style={{ gap: 8 }}>
+                      <Text style={{ fontSize: 12, color: colors.destructive }}>{notesError}</Text>
+                      <Button
+                        label="Tentar novamente"
+                        variant="outline"
+                        onPress={() => void loadNotesForBook(selectedBook.code)}
+                      />
+                    </View>
+                  ) : notes.length === 0 ? (
+                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                      Nenhuma anotação salva em {selectedBook.namePt}.
+                    </Text>
+                  ) : (
+                    <View style={{ gap: 10 }}>
+                      {notes.map((item) => {
+                        const refLabel = formatNoteReference(
+                          selectedBook.namePt,
+                          item.chapter,
+                          item.verse ?? null,
+                        );
+                        return (
+                          <View
+                            key={item.id}
+                            style={{
+                              borderRadius: DESIGN_TOKENS.radius.md,
+                              borderWidth: 1,
+                              borderColor: colors.border,
+                              backgroundColor: colors.surfaceSubtle,
+                              padding: 12,
+                              gap: 8,
+                            }}
+                          >
+                            <View
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: '600',
+                                  color: colors.foreground,
+                                  fontVariant: ['tabular-nums'],
+                                }}
+                              >
+                                {refLabel} · {formatMobileNoteDate(item.createdAt)}
+                              </Text>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                icon="trash-outline"
+                                accessibilityLabel={`Excluir anotação de ${refLabel}`}
+                                onPress={() => handleDeleteNote(item)}
+                                style={{ minWidth: MIN_TOUCH_TARGET, minHeight: MIN_TOUCH_TARGET }}
+                              />
+                            </View>
+                            {item.verseText ? (
+                              <View
+                                style={{
+                                  borderLeftWidth: 2,
+                                  borderLeftColor: colors.border,
+                                  paddingLeft: 10,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 13,
+                                    fontStyle: 'italic',
+                                    color: colors.foreground,
+                                  }}
+                                >
+                                  “{item.verseText}”
+                                </Text>
+                              </View>
+                            ) : null}
+                            <Text
+                              style={{ fontSize: 13, lineHeight: 20, color: colors.foreground }}
+                            >
+                              {item.note}
+                            </Text>
+                          </View>
+                        );
+                      })}
+
+                      {notesNextCursor ? (
+                        <Button
+                          label={notesLoadingMore ? 'Carregando...' : 'Carregar mais anotações'}
+                          variant="outline"
+                          disabled={notesLoadingMore}
+                          onPress={() => void handleLoadMoreNotes()}
+                        />
+                      ) : null}
+                    </View>
+                  )}
+                </View>
+              ) : null}
             </View>
           </ScrollView>
         ) : null}

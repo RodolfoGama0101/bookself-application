@@ -36,7 +36,7 @@ async function ensureReminderChannelAsync() {
   await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
     name: 'Lembretes de leitura',
     importance: Notifications.AndroidImportance.DEFAULT,
-    lightColor: '#234CD4',
+    lightColor: '#15803D',
   });
 }
 

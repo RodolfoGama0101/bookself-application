@@ -1,7 +1,7 @@
-import { AUTH_EDITORIAL_PILLARS, AUTH_EDITORIAL_QUOTE, DESIGN_TOKENS } from '@bookself/shared';
+import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
-import { type ComponentProps, type ComponentRef, useCallback, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Linking,
@@ -12,7 +12,7 @@ import {
   type TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { GoogleSignInButton } from '../src/components/auth/google-sign-in-button';
 import {
   AlertBanner,
@@ -34,15 +34,6 @@ import {
 } from '../src/lib/auth-helpers';
 import { useMobileTheme } from '../src/lib/theme-provider';
 
-const PILLAR_ICONS: Record<
-  (typeof AUTH_EDITORIAL_PILLARS)[number]['id'],
-  ComponentProps<typeof Ionicons>['name']
-> = {
-  bible: 'book-outline',
-  books: 'library-outline',
-  media: 'film-outline',
-};
-
 export default function AuthScreen() {
   const {
     firebaseConfigured,
@@ -55,9 +46,7 @@ export default function AuthScreen() {
     clearSessionNotice,
   } = useMobileAuth();
   const { colors, resolvedTheme, toggleTheme, scaleFont, scaleLineHeight } = useMobileTheme();
-  const insets = useSafeAreaInsets();
   const isDark = resolvedTheme === 'dark';
-  const serifFont = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' });
 
   const [mode, setMode] = useState<AuthFormMode>('sign_in');
   const [email, setEmail] = useState('');
@@ -169,25 +158,21 @@ export default function AuthScreen() {
   }
 
   const cardTitle =
-    mode === 'sign_in'
-      ? 'Entrar na sua estante'
-      : mode === 'sign_up'
-        ? 'Criar sua conta'
-        : 'Recuperar acesso';
+    mode === 'sign_in' ? 'Entrar' : mode === 'sign_up' ? 'Criar conta' : 'Recuperar acesso';
 
   const cardDescription =
     mode === 'sign_in'
-      ? 'Use a mesma conta da Web para sincronizar livros, Bíblia e mídias.'
+      ? 'Acesse sua biblioteca pessoal.'
       : mode === 'sign_up'
-        ? 'Crie sua conta para manter seu progresso salvo entre dispositivos.'
-        : 'Informe seu e-mail cadastrado para receber o link de redefinição.';
+        ? 'Crie sua conta para salvar seu progresso.'
+        : 'Informe seu e-mail para receber o link de recuperação.';
 
   return (
     <SafeAreaView
-      edges={['bottom', 'left', 'right']}
+      edges={['top', 'bottom', 'left', 'right']}
       style={{ flex: 1, backgroundColor: colors.background }}
     >
-      <StatusBar style="light" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -195,180 +180,116 @@ export default function AuthScreen() {
         <ScrollView
           contentContainerStyle={{
             flexGrow: 1,
-            paddingBottom: DESIGN_TOKENS.spacing['3xl'],
+            justifyContent: 'center',
+            paddingHorizontal: DESIGN_TOKENS.spacing.lg,
+            paddingVertical: DESIGN_TOKENS.spacing['2xl'],
           }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           <View
             style={{
-              backgroundColor: colors.feature,
-              borderBottomLeftRadius: 32,
-              borderBottomRightRadius: 32,
-              paddingTop: Math.max(insets.top, 12) + 12,
-              paddingBottom: 58,
-              paddingHorizontal: DESIGN_TOKENS.spacing.lg,
+              width: '100%',
+              maxWidth: 400,
+              alignSelf: 'center',
+              gap: 20,
             }}
           >
             <View
               style={{
-                width: '100%',
-                maxWidth: 520,
-                alignSelf: 'center',
-                gap: 16,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
               }}
             >
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <View
-                    style={{
-                      width: 42,
-                      height: 42,
-                      borderRadius: 14,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: 'rgba(255, 255, 255, 0.14)',
-                      borderWidth: 1,
-                      borderColor: 'rgba(166, 198, 255, 0.35)',
-                    }}
-                  >
-                    <Ionicons name="library-outline" size={20} color={colors.featureAccent} />
-                  </View>
-                  <Text
-                    style={{
-                      fontFamily: serifFont,
-                      fontSize: scaleFont(21),
-                      fontWeight: '700',
-                      color: colors.featureForeground,
-                      letterSpacing: -0.3,
-                    }}
-                  >
-                    Bookself
-                  </Text>
-                </View>
-
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  {emulatorMode ? <Badge label="Emulator" tone="info" /> : null}
-                  <Button
-                    accessibilityLabel={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'}
-                    variant="ghost"
-                    size="icon"
-                    onPress={toggleTheme}
-                    style={{
-                      backgroundColor: 'rgba(255, 255, 255, 0.12)',
-                      borderWidth: 1,
-                      borderColor: 'rgba(166, 198, 255, 0.3)',
-                      borderRadius: 12,
-                    }}
-                  >
-                    <Ionicons
-                      name={isDark ? 'sunny-outline' : 'moon-outline'}
-                      size={18}
-                      color={colors.featureAccent}
-                    />
-                  </Button>
-                </View>
-              </View>
-
-              <View style={{ gap: 6 }}>
-                <Text
-                  accessibilityRole="header"
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View
                   style={{
-                    fontFamily: serifFont,
-                    fontSize: scaleFont(26),
-                    lineHeight: scaleLineHeight(33),
-                    fontWeight: '700',
-                    color: colors.featureForeground,
-                    letterSpacing: -0.4,
+                    width: 32,
+                    height: 32,
+                    borderRadius: DESIGN_TOKENS.radius.md,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: colors.surfaceSubtle,
+                    borderWidth: 1,
+                    borderColor: colors.border,
                   }}
                 >
-                  Sua biblioteca pessoal, no ritmo da sua leitura.
-                </Text>
+                  <Ionicons name="library-outline" size={16} color={colors.foreground} />
+                </View>
                 <Text
                   style={{
-                    fontSize: scaleFont(14),
-                    lineHeight: scaleLineHeight(20),
-                    color: colors.featureMuted,
+                    fontSize: scaleFont(16),
+                    fontWeight: '600',
+                    color: colors.foreground,
+                    letterSpacing: -0.2,
                   }}
                 >
-                  Organize livros, acompanhe planos da Bíblia e catalogue mídias com sincronização
-                  contínua.
+                  Bookself
                 </Text>
               </View>
 
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {AUTH_EDITORIAL_PILLARS.map((pillar) => (
-                  <View
-                    key={pillar.id}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 6,
-                      paddingHorizontal: 12,
-                      paddingVertical: 7,
-                      borderRadius: 9999,
-                      backgroundColor: 'rgba(255, 255, 255, 0.1)',
-                      borderWidth: 1,
-                      borderColor: 'rgba(166, 198, 255, 0.24)',
-                    }}
-                  >
-                    <Ionicons
-                      name={PILLAR_ICONS[pillar.id]}
-                      size={14}
-                      color={colors.featureAccent}
-                    />
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: '600',
-                        color: colors.featureForeground,
-                      }}
-                    >
-                      {pillar.label}
-                    </Text>
-                  </View>
-                ))}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                {emulatorMode ? <Badge label="Emulator" tone="muted" /> : null}
+                <Button
+                  accessibilityLabel={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'}
+                  variant="ghost"
+                  size="icon"
+                  onPress={toggleTheme}
+                >
+                  <Ionicons
+                    name={isDark ? 'sunny-outline' : 'moon-outline'}
+                    size={18}
+                    color={colors.mutedForeground}
+                  />
+                </Button>
               </View>
             </View>
-          </View>
 
-          <View
-            style={{
-              width: '100%',
-              maxWidth: 520 + DESIGN_TOKENS.spacing.lg * 2,
-              alignSelf: 'center',
-              paddingHorizontal: DESIGN_TOKENS.spacing.lg,
-              marginTop: -34,
-              gap: 16,
-            }}
-          >
+            {sessionNotice ? (
+              <AlertBanner
+                tone={sessionNotice.tone}
+                message={sessionNotice.message}
+                actionLabel="Fechar aviso"
+                onAction={() => {
+                  clearSessionNotice();
+                  focusEmailField();
+                }}
+              />
+            ) : null}
+
+            {authInitError ? (
+              <AlertBanner
+                tone="error"
+                title="Serviço de autenticação indisponível"
+                message={authInitError}
+              />
+            ) : null}
+
+            {!firebaseConfigured ? (
+              <AlertBanner
+                tone="warning"
+                title="Firebase não configurado neste build"
+                message="As variáveis EXPO_PUBLIC_FIREBASE_* não estão definidas. Configure as variáveis do Firebase para entrar na sua conta."
+              />
+            ) : null}
+
             <Card
               style={{
-                borderRadius: 24,
+                borderRadius: DESIGN_TOKENS.radius.lg,
                 padding: 20,
                 gap: 16,
-                shadowColor: '#081327',
-                shadowOffset: { width: 0, height: 10 },
-                shadowOpacity: isDark ? 0.35 : 0.1,
-                shadowRadius: 20,
-                elevation: 6,
               }}
             >
               <View style={{ gap: 4 }}>
                 <Text
                   accessibilityRole="header"
                   style={{
-                    fontFamily: serifFont,
-                    fontSize: scaleFont(22),
-                    lineHeight: scaleLineHeight(28),
-                    fontWeight: '700',
+                    fontSize: scaleFont(20),
+                    lineHeight: scaleLineHeight(26),
+                    fontWeight: '600',
+                    letterSpacing: -0.3,
                     color: colors.foreground,
                   }}
                 >
@@ -376,8 +297,8 @@ export default function AuthScreen() {
                 </Text>
                 <Text
                   style={{
-                    fontSize: scaleFont(13),
-                    lineHeight: scaleLineHeight(19),
+                    fontSize: scaleFont(14),
+                    lineHeight: scaleLineHeight(20),
                     color: colors.mutedForeground,
                   }}
                 >
@@ -407,34 +328,6 @@ export default function AuthScreen() {
                 />
               )}
 
-              {sessionNotice ? (
-                <AlertBanner
-                  tone={sessionNotice.tone}
-                  message={sessionNotice.message}
-                  actionLabel="Fechar aviso"
-                  onAction={() => {
-                    clearSessionNotice();
-                    focusEmailField();
-                  }}
-                />
-              ) : null}
-
-              {authInitError ? (
-                <AlertBanner
-                  tone="error"
-                  title="Serviço de autenticação indisponível"
-                  message={authInitError}
-                />
-              ) : null}
-
-              {!firebaseConfigured ? (
-                <AlertBanner
-                  tone="warning"
-                  title="Firebase não configurado neste build"
-                  message="As variáveis EXPO_PUBLIC_FIREBASE_* não estão definidas. Configure as variáveis do Firebase para entrar na sua conta."
-                />
-              ) : null}
-
               {submitError ? (
                 <AlertBanner tone="error" title={submitError.title} message={submitError.message} />
               ) : null}
@@ -455,7 +348,6 @@ export default function AuthScreen() {
                   inputRef={emailInputRef}
                   label="E-mail"
                   testID="auth-email"
-                  icon="mail-outline"
                   placeholder="voce@exemplo.com"
                   value={email}
                   onChangeText={(value) => {
@@ -486,8 +378,7 @@ export default function AuthScreen() {
                     inputRef={passwordInputRef}
                     label="Senha"
                     testID="auth-password"
-                    icon="lock-closed-outline"
-                    placeholder={mode === 'sign_up' ? 'Mínimo de 6 caracteres' : 'Sua senha'}
+                    placeholder={mode === 'sign_up' ? 'Mínimo de 6 caracteres' : 'Digite sua senha'}
                     value={password}
                     onChangeText={(value) => {
                       setPassword(value);
@@ -512,7 +403,7 @@ export default function AuthScreen() {
                     error={fieldErrors.password}
                     helperText={
                       mode === 'sign_up' && !fieldErrors.password
-                        ? 'Use pelo menos 6 caracteres.'
+                        ? 'Mínimo de 6 caracteres.'
                         : undefined
                     }
                     rightAdornment={
@@ -532,7 +423,6 @@ export default function AuthScreen() {
                     inputRef={confirmPasswordInputRef}
                     label="Confirmar senha"
                     testID="auth-password-confirmation"
-                    icon="shield-checkmark-outline"
                     placeholder="Repita sua senha"
                     value={confirmPassword}
                     onChangeText={(value) => {
@@ -571,23 +461,16 @@ export default function AuthScreen() {
                           ? 'Criando conta...'
                           : 'Enviando...'
                       : mode === 'sign_in'
-                        ? 'Entrar com e-mail'
+                        ? 'Entrar'
                         : mode === 'sign_up'
-                          ? 'Criar conta e entrar'
+                          ? 'Criar conta'
                           : 'Enviar link de recuperação'
-                  }
-                  icon={
-                    mode === 'sign_in'
-                      ? 'log-in-outline'
-                      : mode === 'sign_up'
-                        ? 'person-add-outline'
-                        : 'key-outline'
                   }
                   size="md"
                   fullWidth
                   disabled={submitting || !firebaseConfigured}
                   onPress={() => void handleSubmit()}
-                  style={{ minHeight: 52, borderRadius: 14 }}
+                  style={{ minHeight: DESIGN_TOKENS.layout.minTouchTarget }}
                 />
               </View>
 
@@ -595,9 +478,7 @@ export default function AuthScreen() {
                 <>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                     <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                      ou continue com
-                    </Text>
+                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>ou</Text>
                     <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
                   </View>
 
@@ -623,105 +504,56 @@ export default function AuthScreen() {
                   />
                 </>
               ) : null}
-
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'flex-start',
-                  gap: 10,
-                  borderRadius: 14,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  backgroundColor: colors.surfaceSubtle,
-                  padding: 12,
-                }}
-              >
-                <Ionicons
-                  name="shield-checkmark-outline"
-                  size={17}
-                  color={colors.primary}
-                  style={{ marginTop: 1 }}
-                />
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: scaleFont(12),
-                    lineHeight: scaleLineHeight(17),
-                    color: colors.mutedForeground,
-                  }}
-                >
-                  {emulatorMode
-                    ? 'Conectado ao Firebase Auth Emulator (127.0.0.1:9099). Sua sessão local fica isolada por usuário.'
-                    : 'Sua sessão permanece salva com segurança no aparelho até você sair da conta.'}
-                </Text>
-              </View>
-
-              <View
-                style={{
-                  flexDirection: 'row',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 4,
-                }}
-              >
-                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                  Ao continuar, você concorda com os
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Ler Termos de Uso"
-                  onPress={() => setLegalSheet('terms')}
-                  style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: '700',
-                      color: colors.primary,
-                      textDecorationLine: 'underline',
-                    }}
-                  >
-                    Termos de Uso
-                  </Text>
-                </Pressable>
-                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>e a</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Ler Política de Privacidade"
-                  onPress={() => setLegalSheet('privacy')}
-                  style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: '700',
-                      color: colors.primary,
-                      textDecorationLine: 'underline',
-                    }}
-                  >
-                    Política de Privacidade
-                  </Text>
-                </Pressable>
-              </View>
             </Card>
 
-            <View style={{ paddingHorizontal: 12, paddingTop: 4, alignItems: 'center', gap: 4 }}>
-              <Text
-                style={{
-                  fontFamily: serifFont,
-                  fontStyle: 'italic',
-                  fontSize: scaleFont(13),
-                  lineHeight: scaleLineHeight(19),
-                  color: colors.mutedForeground,
-                  textAlign: 'center',
-                }}
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                paddingHorizontal: 8,
+              }}
+            >
+              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                Ao continuar, você concorda com os
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Ler Termos de Uso"
+                onPress={() => setLegalSheet('terms')}
+                style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}
               >
-                &ldquo;{AUTH_EDITORIAL_QUOTE.text}&rdquo;
-              </Text>
-              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.mutedForeground }}>
-                — {AUTH_EDITORIAL_QUOTE.author}
-              </Text>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '500',
+                    color: colors.foreground,
+                    textDecorationLine: 'underline',
+                  }}
+                >
+                  Termos de Uso
+                </Text>
+              </Pressable>
+              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>e a</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Ler Política de Privacidade"
+                onPress={() => setLegalSheet('privacy')}
+                style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '500',
+                    color: colors.foreground,
+                    textDecorationLine: 'underline',
+                  }}
+                >
+                  Política de Privacidade
+                </Text>
+              </Pressable>
             </View>
           </View>
         </ScrollView>
@@ -740,9 +572,8 @@ export default function AuthScreen() {
             <Text
               accessibilityRole="header"
               style={{
-                fontFamily: serifFont,
-                fontSize: scaleFont(20),
-                fontWeight: '700',
+                fontSize: scaleFont(18),
+                fontWeight: '600',
                 color: colors.foreground,
                 flex: 1,
               }}

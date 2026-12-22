@@ -24,25 +24,28 @@ describe('DESIGN_TOKENS & theme helpers', () => {
     assert.equal(resolveThemeColors('dark').primary, DESIGN_TOKENS.colors.dark.primary);
   });
 
-  it('exposes Editorial Cobalt core colors, layout metrics, and typography scale', () => {
-    assert.equal(DESIGN_TOKENS.colors.light.background, '#F3F7FF');
-    assert.equal(DESIGN_TOKENS.colors.light.primary, '#234CD4');
-    assert.equal(DESIGN_TOKENS.colors.light.feature, '#102657');
-    assert.equal(DESIGN_TOKENS.colors.light.success, '#0D7A6E');
-    assert.equal(DESIGN_TOKENS.colors.light.secondary, '#E7EFFF');
-    assert.equal(DESIGN_TOKENS.colors.light.secondaryForeground, '#102657');
+  it('exposes Papel Neutro core colors, layout metrics, and typography scale', () => {
+    assert.equal(DESIGN_TOKENS.colors.light.background, '#FAFAFA');
+    assert.equal(DESIGN_TOKENS.colors.light.primary, '#18181B');
+    assert.equal(DESIGN_TOKENS.colors.light.feature, '#18181B');
+    assert.equal(DESIGN_TOKENS.colors.light.success, '#15803D');
+    assert.equal(DESIGN_TOKENS.colors.light.secondary, '#F1F1F3');
+    assert.equal(DESIGN_TOKENS.colors.light.secondaryForeground, '#18181B');
 
-    assert.equal(DESIGN_TOKENS.layout.sidebarWidth, 260);
+    assert.equal(DESIGN_TOKENS.colors.dark.background, '#09090B');
+    assert.equal(DESIGN_TOKENS.colors.dark.primary, '#FAFAFA');
+    assert.equal(DESIGN_TOKENS.colors.dark.success, '#4ADE80');
+
+    assert.equal(DESIGN_TOKENS.layout.sidebarWidth, 224);
     assert.equal(DESIGN_TOKENS.layout.minTouchTarget, 48);
-    assert.equal(DESIGN_TOKENS.layout.maxContentWidth, 1280);
+    assert.equal(DESIGN_TOKENS.layout.maxContentWidth, 960);
 
-    assert.match(DESIGN_TOKENS.typography.fontFamilySerif, /Literata/);
-    assert.match(DESIGN_TOKENS.typography.fontFamilySans, /Open Sans/);
-    assert.match(DESIGN_TOKENS.typography.fontFamilyMono, /JetBrains Mono/);
+    assert.match(DESIGN_TOKENS.typography.fontFamilySans, /Plus Jakarta Sans/);
+    assert.equal(DESIGN_TOKENS.typography.fontFamilySerif, DESIGN_TOKENS.typography.fontFamilySans);
 
-    assert.equal(DESIGN_TOKENS.typography.scale.displayLg.family, 'serif');
+    assert.equal(DESIGN_TOKENS.typography.scale.displayLg.family, 'sans');
     assert.equal(DESIGN_TOKENS.typography.scale.bodyMd.family, 'sans');
-    assert.equal(DESIGN_TOKENS.typography.scale.labelLg.family, 'mono');
+    assert.equal(DESIGN_TOKENS.typography.scale.labelLg.family, 'sans');
     assert.equal(DESIGN_TOKENS.typography.scale.labelLg.tabularNums, true);
     assert.equal(DESIGN_TOKENS.typography.scale.labelMd.tabularNums, true);
     assert.equal(DESIGN_TOKENS.typography.scale.labelSm.tabularNums, true);

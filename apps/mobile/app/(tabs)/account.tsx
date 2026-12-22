@@ -134,18 +134,18 @@ function ThemeMiniPreview({ mode }: { mode: ThemeMode }) {
           height: 44,
           borderRadius: 8,
           borderWidth: 1,
-          borderColor: '#D9E4FA',
-          backgroundColor: '#F3F7FF',
+          borderColor: '#E4E4E7',
+          backgroundColor: '#FAFAFA',
           padding: 6,
           justifyContent: 'space-between',
         }}
       >
-        <View style={{ height: 10, borderRadius: 4, backgroundColor: '#102657' }} />
+        <View style={{ height: 10, borderRadius: 4, backgroundColor: '#15803D' }} />
         <View
           style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
         >
           <View style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: '#FFFFFF' }} />
-          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: '#234CD4' }} />
+          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: '#18181B' }} />
         </View>
       </View>
     );
@@ -157,18 +157,18 @@ function ThemeMiniPreview({ mode }: { mode: ThemeMode }) {
           height: 44,
           borderRadius: 8,
           borderWidth: 1,
-          borderColor: '#273C60',
-          backgroundColor: '#081327',
+          borderColor: '#27272A',
+          backgroundColor: '#09090B',
           padding: 6,
           justifyContent: 'space-between',
         }}
       >
-        <View style={{ height: 10, borderRadius: 4, backgroundColor: '#152C5D' }} />
+        <View style={{ height: 10, borderRadius: 4, backgroundColor: '#4ADE80' }} />
         <View
           style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
         >
-          <View style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: '#0F1E37' }} />
-          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: '#78AAFF' }} />
+          <View style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: '#111113' }} />
+          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: '#FAFAFA' }} />
         </View>
       </View>
     );
@@ -179,22 +179,22 @@ function ThemeMiniPreview({ mode }: { mode: ThemeMode }) {
         height: 44,
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: '#D9E4FA',
+        borderColor: '#E4E4E7',
         overflow: 'hidden',
         flexDirection: 'row',
       }}
     >
       <View
-        style={{ flex: 1, backgroundColor: '#F3F7FF', padding: 5, justifyContent: 'space-between' }}
+        style={{ flex: 1, backgroundColor: '#FAFAFA', padding: 5, justifyContent: 'space-between' }}
       >
-        <View style={{ height: 9, borderRadius: 3, backgroundColor: '#102657' }} />
-        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: '#234CD4' }} />
+        <View style={{ height: 9, borderRadius: 3, backgroundColor: '#15803D' }} />
+        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: '#18181B' }} />
       </View>
       <View
-        style={{ flex: 1, backgroundColor: '#081327', padding: 5, justifyContent: 'space-between' }}
+        style={{ flex: 1, backgroundColor: '#09090B', padding: 5, justifyContent: 'space-between' }}
       >
-        <View style={{ height: 9, borderRadius: 3, backgroundColor: '#152C5D' }} />
-        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: '#78AAFF' }} />
+        <View style={{ height: 9, borderRadius: 3, backgroundColor: '#4ADE80' }} />
+        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: '#FAFAFA' }} />
       </View>
     </View>
   );

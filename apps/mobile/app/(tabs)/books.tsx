@@ -362,13 +362,13 @@ export default function BooksTabScreen() {
 
     return (
       <Card style={{ marginBottom: 12, gap: 12 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
           <MobileCover
             type="book"
             title={item.title}
             coverUrl={item.coverUrl}
-            width={68}
-            height={102}
+            width={56}
+            height={84}
           />
 
           <View style={{ flex: 1, gap: 6 }}>
@@ -383,7 +383,7 @@ export default function BooksTabScreen() {
               <View style={{ flex: 1 }}>
                 <Text
                   numberOfLines={2}
-                  style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}
+                  style={{ fontSize: 15, fontWeight: '600', color: colors.foreground }}
                 >
                   {item.title}
                 </Text>
@@ -392,7 +392,7 @@ export default function BooksTabScreen() {
                   style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}
                 >
                   {item.details.author}
-                  {item.details.publisher ? ` • ${item.details.publisher}` : ''}
+                  {item.details.publisher ? ` · ${item.details.publisher}` : ''}
                 </Text>
               </View>
 
@@ -416,7 +416,7 @@ export default function BooksTabScreen() {
                 <Text
                   style={{
                     fontSize: 11,
-                    fontWeight: '600',
+                    fontWeight: '500',
                     color: colors.mutedForeground,
                     marginLeft: 2,
                     fontVariant: ['tabular-nums'],
@@ -441,8 +441,8 @@ export default function BooksTabScreen() {
                 <Text
                   style={{
                     fontSize: 12,
-                    fontWeight: '700',
-                    color: item.status === 'completed' ? colors.success : colors.primary,
+                    fontWeight: '600',
+                    color: item.status === 'completed' ? colors.success : colors.foreground,
                     fontVariant: ['tabular-nums'],
                   }}
                 >
@@ -453,7 +453,8 @@ export default function BooksTabScreen() {
                 value={progress.percentage}
                 label={`Progresso de ${item.title}`}
                 valueText={`Página ${progress.currentPage} de ${progress.totalPages} (${progress.percentage}%)`}
-                tone={item.status === 'completed' ? 'success' : 'primary'}
+                tone="success"
+                height={6}
               />
             </View>
           </View>
@@ -534,29 +535,22 @@ export default function BooksTabScreen() {
           keyExtractor={(item) => item.id}
           renderItem={renderBook}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 96 }}
+          contentContainerStyle={{ paddingBottom: 32 }}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
           ListHeaderComponent={
             <View style={{ gap: 12, marginBottom: 12 }}>
               <PageHeader
-                title="Meus Livros"
-                description={`${totalBooksCount} ${totalBooksCount === 1 ? 'livro' : 'livros'} • ${readingBooksCount} lendo • ${completedBooksCount} concluídos`}
+                title="Livros"
+                description={`${totalBooksCount} ${totalBooksCount === 1 ? 'livro' : 'livros'} · ${readingBooksCount} lendo · ${completedBooksCount} concluídos`}
                 action={
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    <Button
-                      label="Coleções"
-                      icon="layers-outline"
-                      variant="outline"
-                      onPress={() => router.push('/collections' as unknown as Href)}
-                    />
-                    <Button
-                      label="Leitura"
-                      icon="calendar-outline"
-                      variant="outline"
-                      onPress={() => router.push('/reading' as unknown as Href)}
-                    />
-                  </View>
+                  <Button
+                    label="Novo livro"
+                    testID="book-new"
+                    icon="add"
+                    variant="primary"
+                    onPress={() => setShowForm(true)}
+                  />
                 }
               />
 
@@ -592,7 +586,7 @@ export default function BooksTabScreen() {
                       <Ionicons
                         name="barcode-outline"
                         size={20}
-                        color={colors.primary}
+                        color={colors.mutedForeground}
                         accessible={false}
                       />
                     </Pressable>
@@ -641,7 +635,7 @@ export default function BooksTabScreen() {
                 </FilterList>
               ) : null}
 
-              {booksError ? (
+              {booksError && books.length > 0 ? (
                 <Card style={{ marginBottom: 12, gap: 10 }}>
                   <Text style={{ fontSize: 13, color: colors.destructive }}>{booksError}</Text>
                   <Button label="Tentar novamente" variant="outline" onPress={retryBooks} />
@@ -714,36 +708,6 @@ export default function BooksTabScreen() {
             ) : undefined
           }
         />
-
-        <Pressable
-          testID="book-new"
-          accessibilityRole="button"
-          accessibilityLabel="Adicionar livro"
-          onPress={() => setShowForm(true)}
-          style={{
-            position: 'absolute',
-            right: 4,
-            bottom: 16,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            borderRadius: 999,
-            backgroundColor: colors.primary,
-            paddingHorizontal: 18,
-            paddingVertical: 13,
-            minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-            shadowColor: '#000',
-            shadowOpacity: 0.18,
-            shadowRadius: 8,
-            shadowOffset: { width: 0, height: 4 },
-            elevation: 5,
-          }}
-        >
-          <Ionicons name="add" size={20} color={colors.primaryForeground} accessible={false} />
-          <Text style={{ fontSize: 14, fontWeight: '700', color: colors.primaryForeground }}>
-            Livro
-          </Text>
-        </Pressable>
       </View>
 
       <Sheet
@@ -789,7 +753,7 @@ export default function BooksTabScreen() {
                   padding: 12,
                 }}
               >
-                <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
                   Buscar no Google Books ou ISBN
                 </Text>
 
@@ -891,7 +855,14 @@ export default function BooksTabScreen() {
                               {item.author}
                             </Text>
                             {item.totalPages ? (
-                              <Text style={{ fontSize: 10, color: colors.primary, marginTop: 2 }}>
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  color: colors.mutedForeground,
+                                  marginTop: 2,
+                                  fontVariant: ['tabular-nums'],
+                                }}
+                              >
                                 {item.totalPages} páginas
                               </Text>
                             ) : null}
