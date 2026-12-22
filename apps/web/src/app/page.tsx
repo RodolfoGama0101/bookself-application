@@ -6,35 +6,20 @@ import {
   calculateBookProgress,
   combineDashboardStreaks,
   extractApiErrorMessage,
-  formatBibleReadingBatchLabel,
-  pickFeaturedQuote,
   SyncMutationError,
-  TOTAL_BIBLE_BOOKS,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
-import {
-  BookOpen,
-  Check,
-  Film,
-  Flame,
-  Library,
-  Loader2,
-  NotebookPen,
-  Plus,
-  Quote,
-} from 'lucide-react';
+import { Check, Loader2, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
-import { DashboardResume } from '@/components/dashboard-resume';
 import {
   ActionFeedbackBanner,
   type ActionFeedbackTone,
 } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -48,10 +33,10 @@ interface HomeFeedback {
   message: string;
 }
 
-function formatTodayHeaderSubtitle(todayIso?: string): string {
+function formatTodayDateLabel(todayIso?: string): string {
   const baseDate = todayIso ? new Date(`${todayIso}T12:00:00Z`) : new Date();
   if (Number.isNaN(baseDate.getTime())) {
-    return 'Sua biblioteca pessoal';
+    return '';
   }
   const formatted = new Intl.DateTimeFormat('pt-BR', {
     weekday: 'long',
@@ -59,23 +44,7 @@ function formatTodayHeaderSubtitle(todayIso?: string): string {
     month: 'long',
     timeZone: todayIso ? 'UTC' : undefined,
   }).format(baseDate);
-  const capitalized = formatted.charAt(0).toUpperCase() + formatted.slice(1);
-  return `${capitalized} · Sua biblioteca pessoal`;
-}
-
-function formatActivityDateLabel(occurredAt: string): string {
-  const parsed = Date.parse(occurredAt);
-  if (Number.isNaN(parsed)) return '';
-  const now = Date.now();
-  const diffHours = Math.floor((now - parsed) / 3_600_000);
-  if (diffHours < 1) return 'Agora';
-  if (diffHours < 24) return `Há ${diffHours}h`;
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays === 1) return 'Ontem';
-  if (diffDays < 7) return `Há ${diffDays} dias`;
-  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' }).format(
-    new Date(parsed),
-  );
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
 function formatChapterGroupRange(bookName: string, chapters: number[]): string {
@@ -147,58 +116,24 @@ export default function DashboardPage() {
     return buildBibleReadingGuidance(activePlan, bibleSummary?.today ?? combinedStreak.today);
   }, [activePlan, bibleSummary?.today, combinedStreak.today]);
 
-  const featuredQuote = useMemo(
-    () => pickFeaturedQuote(recentBooks, dashboardSummary?.reading?.featuredQuote),
-    [dashboardSummary?.reading?.featuredQuote, recentBooks],
-  );
-
-  const recentActivity = useMemo(() => {
-    const items = dashboardSummary?.reading?.recentActivity ?? [];
-    if (items.length > 0) {
-      return items.map((item) => ({
-        id: item.id,
-        title: item.title,
-        detail: item.detail,
-        timeLabel: formatActivityDateLabel(item.occurredAt),
-        tone: item.detail.startsWith('Concluiu') ? ('success' as const) : ('primary' as const),
-      }));
-    }
-    return recentBooks.slice(0, 3).map((book) => ({
-      id: `book-${book.id}`,
-      title: book.title,
-      detail: `Página ${book.details.currentPage} de ${book.details.totalPages}`,
-      timeLabel: formatActivityDateLabel(book.updatedAt),
-      tone: 'neutral' as const,
-    }));
-  }, [dashboardSummary?.reading?.recentActivity, recentBooks]);
-
   const booksStats = useMemo(
     () => ({
       total: booksSummary?.total ?? 0,
       reading: booksSummary?.inProgress ?? 0,
       completed: booksSummary?.completed ?? 0,
-      pagesRead: booksSummary?.pagesReadTotal ?? 0,
     }),
     [booksSummary],
   );
 
-  const booksCompletionPct = useMemo(() => {
-    if (booksStats.total <= 0) return 0;
-    return Math.min(100, Math.round((booksStats.completed / booksStats.total) * 100));
-  }, [booksStats.completed, booksStats.total]);
-
   const mediaStats = useMemo(
     () => ({
       total: mediaSummary?.total ?? 0,
-      movies: mediaSummary?.movies ?? 0,
-      series: mediaSummary?.series ?? 0,
-      music: mediaSummary?.music ?? 0,
     }),
     [mediaSummary],
   );
 
-  const headerSubtitle = useMemo(
-    () => formatTodayHeaderSubtitle(bibleSummary?.today ?? dashboardSummary?.reading?.today),
+  const headerDateLabel = useMemo(
+    () => formatTodayDateLabel(bibleSummary?.today ?? dashboardSummary?.reading?.today),
     [bibleSummary?.today, dashboardSummary?.reading?.today],
   );
 
@@ -206,6 +141,32 @@ export default function DashboardPage() {
     () => recentBooks.filter((book) => book.status === 'in_progress').slice(0, 3),
     [recentBooks],
   );
+
+  const todayChapterCards = useMemo(() => {
+    if (!activePlan || !bibleGuidance) return [];
+    if (bibleGuidance.todayGroups.length > 0) {
+      return bibleGuidance.todayGroups.map((group) => ({
+        key: `${activePlan.id}:${group.bookCode}:${group.chapters.join(',')}`,
+        bookCode: group.bookCode,
+        chapters: group.chapters,
+        title: formatChapterGroupRange(group.book.namePt, group.chapters),
+        subtitle: `${group.chapters.length} ${group.chapters.length === 1 ? 'capítulo' : 'capítulos'}`,
+      }));
+    }
+    if (bibleGuidance.nextChapter && bibleGuidance.status !== 'done_today') {
+      const next = bibleGuidance.nextChapter;
+      return [
+        {
+          key: `${activePlan.id}:${next.bookCode}:${next.chapter}`,
+          bookCode: next.bookCode,
+          chapters: [next.chapter],
+          title: `${next.book.namePt} ${next.chapter}`,
+          subtitle: '1 capítulo',
+        },
+      ];
+    }
+    return [];
+  }, [activePlan, bibleGuidance]);
 
   async function handleQuickIncrementBook(book: BookItem) {
     if (pendingBookId) return;
@@ -261,7 +222,7 @@ export default function DashboardPage() {
         tone: isQueued ? 'warning' : 'success',
         message: isQueued
           ? `${label} marcado offline para sincronizar.`
-          : `${label} marcado como lido!`,
+          : `${label} marcado como lido.`,
       });
     } catch (error) {
       const message =
@@ -274,68 +235,21 @@ export default function DashboardPage() {
     }
   }
 
-  const todayChapterCards = useMemo(() => {
-    if (!activePlan || !bibleGuidance) return [];
-    if (bibleGuidance.todayGroups.length > 0) {
-      return bibleGuidance.todayGroups.map((group) => ({
-        key: `${activePlan.id}:${group.bookCode}:${group.chapters.join(',')}`,
-        bookCode: group.bookCode,
-        chapters: group.chapters,
-        title: formatChapterGroupRange(group.book.namePt, group.chapters),
-        subtitle: `${group.book.testament === 'OT' ? 'Antigo Testamento' : 'Novo Testamento'} · ${group.chapters.length} ${group.chapters.length === 1 ? 'capítulo' : 'capítulos'}`,
-      }));
-    }
-    if (bibleGuidance.nextChapter && bibleGuidance.status !== 'done_today') {
-      const next = bibleGuidance.nextChapter;
-      return [
-        {
-          key: `${activePlan.id}:${next.bookCode}:${next.chapter}`,
-          bookCode: next.bookCode,
-          chapters: [next.chapter],
-          title: `${next.book.namePt} ${next.chapter}`,
-          subtitle: `${next.book.testament === 'OT' ? 'Antigo Testamento' : 'Novo Testamento'} · 1 capítulo`,
-        },
-      ];
-    }
-    return [];
-  }, [activePlan, bibleGuidance]);
-
-  const bibleTodaySummaryText = useMemo(() => {
-    if (!bibleGuidance) return null;
-    if (bibleGuidance.todaySummaryLabel) return bibleGuidance.todaySummaryLabel;
-    if (bibleGuidance.todayGroups.length > 0) {
-      return formatBibleReadingBatchLabel(bibleGuidance.todayGroups);
-    }
-    if (bibleGuidance.nextChapter) {
-      return `${bibleGuidance.nextChapter.book.namePt} ${bibleGuidance.nextChapter.chapter}`;
-    }
-    return null;
-  }, [bibleGuidance]);
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Sua biblioteca"
-        description={headerSubtitle}
+        description={headerDateLabel || undefined}
         className="border-0 pb-0"
         actions={
-          <>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/books?new=1">
-                <Plus aria-hidden="true" className="h-4 w-4" />
-                Adicionar item
-              </Link>
-            </Button>
-            <Button asChild size="sm">
-              <Link href="/reading?log=1">
-                <NotebookPen aria-hidden="true" className="h-4 w-4" />+ Registrar leitura
-              </Link>
-            </Button>
-          </>
+          <Button asChild size="sm">
+            <Link href="/books?new=1">
+              <Plus aria-hidden="true" className="h-4 w-4" />
+              Novo livro
+            </Link>
+          </Button>
         }
       />
-
-      <DashboardResume />
 
       {feedback ? (
         <ActionFeedbackBanner
@@ -346,347 +260,196 @@ export default function DashboardPage() {
       ) : null}
 
       {summaryError ? (
-        <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
-          <span>
-            {summaryError}
-            {booksSummary || bibleSummary ? ' Exibindo os últimos dados em cache.' : ''}
-          </span>
-          <Button type="button" size="sm" variant="outline" onClick={() => void retryDashboard()}>
-            Tentar novamente
-          </Button>
+        <Alert tone="error">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              {summaryError}
+              {booksSummary || bibleSummary ? ' Exibindo os últimos dados em cache.' : ''}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="w-full shrink-0 bg-card sm:w-auto"
+              onClick={() => void retryDashboard()}
+            >
+              Tentar novamente
+            </Button>
+          </div>
         </Alert>
       ) : null}
 
-      <section
-        aria-label="Indicadores principais"
-        className={cn(
-          'grid grid-cols-1 gap-4 sm:grid-cols-2',
-          showHomeStreak ? 'lg:grid-cols-4' : 'lg:grid-cols-3',
-        )}
-      >
-        {summaryLoading ? (
-          (showHomeStreak ? [0, 1, 2, 3] : [0, 1, 2]).map((slot) => (
-            <Card key={slot} className="space-y-3 p-5" aria-busy="true">
-              <Skeleton className="h-4 w-28" />
-              <Skeleton className="h-8 w-24" />
-              <Skeleton className="h-2.5 w-full" />
-              <Skeleton className="h-3 w-36" />
-            </Card>
-          ))
-        ) : (
-          <>
-            <Card className="flex flex-col justify-between space-y-3 p-5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-muted-foreground">
-                  Livros na estante
+      <section aria-label="Resumo da biblioteca">
+        <Card className="overflow-hidden">
+          {summaryLoading ? (
+            <div
+              aria-busy="true"
+              className={cn(
+                'grid grid-cols-2',
+                showHomeStreak ? 'sm:grid-cols-4' : 'sm:grid-cols-3',
+              )}
+            >
+              {(showHomeStreak ? [0, 1, 2, 3] : [0, 1, 2]).map((slot) => (
+                <div
+                  key={slot}
+                  className={cn(
+                    'space-y-2 p-4',
+                    slot % 2 === 1 && 'border-l border-border',
+                    slot >= 2 && 'border-t border-border sm:border-t-0',
+                    slot >= 1 && 'sm:border-l sm:border-border',
+                  )}
+                >
+                  <Skeleton className="h-3.5 w-14" />
+                  <Skeleton className="h-7 w-16" />
+                  <Skeleton className="h-3 w-20" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div
+              className={cn(
+                'grid grid-cols-2',
+                showHomeStreak ? 'sm:grid-cols-4' : 'sm:grid-cols-3',
+              )}
+            >
+              <Link
+                href="/books"
+                className="flex flex-col gap-0.5 p-4 transition-colors hover:bg-surface-subtle/60"
+              >
+                <span className="text-xs text-muted-foreground">Livros</span>
+                <span className="font-metric text-xl font-semibold text-foreground sm:text-2xl">
+                  {booksStats.completed}/{booksStats.total}
                 </span>
-                <Library aria-hidden="true" className="h-4 w-4 text-success" />
-              </div>
-              <p className="font-metric text-2xl font-semibold text-foreground">
-                {booksStats.completed} / {booksStats.total}
-              </p>
-              <div className="space-y-1.5">
-                <Progress
-                  value={booksCompletionPct}
-                  tone="success"
-                  size="sm"
-                  label="Livros concluídos na estante"
-                  valueText={`${booksCompletionPct}% concluídos`}
-                />
-                <p className="font-metric text-[11px] text-muted-foreground">
-                  {booksStats.reading} lendo · {booksStats.pagesRead} págs lidas
-                </p>
-              </div>
-            </Card>
+                <span className="font-metric text-xs text-muted-foreground">
+                  {booksStats.reading} lendo
+                </span>
+              </Link>
 
-            <Card className="flex flex-col justify-between space-y-3 p-5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-muted-foreground">Bíblia Lida</span>
-                <BookOpen aria-hidden="true" className="h-4 w-4 text-primary" />
+              <Link
+                href="/bible"
+                className="flex flex-col gap-0.5 border-l border-border p-4 transition-colors hover:bg-surface-subtle/60"
+              >
+                <span className="text-xs text-muted-foreground">Bíblia</span>
+                <span
+                  className={cn(
+                    'font-metric text-xl font-semibold sm:text-2xl',
+                    bibleMetrics.percentage > 0 ? 'text-success' : 'text-foreground',
+                  )}
+                >
+                  {bibleMetrics.percentage}%
+                </span>
+                <span className="font-metric text-xs text-muted-foreground">
+                  {bibleMetrics.completedChapters}/{TOTAL_BIBLE_CHAPTERS} cap.
+                </span>
+              </Link>
+
+              <Link
+                href="/media"
+                className="flex flex-col gap-0.5 border-t border-border p-4 transition-colors hover:bg-surface-subtle/60 sm:border-l sm:border-t-0"
+              >
+                <span className="text-xs text-muted-foreground">Mídias</span>
+                <span className="font-metric text-xl font-semibold text-foreground sm:text-2xl">
+                  {mediaStats.total}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {mediaStats.total === 1 ? 'item salvo' : 'itens salvos'}
+                </span>
+              </Link>
+
+              {showHomeStreak ? (
+                <Link
+                  href="/reading"
+                  className="flex flex-col gap-0.5 border-l border-t border-border p-4 transition-colors hover:bg-surface-subtle/60 sm:border-t-0"
+                >
+                  <span className="text-xs text-muted-foreground">Sequência</span>
+                  <span className="font-metric text-xl font-semibold text-foreground sm:text-2xl">
+                    {combinedStreak.currentStreakDays}{' '}
+                    {combinedStreak.currentStreakDays === 1 ? 'dia' : 'dias'}
+                  </span>
+                  <span className="font-metric text-xs text-muted-foreground">
+                    recorde {combinedStreak.longestStreakDays}d
+                  </span>
+                </Link>
+              ) : null}
+            </div>
+          )}
+        </Card>
+      </section>
+
+      <Card>
+        <CardHeader className="flex-row items-center justify-between gap-3 pb-3">
+          <CardTitle className="text-base font-semibold">Leitura bíblica de hoje</CardTitle>
+          <Link
+            href="/bible"
+            className="shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Abrir plano
+          </Link>
+        </CardHeader>
+
+        <CardContent>
+          {!activePlan ? (
+            bibleSummary?.activePlanId && queries.plans.status === 'loading' ? (
+              <div className="space-y-3" aria-busy="true">
+                <Skeleton className="h-4 w-48" />
+                <Skeleton className="h-2 w-full" />
               </div>
-              <p className="font-metric text-2xl font-semibold text-foreground">
-                {bibleMetrics.completedChapters} / {TOTAL_BIBLE_CHAPTERS}
-              </p>
-              <div className="space-y-1.5">
+            ) : (
+              <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+                <p className="text-sm text-muted-foreground">
+                  Comece um plano para acompanhar sua leitura diária da Bíblia.
+                </p>
+                <Button asChild size="sm" variant="outline" className="shrink-0">
+                  <Link href="/bible?new=1">Começar plano</Link>
+                </Button>
+              </div>
+            )
+          ) : (
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate font-medium text-foreground">
+                    {activePlan.name}
+                  </span>
+                  <span className="font-metric shrink-0 text-xs text-muted-foreground">
+                    {bibleMetrics.completedChapters}/{TOTAL_BIBLE_CHAPTERS} cap.
+                  </span>
+                </div>
                 <Progress
                   value={bibleMetrics.percentage}
-                  tone="primary"
+                  tone="success"
                   size="sm"
                   label="Progresso de leitura bíblica"
                   valueText={`${bibleMetrics.percentage}% da Bíblia`}
                 />
-                <p className="font-metric text-[11px] text-muted-foreground">
-                  {bibleMetrics.percentage}% · {bibleMetrics.completedBooks}/{TOTAL_BIBLE_BOOKS}{' '}
-                  livros
-                </p>
               </div>
-            </Card>
 
-            {showHomeStreak ? (
-              <Card className="flex flex-col justify-between space-y-3 p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    Sequência Atual
+              {bibleGuidance?.status === 'done_today' || bibleGuidance?.status === 'completed' ? (
+                <div className="flex items-center gap-2.5 rounded-lg bg-success-subtle px-3.5 py-3 text-sm font-medium text-success-foreground">
+                  <Check aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span>
+                    {bibleGuidance.status === 'completed'
+                      ? 'Plano bíblico concluído!'
+                      : 'Leitura de hoje concluída'}
                   </span>
-                  <Flame aria-hidden="true" className="h-4 w-4 text-warning" />
-                </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <p className="font-metric text-2xl font-semibold text-foreground">
-                    {combinedStreak.currentStreakDays}{' '}
-                    {combinedStreak.currentStreakDays === 1 ? 'dia' : 'dias'}
-                  </p>
-                  <span className="font-metric text-[11px] text-muted-foreground">
-                    Recorde: {combinedStreak.longestStreakDays}d
-                  </span>
-                </div>
-                <div
-                  aria-label="Atividade dos últimos 7 dias"
-                  className="flex items-center justify-between gap-1 pt-0.5"
-                >
-                  {combinedStreak.weekDays.map((day) => (
-                    <span
-                      key={day.iso}
-                      title={`${day.iso}: ${day.count} ${day.count === 1 ? 'registro' : 'registros'}`}
-                      className={cn(
-                        'flex h-6 w-6 items-center justify-center rounded-full font-metric text-[11px] font-medium transition-colors',
-                        day.isToday && day.active
-                          ? 'bg-primary text-primary-foreground'
-                          : day.active
-                            ? 'bg-success-subtle text-success-foreground'
-                            : 'bg-surface-subtle text-muted-foreground',
-                        day.isToday &&
-                          !day.active &&
-                          'ring-2 ring-primary/40 ring-offset-1 ring-offset-card',
-                      )}
-                    >
-                      {day.label}
-                    </span>
-                  ))}
-                </div>
-              </Card>
-            ) : null}
-
-            <Card className="flex flex-col justify-between space-y-3 p-5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-muted-foreground">Mídias na Lista</span>
-                <Film aria-hidden="true" className="h-4 w-4 text-info" />
-              </div>
-              <p className="font-metric text-2xl font-semibold text-foreground">
-                {mediaStats.total} {mediaStats.total === 1 ? 'item' : 'itens'}
-              </p>
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  {mediaStats.movies} filmes · {mediaStats.series} séries · {mediaStats.music}{' '}
-                  álbuns
-                </p>
-                <Link
-                  href="/media"
-                  className="shrink-0 text-xs font-semibold text-primary hover:underline"
-                >
-                  Abrir
-                </Link>
-              </div>
-            </Card>
-          </>
-        )}
-      </section>
-
-      <section className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-        <div className="space-y-5 lg:col-span-8">
-          <Card className="min-w-0">
-            <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
-              <div>
-                <CardTitle>Lendo agora</CardTitle>
-                <CardDescription>Avance suas páginas direto da página inicial</CardDescription>
-              </div>
-              <Button asChild variant="ghost" size="sm" className="px-2.5">
-                <Link href="/books">Ver todos</Link>
-              </Button>
-            </CardHeader>
-
-            <CardContent>
-              {summaryLoading || recentBooksLoading ? (
-                <div
-                  className="grid grid-cols-1 gap-4 sm:grid-cols-3"
-                  aria-busy="true"
-                  aria-label="Carregando leituras em andamento"
-                >
-                  {[0, 1, 2].map((slot) => (
-                    <Skeleton key={slot} className="h-64 w-full rounded-xl" />
-                  ))}
-                </div>
-              ) : recentBooksError && recentBooks.length === 0 ? (
-                <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
-                  <span>{recentBooksError}</span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void retryRecentBooks()}
-                  >
-                    Tentar novamente
-                  </Button>
-                </Alert>
-              ) : readingNowBooks.length === 0 ? (
-                <EmptyState
-                  icon={Library}
-                  title="Nenhum livro em andamento"
-                  description="Adicione um título ou marque um livro como Lendo para acompanhar seu progresso por páginas."
-                  action={
-                    <Button asChild size="sm" variant="soft">
-                      <Link href="/books">Ir para estante</Link>
-                    </Button>
-                  }
-                />
-              ) : (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                  {readingNowBooks.map((book) => {
-                    const progress = calculateBookProgress(
-                      book.details.currentPage,
-                      book.details.totalPages,
-                    );
-                    const isUpdating = pendingBookId === book.id;
-                    const isComplete = progress.currentPage >= progress.totalPages;
-                    return (
-                      <article
-                        key={book.id}
-                        className="flex flex-col justify-between gap-3 rounded-xl border border-border/80 bg-surface-subtle/40 p-3.5"
-                      >
-                        <Link href={bookResumeHref(book.id)} className="group space-y-3">
-                          <div className="flex justify-center rounded-lg bg-surface-subtle py-3">
-                            <BookCover
-                              title={book.title}
-                              author={book.details.author}
-                              coverUrl={book.coverUrl}
-                              size="md"
-                            />
-                          </div>
-                          <div className="min-w-0 space-y-0.5">
-                            <h3 className="line-clamp-1 font-serif text-base font-semibold text-foreground group-hover:text-primary">
-                              {book.title}
-                            </h3>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {book.details.author}
-                            </p>
-                          </div>
-                        </Link>
-
-                        <div className="space-y-2.5">
-                          <div className="flex items-center justify-between font-metric text-[11px] text-muted-foreground">
-                            <span>{progress.percentage}%</span>
-                            <span>
-                              {progress.currentPage} / {progress.totalPages} p.
-                            </span>
-                          </div>
-                          <Progress
-                            value={progress.percentage}
-                            label={`Progresso de leitura de ${book.title}`}
-                            valueText={`Página ${progress.currentPage} de ${progress.totalPages} (${progress.percentage}%)`}
-                            size="sm"
-                          />
-                          <Button
-                            type="button"
-                            variant="soft"
-                            size="sm"
-                            className="w-full rounded-full font-metric text-xs"
-                            disabled={isUpdating || isComplete}
-                            onClick={() => void handleQuickIncrementBook(book)}
-                          >
-                            {isUpdating ? (
-                              <>
-                                <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                                Salvando...
-                              </>
-                            ) : isComplete ? (
-                              'Concluído'
-                            ) : (
-                              '+10 págs'
-                            )}
-                          </Button>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="min-w-0">
-            <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <BookOpen aria-hidden="true" className="h-4 w-4 text-primary" />
-                  <CardTitle>Leitura Bíblica de Hoje</CardTitle>
-                </div>
-                <CardDescription>
-                  {activePlan
-                    ? `${activePlan.name}${bibleTodaySummaryText ? ` · ${bibleTodaySummaryText}` : ''}`
-                    : 'Organize seu plano diário e conclua capítulos com um clique'}
-                </CardDescription>
-              </div>
-              <Button asChild variant="ghost" size="sm" className="px-2.5">
-                <Link href="/bible">Abrir plano completo</Link>
-              </Button>
-            </CardHeader>
-
-            <CardContent>
-              {!activePlan ? (
-                bibleSummary?.activePlanId && queries.plans.status === 'loading' ? (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-busy="true">
-                    <Skeleton className="h-20 w-full rounded-xl" />
-                    <Skeleton className="h-20 w-full rounded-xl" />
-                  </div>
-                ) : (
-                  <EmptyState
-                    icon={BookOpen}
-                    title="Nenhum plano bíblico ativo"
-                    description="Crie ou ative um plano de leitura para acompanhar sua meta diária de capítulos."
-                    action={
-                      <Button asChild size="sm" variant="soft">
-                        <Link href="/bible?new=1">Começar um plano</Link>
-                      </Button>
-                    }
-                  />
-                )
-              ) : bibleGuidance?.status === 'done_today' ||
-                bibleGuidance?.status === 'completed' ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/30 bg-success-subtle/60 p-4">
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-success text-white">
-                      <Check aria-hidden="true" className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <p className="text-sm font-semibold text-success-foreground">
-                        {bibleGuidance.status === 'completed'
-                          ? 'Plano bíblico concluído!'
-                          : 'Leitura bíblica de hoje concluída'}
-                      </p>
-                      <p className="text-xs text-success-foreground/80">
-                        {bibleMetrics.completedChapters} de {TOTAL_BIBLE_CHAPTERS} capítulos lidos
-                        no plano.
-                      </p>
-                    </div>
-                  </div>
-                  <Button asChild size="sm" variant="outline">
-                    <Link href="/bible">Ver plano</Link>
-                  </Button>
                 </div>
               ) : todayChapterCards.length > 0 ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <ul className="divide-y divide-border border-t border-border">
                   {todayChapterCards.map((card) => {
                     const isMarked = Boolean(markedGroupKeys[card.key]);
                     const isPending = pendingGroupKey === card.key;
                     return (
-                      <div
+                      <li
                         key={card.key}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface-subtle/50 p-3.5"
+                        className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-3 last:pb-0"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-foreground">
+                          <p className="truncate text-sm font-medium text-foreground">
                             {card.title}
                           </p>
-                          <p className="truncate text-xs text-muted-foreground">{card.subtitle}</p>
+                          <p className="font-metric text-xs text-muted-foreground">
+                            {card.subtitle}
+                          </p>
                         </div>
                         <Button
                           type="button"
@@ -694,8 +457,9 @@ export default function DashboardPage() {
                           variant={isMarked ? 'soft' : 'outline'}
                           disabled={isPending || isMarked}
                           className={cn(
-                            'shrink-0 rounded-full font-metric text-xs',
-                            isMarked && 'bg-success-subtle text-success-foreground',
+                            'min-h-9 shrink-0',
+                            isMarked &&
+                              'border-success/20 bg-success-subtle text-success-foreground',
                           )}
                           onClick={() =>
                             void handleMarkBibleGroupRead(
@@ -710,120 +474,153 @@ export default function DashboardPage() {
                             <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                           ) : isMarked ? (
                             <>
-                              Lido <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                              Lido
+                              <Check aria-hidden="true" className="h-3.5 w-3.5" />
                             </>
                           ) : (
                             'Marcar como lido'
                           )}
                         </Button>
-                      </div>
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
               ) : (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface-subtle/40 p-4">
+                <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
                   <p className="text-sm text-muted-foreground">
                     {bibleGuidance?.status === 'paused'
                       ? 'Seu plano está pausado no momento.'
-                      : 'Confira o calendário do seu plano bíblico.'}
+                      : 'Confira os próximos capítulos no seu plano.'}
                   </p>
-                  <Button asChild size="sm" variant="soft">
+                  <Button asChild size="sm" variant="outline" className="shrink-0">
                     <Link href="/bible">Abrir Bíblia</Link>
                   </Button>
                 </div>
               )}
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="space-y-5 lg:col-span-4">
-          <Card className="min-w-0">
-            <CardHeader className="flex-row items-center justify-between gap-3">
-              <CardTitle>Atividade Recente</CardTitle>
-              <Link href="/reading" className="text-xs font-semibold text-primary hover:underline">
-                Histórico
-              </Link>
-            </CardHeader>
-            <CardContent>
-              {summaryLoading ? (
-                <div className="space-y-3" aria-busy="true">
-                  <Skeleton className="h-10 w-full" />
-                  <Skeleton className="h-10 w-full" />
-                  <Skeleton className="h-10 w-full" />
-                </div>
-              ) : recentActivity.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Suas sessões de leitura e avanços de páginas aparecerão aqui.
-                </p>
-              ) : (
-                <ul className="space-y-4">
-                  {recentActivity.map((item) => (
-                    <li key={item.id} className="flex items-start gap-3">
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full',
-                          item.tone === 'success'
-                            ? 'bg-success'
-                            : item.tone === 'primary'
-                              ? 'bg-primary'
-                              : 'bg-muted-foreground/50',
-                        )}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm text-foreground">
-                          <span className="font-semibold">{item.title}</span>
-                          {' · '}
-                          <span className="text-muted-foreground">{item.detail}</span>
-                        </p>
-                        {item.timeLabel ? (
-                          <p className="font-metric text-[11px] text-muted-foreground">
-                            {item.timeLabel}
-                          </p>
-                        ) : null}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="border-primary/20 bg-secondary/50 p-6">
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-primary">
-                <Quote aria-hidden="true" className="h-4 w-4" />
-                <span className="font-metric text-xs font-medium">Citação salva em destaque</span>
-              </div>
-              {featuredQuote ? (
-                <>
-                  <blockquote className="font-serif text-lg italic leading-relaxed text-foreground">
-                    “{featuredQuote.text}”
-                  </blockquote>
-                  <p className="text-xs font-semibold text-muted-foreground">
-                    — {featuredQuote.sourceAuthor ? `${featuredQuote.sourceAuthor}, ` : ''}
-                    {featuredQuote.sourceTitle}
-                  </p>
-                </>
-              ) : (
-                <div className="space-y-2.5">
-                  <p className="font-serif text-base italic leading-relaxed text-foreground/90">
-                    “A leitura de bons livros é uma conversa com as melhores mentes dos séculos
-                    passados.”
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Registre uma nota em uma sessão de leitura ou na ficha de um livro para
-                    destacá-la aqui.
-                  </p>
-                  <Button asChild variant="outline" size="sm">
-                    <Link href="/reading?log=1">Registrar nota</Link>
-                  </Button>
-                </div>
-              )}
             </div>
-          </Card>
-        </div>
-      </section>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex-row items-center justify-between gap-3 pb-3">
+          <CardTitle className="text-base font-semibold">Lendo agora</CardTitle>
+          <Link
+            href="/books"
+            className="shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Ver todos
+          </Link>
+        </CardHeader>
+
+        <CardContent>
+          {summaryLoading || recentBooksLoading ? (
+            <div className="divide-y divide-border" aria-busy="true">
+              {[0, 1].map((slot) => (
+                <div key={slot} className="flex items-center gap-3.5 py-3 first:pt-0 last:pb-0">
+                  <Skeleton className="h-[78px] w-[52px] shrink-0 rounded-lg" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <Skeleton className="h-4 w-44" />
+                    <Skeleton className="h-3 w-28" />
+                    <Skeleton className="h-1.5 w-full max-w-xs" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : recentBooksError && recentBooks.length === 0 ? (
+            <Alert tone="error">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <span>{recentBooksError}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="w-full shrink-0 bg-card sm:w-auto"
+                  onClick={() => void retryRecentBooks()}
+                >
+                  Tentar novamente
+                </Button>
+              </div>
+            </Alert>
+          ) : readingNowBooks.length === 0 ? (
+            <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+              <p className="text-sm text-muted-foreground">Nenhum livro em andamento no momento.</p>
+              <Button asChild size="sm" variant="outline" className="shrink-0">
+                <Link href="/books">Ir para estante</Link>
+              </Button>
+            </div>
+          ) : (
+            <ul className="divide-y divide-border">
+              {readingNowBooks.map((book) => {
+                const progress = calculateBookProgress(
+                  book.details.currentPage,
+                  book.details.totalPages,
+                );
+                const isUpdating = pendingBookId === book.id;
+                const isComplete = progress.currentPage >= progress.totalPages;
+                return (
+                  <li
+                    key={book.id}
+                    className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0 sm:gap-4"
+                  >
+                    <Link
+                      href={bookResumeHref(book.id)}
+                      className="group flex min-w-0 flex-1 items-center gap-3.5"
+                    >
+                      <BookCover
+                        title={book.title}
+                        author={book.details.author}
+                        coverUrl={book.coverUrl}
+                        size="sm"
+                        className="shadow-none"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="min-w-0">
+                          <h3 className="truncate text-sm font-semibold text-foreground group-hover:underline">
+                            {book.title}
+                          </h3>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {book.details.author}
+                          </p>
+                        </div>
+                        <div className="max-w-sm space-y-1">
+                          <Progress
+                            value={progress.percentage}
+                            tone="success"
+                            size="sm"
+                            label={`Progresso de leitura de ${book.title}`}
+                            valueText={`Página ${progress.currentPage} de ${progress.totalPages} (${progress.percentage}%)`}
+                          />
+                          <p className="font-metric text-xs text-muted-foreground">
+                            {progress.currentPage}/{progress.totalPages} p. · {progress.percentage}%
+                          </p>
+                        </div>
+                      </div>
+                    </Link>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="font-metric min-h-9 shrink-0 text-xs"
+                      disabled={isUpdating || isComplete}
+                      onClick={() => void handleQuickIncrementBook(book)}
+                    >
+                      {isUpdating ? (
+                        <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                      ) : isComplete ? (
+                        'Concluído'
+                      ) : (
+                        '+10 págs'
+                      )}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

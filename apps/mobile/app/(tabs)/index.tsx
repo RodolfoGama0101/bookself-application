@@ -4,28 +4,22 @@ import {
   calculateBookProgress,
   combineDashboardStreaks,
   DESIGN_TOKENS,
-  estimateBibleRemainingMinutes,
-  estimateBookRemainingMinutes,
   extractApiErrorMessage,
   findNextUnreadChapterForPlan,
   formatBibleReadingBatchLabel,
-  formatRemainingReadingTime,
-  pickFeaturedQuote,
   SyncMutationError,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   AlertBanner,
-  Badge,
   Button,
   Card,
-  EmptyState,
   PageHeader,
   ProgressBar,
   ScreenScrollView,
@@ -34,12 +28,23 @@ import {
 import { useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
-type HeroMode = 'auto' | 'book' | 'bible';
+function formatTodayDateLabel(todayIso?: string): string {
+  const baseDate = todayIso ? new Date(`${todayIso}T12:00:00Z`) : new Date();
+  if (Number.isNaN(baseDate.getTime())) {
+    return '';
+  }
+  const formatted = new Intl.DateTimeFormat('pt-BR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: todayIso ? 'UTC' : undefined,
+  }).format(baseDate);
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
 
 export default function HomeTabScreen() {
   const router = useRouter();
   const {
-    syncSummary,
     activePlan,
     bibleSummary,
     booksSummary,
@@ -57,7 +62,6 @@ export default function HomeTabScreen() {
   } = useBookselfMobile();
   const { colors, showHomeStreak, scaleFont, scaleLineHeight } = useMobileTheme();
 
-  const [heroMode, setHeroMode] = useState<HeroMode>('auto');
   const [pendingBookId, setPendingBookId] = useState<string | null>(null);
   const [pendingBibleDone, setPendingBibleDone] = useState(false);
   const [bibleDoneTodayLocal, setBibleDoneTodayLocal] = useState(false);
@@ -99,7 +103,6 @@ export default function HomeTabScreen() {
       total: booksSummary?.total ?? 0,
       reading: booksSummary?.inProgress ?? 0,
       completed: booksSummary?.completed ?? 0,
-      pagesRead: booksSummary?.pagesReadTotal ?? 0,
     }),
     [booksSummary],
   );
@@ -111,10 +114,13 @@ export default function HomeTabScreen() {
     [mediaSummary],
   );
 
-  const weeklyPagesRead = dashboardSummary?.reading?.weeklyPagesRead ?? 0;
+  const headerDateLabel = useMemo(
+    () => formatTodayDateLabel(bibleSummary?.today ?? dashboardSummary?.reading?.today),
+    [bibleSummary?.today, dashboardSummary?.reading?.today],
+  );
 
   const readingNowBooks = useMemo(
-    () => recentBooks.filter((book) => book.status === 'in_progress'),
+    () => recentBooks.filter((book) => book.status === 'in_progress').slice(0, 3),
     [recentBooks],
   );
 
@@ -131,24 +137,6 @@ export default function HomeTabScreen() {
       activePlan.lastRead,
     );
   }, [activePlan]);
-
-  const topBook = readingNowBooks[0] ?? null;
-  const hasBookResume = Boolean(topBook);
-  const hasBibleResume = Boolean(activePlan?.status === 'active' && bibleNextChapter);
-
-  const showingBibleInHero =
-    heroMode === 'bible'
-      ? hasBibleResume
-      : heroMode === 'book'
-        ? !hasBookResume && hasBibleResume
-        : !hasBookResume && hasBibleResume;
-
-  const topBookProgress = topBook
-    ? calculateBookProgress(topBook.details.currentPage, topBook.details.totalPages)
-    : null;
-  const topBookRemainingMinutes = topBookProgress
-    ? estimateBookRemainingMinutes(topBookProgress.currentPage, topBookProgress.totalPages)
-    : null;
 
   const bibleTodayGroups = useMemo(() => {
     if (!bibleGuidance) return [];
@@ -176,24 +164,10 @@ export default function HomeTabScreen() {
     return null;
   }, [bibleGuidance, bibleNextChapter]);
 
-  const bibleMinutes = estimateBibleRemainingMinutes(
-    bibleGuidance?.todayTargetCount && bibleGuidance.todayTargetCount > 0
-      ? bibleGuidance.todayTargetCount
-      : 1,
-  );
-
   const isBibleDoneToday =
     bibleDoneTodayLocal ||
     bibleGuidance?.status === 'done_today' ||
     bibleGuidance?.status === 'completed';
-
-  const featuredQuote = useMemo(
-    () => pickFeaturedQuote(recentBooks, dashboardSummary?.reading?.featuredQuote),
-    [dashboardSummary?.reading?.featuredQuote, recentBooks],
-  );
-
-  const recentActivity = dashboardSummary?.reading?.recentActivity ?? [];
-  const serifFont = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' });
 
   async function handleAdvanceBook(bookId: string, title: string) {
     if (pendingBookId) return;
@@ -233,7 +207,7 @@ export default function HomeTabScreen() {
         message:
           outcome.status === 'queued'
             ? 'Leitura bíblica de hoje salva offline.'
-            : 'Leitura bíblica de hoje concluída!',
+            : 'Leitura bíblica de hoje concluída.',
       });
     } catch (error) {
       const message =
@@ -248,305 +222,9 @@ export default function HomeTabScreen() {
 
   return (
     <ScreenScrollView>
-      <PageHeader
-        title="Sua biblioteca"
-        action={
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {showHomeStreak ? (
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                  borderRadius: 9999,
-                  backgroundColor: colors.surfaceSubtle,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: scaleFont(12),
-                    fontWeight: '700',
-                    color: colors.foreground,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  🔥 {combinedStreak.currentStreakDays}d
-                </Text>
-              </View>
-            ) : null}
-            <Badge label={syncSummary.label} tone={syncSummary.tone} />
-          </View>
-        }
-      />
+      <PageHeader title="Sua biblioteca" description={headerDateLabel || undefined} />
 
-      <Card style={{ backgroundColor: colors.feature, borderColor: colors.feature, gap: 14 }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: '700',
-              letterSpacing: 0.6,
-              color: colors.featureAccent,
-            }}
-          >
-            CONTINUAR LEITURA
-          </Text>
-
-          {hasBookResume && hasBibleResume ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Alternar entre livro e plano bíblico"
-              onPress={() => setHeroMode((prev) => (prev === 'bible' ? 'book' : 'bible'))}
-              style={{
-                minHeight: 32,
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-                borderRadius: 9999,
-                backgroundColor: 'rgba(166, 198, 255, 0.18)',
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-                maxWidth: '62%',
-              }}
-            >
-              <Text
-                numberOfLines={1}
-                style={{ fontSize: 11, fontWeight: '600', color: colors.featureAccent }}
-              >
-                {showingBibleInHero
-                  ? (topBook?.title ?? 'Livro')
-                  : (bibleTodayLabel ?? activePlan?.name ?? 'Bíblia')}{' '}
-                ⇄
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        {showingBibleInHero && activePlan ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-            <View
-              style={{
-                width: 72,
-                height: 104,
-                borderRadius: 10,
-                backgroundColor: colors.primary,
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 4,
-                padding: 8,
-              }}
-            >
-              <Ionicons name="book-outline" size={26} color={colors.featureAccent} />
-              <Text style={{ fontSize: 11, fontWeight: '600', color: colors.primaryForeground }}>
-                Bíblia
-              </Text>
-            </View>
-            <View style={{ flex: 1, gap: 6 }}>
-              <Text
-                numberOfLines={2}
-                style={{
-                  fontFamily: serifFont,
-                  fontSize: scaleFont(19),
-                  lineHeight: scaleLineHeight(25),
-                  fontWeight: '700',
-                  color: colors.featureForeground,
-                }}
-              >
-                {bibleTodayLabel ?? activePlan.name}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: scaleFont(12),
-                  lineHeight: scaleLineHeight(17),
-                  color: colors.featureMuted,
-                }}
-              >
-                {activePlan.name} · {bibleProgress.completedChapters}/{TOTAL_BIBLE_CHAPTERS} cap.
-              </Text>
-              <ProgressBar
-                value={bibleProgress.percentage}
-                label={`Progresso de ${activePlan.name}`}
-                valueText={`${bibleProgress.percentage}%`}
-                tone="feature"
-                height={6}
-              />
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                <Text
-                  style={{
-                    fontSize: 11,
-                    color: colors.featureAccent,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {bibleProgress.percentage}% concluído
-                </Text>
-                <Text
-                  style={{
-                    fontSize: 11,
-                    color: colors.featureMuted,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {formatRemainingReadingTime(bibleMinutes)}
-                </Text>
-              </View>
-            </View>
-          </View>
-        ) : topBook && topBookProgress ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-            <MobileCover
-              type="book"
-              title={topBook.title}
-              coverUrl={topBook.coverUrl}
-              width={72}
-              height={104}
-            />
-            <View style={{ flex: 1, gap: 6 }}>
-              <Text
-                numberOfLines={2}
-                style={{
-                  fontFamily: serifFont,
-                  fontSize: scaleFont(19),
-                  lineHeight: scaleLineHeight(25),
-                  fontWeight: '700',
-                  color: colors.featureForeground,
-                }}
-              >
-                {topBook.title}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: scaleFont(12),
-                  lineHeight: scaleLineHeight(17),
-                  color: colors.featureMuted,
-                }}
-              >
-                {topBook.details.author}
-              </Text>
-              <ProgressBar
-                value={topBookProgress.percentage}
-                label={`Progresso de ${topBook.title}`}
-                valueText={`${topBookProgress.percentage}%`}
-                tone="feature"
-                height={6}
-              />
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                <Text
-                  style={{
-                    fontSize: 11,
-                    color: colors.featureAccent,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {topBookProgress.percentage}% · Pág. {topBookProgress.currentPage}/
-                  {topBookProgress.totalPages}
-                </Text>
-                {topBookRemainingMinutes !== null ? (
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      color: colors.featureMuted,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {formatRemainingReadingTime(topBookRemainingMinutes)}
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-          </View>
-        ) : (
-          <View style={{ gap: 4 }}>
-            <Text
-              style={{
-                fontFamily: serifFont,
-                fontSize: scaleFont(20),
-                lineHeight: scaleLineHeight(26),
-                fontWeight: '700',
-                color: colors.featureForeground,
-              }}
-            >
-              Sua próxima leitura
-            </Text>
-            <Text
-              style={{
-                fontSize: scaleFont(13),
-                lineHeight: scaleLineHeight(19),
-                color: colors.featureMuted,
-              }}
-            >
-              Abra a estante para cadastrar um livro ou inicie um plano de leitura bíblica.
-            </Text>
-          </View>
-        )}
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              if (showingBibleInHero) {
-                router.navigate('/bible');
-              } else {
-                router.navigate('/books');
-              }
-            }}
-            style={{
-              flex: 1,
-              minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-              borderRadius: DESIGN_TOKENS.radius.md,
-              backgroundColor: colors.featureAccent,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              paddingHorizontal: 14,
-            }}
-          >
-            <Ionicons name="play" size={16} color={colors.feature} />
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.feature }}>
-              {showingBibleInHero || topBook ? 'Continuar leitura' : 'Abrir estante'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() =>
-              router.push(
-                topBook && !showingBibleInHero ? `/reading?book=${topBook.id}` : '/reading',
-              )
-            }
-            style={{
-              minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-              borderRadius: DESIGN_TOKENS.radius.md,
-              borderWidth: 1,
-              borderColor: colors.featureAccent,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-              paddingHorizontal: 14,
-            }}
-          >
-            <Ionicons name="timer-outline" size={16} color={colors.featureForeground} />
-            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.featureForeground }}>
-              Foco 25m
-            </Text>
-          </Pressable>
-        </View>
-      </Card>
+      <SyncStatusCard compact />
 
       {feedback ? (
         <AlertBanner
@@ -566,139 +244,158 @@ export default function HomeTabScreen() {
         />
       ) : null}
 
-      <SyncStatusCard compact />
-
-      {summaryLoading ? (
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <SkeletonBox width={130} height={38} borderRadius={9999} />
-          <SkeletonBox width={115} height={38} borderRadius={9999} />
-          <SkeletonBox width={140} height={38} borderRadius={9999} />
-        </View>
-      ) : (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 10, paddingVertical: 2 }}
-        >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              backgroundColor: colors.card,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 9999,
-              paddingHorizontal: 14,
-              paddingVertical: 8,
-            }}
-          >
-            <View
-              style={{ width: 8, height: 8, borderRadius: 9999, backgroundColor: colors.success }}
-            />
-            <Text
-              style={{
-                fontSize: 12,
-                color: colors.foreground,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              Livros:{' '}
-              <Text style={{ fontWeight: '700' }}>
-                {booksStats.completed}/{booksStats.total}
-              </Text>
-            </Text>
+      <Card style={{ padding: 0, overflow: 'hidden' }}>
+        {summaryLoading ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {(showHomeStreak ? [0, 1, 2, 3] : [0, 1, 2]).map((slot) => (
+              <View
+                key={slot}
+                style={{
+                  width: '50%',
+                  padding: 16,
+                  gap: 6,
+                  borderLeftWidth: slot % 2 === 1 ? 1 : 0,
+                  borderTopWidth: slot >= 2 ? 1 : 0,
+                  borderColor: colors.border,
+                }}
+              >
+                <SkeletonBox width={52} height={12} borderRadius={4} />
+                <SkeletonBox width={64} height={22} borderRadius={6} />
+                <SkeletonBox width={72} height={12} borderRadius={4} />
+              </View>
+            ))}
           </View>
+        ) : (
+          <View>
+            <View style={{ flexDirection: 'row' }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Livros: ${booksStats.completed} de ${booksStats.total}`}
+                onPress={() => router.navigate('/books')}
+                style={{ flex: 1, padding: 16, gap: 2 }}
+              >
+                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Livros</Text>
+                <Text
+                  style={{
+                    fontSize: scaleFont(20),
+                    fontWeight: '600',
+                    color: colors.foreground,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {booksStats.completed}/{booksStats.total}
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    color: colors.mutedForeground,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {booksStats.reading} lendo
+                </Text>
+              </Pressable>
 
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              backgroundColor: colors.card,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 9999,
-              paddingHorizontal: 14,
-              paddingVertical: 8,
-            }}
-          >
-            <View
-              style={{ width: 8, height: 8, borderRadius: 9999, backgroundColor: colors.primary }}
-            />
-            <Text
-              style={{
-                fontSize: 12,
-                color: colors.foreground,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              Bíblia: <Text style={{ fontWeight: '700' }}>{bibleProgress.percentage}%</Text>
-            </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Bíblia: ${bibleProgress.percentage} por cento`}
+                onPress={() => router.navigate('/bible')}
+                style={{
+                  flex: 1,
+                  padding: 16,
+                  gap: 2,
+                  borderLeftWidth: 1,
+                  borderColor: colors.border,
+                }}
+              >
+                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Bíblia</Text>
+                <Text
+                  style={{
+                    fontSize: scaleFont(20),
+                    fontWeight: '600',
+                    color: bibleProgress.percentage > 0 ? colors.success : colors.foreground,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {bibleProgress.percentage}%
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    color: colors.mutedForeground,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {bibleProgress.completedChapters}/{TOTAL_BIBLE_CHAPTERS} cap.
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: colors.border }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Mídias: ${mediaStats.total}`}
+                onPress={() => router.navigate('/media')}
+                style={{ flex: 1, padding: 16, gap: 2 }}
+              >
+                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Mídias</Text>
+                <Text
+                  style={{
+                    fontSize: scaleFont(20),
+                    fontWeight: '600',
+                    color: colors.foreground,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {mediaStats.total}
+                </Text>
+                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                  {mediaStats.total === 1 ? 'item salvo' : 'itens salvos'}
+                </Text>
+              </Pressable>
+
+              {showHomeStreak ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Sequência: ${combinedStreak.currentStreakDays} dias`}
+                  onPress={() => router.push('/reading')}
+                  style={{
+                    flex: 1,
+                    padding: 16,
+                    gap: 2,
+                    borderLeftWidth: 1,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Sequência</Text>
+                  <Text
+                    style={{
+                      fontSize: scaleFont(20),
+                      fontWeight: '600',
+                      color: colors.foreground,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {combinedStreak.currentStreakDays}{' '}
+                    {combinedStreak.currentStreakDays === 1 ? 'dia' : 'dias'}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: colors.mutedForeground,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    recorde {combinedStreak.longestStreakDays}d
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
+        )}
+      </Card>
 
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              backgroundColor: colors.card,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 9999,
-              paddingHorizontal: 14,
-              paddingVertical: 8,
-            }}
-          >
-            <View
-              style={{ width: 8, height: 8, borderRadius: 9999, backgroundColor: colors.info }}
-            />
-            <Text
-              style={{
-                fontSize: 12,
-                color: colors.foreground,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              Semana: <Text style={{ fontWeight: '700' }}>{weeklyPagesRead} págs</Text>
-            </Text>
-          </View>
-
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              backgroundColor: colors.card,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 9999,
-              paddingHorizontal: 14,
-              paddingVertical: 8,
-            }}
-          >
-            <View
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: 9999,
-                backgroundColor: colors.secondaryForeground,
-              }}
-            />
-            <Text
-              style={{
-                fontSize: 12,
-                color: colors.foreground,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              Mídias: <Text style={{ fontWeight: '700' }}>{mediaStats.total}</Text>
-            </Text>
-          </View>
-        </ScrollView>
-      )}
-
-      <Card style={{ gap: 12 }}>
+      <Card style={{ gap: 14 }}>
         <View
           style={{
             flexDirection: 'row',
@@ -707,182 +404,277 @@ export default function HomeTabScreen() {
             gap: 8,
           }}
         >
-          <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>
-            LEITURA BÍBLICA DE HOJE
+          <Text
+            accessibilityRole="header"
+            style={{
+              fontSize: scaleFont(16),
+              fontWeight: '600',
+              color: colors.foreground,
+            }}
+          >
+            Leitura bíblica de hoje
           </Text>
           <Pressable
             accessibilityRole="button"
             onPress={() => router.navigate('/bible')}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 4 }}
+            style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}
           >
-            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.primary }}>
-              Ver plano
+            <Text style={{ fontSize: 12, fontWeight: '500', color: colors.mutedForeground }}>
+              Abrir plano
             </Text>
-            <Ionicons name="chevron-forward" size={14} color={colors.primary} />
           </Pressable>
         </View>
 
         {activePlan ? (
-          <>
-            <Text
-              style={{
-                fontFamily: serifFont,
-                fontSize: scaleFont(18),
-                lineHeight: scaleLineHeight(24),
-                fontWeight: '700',
-                color: colors.foreground,
-              }}
-            >
-              {isBibleDoneToday
-                ? 'Leitura de hoje concluída'
-                : (bibleTodayLabel ?? activePlan.name)}
-            </Text>
-            <Button
-              label={
-                pendingBibleDone
-                  ? 'Salvando...'
-                  : isBibleDoneToday
-                    ? 'Leitura concluída'
-                    : 'Concluir hoje'
-              }
-              variant={isBibleDoneToday ? 'secondary' : 'primary'}
-              icon={isBibleDoneToday ? 'checkmark-circle' : 'checkmark-circle-outline'}
-              fullWidth
-              disabled={pendingBibleDone || isBibleDoneToday || bibleTodayGroups.length === 0}
-              style={isBibleDoneToday ? { backgroundColor: colors.successSubtle } : undefined}
-              onPress={() => void handleCompleteBibleToday()}
-            />
-          </>
+          <View style={{ gap: 12 }}>
+            <View style={{ gap: 6 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    flex: 1,
+                    fontSize: scaleFont(14),
+                    fontWeight: '500',
+                    color: colors.foreground,
+                  }}
+                >
+                  {activePlan.name}
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    color: colors.mutedForeground,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {bibleProgress.completedChapters}/{TOTAL_BIBLE_CHAPTERS} cap.
+                </Text>
+              </View>
+              <ProgressBar
+                value={bibleProgress.percentage}
+                label={`Progresso de ${activePlan.name}`}
+                valueText={`${bibleProgress.percentage}%`}
+                tone="success"
+                height={6}
+              />
+            </View>
+
+            {isBibleDoneToday ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  borderRadius: DESIGN_TOKENS.radius.md,
+                  backgroundColor: colors.successSubtle,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                }}
+              >
+                <Ionicons name="checkmark" size={16} color={colors.successForeground} />
+                <Text
+                  style={{
+                    fontSize: scaleFont(14),
+                    fontWeight: '500',
+                    color: colors.successForeground,
+                  }}
+                >
+                  {bibleGuidance?.status === 'completed'
+                    ? 'Plano bíblico concluído!'
+                    : 'Leitura de hoje concluída'}
+                </Text>
+              </View>
+            ) : (
+              <View style={{ gap: 10 }}>
+                {bibleTodayLabel ? (
+                  <Text
+                    style={{
+                      fontSize: scaleFont(15),
+                      lineHeight: scaleLineHeight(21),
+                      fontWeight: '500',
+                      color: colors.foreground,
+                    }}
+                  >
+                    {bibleTodayLabel}
+                  </Text>
+                ) : null}
+                <Button
+                  label={pendingBibleDone ? 'Salvando...' : 'Marcar como lido'}
+                  variant="outline"
+                  icon="checkmark-outline"
+                  fullWidth
+                  disabled={pendingBibleDone || bibleTodayGroups.length === 0}
+                  onPress={() => void handleCompleteBibleToday()}
+                />
+              </View>
+            )}
+          </View>
         ) : (
           <View style={{ gap: 10 }}>
             <Text
               style={{
-                fontSize: scaleFont(13),
-                lineHeight: scaleLineHeight(19),
+                fontSize: scaleFont(14),
+                lineHeight: scaleLineHeight(20),
                 color: colors.mutedForeground,
               }}
             >
-              Inicie um plano bíblico para acompanhar os capítulos sugeridos do dia aqui.
+              Comece um plano para acompanhar sua leitura diária da Bíblia.
             </Text>
             <Button
-              label="Começar um plano"
+              label="Começar plano"
               variant="outline"
-              icon="book-outline"
               onPress={() => router.navigate('/bible')}
+              style={{ alignSelf: 'flex-start' }}
             />
           </View>
         )}
       </Card>
 
-      <View style={{ gap: 10 }}>
+      <Card style={{ gap: 14 }}>
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
+            gap: 8,
           }}
         >
           <Text
+            accessibilityRole="header"
             style={{
-              fontFamily: serifFont,
-              fontSize: scaleFont(18),
-              lineHeight: scaleLineHeight(24),
-              fontWeight: '700',
+              fontSize: scaleFont(16),
+              fontWeight: '600',
               color: colors.foreground,
             }}
           >
             Lendo agora
           </Text>
-          <Pressable accessibilityRole="button" onPress={() => router.navigate('/books')}>
-            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.primary }}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.navigate('/books')}
+            style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '500', color: colors.mutedForeground }}>
               Ver todos
             </Text>
           </Pressable>
         </View>
 
         {summaryLoading || recentBooksLoading ? (
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <SkeletonBox width={144} height={210} borderRadius={12} />
-            <SkeletonBox width={144} height={210} borderRadius={12} />
+          <View style={{ gap: 12 }}>
+            {[0, 1].map((slot) => (
+              <View
+                key={slot}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  paddingTop: slot > 0 ? 12 : 0,
+                  borderTopWidth: slot > 0 ? 1 : 0,
+                  borderColor: colors.border,
+                }}
+              >
+                <SkeletonBox width={44} height={64} borderRadius={6} />
+                <View style={{ flex: 1, gap: 6 }}>
+                  <SkeletonBox width="70%" height={14} borderRadius={4} />
+                  <SkeletonBox width="45%" height={12} borderRadius={4} />
+                  <SkeletonBox width="100%" height={6} borderRadius={9999} />
+                </View>
+              </View>
+            ))}
           </View>
         ) : recentBooksError && recentBooks.length === 0 ? (
-          <Card style={{ gap: 10 }}>
-            <Text style={{ fontSize: 13, color: colors.destructive }}>{recentBooksError}</Text>
-            <Button
-              label="Tentar novamente"
-              variant="outline"
-              onPress={() => void retryRecentBooks()}
-            />
-          </Card>
+          <AlertBanner
+            tone="error"
+            title="Erro ao carregar livros"
+            message={recentBooksError}
+            actionLabel="Tentar novamente"
+            onAction={() => void retryRecentBooks()}
+          />
         ) : readingNowBooks.length === 0 ? (
-          <Card>
-            <EmptyState
-              icon="library-outline"
-              title="Nenhum livro em andamento"
-              description="Adicione um livro na aba Livros para acompanhar seu progresso por páginas."
+          <View style={{ gap: 10 }}>
+            <Text
+              style={{
+                fontSize: scaleFont(14),
+                lineHeight: scaleLineHeight(20),
+                color: colors.mutedForeground,
+              }}
+            >
+              Nenhum livro em andamento no momento.
+            </Text>
+            <Button
+              label="Ir para estante"
+              variant="outline"
+              onPress={() => router.navigate('/books')}
+              style={{ alignSelf: 'flex-start' }}
             />
-          </Card>
+          </View>
         ) : (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 12, paddingVertical: 2 }}
-          >
-            {readingNowBooks.map((book) => {
+          <View>
+            {readingNowBooks.map((book, index) => {
               const progress = calculateBookProgress(
                 book.details.currentPage,
                 book.details.totalPages,
               );
               const isUpdating = pendingBookId === book.id;
+              const isComplete = progress.currentPage >= progress.totalPages;
               return (
-                <Card
+                <View
                   key={book.id}
                   style={{
-                    width: 154,
-                    padding: 10,
-                    gap: 8,
-                    justifyContent: 'space-between',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    paddingTop: index > 0 ? 12 : 0,
+                    paddingBottom: index < readingNowBooks.length - 1 ? 12 : 0,
+                    borderTopWidth: index > 0 ? 1 : 0,
+                    borderColor: colors.border,
                   }}
                 >
-                  <View style={{ gap: 8 }}>
-                    <View style={{ alignItems: 'center' }}>
-                      <MobileCover
-                        type="book"
-                        title={book.title}
-                        coverUrl={book.coverUrl}
-                        width={132}
-                        height={164}
-                      />
-                    </View>
-                    <Text
-                      numberOfLines={2}
-                      style={{
-                        fontSize: 13,
-                        fontWeight: '700',
-                        color: colors.foreground,
-                        lineHeight: 18,
-                      }}
-                    >
-                      {book.title}
-                    </Text>
-                  </View>
-
-                  <View style={{ gap: 8 }}>
-                    <ProgressBar
-                      value={progress.percentage}
-                      label={`Progresso de ${book.title}`}
-                      valueText={`${progress.percentage}%`}
-                      tone="primary"
-                      height={5}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Abrir ${book.title}`}
+                    onPress={() => router.navigate('/books')}
+                    style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+                  >
+                    <MobileCover
+                      type="book"
+                      title={book.title}
+                      coverUrl={book.coverUrl}
+                      width={44}
+                      height={64}
                     />
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 6,
-                      }}
-                    >
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: scaleFont(14),
+                          fontWeight: '600',
+                          color: colors.foreground,
+                        }}
+                      >
+                        {book.title}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={{ fontSize: 12, color: colors.mutedForeground }}
+                      >
+                        {book.details.author}
+                      </Text>
+                      <ProgressBar
+                        value={progress.percentage}
+                        label={`Progresso de ${book.title}`}
+                        valueText={`${progress.percentage}%`}
+                        tone="success"
+                        height={5}
+                      />
                       <Text
                         style={{
                           fontSize: 11,
@@ -890,196 +682,107 @@ export default function HomeTabScreen() {
                           fontVariant: ['tabular-nums'],
                         }}
                       >
-                        {progress.percentage}%
+                        {progress.currentPage}/{progress.totalPages} p. · {progress.percentage}%
                       </Text>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Avançar 10 páginas em ${book.title}`}
-                        disabled={isUpdating || progress.currentPage >= progress.totalPages}
-                        onPress={() => void handleAdvanceBook(book.id, book.title)}
+                    </View>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Avançar 10 páginas em ${book.title}`}
+                    disabled={isUpdating || isComplete}
+                    onPress={() => void handleAdvanceBook(book.id, book.title)}
+                    style={{
+                      minHeight: 40,
+                      paddingHorizontal: 12,
+                      borderRadius: DESIGN_TOKENS.radius.md,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      backgroundColor: colors.card,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      opacity: isUpdating || isComplete ? 0.5 : 1,
+                    }}
+                  >
+                    {isUpdating ? (
+                      <ActivityIndicator size="small" color={colors.foreground} />
+                    ) : (
+                      <Text
                         style={{
-                          minHeight: 36,
-                          paddingHorizontal: 10,
-                          borderRadius: 8,
-                          backgroundColor: colors.secondary,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          opacity: isUpdating ? 0.6 : 1,
+                          fontSize: 12,
+                          fontWeight: '500',
+                          color: colors.foreground,
+                          fontVariant: ['tabular-nums'],
                         }}
                       >
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            fontWeight: '700',
-                            color: colors.primary,
-                            fontVariant: ['tabular-nums'],
-                          }}
-                        >
-                          {isUpdating ? '...' : '+10p'}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                </Card>
+                        {isComplete ? 'Concluído' : '+10 págs'}
+                      </Text>
+                    )}
+                  </Pressable>
+                </View>
               );
             })}
-          </ScrollView>
+          </View>
         )}
-      </View>
+      </Card>
 
-      {featuredQuote ? (
-        <Card
-          style={{
-            backgroundColor: colors.secondary,
-            borderColor: colors.border,
-            gap: 8,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Ionicons name="chatbox-ellipses-outline" size={15} color={colors.primary} />
-            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>
-              CITAÇÃO EM DESTAQUE
-            </Text>
-          </View>
-          <Text
-            style={{
-              fontFamily: serifFont,
-              fontSize: scaleFont(15),
-              fontStyle: 'italic',
-              lineHeight: scaleLineHeight(22),
-              color: colors.foreground,
-            }}
-          >
-            “{featuredQuote.text}”
-          </Text>
-          <Text
-            style={{
-              fontSize: scaleFont(12),
-              lineHeight: scaleLineHeight(17),
-              fontWeight: '600',
-              color: colors.secondaryForeground,
-            }}
-          >
-            — {featuredQuote.sourceAuthor ? `${featuredQuote.sourceAuthor}, ` : ''}
-            {featuredQuote.sourceTitle}
-          </Text>
-        </Card>
-      ) : null}
-
-      {recentActivity.length > 0 ? (
-        <Card style={{ gap: 10 }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-            }}
-          >
-            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-              Atividade recente
-            </Text>
-            <Pressable accessibilityRole="button" onPress={() => router.push('/reading')}>
-              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.primary }}>
-                Ver tudo
-              </Text>
-            </Pressable>
-          </View>
-          {recentActivity.slice(0, 3).map((item) => (
-            <View key={item.id} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
-              <View
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: 9999,
-                  marginTop: 6,
-                  backgroundColor: item.detail.startsWith('Concluiu')
-                    ? colors.success
-                    : colors.primary,
-                }}
-              />
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 13, color: colors.foreground }}>
-                  <Text style={{ fontWeight: '700' }}>{item.title}</Text> · {item.detail}
-                </Text>
-              </View>
-            </View>
-          ))}
-        </Card>
-      ) : null}
-
-      <View style={{ flexDirection: 'row', gap: 12, paddingBottom: 8 }}>
+      <Card style={{ padding: 0, overflow: 'hidden' }}>
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push('/collections')}
           style={{
-            flex: 1,
-            minHeight: 104,
-            backgroundColor: colors.card,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: DESIGN_TOKENS.radius.lg,
-            padding: 14,
+            flexDirection: 'row',
+            alignItems: 'center',
             justifyContent: 'space-between',
+            minHeight: 52,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
           }}
         >
-          <View
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 10,
-              backgroundColor: colors.secondary,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Ionicons name="grid-outline" size={20} color={colors.primary} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Ionicons name="layers-outline" size={18} color={colors.mutedForeground} />
+            <View>
+              <Text style={{ fontSize: 14, fontWeight: '500', color: colors.foreground }}>
+                Coleções
+              </Text>
+              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                {collections.length > 0
+                  ? `${collections.length} ${collections.length === 1 ? 'estante' : 'estantes'}`
+                  : 'Organize suas estantes'}
+              </Text>
+            </View>
           </View>
-          <View>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-              Coleções
-            </Text>
-            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-              {collections.length > 0
-                ? `${collections.length} ${collections.length === 1 ? 'estante' : 'estantes'}`
-                : 'Organize suas estantes'}
-            </Text>
-          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
         </Pressable>
 
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push('/reading')}
           style={{
-            flex: 1,
-            minHeight: 104,
-            backgroundColor: colors.card,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: DESIGN_TOKENS.radius.lg,
-            padding: 14,
+            flexDirection: 'row',
+            alignItems: 'center',
             justifyContent: 'space-between',
+            minHeight: 52,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            borderTopWidth: 1,
+            borderColor: colors.border,
           }}
         >
-          <View
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 10,
-              backgroundColor: colors.secondary,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Ionicons name="bar-chart-outline" size={20} color={colors.primary} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Ionicons name="calendar-outline" size={18} color={colors.mutedForeground} />
+            <View>
+              <Text style={{ fontSize: 14, fontWeight: '500', color: colors.foreground }}>
+                Leitura & Metas
+              </Text>
+              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                Ritmo e cronômetro
+              </Text>
+            </View>
           </View>
-          <View>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-              Leitura & Metas
-            </Text>
-            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Ritmo semanal</Text>
-          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
         </Pressable>
-      </View>
+      </Card>
     </ScreenScrollView>
   );
 }
