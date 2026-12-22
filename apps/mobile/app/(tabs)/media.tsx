@@ -1343,7 +1343,7 @@ export default function MediaTabScreen() {
                   </View>
                   {discoveriesSection}
                 </View>
-              ) : null
+              ) : undefined
             }
           />
         )}

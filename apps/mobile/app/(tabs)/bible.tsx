@@ -1897,7 +1897,7 @@ export default function BibleTabScreen() {
                 )
               ) : null}
             </Card>
-          ) : null
+          ) : undefined
         }
       />
 

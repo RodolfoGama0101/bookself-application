@@ -972,7 +972,7 @@ export default function ReadingScreen() {
                 onPress={() => void loadMoreReadingSessions()}
               />
             </View>
-          ) : null
+          ) : undefined
         }
       />
     </Screen>

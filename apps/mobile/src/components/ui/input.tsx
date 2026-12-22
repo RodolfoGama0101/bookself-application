@@ -1,6 +1,12 @@
 import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { type ComponentProps, type ReactNode, type RefObject, useState } from 'react';
+import {
+  type ComponentProps,
+  type ComponentRef,
+  type ReactNode,
+  type RefObject,
+  useState,
+} from 'react';
 import { Text, TextInput, type TextInputProps, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 import { Field, FieldLabel } from './field';
@@ -11,7 +17,7 @@ export interface InputFieldProps extends TextInputProps {
   error?: string | null;
   helperText?: string;
   rightAdornment?: ReactNode;
-  inputRef?: RefObject<TextInput | null>;
+  inputRef?: RefObject<ComponentRef<typeof TextInput> | null>;
 }
 
 export function InputField({
