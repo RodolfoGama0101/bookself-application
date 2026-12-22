@@ -10,6 +10,7 @@ export interface BookCoverProps {
   author?: string;
   coverUrl?: string | null;
   size?: BookCoverSize;
+  priority?: boolean;
   className?: string;
 }
 
@@ -36,7 +37,14 @@ function pickPalette(title: string): string {
   return FALLBACK_PALETTES[hash % FALLBACK_PALETTES.length] ?? FALLBACK_PALETTES[0];
 }
 
-export function BookCover({ title, author, coverUrl, size = 'md', className }: BookCoverProps) {
+export function BookCover({
+  title,
+  author,
+  coverUrl,
+  size = 'md',
+  priority = false,
+  className,
+}: BookCoverProps) {
   const { width, height, radius } = COVER_SIZES[size];
   const palette = pickPalette(title || 'Livro');
 
@@ -54,6 +62,7 @@ export function BookCover({ title, author, coverUrl, size = 'md', className }: B
         title={title}
         width={width}
         height={height}
+        priority={priority}
         fallback={
           <div
             className={cn(

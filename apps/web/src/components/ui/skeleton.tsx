@@ -6,7 +6,7 @@ export function Skeleton({ className, ...props }: Readonly<React.HTMLAttributes<
     <div
       data-slot="skeleton"
       aria-hidden="true"
-      className={cn('animate-pulse rounded-lg bg-muted/80', className)}
+      className={cn('skeleton-shimmer rounded-lg bg-surface-subtle', className)}
       {...props}
     />
   );

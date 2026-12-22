@@ -108,6 +108,7 @@ export function MobileWatchingNowCard({
           coverUrl={active.coverUrl}
           width={68}
           height={102}
+          priority="high"
         />
 
         <View style={{ flex: 1, gap: 6 }}>

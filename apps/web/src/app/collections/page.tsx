@@ -30,11 +30,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { CollectionMosaic } from '@/components/collections/collection-mosaic';
-import { CollectionSharePanel } from '@/components/collections/collection-share-panel';
 import { MediaCover } from '@/components/media-cover';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
@@ -74,6 +74,17 @@ import {
   useBookself,
 } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
+
+const CollectionSharePanel = dynamic(
+  () =>
+    import('@/components/collections/collection-share-panel').then(
+      (mod) => mod.CollectionSharePanel,
+    ),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-28 w-full rounded-xl" />,
+  },
+);
 
 const MEDIA_TYPE_OPTIONS: Array<{ value: MediaType; label: string }> = [
   { value: 'book', label: 'Livros' },

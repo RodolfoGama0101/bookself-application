@@ -572,6 +572,7 @@ export default function DashboardPage() {
                         author={book.details.author}
                         coverUrl={book.coverUrl}
                         size="sm"
+                        priority
                         className="shadow-none"
                       />
                       <div className="min-w-0 flex-1 space-y-1.5">

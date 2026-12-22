@@ -51,10 +51,10 @@ import {
   Trash2,
   UserCog,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ThemeVisualPicker } from '@/components/account/theme-visual-picker';
-import { BookCsvImport } from '@/components/book-csv-import';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -71,6 +71,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useAccountProfile } from '@/lib/account-profile-provider';
@@ -79,6 +80,14 @@ import { useAuth } from '@/lib/auth-provider';
 import { useBookself } from '@/lib/bookself-provider';
 import { useTheme } from '@/lib/theme-provider';
 import { cn } from '@/lib/utils';
+
+const BookCsvImport = dynamic(
+  () => import('@/components/book-csv-import').then((mod) => mod.BookCsvImport),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-10 w-44 rounded-lg" />,
+  },
+);
 
 type AccountExport = components['schemas']['AccountExport'];
 

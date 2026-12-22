@@ -84,6 +84,7 @@ export function WatchingNowHero({
             creator={active.details.creator}
             coverUrl={active.coverUrl}
             size="md"
+            priority
           />
 
           <div className="min-w-0 flex-1 space-y-2">

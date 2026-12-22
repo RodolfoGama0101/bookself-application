@@ -64,6 +64,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
+import { PageSkeleton } from '@/components/ui/page-skeleton';
 import { Progress } from '@/components/ui/progress';
 import {
   Select,
@@ -104,7 +105,9 @@ function renderMilestoneIcon(icon: ReadingMilestone['icon']) {
 
 export default function ReadingPage() {
   return (
-    <Suspense fallback={<p role="status">Carregando histórico de leitura…</p>}>
+    <Suspense
+      fallback={<PageSkeleton variant="reading" label="Carregando histórico de leitura…" />}
+    >
       <ReadingRoute />
     </Suspense>
   );

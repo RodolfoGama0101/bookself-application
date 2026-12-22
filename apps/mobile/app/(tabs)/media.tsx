@@ -291,6 +291,7 @@ export default function MediaTabScreen() {
   const [exploreQuery, setExploreQuery] = useState('');
   const [liveResult, setLiveResult] = useState<ExploreCatalogResult | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const lastConsumedReloadNonceRef = useRef(0);
   const query = exploreQuery.trim();
   const queryLength = [...query].length;
   const catalogKey = JSON.stringify([exploreType, query, reloadNonce]);
@@ -313,6 +314,7 @@ export default function MediaTabScreen() {
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [discoveryError, setDiscoveryError] = useState(false);
   const [discoveryNonce, setDiscoveryNonce] = useState(0);
+  const lastConsumedDiscoveryNonceRef = useRef(0);
 
   useEffect(() => {
     setSavedSearchInput(mediaFilter.query);
@@ -366,16 +368,21 @@ export default function MediaTabScreen() {
   useEffect(() => {
     if (viewMode !== 'explore' || queryLength === 1) return;
     const controller = new AbortController();
+    const bypassCache = reloadNonce > lastConsumedReloadNonceRef.current;
     const timer = setTimeout(
       () => {
         const fetchCatalog = async (): Promise<ExploreCatalogResult> => {
           if (exploreType === 'all') {
-            const perTypeLimit = 4;
+            const isSearch = queryLength >= 2;
             const types: readonly CatalogMediaType[] = ['movie', 'series', 'music'];
             const settled = await Promise.allSettled(
               types.map((type) => {
-                const options = { limit: perTypeLimit, signal: controller.signal };
-                return queryLength >= 2
+                const options = {
+                  limit: isSearch ? 4 : 12,
+                  signal: controller.signal,
+                  ...(bypassCache ? { bypassCache: true } : {}),
+                };
+                return isSearch
                   ? searchExternalMedia(type, query, options)
                   : discoverExternalMedia(type, options);
               }),
@@ -395,8 +402,9 @@ export default function MediaTabScreen() {
               if (!type) return;
               if (result.status === 'fulfilled') {
                 succeeded += 1;
-                lists.push(result.value);
-                counts[type] = result.value.length;
+                const sliced = isSearch ? result.value : result.value.slice(0, 4);
+                lists.push(sliced);
+                counts[type] = sliced.length;
               }
             });
 
@@ -414,7 +422,11 @@ export default function MediaTabScreen() {
             return { key: catalogKey, items: merged, counts, failed: false };
           }
 
-          const options = { limit: 12, signal: controller.signal };
+          const options = {
+            limit: 12,
+            signal: controller.signal,
+            ...(bypassCache ? { bypassCache: true } : {}),
+          };
           const items =
             queryLength >= 2
               ? await searchExternalMedia(exploreType, query, options)
@@ -434,10 +446,14 @@ export default function MediaTabScreen() {
 
         void fetchCatalog().then(
           (result) => {
-            if (!controller.signal.aborted) setLiveResult(result);
+            if (!controller.signal.aborted) {
+              lastConsumedReloadNonceRef.current = reloadNonce;
+              setLiveResult(result);
+            }
           },
           () => {
             if (!controller.signal.aborted) {
+              lastConsumedReloadNonceRef.current = reloadNonce;
               setLiveResult({
                 key: catalogKey,
                 items: [],
@@ -448,7 +464,7 @@ export default function MediaTabScreen() {
           },
         );
       },
-      queryLength >= 2 ? 420 : 0,
+      queryLength >= 2 ? 280 : 0,
     );
 
     return () => {
@@ -461,6 +477,7 @@ export default function MediaTabScreen() {
     exploreType,
     query,
     queryLength,
+    reloadNonce,
     searchExternalMedia,
     viewMode,
   ]);
@@ -513,16 +530,23 @@ export default function MediaTabScreen() {
   useEffect(() => {
     if (viewMode !== 'saved' || cachedDiscoveries !== null) return;
     const controller = new AbortController();
+    const bypassCache = discoveryNonce > lastConsumedDiscoveryNonceRef.current;
     setDiscoveryLoading(true);
     setDiscoveryError(false);
-    void discoverExternalMedia(activeDiscoveryType, { limit: 12, signal: controller.signal }).then(
+    void discoverExternalMedia(activeDiscoveryType, {
+      limit: 12,
+      signal: controller.signal,
+      ...(bypassCache ? { bypassCache: true } : {}),
+    }).then(
       (items) => {
         if (controller.signal.aborted) return;
+        lastConsumedDiscoveryNonceRef.current = discoveryNonce;
         setDiscoveryCache((prev) => ({ ...prev, [activeDiscoveryType]: items }));
         setDiscoveryLoading(false);
       },
       () => {
         if (controller.signal.aborted) return;
+        lastConsumedDiscoveryNonceRef.current = discoveryNonce;
         setDiscoveryError(true);
         setDiscoveryLoading(false);
       },

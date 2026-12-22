@@ -21,6 +21,7 @@ interface MobileCoverProps {
   width?: number;
   height?: number;
   framed?: boolean;
+  priority?: 'low' | 'normal' | 'high';
 }
 
 export function MobileCover({
@@ -28,13 +29,15 @@ export function MobileCover({
   width: explicitWidth,
   height: explicitHeight,
   framed,
+  priority = 'normal',
   ...props
 }: MobileCoverProps) {
   const { colors } = useMobileTheme();
   const width = explicitWidth ?? (props.type === 'music' ? 68 : 60);
   const height = explicitHeight ?? (props.type === 'music' ? width : Math.round((width * 3) / 2));
   const original = getCoverImageUrl(coverUrl);
-  const source = getCoverImageUrl(original, PixelRatio.getPixelSizeForLayoutSize(width));
+  const targetPx = Math.round(width * Math.min(PixelRatio.get(), 2));
+  const source = getCoverImageUrl(original, targetPx);
   const showFrame = props.type === 'music' && Boolean(framed);
 
   const coverNode = (
@@ -44,6 +47,7 @@ export function MobileCover({
       source={source}
       width={width}
       height={height}
+      priority={priority}
       {...props}
     />
   );
@@ -76,11 +80,13 @@ function CoverContent({
   source,
   width,
   height,
+  priority,
 }: Pick<MobileCoverProps, 'type' | 'title'> & {
   original: string | null;
   source: string | null;
   width: number;
   height: number;
+  priority: 'low' | 'normal' | 'high';
 }) {
   const { colors } = useMobileTheme();
   const [attempt, setAttempt] = useState<'sized' | 'original' | 'failed'>('sized');
@@ -112,6 +118,9 @@ function CoverContent({
           source={uri}
           cachePolicy="memory-disk"
           contentFit="cover"
+          transition={180}
+          recyclingKey={uri}
+          priority={priority}
           accessibilityLabel={`Capa de ${name}`}
           accessible
           onError={() => setAttempt(uri !== original ? 'original' : 'failed')}

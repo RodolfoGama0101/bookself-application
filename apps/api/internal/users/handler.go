@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/bible"
@@ -214,63 +215,107 @@ func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
 	uid := identity.UID
 	now := h.now().UTC()
 
-	profile, err := h.accountStore.GetProfile(ctx, identity)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load profile for export")
-		return
+	var (
+		profile         UserProfile
+		summary         DashboardSummary
+		booksList       []catalog.BookItem
+		mediaList       []catalog.MediaItem
+		collectionsList []collections.Collection
+		sessionsList    []reading.Session
+		readingGoal     *reading.Goal
+		biblePlans      = []bible.Plan{}
+		bibleActivity   = []bible.ActivityMonth{}
+		activePlanID    *string
+
+		errMu     sync.Mutex
+		firstErr  error
+		errDetail string
+		wg        sync.WaitGroup
+	)
+	recordErr := func(detail string, err error) {
+		errMu.Lock()
+		if firstErr == nil {
+			firstErr = err
+			errDetail = detail
+			cancel()
+		}
+		errMu.Unlock()
 	}
 
-	summary, err := h.summaryReader.ReadSummary(ctx, uid)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load summary for export")
-		return
-	}
-
-	booksList, err := h.exportAllBooks(ctx, uid)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load books for export")
-		return
-	}
-
-	mediaList, err := h.exportAllMedia(ctx, uid)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load media items for export")
-		return
-	}
-
-	collectionsList, err := h.exportAllCollections(ctx, uid)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load collections for export")
-		return
-	}
-
-	sessionsList, err := h.exportAllReadingSessions(ctx, uid)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load reading sessions for export")
-		return
-	}
-
-	var readingGoal *reading.Goal
-	if h.readingRepo != nil {
+	wg.Add(8)
+	go func() {
+		defer wg.Done()
+		var err error
+		profile, err = h.accountStore.GetProfile(ctx, identity)
+		if err != nil {
+			recordErr("failed to load profile for export", err)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		var err error
+		summary, err = h.summaryReader.ReadSummary(ctx, uid)
+		if err != nil {
+			recordErr("failed to load summary for export", err)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		var err error
+		booksList, err = h.exportAllBooks(ctx, uid)
+		if err != nil {
+			recordErr("failed to load books for export", err)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		var err error
+		mediaList, err = h.exportAllMedia(ctx, uid)
+		if err != nil {
+			recordErr("failed to load media items for export", err)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		var err error
+		collectionsList, err = h.exportAllCollections(ctx, uid)
+		if err != nil {
+			recordErr("failed to load collections for export", err)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		var err error
+		sessionsList, err = h.exportAllReadingSessions(ctx, uid)
+		if err != nil {
+			recordErr("failed to load reading sessions for export", err)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if h.readingRepo == nil {
+			return
+		}
 		goal, goalErr := h.readingRepo.GetGoal(ctx, uid)
 		if goalErr != nil {
-			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load reading goal for export")
+			recordErr("failed to load reading goal for export", goalErr)
 			return
 		}
 		readingGoal = goal
-	}
-
-	biblePlans := []bible.Plan{}
-	bibleActivity := []bible.ActivityMonth{}
-	var activePlanID *string
-	if h.bibleRepo != nil {
+	}()
+	go func() {
+		defer wg.Done()
+		if h.bibleRepo == nil {
+			return
+		}
 		plans, plansErr := h.bibleRepo.ListPlans(ctx, uid)
 		if plansErr != nil {
-			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load bible plans for export")
+			recordErr("failed to load bible plans for export", plansErr)
 			return
 		}
 		if plans != nil {
@@ -278,19 +323,25 @@ func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
 		}
 		storedActive, activeErr := h.bibleRepo.GetActivePlanID(ctx, uid)
 		if activeErr != nil {
-			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load active bible plan for export")
+			recordErr("failed to load active bible plan for export", activeErr)
 			return
 		}
 		activePlanID = bible.ResolveActivePlanID(biblePlans, storedActive)
 
 		activity, actErr := h.bibleRepo.ExportActivity(ctx, uid)
 		if actErr != nil {
-			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to load bible activity for export")
+			recordErr("failed to load bible activity for export", actErr)
 			return
 		}
 		if activity != nil {
 			bibleActivity = activity
 		}
+	}()
+	wg.Wait()
+
+	if firstErr != nil {
+		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", errDetail)
+		return
 	}
 
 	payload := AccountExport{

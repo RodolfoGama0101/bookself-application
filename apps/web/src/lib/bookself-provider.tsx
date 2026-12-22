@@ -85,6 +85,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { PageSkeleton } from '@/components/ui/page-skeleton';
 import { createWebApiClient } from '@/lib/api';
 import { useAuth } from '@/lib/auth-provider';
 import { searchGoogleBooks } from '@/lib/google-books';
@@ -682,10 +683,11 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
 
 function LibraryLoading({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <p role="status" className="text-sm text-muted-foreground">
-        {children}
-      </p>
+    <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+      <PageSkeleton
+        variant="shell"
+        label={typeof children === 'string' ? children : 'Carregando a biblioteca…'}
+      />
     </main>
   );
 }
@@ -879,14 +881,76 @@ function SessionLibrary({
     setHydrated(true);
   }, [libraryKey, queueKey]);
 
+  const pendingPersistRef = useRef<{
+    storage: Storage | null;
+    key: string;
+    state: PersistedState;
+  } | null>(null);
+  const persistTimeoutRef = useRef<number | null>(null);
+  const persistIdleRef = useRef<number | null>(null);
+
+  const flushPendingLibraryPersist = useCallback(() => {
+    if (persistTimeoutRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(persistTimeoutRef.current);
+      persistTimeoutRef.current = null;
+    }
+    if (
+      persistIdleRef.current !== null &&
+      typeof window !== 'undefined' &&
+      'cancelIdleCallback' in window
+    ) {
+      window.cancelIdleCallback(persistIdleRef.current);
+      persistIdleRef.current = null;
+    }
+    const pending = pendingPersistRef.current;
+    if (!pending) return;
+    pendingPersistRef.current = null;
+    writePersistedLibrary(pending.storage, pending.key, pending.state);
+  }, []);
+
   useEffect(() => {
-    if (!hydrated) return;
-    writePersistedLibrary(
-      typeof window !== 'undefined' ? window.localStorage : null,
-      libraryKey,
+    if (!hydrated || typeof window === 'undefined') return;
+    pendingPersistRef.current = {
+      storage: window.localStorage,
+      key: libraryKey,
       state,
-    );
-  }, [hydrated, libraryKey, state]);
+    };
+
+    if (persistTimeoutRef.current !== null) {
+      window.clearTimeout(persistTimeoutRef.current);
+    }
+    if (persistIdleRef.current !== null && 'cancelIdleCallback' in window) {
+      window.cancelIdleCallback(persistIdleRef.current);
+      persistIdleRef.current = null;
+    }
+
+    persistTimeoutRef.current = window.setTimeout(() => {
+      persistTimeoutRef.current = null;
+      if ('requestIdleCallback' in window) {
+        persistIdleRef.current = window.requestIdleCallback(
+          () => {
+            persistIdleRef.current = null;
+            flushPendingLibraryPersist();
+          },
+          { timeout: 500 },
+        );
+      } else {
+        flushPendingLibraryPersist();
+      }
+    }, 250);
+  }, [flushPendingLibraryPersist, hydrated, libraryKey, state]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePageHide = () => {
+      flushPendingLibraryPersist();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      flushPendingLibraryPersist();
+    };
+  }, [flushPendingLibraryPersist]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -2229,6 +2293,25 @@ function SessionLibrary({
 
     const ok = await flushIfNeeded(requestSignal);
     if (!ok || requestSignal.aborted) return;
+
+    const cachedSummary = stateRef.current.dashboardSummary;
+    const canParallelizeRecent =
+      needSummary &&
+      Boolean(cachedSummary) &&
+      (shouldLoadDashboardRecentBooks(cachedSummary as DashboardSummaryData) ||
+        stateRef.current.recentBooks.length > 0);
+
+    if (canParallelizeRecent) {
+      const [summary] = await Promise.all([
+        fetchSummaryInternal(requestSignal),
+        fetchRecentBooksInternal(requestSignal, cachedSummary),
+      ]);
+      if (requestSignal.aborted) return;
+      if (summary && !shouldLoadDashboardRecentBooks(summary as DashboardSummaryData)) {
+        setState((prev) => (prev.recentBooks.length === 0 ? prev : { ...prev, recentBooks: [] }));
+      }
+      return;
+    }
 
     const summary = needSummary
       ? await fetchSummaryInternal(requestSignal)

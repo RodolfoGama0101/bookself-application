@@ -46,6 +46,12 @@ export function WebAuthGate({ children }: Readonly<{ children: React.ReactNode }
         >
           <img src={bookselfIcon.src} alt="" width={40} height={40} className="rounded-lg" />
           <p className="text-base font-semibold tracking-tight">Bookself</p>
+          <div
+            aria-hidden="true"
+            className="h-1 w-32 overflow-hidden rounded-full bg-surface-subtle"
+          >
+            <div className="animate-indeterminate-bar h-full w-1/3 rounded-full bg-primary" />
+          </div>
           <p className="text-sm text-muted-foreground">{statusLabel}</p>
         </div>
       </div>

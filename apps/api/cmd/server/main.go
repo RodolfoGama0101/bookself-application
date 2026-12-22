@@ -163,7 +163,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		accountStore = memUsers
 	}
 
-	catalogHTTP := &http.Client{Timeout: 8 * time.Second, Transport: httpapi.ProviderTransport{Logger: logger, Base: http.DefaultTransport}}
+	catalogHTTP := &http.Client{Timeout: 8 * time.Second, Transport: httpapi.ProviderTransport{Logger: logger, Base: httpapi.NewPooledTransport()}}
 	bibleHandler := bible.NewHandler(bibleRepo)
 	booksHandler := books.NewHandlerWithSearcher(booksRepo, books.NewGoogleBooksClientWithConfig("", cfg.GoogleBooksAPIKey, catalogHTTP))
 	collectionsHandler := collections.NewHandler(collectionsRepo)
@@ -282,6 +282,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	publicMux.Handle("/v1/", httpapi.Auth(verifier)(httpapi.IdempotencyKey()(protectedMux)))
 
 	var handler http.Handler = publicMux
+	handler = httpapi.Gzip()(handler)
 	handler = httpapi.CORS(cfg.CORSAllowedOrigins)(handler)
 	handler = httpapi.Logging(logger, protectedMux, publicMux)(handler)
 	handler = httpapi.Recover(logger)(handler)

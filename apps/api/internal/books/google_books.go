@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,8 +22,11 @@ const (
 	defaultOpenLibraryBaseURL    = "https://openlibrary.org"
 	openLibrarySearchFields      = "key,title,subtitle,author_name,publisher,first_publish_year,number_of_pages_median,isbn,cover_i,subject,language,first_sentence"
 	googleBooksCacheTTL          = 10 * time.Minute
-	googleBooksMaxCacheItems     = 100
+	googleBooksMaxCacheItems     = 400
 	googleBooksRateLimitCooldown = 60 * time.Second
+	bookProviderTimeout          = 3 * time.Second
+	bookLookupTimeout            = 8 * time.Second
+	bookMaxInFlight              = 64
 )
 
 var errGoogleBooksRateLimited = errors.New("google books rate limited (429)")
@@ -58,8 +62,17 @@ type BookSearcher interface {
 }
 
 type cachedSearchEntry struct {
-	items     []GoogleBookSuggestion
-	expiresAt time.Time
+	items      []GoogleBookSuggestion
+	insertedAt time.Time
+	expiresAt  time.Time
+}
+
+type bookSearchFlight struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	items   []GoogleBookSuggestion
+	err     error
 }
 
 // GoogleBooksClient queries Google Books Volumes API (falling back to Open Library) with an in-memory TTL cache.
@@ -71,6 +84,7 @@ type GoogleBooksClient struct {
 
 	mu                  sync.RWMutex
 	cache               map[string]cachedSearchEntry
+	inFlight            map[string]*bookSearchFlight
 	googleCooldownUntil time.Time
 }
 
@@ -106,13 +120,17 @@ func NewGoogleBooksClientWithProviders(baseURL, openLibraryBaseURL, apiKey strin
 		apiKey:             strings.TrimSpace(apiKey),
 		httpClient:         httpClient,
 		cache:              make(map[string]cachedSearchEntry),
+		inFlight:           make(map[string]*bookSearchFlight),
 	}
 }
 
 func (c *GoogleBooksClient) Search(ctx context.Context, query string, limit int) ([]GoogleBookSuggestion, error) {
-	trimmed := strings.TrimSpace(query)
+	trimmed := strings.Join(strings.Fields(query), " ")
 	if trimmed == "" {
 		return []GoogleBookSuggestion{}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if limit < 1 {
 		limit = 8
@@ -124,12 +142,62 @@ func (c *GoogleBooksClient) Search(ctx context.Context, query string, limit int)
 	cacheKey := strings.ToLower(trimmed) + "|" + strconv.Itoa(limit)
 	now := time.Now()
 
-	c.mu.RLock()
+	c.mu.Lock()
+	if c.inFlight == nil {
+		c.inFlight = make(map[string]*bookSearchFlight)
+	}
 	if entry, ok := c.cache[cacheKey]; ok && now.Before(entry.expiresAt) {
 		cloned := cloneSuggestions(entry.items)
-		c.mu.RUnlock()
+		c.mu.Unlock()
 		return cloned, nil
 	}
+	flight, joined := c.inFlight[cacheKey]
+	if !joined {
+		if len(c.inFlight) >= bookMaxInFlight {
+			c.mu.Unlock()
+			return nil, errors.New("book catalog concurrency limit reached")
+		}
+		lookupCtx, cancel := context.WithTimeout(context.Background(), bookLookupTimeout)
+		flight = &bookSearchFlight{done: make(chan struct{}), cancel: cancel}
+		c.inFlight[cacheKey] = flight
+		go c.completeSearch(lookupCtx, cacheKey, trimmed, limit, flight)
+	}
+	flight.waiters++
+	c.mu.Unlock()
+
+	select {
+	case <-flight.done:
+		return cloneSuggestions(flight.items), flight.err
+	case <-ctx.Done():
+		c.mu.Lock()
+		flight.waiters--
+		if flight.waiters == 0 && c.inFlight[cacheKey] == flight {
+			delete(c.inFlight, cacheKey)
+			flight.cancel()
+		}
+		c.mu.Unlock()
+		return nil, ctx.Err()
+	}
+}
+
+func (c *GoogleBooksClient) completeSearch(ctx context.Context, cacheKey, trimmed string, limit int, flight *bookSearchFlight) {
+	defer flight.cancel()
+	items, shouldCache, err := c.executeSearch(ctx, trimmed, limit)
+	c.mu.Lock()
+	if c.inFlight[cacheKey] == flight {
+		if err == nil && shouldCache {
+			c.storeCacheLocked(cacheKey, items, time.Now())
+		}
+		delete(c.inFlight, cacheKey)
+	}
+	flight.items, flight.err = items, err
+	close(flight.done)
+	c.mu.Unlock()
+}
+
+func (c *GoogleBooksClient) executeSearch(ctx context.Context, trimmed string, limit int) ([]GoogleBookSuggestion, bool, error) {
+	now := time.Now()
+	c.mu.RLock()
 	inCooldown := now.Before(c.googleCooldownUntil)
 	c.mu.RUnlock()
 
@@ -145,53 +213,65 @@ func (c *GoogleBooksClient) Search(ctx context.Context, query string, limit int)
 			c.mu.Unlock()
 		}
 		if googleErr == nil && len(googleItems) > 0 {
-			c.storeCache(cacheKey, googleItems, time.Now())
-			return googleItems, nil
+			return googleItems, true, nil
 		}
 	}
 
 	if c.openLibraryBaseURL != "" {
 		openLibItems, openLibErr := c.fetchOpenLibrary(ctx, trimmed, limit)
 		if openLibErr == nil {
-			if len(openLibItems) > 0 || googleErr == nil {
-				c.storeCache(cacheKey, openLibItems, time.Now())
-			}
-			return openLibItems, nil
+			shouldCache := len(openLibItems) > 0 || googleErr == nil
+			return openLibItems, shouldCache, nil
 		}
 		if googleErr == nil {
-			c.storeCache(cacheKey, googleItems, time.Now())
-			return googleItems, nil
+			return googleItems, true, nil
 		}
-		return nil, fmt.Errorf("search books catalog: %w", errors.Join(googleErr, openLibErr))
+		return nil, false, fmt.Errorf("search books catalog: %w", errors.Join(googleErr, openLibErr))
 	}
 
 	if googleErr != nil {
-		return nil, googleErr
+		return nil, false, googleErr
 	}
-	c.storeCache(cacheKey, googleItems, time.Now())
-	return googleItems, nil
+	return googleItems, true, nil
 }
 
-func (c *GoogleBooksClient) storeCache(cacheKey string, items []GoogleBookSuggestion, now time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+// storeCacheLocked requires c.mu to be held.
+func (c *GoogleBooksClient) storeCacheLocked(cacheKey string, items []GoogleBookSuggestion, now time.Time) {
 	if len(c.cache) >= googleBooksMaxCacheItems {
 		for k, entry := range c.cache {
-			if now.After(entry.expiresAt) {
+			if !now.Before(entry.expiresAt) {
 				delete(c.cache, k)
 			}
 		}
 		if len(c.cache) >= googleBooksMaxCacheItems {
-			clear(c.cache)
+			type keyAge struct {
+				key string
+				at  time.Time
+			}
+			entries := make([]keyAge, 0, len(c.cache))
+			for k, entry := range c.cache {
+				entries = append(entries, keyAge{key: k, at: entry.insertedAt})
+			}
+			sort.Slice(entries, func(i, j int) bool {
+				return entries[i].at.Before(entries[j].at)
+			})
+			evictCount := max(1, len(entries)/4)
+			for i := 0; i < evictCount; i++ {
+				delete(c.cache, entries[i].key)
+			}
 		}
 	}
 	c.cache[cacheKey] = cachedSearchEntry{
-		items:     cloneSuggestions(items),
-		expiresAt: now.Add(googleBooksCacheTTL),
+		items:      cloneSuggestions(items),
+		insertedAt: now,
+		expiresAt:  now.Add(googleBooksCacheTTL),
 	}
 }
 
 func (c *GoogleBooksClient) fetchGoogleBooks(ctx context.Context, trimmed string, limit int) ([]GoogleBookSuggestion, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, bookProviderTimeout)
+	defer cancel()
+
 	params := url.Values{}
 	params.Set("q", trimmed)
 	params.Set("maxResults", strconv.Itoa(limit))
@@ -205,7 +285,7 @@ func (c *GoogleBooksClient) fetchGoogleBooks(ctx context.Context, trimmed string
 	}
 
 	reqURL := c.baseURL + "/volumes?" + params.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build google books request: %w", err)
 	}
@@ -234,13 +314,16 @@ func (c *GoogleBooksClient) fetchGoogleBooks(ctx context.Context, trimmed string
 }
 
 func (c *GoogleBooksClient) fetchOpenLibrary(ctx context.Context, trimmed string, limit int) ([]GoogleBookSuggestion, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, bookProviderTimeout)
+	defer cancel()
+
 	params := url.Values{}
 	params.Set("q", trimmed)
 	params.Set("limit", strconv.Itoa(limit))
 	params.Set("fields", openLibrarySearchFields)
 
 	reqURL := c.openLibraryBaseURL + "/search.json?" + params.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build open library request: %w", err)
 	}

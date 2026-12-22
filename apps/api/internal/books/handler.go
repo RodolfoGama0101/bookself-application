@@ -558,5 +558,6 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		items = []GoogleBookSuggestion{}
 	}
 
+	w.Header().Set("Cache-Control", "private, max-age=300")
 	_ = httpapi.WriteJSON(w, http.StatusOK, searchBooksResponse{Items: items})
 }

@@ -72,4 +72,51 @@ describe('searchGoogleBooks', () => {
       /isbn must have a valid check digit/,
     );
   });
+
+  it('caches normalized queries and deduplicates concurrent searches per client', async () => {
+    resetGoogleBooksCooldownForTests();
+    let calls = 0;
+    const mockClient = {
+      GET: async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return {
+          data: {
+            items: [
+              {
+                id: 'gb-1',
+                title: 'O Peregrino',
+                subtitle: null,
+                author: 'John Bunyan',
+                authors: ['John Bunyan'],
+                publisher: null,
+                publishedDate: null,
+                publishYear: null,
+                totalPages: 240,
+                isbn: null,
+                categories: [],
+                description: null,
+                coverUrl: null,
+                language: 'pt',
+              },
+            ],
+          },
+          error: undefined,
+          response: new Response(null, { status: 200 }),
+        };
+      },
+    } as unknown as BookselfClient;
+
+    const [a, b] = await Promise.all([
+      searchGoogleBooks('  O   Peregrino ', { client: mockClient, apiOnline: true }),
+      searchGoogleBooks('o peregrino', { client: mockClient, apiOnline: true }),
+    ]);
+    assert.equal(a.length, 1);
+    assert.equal(b.length, 1);
+    assert.equal(calls, 1);
+
+    const c = await searchGoogleBooks('O PEREGRINO', { client: mockClient, apiOnline: true });
+    assert.equal(c.length, 1);
+    assert.equal(calls, 1);
+  });
 });

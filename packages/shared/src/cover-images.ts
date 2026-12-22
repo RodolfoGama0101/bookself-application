@@ -37,18 +37,34 @@ export function getCoverImageUrl(value?: string | null, pixelWidth?: number): st
   let query = match[3] ?? '';
   if (pixelWidth && !/[?&](?:sig|signature|token)=/i.test(query)) {
     if (host === 'image.tmdb.org') {
-      if (pixelWidth <= 185) {
+      if (pixelWidth <= 92) {
+        path = path.replace(/^\/t\/p\/(?:w185|w342|w500|w780|original)\//, '/t/p/w92/');
+      } else if (pixelWidth <= 185) {
         path = path.replace(/^\/t\/p\/(?:w342|w500|w780|original)\//, '/t/p/w185/');
       } else if (pixelWidth <= 342) {
         path = path.replace(/^\/t\/p\/(?:w500|w780|original)\//, '/t/p/w342/');
       }
-    } else if (host === 'static.tvmaze.com' && pixelWidth <= 210) {
+    } else if (host === 'static.tvmaze.com' && pixelWidth <= 260) {
       path = path.replace(
         /^\/uploads\/images\/original_untouched\//,
         '/uploads/images/medium_portrait/',
       );
     } else if (host === 'images.metahub.space' && pixelWidth <= 120) {
       path = path.replace(/^\/poster\/(?:medium|large)\//, '/poster/small/');
+    } else if (host === 'm.media-amazon.com' || host === 'ia.media-imdb.com') {
+      const bucket =
+        pixelWidth <= 180
+          ? 180
+          : pixelWidth <= 280
+            ? 280
+            : pixelWidth <= 380
+              ? 380
+              : pixelWidth <= 520
+                ? 520
+                : null;
+      if (bucket) {
+        path = path.replace(/_V1_(?:[^/]*)\.(jpe?g|png|webp)$/i, `_V1_QL75_UX${bucket}_.$1`);
+      }
     } else if (isITunes && path.startsWith('/image/thumb/') && pixelWidth <= 360) {
       const size = pixelWidth <= 120 ? 120 : pixelWidth <= 240 ? 240 : 360;
       path = path.replace(/\/(\d+)x\1bb(\.(?:jpe?g|png))$/i, (original, width, extension) =>
@@ -64,8 +80,12 @@ export function getCoverImageUrl(value?: string | null, pixelWidth?: number): st
           (GOOGLE_BOOK_SIZES.get(zoom) ?? 0) > targetWidth ? `${prefix}${targetZoom}` : original,
         );
       }
-    } else if (host === 'covers.openlibrary.org' && pixelWidth <= 180) {
-      path = path.replace(/^\/b\/(id|isbn)\/([^/]+)-L\.jpg$/, '/b/$1/$2-M.jpg');
+    } else if (host === 'covers.openlibrary.org') {
+      if (pixelWidth <= 60) {
+        path = path.replace(/^\/b\/(id|isbn)\/([^/]+)-[LM]\.jpg$/, '/b/$1/$2-S.jpg');
+      } else if (pixelWidth <= 220) {
+        path = path.replace(/^\/b\/(id|isbn)\/([^/]+)-L\.jpg$/, '/b/$1/$2-M.jpg');
+      }
     }
   }
 

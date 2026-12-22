@@ -555,3 +555,94 @@ func TestTMDBClientRedactsAPIKeyOnTransportError(t *testing.T) {
 		t.Fatalf("tmdb error leaked API key: %v", err)
 	}
 }
+
+func TestCinemetaMetaCacheAndCacheControlHeaders(t *testing.T) {
+	var metaCalls atomic.Int32
+	cinemetaServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/catalog/movie/top/search=Matrix.json", "/catalog/movie/top/search=Matrix Reloaded.json", "/catalog/movie/top/search=Matrix+Reloaded.json":
+			_, _ = w.Write([]byte(`{
+				"metas": [{
+					"id": "tt0133093",
+					"imdb_id": "tt0133093",
+					"name": "The Matrix",
+					"releaseInfo": "1999"
+				}]
+			}`))
+		case "/meta/movie/tt0133093.json":
+			metaCalls.Add(1)
+			_, _ = w.Write([]byte(`{
+				"meta": {
+					"id": "tt0133093",
+					"name": "The Matrix",
+					"year": "1999",
+					"runtime": "136 min",
+					"imdbRating": "8.7",
+					"director": ["Lana Wachowski"],
+					"description": "Neo wakes up.",
+					"poster": "https://images.metahub.space/poster/small/tt0133093/img"
+				}
+			}`))
+		case "/catalog/movie/top.json":
+			_, _ = w.Write([]byte(`{
+				"metas": [
+					{"id": "tt1", "name": "Movie 1"},
+					{"id": "tt2", "name": "Movie 2"},
+					{"id": "tt3", "name": "Movie 3"}
+				]
+			}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer cinemetaServer.Close()
+
+	client := NewExternalMediaClientWithProviders(ExternalMediaProvidersConfig{
+		CinemetaBaseURL: cinemetaServer.URL,
+		IMDbBaseURL:     cinemetaServer.URL,
+		ITunesBaseURL:   cinemetaServer.URL,
+	}, cinemetaServer.Client())
+
+	if _, err := client.Search(t.Context(), MediaTypeMovie, "Matrix", 4); err != nil {
+		t.Fatalf("first search failed: %v", err)
+	}
+	res2, err := client.Search(t.Context(), MediaTypeMovie, "Matrix Reloaded", 4)
+	if err != nil {
+		t.Fatalf("second search failed: %v", err)
+	}
+	if metaCalls.Load() != 1 {
+		t.Fatalf("metaCalls = %d, want 1 (second query should reuse cached movie metadata)", metaCalls.Load())
+	}
+	if len(res2) != 1 || res2[0].RuntimeMinutes == nil || *res2[0].RuntimeMinutes != 136 {
+		t.Fatalf("expected cached enriched runtime 136, got %+v", res2)
+	}
+
+	handler := NewHandlerWithSearcher(NewMemoryRepository(), client)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/media/discover", handler.Discover)
+	mux.HandleFunc("GET /v1/media/search", handler.Search)
+	authRouter := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(mux)
+
+	discReq := httptest.NewRequest(http.MethodGet, "/v1/media/discover?type=movie&limit=2", nil)
+	discReq.Header.Set("Authorization", "Bearer dev:user-1")
+	discRec := httptest.NewRecorder()
+	authRouter.ServeHTTP(discRec, discReq)
+	if discRec.Code != http.StatusOK {
+		t.Fatalf("discover status = %d, want 200", discRec.Code)
+	}
+	if cc := discRec.Header().Get("Cache-Control"); cc != "private, max-age=300, stale-while-revalidate=600" {
+		t.Fatalf("discover Cache-Control = %q", cc)
+	}
+
+	searchReq := httptest.NewRequest(http.MethodGet, "/v1/media/search?type=movie&q=Matrix&limit=4", nil)
+	searchReq.Header.Set("Authorization", "Bearer dev:user-1")
+	searchRec := httptest.NewRecorder()
+	authRouter.ServeHTTP(searchRec, searchReq)
+	if searchRec.Code != http.StatusOK {
+		t.Fatalf("search status = %d, want 200", searchRec.Code)
+	}
+	if cc := searchRec.Header().Get("Cache-Control"); cc != "private, max-age=180" {
+		t.Fatalf("search Cache-Control = %q", cc)
+	}
+}

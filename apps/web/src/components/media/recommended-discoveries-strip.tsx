@@ -174,7 +174,7 @@ export function RecommendedDiscoveriesStrip({
         </p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const key = getExternalMediaKey(item.type, item.source, item.id);
             const savedItem = savedLookup.get(key);
             const isSaving = savingId === item.id;
@@ -191,6 +191,7 @@ export function RecommendedDiscoveriesStrip({
                     creator={item.creator}
                     coverUrl={item.coverUrl}
                     size="sm"
+                    priority={idx < 3}
                   />
 
                   <div className="min-w-0 flex-1 space-y-1">

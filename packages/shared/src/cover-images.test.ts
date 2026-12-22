@@ -60,6 +60,32 @@ describe('cover image URLs', () => {
         152,
         'https://covers.openlibrary.org/b/id/42-M.jpg?default=false',
       ],
+      [
+        'https://covers.openlibrary.org/b/id/42-L.jpg?default=false',
+        56,
+        'https://covers.openlibrary.org/b/id/42-S.jpg?default=false',
+      ],
+      [
+        'https://covers.openlibrary.org/b/id/42-L.jpg?default=false',
+        192,
+        'https://covers.openlibrary.org/b/id/42-M.jpg?default=false',
+      ],
+      ['https://image.tmdb.org/t/p/w500/movie.jpg', 80, 'https://image.tmdb.org/t/p/w92/movie.jpg'],
+      [
+        'https://static.tvmaze.com/uploads/images/original_untouched/1.jpg',
+        240,
+        'https://static.tvmaze.com/uploads/images/medium_portrait/1.jpg',
+      ],
+      [
+        'https://m.media-amazon.com/images/M/MV5B_V1_.jpg',
+        160,
+        'https://m.media-amazon.com/images/M/MV5B_V1_QL75_UX180_.jpg',
+      ],
+      [
+        'https://ia.media-imdb.com/images/M/MV5B_V1_FMjpg_UX1000_.jpg',
+        320,
+        'https://ia.media-imdb.com/images/M/MV5B_V1_QL75_UX380_.jpg',
+      ],
     ] as const;
 
     for (const [original, width, expected] of cases) {

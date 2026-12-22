@@ -576,6 +576,7 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		items = []MediaSearchSuggestion{}
 	}
 
+	w.Header().Set("Cache-Control", "private, max-age=180")
 	_ = httpapi.WriteJSON(w, http.StatusOK, searchMediaResponse{Items: items})
 }
 
@@ -610,5 +611,6 @@ func (h *Handler) Discover(w http.ResponseWriter, r *http.Request) {
 		items = []MediaSearchSuggestion{}
 	}
 
+	w.Header().Set("Cache-Control", "private, max-age=300, stale-while-revalidate=600")
 	_ = httpapi.WriteJSON(w, http.StatusOK, searchMediaResponse{Items: items})
 }

@@ -439,13 +439,14 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 			}
 		}
 
-		r.readCount.Add(1)
-		snap, err := tx.Get(docRef)
+		r.readCount.Add(2)
+		snaps, err := tx.GetAll([]*firestore.DocumentRef{docRef, summaryRef})
 		if err != nil {
-			if status.Code(err) == codes.NotFound {
-				return ErrMediaNotFound
-			}
-			return fmt.Errorf("get media item %s: %w", itemID, err)
+			return fmt.Errorf("get media item %s and summary: %w", itemID, err)
+		}
+		snap, summarySnap := snaps[0], snaps[1]
+		if !snap.Exists() {
+			return ErrMediaNotFound
 		}
 
 		var d fsMediaDoc
@@ -515,7 +516,7 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 		d.UpdatedAt = now
 
 		delta := deltaForUpdate(oldStatus, MediaStatus(d.Status))
-		baseSummary, hasSummary, sumErr := r.readSummaryInTx(tx, summaryRef)
+		baseSummary, hasSummary, sumErr := decodeSummarySnapshot(summarySnap)
 		if sumErr != nil {
 			return sumErr
 		}
@@ -582,13 +583,14 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 			}
 		}
 
-		r.readCount.Add(1)
-		snap, err := tx.Get(docRef)
+		r.readCount.Add(2)
+		snaps, err := tx.GetAll([]*firestore.DocumentRef{docRef, summaryRef})
 		if err != nil {
-			if status.Code(err) == codes.NotFound {
-				return ErrMediaNotFound
-			}
-			return fmt.Errorf("check media item %s: %w", itemID, err)
+			return fmt.Errorf("check media item %s and summary: %w", itemID, err)
+		}
+		snap, summarySnap := snaps[0], snaps[1]
+		if !snap.Exists() {
+			return ErrMediaNotFound
 		}
 
 		var d fsMediaDoc
@@ -599,7 +601,7 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 			return ErrMediaNotFound
 		}
 
-		baseSummary, _, sumErr := r.readSummaryInTx(tx, summaryRef)
+		baseSummary, _, sumErr := decodeSummarySnapshot(summarySnap)
 		if sumErr != nil {
 			return sumErr
 		}
@@ -618,6 +620,7 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 		}
 		var colUpdates []colUpdate
 		seenCols := make(map[string]struct{}, len(d.CollectionIDs))
+		colRefs := make([]*firestore.DocumentRef, 0, len(d.CollectionIDs))
 		for _, rawColID := range d.CollectionIDs {
 			colID := strings.TrimSpace(rawColID)
 			if colID == "" {
@@ -627,41 +630,45 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 				continue
 			}
 			seenCols[colID] = struct{}{}
-			colRef := r.collectionsCollection(uid).Doc(colID)
-			r.readCount.Add(1)
-			colSnap, colErr := tx.Get(colRef)
+			colRefs = append(colRefs, r.collectionsCollection(uid).Doc(colID))
+		}
+		if len(colRefs) > 0 {
+			r.readCount.Add(int64(len(colRefs)))
+			colSnaps, colErr := tx.GetAll(colRefs)
 			if colErr != nil {
-				if status.Code(colErr) == codes.NotFound {
+				return fmt.Errorf("read collections for media delete: %w", colErr)
+			}
+			for _, colSnap := range colSnaps {
+				if !colSnap.Exists() {
 					continue
 				}
-				return fmt.Errorf("read collection %s for media delete: %w", colID, colErr)
-			}
-			var colDoc struct {
-				ItemCount    int                `firestore:"itemCount"`
-				PreviewItems []fsColPreviewItem `firestore:"previewItems"`
-			}
-			if err := colSnap.DataTo(&colDoc); err != nil {
-				return fmt.Errorf("decode collection %s: %w", colID, err)
-			}
-			nextCount := colDoc.ItemCount - 1
-			if nextCount < 0 {
-				nextCount = 0
-			}
-			nextPreviews := make([]fsColPreviewItem, 0, len(colDoc.PreviewItems))
-			removedPreview := false
-			for _, p := range colDoc.PreviewItems {
-				if strings.TrimSpace(p.ID) == itemID {
-					removedPreview = true
-					continue
+				var colDoc struct {
+					ItemCount    int                `firestore:"itemCount"`
+					PreviewItems []fsColPreviewItem `firestore:"previewItems"`
 				}
-				nextPreviews = append(nextPreviews, p)
+				if err := colSnap.DataTo(&colDoc); err != nil {
+					return fmt.Errorf("decode collection %s: %w", colSnap.Ref.ID, err)
+				}
+				nextCount := colDoc.ItemCount - 1
+				if nextCount < 0 {
+					nextCount = 0
+				}
+				nextPreviews := make([]fsColPreviewItem, 0, len(colDoc.PreviewItems))
+				removedPreview := false
+				for _, p := range colDoc.PreviewItems {
+					if strings.TrimSpace(p.ID) == itemID {
+						removedPreview = true
+						continue
+					}
+					nextPreviews = append(nextPreviews, p)
+				}
+				colUpdates = append(colUpdates, colUpdate{
+					ref:           colSnap.Ref,
+					itemCount:     nextCount,
+					previewItems:  nextPreviews,
+					updatePreview: removedPreview,
+				})
 			}
-			colUpdates = append(colUpdates, colUpdate{
-				ref:           colRef,
-				itemCount:     nextCount,
-				previewItems:  nextPreviews,
-				updatePreview: removedPreview,
-			})
 		}
 
 		now := time.Now().UTC()
@@ -702,16 +709,10 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 	})
 }
 
-func (r *FirestoreRepository) readSummaryInTx(tx *firestore.Transaction, summaryRef *firestore.DocumentRef) (Summary, bool, error) {
-	r.readCount.Add(1)
-	snap, err := tx.Get(summaryRef)
-	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return Summary{}, false, nil
-		}
-		return Summary{}, false, fmt.Errorf("read media summary: %w", err)
+func decodeSummarySnapshot(snap *firestore.DocumentSnapshot) (Summary, bool, error) {
+	if snap == nil || !snap.Exists() {
+		return Summary{}, false, nil
 	}
-
 	var raw struct {
 		Media *Summary `firestore:"media"`
 	}
@@ -722,6 +723,18 @@ func (r *FirestoreRepository) readSummaryInTx(tx *firestore.Transaction, summary
 		return Summary{}, false, nil
 	}
 	return *raw.Media, true, nil
+}
+
+func (r *FirestoreRepository) readSummaryInTx(tx *firestore.Transaction, summaryRef *firestore.DocumentRef) (Summary, bool, error) {
+	r.readCount.Add(1)
+	snap, err := tx.Get(summaryRef)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return Summary{}, false, nil
+		}
+		return Summary{}, false, fmt.Errorf("read media summary: %w", err)
+	}
+	return decodeSummarySnapshot(snap)
 }
 
 func (r *FirestoreRepository) ReconcileSummary(ctx context.Context, uid string) (Summary, error) {

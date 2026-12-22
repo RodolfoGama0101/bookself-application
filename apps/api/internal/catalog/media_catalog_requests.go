@@ -12,11 +12,14 @@ import (
 )
 
 const (
-	mediaCatalogTimeout      = 9 * time.Second
-	mediaProviderTimeout     = 1500 * time.Millisecond
-	mediaProviderConcurrency = 16
-	mediaCatalogMaxInFlight  = 64
+	mediaCatalogTimeout       = 9 * time.Second
+	mediaProviderTimeout      = 1500 * time.Millisecond
+	mediaProviderConcurrency  = 16
+	mediaCatalogMaxInFlight   = 64
+	providerRateLimitCooldown = 45 * time.Second
 )
+
+var errProviderRateLimited = errors.New("media provider rate limited (429)")
 
 type mediaCatalogLookup func(context.Context) ([]MediaSearchSuggestion, error)
 
@@ -28,7 +31,7 @@ type mediaCatalogFlight struct {
 	err     error
 }
 
-func (c *ExternalMediaClient) lookup(ctx context.Context, key, operation string, mediaType MediaType, ttl time.Duration, fetch mediaCatalogLookup) (items []MediaSearchSuggestion, err error) {
+func (c *ExternalMediaClient) lookup(ctx context.Context, key, operation string, mediaType MediaType, ttl, staleTTL time.Duration, fetch mediaCatalogLookup) (items []MediaSearchSuggestion, err error) {
 	started := time.Now()
 	cacheStatus := "miss"
 	defer func() {
@@ -49,10 +52,24 @@ func (c *ExternalMediaClient) lookup(ctx context.Context, key, operation string,
 	}
 
 	c.mu.Lock()
-	if entry, ok := c.cache[key]; ok && started.Before(entry.expiresAt) {
-		c.mu.Unlock()
-		cacheStatus = "hit"
-		return cloneMediaSuggestions(entry.items), nil
+	if entry, ok := c.cache[key]; ok {
+		if started.Before(entry.expiresAt) {
+			c.mu.Unlock()
+			cacheStatus = "hit"
+			return cloneMediaSuggestions(entry.items), nil
+		}
+		if staleTTL > 0 && started.Before(entry.staleUntil) {
+			staleItems := cloneMediaSuggestions(entry.items)
+			if _, busy := c.inFlight[key]; !busy && len(c.inFlight) < mediaCatalogMaxInFlight {
+				bgCtx, cancel := context.WithTimeout(context.Background(), mediaCatalogTimeout)
+				flight := &mediaCatalogFlight{done: make(chan struct{}), cancel: cancel}
+				c.inFlight[key] = flight
+				go c.completeLookup(bgCtx, key, flight, ttl, staleTTL, fetch)
+			}
+			c.mu.Unlock()
+			cacheStatus = "stale"
+			return staleItems, nil
+		}
 	}
 	flight, joined := c.inFlight[key]
 	if joined {
@@ -66,7 +83,7 @@ func (c *ExternalMediaClient) lookup(ctx context.Context, key, operation string,
 		lookupCtx, cancel := context.WithTimeout(context.Background(), mediaCatalogTimeout)
 		flight = &mediaCatalogFlight{done: make(chan struct{}), cancel: cancel}
 		c.inFlight[key] = flight
-		go c.completeLookup(lookupCtx, key, flight, ttl, fetch)
+		go c.completeLookup(lookupCtx, key, flight, ttl, staleTTL, fetch)
 	}
 	flight.waiters++
 	c.mu.Unlock()
@@ -86,14 +103,14 @@ func (c *ExternalMediaClient) lookup(ctx context.Context, key, operation string,
 	}
 }
 
-func (c *ExternalMediaClient) completeLookup(ctx context.Context, key string, flight *mediaCatalogFlight, ttl time.Duration, fetch mediaCatalogLookup) {
+func (c *ExternalMediaClient) completeLookup(ctx context.Context, key string, flight *mediaCatalogFlight, ttl, staleTTL time.Duration, fetch mediaCatalogLookup) {
 	defer flight.cancel()
 	items, err := fetch(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.inFlight[key] == flight {
 		if err == nil {
-			c.setCached(key, items, ttl, time.Now())
+			c.setCached(key, items, ttl, staleTTL, time.Now())
 		}
 		delete(c.inFlight, key)
 	}
@@ -133,7 +150,7 @@ func (c *ExternalMediaClient) fetchProviderJSON(ctx context.Context, provider, r
 			outcome = "canceled"
 		case errors.Is(err, context.DeadlineExceeded):
 			outcome = "timeout"
-		case status == http.StatusTooManyRequests:
+		case status == http.StatusTooManyRequests || errors.Is(err, errProviderRateLimited):
 			outcome = "rate_limited"
 		case err != nil:
 			outcome = "failure"
@@ -141,6 +158,14 @@ func (c *ExternalMediaClient) fetchProviderJSON(ctx context.Context, provider, r
 		slog.InfoContext(ctx, "media_catalog_provider", "provider", provider, "outcome", outcome,
 			"status", status, "duration_ms", time.Since(started).Milliseconds())
 	}()
+
+	c.mu.Lock()
+	cooldownUntil := c.providerCooldown[provider]
+	c.mu.Unlock()
+	if started.Before(cooldownUntil) {
+		status = http.StatusTooManyRequests
+		return fmt.Errorf("%s: %w", provider, errProviderRateLimited)
+	}
 
 	select {
 	case c.providerSlots <- struct{}{}:
@@ -167,6 +192,15 @@ func (c *ExternalMediaClient) fetchProviderJSON(ctx context.Context, provider, r
 	}
 	defer resp.Body.Close()
 	status = resp.StatusCode
+	if status == http.StatusTooManyRequests {
+		c.mu.Lock()
+		if c.providerCooldown == nil {
+			c.providerCooldown = make(map[string]time.Time)
+		}
+		c.providerCooldown[provider] = time.Now().Add(providerRateLimitCooldown)
+		c.mu.Unlock()
+		return fmt.Errorf("%s returned status %d: %w", provider, status, errProviderRateLimited)
+	}
 	if status < 200 || status >= 300 {
 		return fmt.Errorf("%s returned status %d", provider, status)
 	}

@@ -77,6 +77,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
+import { PageSkeleton } from '@/components/ui/page-skeleton';
 import { Progress } from '@/components/ui/progress';
 import {
   Select,
@@ -139,6 +140,7 @@ type CatalogResult = {
   items: MediaSearchSuggestion[];
   counts: Record<ExploreTypeFilter, number | null>;
   failed: boolean;
+  pendingTypes: CatalogMediaType[];
 };
 
 const MEDIA_GRID = 'grid gap-4 md:grid-cols-2 xl:gap-5';
@@ -155,7 +157,9 @@ function TypeIcon({ type, className }: { type: ExploreTypeFilter; className?: st
 function MediaCardHeader({
   children,
   ...cover
-}: Pick<MediaCoverProps, 'type' | 'title' | 'creator' | 'coverUrl'> & { children: ReactNode }) {
+}: Pick<MediaCoverProps, 'type' | 'title' | 'creator' | 'coverUrl' | 'priority'> & {
+  children: ReactNode;
+}) {
   return (
     <CardHeader className="pb-3 sm:pb-4">
       <div className="flex items-start gap-3.5">
@@ -180,13 +184,13 @@ function MediaGridSkeleton({ label, type }: { label: string; type: ExploreTypeFi
       <p role="status" className="sr-only">
         {label}
       </p>
-      {[0, 1].map((slot) => (
+      {[0, 1, 2, 3].map((slot) => (
         <Card key={slot} aria-hidden="true">
           <CardHeader className="pb-3 sm:pb-4">
             <div className="flex items-start gap-3.5">
               <Skeleton
                 className={cn(
-                  'shrink-0 motion-reduce:animate-none',
+                  'shrink-0',
                   type === 'music' ? 'h-20 w-20 rounded-xl' : 'h-[120px] w-[80px] rounded-lg',
                 )}
               />
@@ -208,7 +212,7 @@ function MediaGridSkeleton({ label, type }: { label: string; type: ExploreTypeFi
 
 export default function MediaPage() {
   return (
-    <Suspense fallback={<p role="status">Carregando mídias…</p>}>
+    <Suspense fallback={<PageSkeleton variant="media" label="Carregando mídias…" />}>
       <MediaRoute />
     </Suspense>
   );
@@ -288,6 +292,7 @@ function MediaLibrary({
   const [exploreQuery, setExploreQuery] = useState('');
   const [liveResult, setLiveResult] = useState<CatalogResult | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const lastConsumedReloadNonceRef = useRef(0);
   const query = exploreQuery.trim();
   const queryLength = [...query].length;
   const catalogKey = JSON.stringify([exploreType, query, reloadNonce]);
@@ -330,6 +335,7 @@ function MediaLibrary({
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [discoveryError, setDiscoveryError] = useState(false);
   const [discoveryNonce, setDiscoveryNonce] = useState(0);
+  const lastConsumedDiscoveryNonceRef = useRef(0);
 
   useEffect(() => {
     setSavedSearchInput(mediaFilter.query);
@@ -447,93 +453,133 @@ function MediaLibrary({
   useEffect(() => {
     if (viewMode !== 'explore' || queryLength === 1) return;
     const controller = new AbortController();
+    const bypassCache = reloadNonce > lastConsumedReloadNonceRef.current;
     const timer = window.setTimeout(
       () => {
-        const fetchCatalog = async (): Promise<CatalogResult> => {
-          if (exploreType === 'all') {
-            const perTypeLimit = 4;
-            const types: readonly CatalogMediaType[] = ['movie', 'series', 'music'];
-            const settled = await Promise.allSettled(
-              types.map((type) => {
-                const options = { limit: perTypeLimit, signal: controller.signal };
-                return queryLength >= 2
-                  ? searchExternalMedia(type, query, options)
-                  : discoverExternalMedia(type, options);
-              }),
-            );
+        if (exploreType === 'all') {
+          const types: readonly CatalogMediaType[] = ['movie', 'series', 'music'];
+          const byType = new Map<CatalogMediaType, MediaSearchSuggestion[]>();
+          const counts: Record<ExploreTypeFilter, number | null> = {
+            all: 0,
+            movie: null,
+            series: null,
+            music: null,
+          };
+          const remaining = new Set<CatalogMediaType>(types);
+          let succeeded = 0;
 
-            const lists: MediaSearchSuggestion[][] = [];
-            const counts: Record<ExploreTypeFilter, number | null> = {
-              all: 0,
-              movie: null,
-              series: null,
-              music: null,
+          types.forEach((type) => {
+            const isSearch = queryLength >= 2;
+            const options = {
+              limit: isSearch ? 4 : 12,
+              signal: controller.signal,
+              ...(bypassCache ? { bypassCache: true } : {}),
             };
-            let succeeded = 0;
+            const promise = isSearch
+              ? searchExternalMedia(type, query, options)
+              : discoverExternalMedia(type, options);
 
-            settled.forEach((result, idx) => {
-              const type = types[idx];
-              if (!type) return;
-              if (result.status === 'fulfilled') {
+            void promise.then(
+              (items) => {
+                if (controller.signal.aborted) return;
+                remaining.delete(type);
+                if (remaining.size === 0) {
+                  lastConsumedReloadNonceRef.current = reloadNonce;
+                }
                 succeeded += 1;
-                lists.push(result.value);
-                counts[type] = result.value.length;
-              }
-            });
+                const sliced = isSearch ? items : items.slice(0, 4);
+                byType.set(type, sliced);
+                counts[type] = sliced.length;
 
-            if (succeeded === 0) {
-              return {
-                key: catalogKey,
-                items: [],
-                counts: { all: null, movie: null, series: null, music: null },
-                failed: true,
-              };
-            }
+                const orderedLists = types
+                  .map((entry) => byType.get(entry))
+                  .filter((list): list is MediaSearchSuggestion[] => list !== undefined);
+                const merged = mergeMediaSuggestions(orderedLists, 12);
+                setLiveResult({
+                  key: catalogKey,
+                  items: merged,
+                  counts: { ...counts, all: merged.length },
+                  failed: false,
+                  pendingTypes: [...remaining],
+                });
+              },
+              () => {
+                if (controller.signal.aborted) return;
+                remaining.delete(type);
+                if (remaining.size === 0) {
+                  lastConsumedReloadNonceRef.current = reloadNonce;
+                }
+                if (remaining.size === 0 && succeeded === 0) {
+                  setLiveResult({
+                    key: catalogKey,
+                    items: [],
+                    counts: { all: null, movie: null, series: null, music: null },
+                    failed: true,
+                    pendingTypes: [],
+                  });
+                  return;
+                }
+                if (succeeded > 0) {
+                  const orderedLists = types
+                    .map((entry) => byType.get(entry))
+                    .filter((list): list is MediaSearchSuggestion[] => list !== undefined);
+                  const merged = mergeMediaSuggestions(orderedLists, 12);
+                  setLiveResult({
+                    key: catalogKey,
+                    items: merged,
+                    counts: { ...counts, all: merged.length },
+                    failed: false,
+                    pendingTypes: [...remaining],
+                  });
+                }
+              },
+            );
+          });
+          return;
+        }
 
-            const merged = mergeMediaSuggestions(lists, 12);
-            counts.all = merged.length;
-            return {
+        const options = {
+          limit: 12,
+          signal: controller.signal,
+          ...(bypassCache ? { bypassCache: true } : {}),
+        };
+        const promise =
+          queryLength >= 2
+            ? searchExternalMedia(exploreType, query, options)
+            : discoverExternalMedia(exploreType, options);
+
+        void promise.then(
+          (items) => {
+            if (controller.signal.aborted) return;
+            lastConsumedReloadNonceRef.current = reloadNonce;
+            const counts: Record<ExploreTypeFilter, number | null> = {
+              all: null,
+              movie: exploreType === 'movie' ? items.length : null,
+              series: exploreType === 'series' ? items.length : null,
+              music: exploreType === 'music' ? items.length : null,
+            };
+            setLiveResult({
               key: catalogKey,
-              items: merged,
+              items,
               counts,
               failed: false,
-            };
-          }
-
-          const options = { limit: 12, signal: controller.signal };
-          const items =
-            queryLength >= 2
-              ? await searchExternalMedia(exploreType, query, options)
-              : await discoverExternalMedia(exploreType, options);
-
-          const counts: Record<ExploreTypeFilter, number | null> = {
-            all: null,
-            movie: exploreType === 'movie' ? items.length : null,
-            series: exploreType === 'series' ? items.length : null,
-            music: exploreType === 'music' ? items.length : null,
-          };
-          return { key: catalogKey, items, counts, failed: false };
-        };
-
-        void fetchCatalog().then(
-          (result) => {
-            if (!controller.signal.aborted) {
-              setLiveResult(result);
-            }
+              pendingTypes: [],
+            });
           },
           () => {
-            if (!controller.signal.aborted) {
-              setLiveResult({
-                key: catalogKey,
-                items: [],
-                counts: { all: null, movie: null, series: null, music: null },
-                failed: true,
-              });
-            }
+            if (controller.signal.aborted) return;
+            lastConsumedReloadNonceRef.current = reloadNonce;
+            setLiveResult({
+              key: catalogKey,
+              items: [],
+              counts: { all: null, movie: null, series: null, music: null },
+              failed: true,
+              pendingTypes: [],
+            });
           },
         );
       },
-      queryLength >= 2 ? 380 : 0,
+      queryLength >= 2 ? 280 : 0,
     );
 
     return () => {
@@ -546,6 +592,7 @@ function MediaLibrary({
     exploreType,
     query,
     queryLength,
+    reloadNonce,
     searchExternalMedia,
     viewMode,
   ]);
@@ -598,16 +645,23 @@ function MediaLibrary({
   useEffect(() => {
     if (viewMode !== 'saved' || focusedItem || cachedDiscoveries !== null) return;
     const controller = new AbortController();
+    const bypassCache = discoveryNonce > lastConsumedDiscoveryNonceRef.current;
     setDiscoveryLoading(true);
     setDiscoveryError(false);
-    void discoverExternalMedia(activeDiscoveryType, { limit: 12, signal: controller.signal }).then(
+    void discoverExternalMedia(activeDiscoveryType, {
+      limit: 12,
+      signal: controller.signal,
+      ...(bypassCache ? { bypassCache: true } : {}),
+    }).then(
       (items) => {
         if (controller.signal.aborted) return;
+        lastConsumedDiscoveryNonceRef.current = discoveryNonce;
         setDiscoveryCache((prev) => ({ ...prev, [activeDiscoveryType]: items }));
         setDiscoveryLoading(false);
       },
       () => {
         if (controller.signal.aborted) return;
+        lastConsumedDiscoveryNonceRef.current = discoveryNonce;
         setDiscoveryError(true);
         setDiscoveryLoading(false);
       },
@@ -1126,10 +1180,20 @@ function MediaLibrary({
                   variant="outline"
                   size="sm"
                   aria-label="Atualizar catálogo"
-                  disabled={queryLength === 1 || !currentResult}
+                  disabled={
+                    queryLength === 1 || !currentResult || currentResult.pendingTypes.length > 0
+                  }
                   onClick={reloadCatalog}
                 >
-                  <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                  <RefreshCw
+                    aria-hidden="true"
+                    className={cn(
+                      'h-3.5 w-3.5',
+                      queryLength !== 1 &&
+                        (!currentResult || currentResult.pendingTypes.length > 0) &&
+                        'animate-spin',
+                    )}
+                  />
                   Atualizar catálogo
                 </Button>
               </div>
@@ -1235,7 +1299,7 @@ function MediaLibrary({
             />
           ) : (
             <div className={MEDIA_GRID}>
-              {currentResult.items.map((item) => {
+              {currentResult.items.map((item, index) => {
                 const saved = savedLookup.get(getExternalMediaKey(item.type, item.source, item.id));
                 const isPlaying = playingId === item.id;
                 const isSaving = savingLiveId === item.id;
@@ -1248,6 +1312,7 @@ function MediaLibrary({
                       title={item.title}
                       creator={item.creator}
                       coverUrl={item.coverUrl}
+                      priority={index < 4}
                     >
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] text-muted-foreground">
                         <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
@@ -1428,6 +1493,19 @@ function MediaLibrary({
                   </Card>
                 );
               })}
+              {currentResult.pendingTypes.length > 0 ? (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="text-xs text-muted-foreground md:col-span-2"
+                >
+                  Carregando{' '}
+                  {currentResult.pendingTypes
+                    .map((t) => (t === 'movie' ? 'filmes' : t === 'series' ? 'séries' : 'músicas'))
+                    .join(', ')}
+                  …
+                </p>
+              ) : null}
             </div>
           )}
         </section>
@@ -1575,7 +1653,7 @@ function MediaLibrary({
                 />
               )
             ) : (
-              mediaItems.map((item) => {
+              mediaItems.map((item, index) => {
                 const position = formatSeriesPosition(item.details);
                 const nextEpisode = computeNextEpisodeUpdate(item);
                 const tone = getStatusTone(item.status);
@@ -1589,6 +1667,7 @@ function MediaLibrary({
                       title={item.title}
                       creator={item.details.creator}
                       coverUrl={item.coverUrl}
+                      priority={index < 4}
                     >
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
