@@ -1,10 +1,12 @@
 package bible
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -61,14 +63,38 @@ func (h *Handler) ListPlans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plans, err := h.repo.ListPlans(r.Context(), uid)
-	if err != nil {
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	var (
+		plans          []Plan
+		plansErr       error
+		storedActiveID *string
+		activeErr      error
+		wg             sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		plans, plansErr = h.repo.ListPlans(ctx, uid)
+		if plansErr != nil {
+			cancel()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		storedActiveID, activeErr = h.repo.GetActivePlanID(ctx, uid)
+		if activeErr != nil {
+			cancel()
+		}
+	}()
+	wg.Wait()
+
+	if plansErr != nil {
 		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to list bible plans")
 		return
 	}
-
-	storedActiveID, err := h.repo.GetActivePlanID(r.Context(), uid)
-	if err != nil {
+	if activeErr != nil {
 		httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to resolve active bible plan")
 		return
 	}

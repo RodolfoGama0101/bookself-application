@@ -197,3 +197,74 @@ func TestMediaCatalogCancelsProviderWhenLastWaiterLeaves(t *testing.T) {
 		t.Fatal("provider did not see cancellation before its own timeout")
 	}
 }
+
+func TestDiscoverSupersetCacheAndStaleWhileRevalidate(t *testing.T) {
+	var requests atomic.Int32
+	refreshed := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		if n == 1 {
+			_, _ = w.Write([]byte(`[
+				{"id": 1, "name": "Show A", "weight": 99},
+				{"id": 2, "name": "Show B", "weight": 90},
+				{"id": 3, "name": "Show C", "weight": 80},
+				{"id": 4, "name": "Show D", "weight": 70}
+			]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[
+			{"id": 10, "name": "Fresh Show", "weight": 100}
+		]`))
+		select {
+		case refreshed <- struct{}{}:
+		default:
+		}
+	}))
+	defer server.Close()
+
+	client := NewExternalMediaClientWithConfig("", server.URL, server.Client())
+
+	first, err := client.Discover(t.Context(), MediaTypeSeries, 4)
+	if err != nil || len(first) != 4 {
+		t.Fatalf("first discover = %d items, err=%v", len(first), err)
+	}
+	second, err := client.Discover(t.Context(), MediaTypeSeries, 2)
+	if err != nil || len(second) != 2 || second[0].ID != "tvmaze-show-1" {
+		t.Fatalf("second discover = %+v, err=%v", second, err)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("expected 1 upstream call across limit=4 and limit=2, got %d", requests.Load())
+	}
+
+	// Expire fresh TTL while keeping entry within stale grace window.
+	client.mu.Lock()
+	entry := client.cache["discover|series"]
+	entry.expiresAt = time.Now().Add(-time.Second)
+	entry.staleUntil = time.Now().Add(time.Minute)
+	client.cache["discover|series"] = entry
+	client.mu.Unlock()
+
+	stale, err := client.Discover(t.Context(), MediaTypeSeries, 2)
+	if err != nil || len(stale) != 2 || stale[0].ID != "tvmaze-show-1" {
+		t.Fatalf("expected stale response immediately, got %+v, err=%v", stale, err)
+	}
+
+	select {
+	case <-refreshed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background SWR refresh did not run")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		after, err := client.Discover(t.Context(), MediaTypeSeries, 2)
+		if err == nil && len(after) == 1 && after[0].ID == "tvmaze-show-10" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("cache was not updated by SWR refresh, got %+v (err=%v)", after, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

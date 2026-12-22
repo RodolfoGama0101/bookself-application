@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -826,52 +827,77 @@ func (r *FirestoreRepository) ListItems(ctx context.Context, uid, collectionID s
 		hasCursor = true
 	}
 
-	col, err := r.GetByID(ctx, uid, collectionID)
-	if err != nil {
-		return ListItemsResult{}, err
-	}
+	queryCtx, cancelQuery := context.WithCancel(ctx)
+	defer cancelQuery()
 
-	q := r.mediaCollection(uid).Where("collectionIds", "array-contains", collectionID)
-	if params.Type != nil {
-		q = q.Where("type", "==", string(*params.Type))
-	}
-	if params.Status != nil {
-		q = q.Where("status", "==", string(*params.Status))
-	}
-	q = q.OrderBy("updatedAt", firestore.Desc).OrderBy(firestore.DocumentID, firestore.Desc)
-	if hasCursor {
-		q = q.StartAfter(cur.Time(), cur.ID)
-	}
-	q = q.Limit(limit + 1)
+	var (
+		col        Collection
+		colErr     error
+		items      = make([]CollectionMemberItem, 0, limit)
+		nextCursor *string
+		itemsErr   error
+		wg         sync.WaitGroup
+	)
 
-	iter := q.Documents(ctx)
-	defer iter.Stop()
-
-	items := make([]CollectionMemberItem, 0, limit)
-	var nextCursor *string
-
-	for {
-		doc, err := iter.Next()
-		if err == iterator.Done {
-			break
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		col, colErr = r.GetByID(queryCtx, uid, collectionID)
+		if colErr != nil {
+			cancelQuery()
 		}
-		if err != nil {
-			return ListItemsResult{}, fmt.Errorf("iterate collection items: %w", err)
+	}()
+	go func() {
+		defer wg.Done()
+		q := r.mediaCollection(uid).Where("collectionIds", "array-contains", collectionID)
+		if params.Type != nil {
+			q = q.Where("type", "==", string(*params.Type))
 		}
-		r.readCount.Add(1)
+		if params.Status != nil {
+			q = q.Where("status", "==", string(*params.Status))
+		}
+		q = q.OrderBy("updatedAt", firestore.Desc).OrderBy(firestore.DocumentID, firestore.Desc)
+		if hasCursor {
+			q = q.StartAfter(cur.Time(), cur.ID)
+		}
+		q = q.Limit(limit + 1)
 
-		item, decErr := decodeMemberItem(doc)
-		if decErr != nil {
-			return ListItemsResult{}, decErr
+		iter := q.Documents(queryCtx)
+		defer iter.Stop()
+
+		for {
+			doc, err := iter.Next()
+			if err == iterator.Done {
+				break
+			}
+			if err != nil {
+				itemsErr = fmt.Errorf("iterate collection items: %w", err)
+				return
+			}
+			r.readCount.Add(1)
+
+			item, decErr := decodeMemberItem(doc)
+			if decErr != nil {
+				itemsErr = decErr
+				return
+			}
+			if len(items) < limit {
+				items = append(items, item)
+			} else {
+				last := items[len(items)-1]
+				encoded := pagination.EncodeCursor(last.UpdatedAt, last.ID, filterHash)
+				nextCursor = &encoded
+				break
+			}
 		}
-		if len(items) < limit {
-			items = append(items, item)
-		} else {
-			last := items[len(items)-1]
-			encoded := pagination.EncodeCursor(last.UpdatedAt, last.ID, filterHash)
-			nextCursor = &encoded
-			break
-		}
+	}()
+	wg.Wait()
+
+	if colErr != nil {
+		return ListItemsResult{}, colErr
+	}
+	if itemsErr != nil {
+		return ListItemsResult{}, itemsErr
 	}
 
 	return ListItemsResult{
@@ -917,22 +943,17 @@ func (r *FirestoreRepository) AddItem(ctx context.Context, uid, collectionID, it
 			}
 		}
 
-		r.readCount.Add(1)
-		colSnap, err := tx.Get(colRef)
+		r.readCount.Add(2)
+		snaps, err := tx.GetAll([]*firestore.DocumentRef{colRef, itemRef})
 		if err != nil {
-			if status.Code(err) == codes.NotFound {
-				return ErrCollectionNotFound
-			}
-			return fmt.Errorf("read collection %s: %w", collectionID, err)
+			return fmt.Errorf("read collection %s and item %s: %w", collectionID, itemID, err)
 		}
-
-		r.readCount.Add(1)
-		itemSnap, err := tx.Get(itemRef)
-		if err != nil {
-			if status.Code(err) == codes.NotFound {
-				return ErrItemNotFound
-			}
-			return fmt.Errorf("read item %s: %w", itemID, err)
+		colSnap, itemSnap := snaps[0], snaps[1]
+		if !colSnap.Exists() {
+			return ErrCollectionNotFound
+		}
+		if !itemSnap.Exists() {
+			return ErrItemNotFound
 		}
 
 		var colDoc fsCollectionDoc
@@ -1058,22 +1079,17 @@ func (r *FirestoreRepository) RemoveItem(ctx context.Context, uid, collectionID,
 			}
 		}
 
-		r.readCount.Add(1)
-		colSnap, err := tx.Get(colRef)
+		r.readCount.Add(2)
+		snaps, err := tx.GetAll([]*firestore.DocumentRef{colRef, itemRef})
 		if err != nil {
-			if status.Code(err) == codes.NotFound {
-				return ErrCollectionNotFound
-			}
-			return fmt.Errorf("read collection %s: %w", collectionID, err)
+			return fmt.Errorf("read collection %s and item %s: %w", collectionID, itemID, err)
 		}
-
-		r.readCount.Add(1)
-		itemSnap, err := tx.Get(itemRef)
-		if err != nil {
-			if status.Code(err) == codes.NotFound {
-				return ErrItemNotFound
-			}
-			return fmt.Errorf("read item %s: %w", itemID, err)
+		colSnap, itemSnap := snaps[0], snaps[1]
+		if !colSnap.Exists() {
+			return ErrCollectionNotFound
+		}
+		if !itemSnap.Exists() {
+			return ErrItemNotFound
 		}
 
 		var colDoc fsCollectionDoc

@@ -26,7 +26,11 @@ const (
 	defaultTVMazeBaseURL    = "https://api.tvmaze.com"
 	mediaSearchCacheTTL     = 10 * time.Minute
 	mediaDiscoverCacheTTL   = 15 * time.Minute
-	mediaSearchMaxCache     = 100
+	mediaDiscoverStaleTTL   = 2 * time.Hour
+	mediaSearchMaxCache     = 400
+	discoverFetchLimit      = 20
+	movieMetaCacheTTL       = 30 * time.Minute
+	movieMetaMaxCache       = 500
 	tmdbPosterImageBasePath = "https://image.tmdb.org/t/p/w500"
 )
 
@@ -104,8 +108,16 @@ type ExternalMediaProvidersConfig struct {
 }
 
 type cachedMediaSearchEntry struct {
-	items     []MediaSearchSuggestion
-	expiresAt time.Time
+	items      []MediaSearchSuggestion
+	insertedAt time.Time
+	expiresAt  time.Time
+	staleUntil time.Time
+}
+
+type cachedMovieMeta struct {
+	item       MediaSearchSuggestion
+	insertedAt time.Time
+	expiresAt  time.Time
 }
 
 // ExternalMediaClient queries TMDB, Cinemeta, IMDb, Deezer, iTunes, and TVMaze APIs with an in-memory TTL cache.
@@ -119,10 +131,12 @@ type ExternalMediaClient struct {
 	tvmazeBaseURL   string
 	httpClient      *http.Client
 
-	mu            sync.Mutex
-	cache         map[string]cachedMediaSearchEntry
-	inFlight      map[string]*mediaCatalogFlight
-	providerSlots chan struct{}
+	mu               sync.Mutex
+	cache            map[string]cachedMediaSearchEntry
+	metaCache        map[string]cachedMovieMeta
+	providerCooldown map[string]time.Time
+	inFlight         map[string]*mediaCatalogFlight
+	providerSlots    chan struct{}
 }
 
 // NewExternalMediaClient builds a client targeting public zero-key APIs (Deezer, iTunes, TVMaze).
@@ -178,35 +192,109 @@ func NewExternalMediaClientWithProviders(cfg ExternalMediaProvidersConfig, httpC
 	}
 
 	return &ExternalMediaClient{
-		tmdbBaseURL:     strings.TrimRight(tmdbBaseURL, "/"),
-		tmdbAPIKey:      strings.TrimSpace(cfg.TMDBAPIKey),
-		cinemetaBaseURL: strings.TrimRight(cinemetaBaseURL, "/"),
-		imdbBaseURL:     strings.TrimRight(imdbBaseURL, "/"),
-		deezerBaseURL:   strings.TrimRight(deezerBaseURL, "/"),
-		itunesBaseURL:   strings.TrimRight(itunesBaseURL, "/"),
-		tvmazeBaseURL:   strings.TrimRight(tvmazeBaseURL, "/"),
-		httpClient:      httpClient,
-		cache:           make(map[string]cachedMediaSearchEntry),
-		inFlight:        make(map[string]*mediaCatalogFlight),
-		providerSlots:   make(chan struct{}, mediaProviderConcurrency),
+		tmdbBaseURL:      strings.TrimRight(tmdbBaseURL, "/"),
+		tmdbAPIKey:       strings.TrimSpace(cfg.TMDBAPIKey),
+		cinemetaBaseURL:  strings.TrimRight(cinemetaBaseURL, "/"),
+		imdbBaseURL:      strings.TrimRight(imdbBaseURL, "/"),
+		deezerBaseURL:    strings.TrimRight(deezerBaseURL, "/"),
+		itunesBaseURL:    strings.TrimRight(itunesBaseURL, "/"),
+		tvmazeBaseURL:    strings.TrimRight(tvmazeBaseURL, "/"),
+		httpClient:       httpClient,
+		cache:            make(map[string]cachedMediaSearchEntry),
+		metaCache:        make(map[string]cachedMovieMeta),
+		providerCooldown: make(map[string]time.Time),
+		inFlight:         make(map[string]*mediaCatalogFlight),
+		providerSlots:    make(chan struct{}, mediaProviderConcurrency),
 	}
 }
 
 // setCached requires c.mu to be held.
-func (c *ExternalMediaClient) setCached(cacheKey string, items []MediaSearchSuggestion, ttl time.Duration, now time.Time) {
+func (c *ExternalMediaClient) setCached(cacheKey string, items []MediaSearchSuggestion, ttl, staleTTL time.Duration, now time.Time) {
 	if len(c.cache) >= mediaSearchMaxCache {
 		for k, entry := range c.cache {
-			if now.After(entry.expiresAt) {
+			evictAt := entry.staleUntil
+			if evictAt.IsZero() {
+				evictAt = entry.expiresAt
+			}
+			if !now.Before(evictAt) {
 				delete(c.cache, k)
 			}
 		}
 		if len(c.cache) >= mediaSearchMaxCache {
-			clear(c.cache)
+			type keyAge struct {
+				key string
+				at  time.Time
+			}
+			entries := make([]keyAge, 0, len(c.cache))
+			for k, entry := range c.cache {
+				entries = append(entries, keyAge{key: k, at: entry.insertedAt})
+			}
+			sort.Slice(entries, func(i, j int) bool {
+				return entries[i].at.Before(entries[j].at)
+			})
+			evictCount := max(1, len(entries)/4)
+			for i := 0; i < evictCount; i++ {
+				delete(c.cache, entries[i].key)
+			}
 		}
 	}
+	expiresAt := now.Add(ttl)
+	staleUntil := expiresAt
+	if staleTTL > 0 {
+		staleUntil = expiresAt.Add(staleTTL)
+	}
 	c.cache[cacheKey] = cachedMediaSearchEntry{
-		items:     cloneMediaSuggestions(items),
-		expiresAt: now.Add(ttl),
+		items:      cloneMediaSuggestions(items),
+		insertedAt: now,
+		expiresAt:  expiresAt,
+		staleUntil: staleUntil,
+	}
+}
+
+func (c *ExternalMediaClient) getCachedMovieMeta(imdbID string, now time.Time) (MediaSearchSuggestion, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.metaCache[imdbID]
+	if !ok || !now.Before(entry.expiresAt) {
+		return MediaSearchSuggestion{}, false
+	}
+	return cloneMediaSuggestions([]MediaSearchSuggestion{entry.item})[0], true
+}
+
+func (c *ExternalMediaClient) setCachedMovieMeta(imdbID string, item MediaSearchSuggestion, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.metaCache == nil {
+		c.metaCache = make(map[string]cachedMovieMeta)
+	}
+	if len(c.metaCache) >= movieMetaMaxCache {
+		for k, entry := range c.metaCache {
+			if !now.Before(entry.expiresAt) {
+				delete(c.metaCache, k)
+			}
+		}
+		if len(c.metaCache) >= movieMetaMaxCache {
+			type keyAge struct {
+				key string
+				at  time.Time
+			}
+			entries := make([]keyAge, 0, len(c.metaCache))
+			for k, entry := range c.metaCache {
+				entries = append(entries, keyAge{key: k, at: entry.insertedAt})
+			}
+			sort.Slice(entries, func(i, j int) bool {
+				return entries[i].at.Before(entries[j].at)
+			})
+			evictCount := max(1, len(entries)/4)
+			for i := 0; i < evictCount; i++ {
+				delete(c.metaCache, entries[i].key)
+			}
+		}
+	}
+	c.metaCache[imdbID] = cachedMovieMeta{
+		item:       cloneMediaSuggestions([]MediaSearchSuggestion{item})[0],
+		insertedAt: now,
+		expiresAt:  now.Add(movieMetaCacheTTL),
 	}
 }
 
@@ -223,7 +311,7 @@ func (c *ExternalMediaClient) Search(ctx context.Context, mediaType MediaType, q
 	}
 
 	key := fmt.Sprintf("search|%s|%d|%x", mediaType, limit, sha256.Sum256([]byte(strings.ToLower(trimmed))))
-	return c.lookup(ctx, key, "search", mediaType, mediaSearchCacheTTL, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+	return c.lookup(ctx, key, "search", mediaType, mediaSearchCacheTTL, 0, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
 		switch mediaType {
 		case MediaTypeMovie:
 			return c.searchMovies(ctx, trimmed, limit)
@@ -242,21 +330,28 @@ func (c *ExternalMediaClient) Discover(ctx context.Context, mediaType MediaType,
 	if limit < 1 {
 		limit = 12
 	}
-	if limit > 20 {
-		limit = 20
+	if limit > discoverFetchLimit {
+		limit = discoverFetchLimit
 	}
 
-	key := fmt.Sprintf("discover|%s|%d", mediaType, limit)
-	return c.lookup(ctx, key, "discover", mediaType, mediaDiscoverCacheTTL, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+	key := fmt.Sprintf("discover|%s", mediaType)
+	items, err := c.lookup(ctx, key, "discover", mediaType, mediaDiscoverCacheTTL, mediaDiscoverStaleTTL, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
 		switch mediaType {
 		case MediaTypeMovie:
-			return c.discoverMovies(ctx, limit)
+			return c.discoverMovies(ctx, discoverFetchLimit)
 		case MediaTypeMusic:
-			return c.discoverMusic(ctx, limit)
+			return c.discoverMusic(ctx, discoverFetchLimit)
 		default:
-			return c.discoverSeries(ctx, limit)
+			return c.discoverSeries(ctx, discoverFetchLimit)
 		}
 	})
+	if err != nil {
+		return nil, err
+	}
+	if len(items) > limit {
+		return items[:limit], nil
+	}
+	return items, nil
 }
 
 func (c *ExternalMediaClient) discoverMovies(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
@@ -432,20 +527,61 @@ func (c *ExternalMediaClient) fetchCinemetaCatalog(
 	return items, nil
 }
 
+func applyCinemetaMeta(target *MediaSearchSuggestion, meta MediaSearchSuggestion) {
+	if target.Creator == nil && meta.Creator != nil {
+		target.Creator = meta.Creator
+	}
+	if target.ReleaseYear == nil && meta.ReleaseYear != nil {
+		target.ReleaseYear = meta.ReleaseYear
+	}
+	if target.RuntimeMinutes == nil && meta.RuntimeMinutes != nil {
+		target.RuntimeMinutes = meta.RuntimeMinutes
+	}
+	if len(target.Genres) == 0 && len(meta.Genres) > 0 {
+		target.Genres = append([]string{}, meta.Genres...)
+	}
+	if target.Description == nil && meta.Description != nil {
+		target.Description = meta.Description
+	}
+	if target.ExternalRating == nil && meta.ExternalRating != nil {
+		target.ExternalRating = meta.ExternalRating
+	}
+	if meta.CoverURL != nil {
+		target.CoverURL = meta.CoverURL
+	}
+}
+
+func isCompleteMovieSuggestion(item MediaSearchSuggestion) bool {
+	return item.Creator != nil &&
+		item.RuntimeMinutes != nil &&
+		item.Description != nil &&
+		item.ExternalRating != nil &&
+		item.CoverURL != nil
+}
+
 func (c *ExternalMediaClient) enrichCinemetaMovies(ctx context.Context, items []MediaSearchSuggestion) []MediaSearchSuggestion {
 	if len(items) == 0 {
 		return items
 	}
 
-	enrichCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+	enrichCtx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
 	defer cancel()
 
 	enriched := cloneMediaSuggestions(items)
+	now := time.Now()
+	maxEnrich := min(len(enriched), 8)
 	var wg sync.WaitGroup
 
-	for i := range enriched {
+	for i := 0; i < maxEnrich; i++ {
 		imdbID := strings.TrimPrefix(enriched[i].ID, "cinemeta-")
 		if !strings.HasPrefix(imdbID, "tt") {
+			continue
+		}
+		if cached, ok := c.getCachedMovieMeta(imdbID, now); ok {
+			applyCinemetaMeta(&enriched[i], cached)
+			continue
+		}
+		if isCompleteMovieSuggestion(enriched[i]) {
 			continue
 		}
 
@@ -462,28 +598,8 @@ func (c *ExternalMediaClient) enrichCinemetaMovies(ctx context.Context, items []
 			if !ok {
 				return
 			}
-
-			if enriched[idx].Creator == nil && metaItem.Creator != nil {
-				enriched[idx].Creator = metaItem.Creator
-			}
-			if enriched[idx].ReleaseYear == nil && metaItem.ReleaseYear != nil {
-				enriched[idx].ReleaseYear = metaItem.ReleaseYear
-			}
-			if enriched[idx].RuntimeMinutes == nil && metaItem.RuntimeMinutes != nil {
-				enriched[idx].RuntimeMinutes = metaItem.RuntimeMinutes
-			}
-			if len(enriched[idx].Genres) == 0 && len(metaItem.Genres) > 0 {
-				enriched[idx].Genres = metaItem.Genres
-			}
-			if enriched[idx].Description == nil && metaItem.Description != nil {
-				enriched[idx].Description = metaItem.Description
-			}
-			if enriched[idx].ExternalRating == nil && metaItem.ExternalRating != nil {
-				enriched[idx].ExternalRating = metaItem.ExternalRating
-			}
-			if metaItem.CoverURL != nil {
-				enriched[idx].CoverURL = metaItem.CoverURL
-			}
+			c.setCachedMovieMeta(id, metaItem, time.Now())
+			applyCinemetaMeta(&enriched[idx], metaItem)
 		}(i, imdbID)
 	}
 

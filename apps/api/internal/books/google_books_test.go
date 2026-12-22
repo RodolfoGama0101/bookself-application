@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 )
@@ -259,4 +261,94 @@ func TestGoogleBooksFallsBackToOpenLibraryOnRateLimitAndEmptyResults(t *testing.
 			t.Fatalf("openLibCalls = %d, want 3", openLibCalls.Load())
 		}
 	})
+}
+
+func TestGoogleBooksCoalescingAndCacheControlHeader(t *testing.T) {
+	var upstreamCalls atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if upstreamCalls.Add(1) == 1 {
+			close(started)
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[{"id":"gb-1","volumeInfo":{"title":"Narnia","authors":["C. S. Lewis"]}}]}`))
+	}))
+	defer upstream.Close()
+
+	client := NewGoogleBooksClientWithConfig(upstream.URL, "", upstream.Client())
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		items, err := client.Search(t.Context(), "  Narnia   Chronicles ", 8)
+		if err == nil && len(items) != 1 {
+			err = http.ErrBodyReadAfterClose
+		}
+		errs <- err
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first request never hit upstream")
+	}
+
+	go func() {
+		defer wg.Done()
+		items, err := client.Search(t.Context(), "narnia chronicles", 8)
+		if err == nil && len(items) != 1 {
+			err = http.ErrBodyReadAfterClose
+		}
+		errs <- err
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		client.mu.Lock()
+		flight := client.inFlight["narnia chronicles|8"]
+		joined := flight != nil && flight.waiters == 2
+		client.mu.Unlock()
+		if joined {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("second caller did not coalesce into in-flight search")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("coalesced search failed: %v", err)
+		}
+	}
+	if upstreamCalls.Load() != 1 {
+		t.Fatalf("upstreamCalls = %d, want 1", upstreamCalls.Load())
+	}
+
+	handler := NewHandlerWithSearcher(NewMemoryRepository(), client)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/books/search", handler.Search)
+	authRouter := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(mux)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/books/search?q=narnia+chronicles&limit=8", nil)
+	req.Header.Set("Authorization", "Bearer dev:user-1")
+	rec := httptest.NewRecorder()
+	authRouter.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "private, max-age=300" {
+		t.Fatalf("Cache-Control = %q, want private, max-age=300", cc)
+	}
 }
