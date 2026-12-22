@@ -142,12 +142,12 @@ export function VitrineShowcaseClient() {
   if (loading) {
     return (
       <div className="space-y-6">
-        <Skeleton className="h-52 w-full rounded-2xl" />
+        <Skeleton className="h-52 w-full rounded-xl" />
         <div className="grid gap-3 md:grid-cols-2">
-          <Skeleton className="h-28 w-full rounded-2xl" />
-          <Skeleton className="h-28 w-full rounded-2xl" />
-          <Skeleton className="h-28 w-full rounded-2xl" />
-          <Skeleton className="h-28 w-full rounded-2xl" />
+          <Skeleton className="h-28 w-full rounded-xl" />
+          <Skeleton className="h-28 w-full rounded-xl" />
+          <Skeleton className="h-28 w-full rounded-xl" />
+          <Skeleton className="h-28 w-full rounded-xl" />
         </div>
       </div>
     );
@@ -173,11 +173,19 @@ export function VitrineShowcaseClient() {
 
   if (error || !showcase) {
     return (
-      <Alert tone="error" className="flex flex-wrap items-center justify-between gap-3">
-        <span>{error ?? 'Não foi possível exibir a vitrine.'}</span>
-        <Button type="button" size="sm" variant="outline" onClick={() => void loadShowcase()}>
-          Tentar novamente
-        </Button>
+      <Alert tone="error">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <span>{error ?? 'Não foi possível exibir a vitrine.'}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="w-full shrink-0 sm:w-auto"
+            onClick={() => void loadShowcase()}
+          >
+            Tentar novamente
+          </Button>
+        </div>
       </Alert>
     );
   }
@@ -188,7 +196,7 @@ export function VitrineShowcaseClient() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border border-feature bg-feature p-5 text-feature-foreground shadow-sm sm:p-7">
+      <Card className="p-5 sm:p-6">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
             <CollectionMosaic
@@ -197,41 +205,31 @@ export function VitrineShowcaseClient() {
               totalCount={showcase.itemCount}
               size="lg"
             />
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-feature-accent">
-                  Vitrine somente leitura
-                </span>
+                <Badge variant="secondary">Vitrine pública</Badge>
                 {breakdown.map((entry) => (
-                  <span
-                    key={entry.type}
-                    className="font-metric inline-flex items-center rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-feature-foreground tabular-nums"
-                  >
+                  <Badge key={entry.type} variant="outline" className="font-metric">
                     {entry.label}
-                  </span>
+                  </Badge>
                 ))}
               </div>
-              <h1 className="font-serif text-2xl font-bold tracking-tight text-white sm:text-3xl break-words">
+              <h1 className="break-words text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
                 {showcase.name}
               </h1>
               {showcase.description ? (
-                <p className="max-w-2xl text-sm leading-relaxed text-feature-muted">
+                <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
                   {showcase.description}
                 </p>
               ) : null}
-              <p className="text-xs text-feature-muted">
+              <p className="text-xs text-muted-foreground">
                 Snapshot compartilhado em {formatDatePt(showcase.sharedAt)} · Atualizado em{' '}
                 {formatDatePt(showcase.updatedAt)}
               </p>
             </div>
           </div>
 
-          <Button
-            asChild
-            size="sm"
-            variant="outline"
-            className="shrink-0 border-white/25 bg-white/10 text-white hover:bg-white/20"
-          >
+          <Button asChild size="sm" variant="outline" className="shrink-0">
             <Link href="/">
               <span>Abrir Bookself</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -239,59 +237,53 @@ export function VitrineShowcaseClient() {
           </Button>
         </div>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-white/15 bg-white/10 p-3.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-feature-accent">
-              Total na estante
-            </p>
-            <p className="font-metric mt-1 text-2xl font-bold text-white tabular-nums">
+        <div className="mt-6 grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface-subtle/50 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div className="p-4">
+            <p className="text-xs font-medium text-muted-foreground">Total na estante</p>
+            <p className="font-metric mt-1 text-2xl font-semibold text-foreground">
               {showcase.itemCount} {showcase.itemCount === 1 ? 'item' : 'itens'}
             </p>
-            <p className="mt-1 text-xs text-feature-muted">
+            <p className="mt-1 text-xs text-muted-foreground">
               {breakdown.length > 0 ? breakdown.map((b) => b.label).join(' · ') : 'Sem mídias'}
             </p>
           </div>
 
-          <div className="rounded-xl border border-white/15 bg-white/10 p-3.5 space-y-2">
+          <div className="space-y-2 p-4">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-feature-accent">
-                Concluídos
-              </p>
-              <span className="font-metric text-sm font-bold text-white tabular-nums">
+              <p className="text-xs font-medium text-muted-foreground">Concluídos</p>
+              <span className="font-metric text-sm font-semibold text-foreground">
                 {completionPct}%
               </span>
             </div>
             <Progress
               value={completionPct}
-              tone="feature"
+              tone="success"
               size="sm"
               label={`Progresso de conclusão da vitrine ${showcase.name}`}
               valueText={`${completionPct}%`}
             />
-            <p className="text-xs text-feature-muted tabular-nums">
+            <p className="font-metric text-xs text-muted-foreground">
               {showcase.completedCount} de {showcase.itemCount}{' '}
               {showcase.itemCount === 1 ? 'obra finalizada' : 'obras finalizadas'}
             </p>
           </div>
 
-          <div className="rounded-xl border border-white/15 bg-white/10 p-3.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-feature-accent">
-              Nota média
-            </p>
-            <p className="font-metric mt-1 flex items-center gap-1.5 text-2xl font-bold text-white tabular-nums">
-              <Star className="h-5 w-5 text-feature-accent" aria-hidden="true" />
+          <div className="p-4">
+            <p className="text-xs font-medium text-muted-foreground">Nota média</p>
+            <p className="font-metric mt-1 flex items-center gap-1.5 text-2xl font-semibold text-foreground">
+              <Star className="h-5 w-5 text-warning" aria-hidden="true" />
               <span>
                 {showcase.averageRating !== null ? showcase.averageRating.toFixed(1) : '—'}
               </span>
             </p>
-            <p className="mt-1 text-xs text-feature-muted tabular-nums">
+            <p className="font-metric mt-1 text-xs text-muted-foreground">
               {showcase.ratedCount > 0
                 ? `Baseado em ${showcase.ratedCount} ${showcase.ratedCount === 1 ? 'avaliação' : 'avaliações'}`
                 : 'Ainda sem avaliações'}
             </p>
           </div>
         </div>
-      </section>
+      </Card>
 
       {showcase.truncated ? (
         <Alert tone="info">
@@ -310,15 +302,13 @@ export function VitrineShowcaseClient() {
               <Button
                 key={option.value}
                 type="button"
-                variant="ghost"
-                size="bare"
+                variant={selected ? 'secondary' : 'outline'}
+                size="sm"
                 aria-pressed={selected}
                 onClick={() => setTypeFilter(option.value)}
                 className={cn(
-                  'rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors tabular-nums',
-                  selected
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                  'font-metric min-h-9 text-xs',
+                  selected && 'border-foreground/30 font-medium text-foreground',
                 )}
               >
                 {option.label} ({count})
@@ -363,18 +353,18 @@ export function VitrineShowcaseClient() {
                       {STATUS_LABELS[item.status]}
                     </Badge>
                     {item.rating ? (
-                      <Badge variant="muted" className="font-metric gap-1 tabular-nums">
-                        <Star className="h-3 w-3" aria-hidden="true" />
+                      <Badge variant="muted" className="font-metric gap-1">
+                        <Star className="h-3 w-3 text-warning" aria-hidden="true" />
                         <span>{item.rating}/5</span>
                       </Badge>
                     ) : null}
                   </div>
 
-                  <p className="font-serif text-base font-bold leading-snug text-foreground break-words">
+                  <p className="break-words text-base font-semibold leading-snug text-foreground">
                     {item.title}
                   </p>
                   {item.subtitle ? (
-                    <p className="text-xs text-muted-foreground break-words">{item.subtitle}</p>
+                    <p className="break-words text-xs text-muted-foreground">{item.subtitle}</p>
                   ) : null}
 
                   {item.tags.length > 0 ? (

@@ -87,14 +87,12 @@ export function CollectionSharePanel({
   }
 
   return (
-    <div className="rounded-2xl border border-primary/25 bg-surface-subtle p-4 space-y-3">
+    <div className="space-y-3 rounded-xl border border-border bg-surface-subtle p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Share2 className="h-4 w-4 text-primary" aria-hidden="true" />
-            <h4 className="font-serif text-base font-bold text-foreground">
-              Vitrine compartilhável
-            </h4>
+            <Share2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            <h4 className="text-sm font-semibold text-foreground">Vitrine compartilhável</h4>
             {shareId ? (
               <Badge variant="success">Link ativo</Badge>
             ) : (

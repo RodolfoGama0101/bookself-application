@@ -11,10 +11,10 @@ export const metadata: Metadata = {
 function VitrineFallback() {
   return (
     <div className="space-y-6">
-      <Skeleton className="h-52 w-full rounded-2xl" />
+      <Skeleton className="h-52 w-full rounded-xl" />
       <div className="grid gap-3 md:grid-cols-2">
-        <Skeleton className="h-28 w-full rounded-2xl" />
-        <Skeleton className="h-28 w-full rounded-2xl" />
+        <Skeleton className="h-28 w-full rounded-xl" />
+        <Skeleton className="h-28 w-full rounded-xl" />
       </div>
     </div>
   );
