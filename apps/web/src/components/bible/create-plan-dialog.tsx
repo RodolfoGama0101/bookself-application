@@ -250,7 +250,7 @@ export function CreatePlanDialog({
                 onChange={handleScheduleChange}
               />
 
-              <p className="border-t border-border/60 pt-2.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+              <p className="font-metric border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
                 Previsão: {estimatedReadingDays} {estimatedReadingDays === 1 ? 'dia' : 'dias'} de
                 leitura
                 {projectedEndDate
