@@ -1,12 +1,13 @@
 import {
   type CatalogMediaType,
+  DESIGN_TOKENS,
   type DiscoverRecommendationContext,
   filterRecommendedDiscoveries,
   getExternalMediaKey,
   type MediaSearchSuggestion,
 } from '@bookself/shared';
 import { useMemo, useState } from 'react';
-import { Platform, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import type { MediaItem } from '../lib/bookself-context';
 import { useMobileTheme } from '../lib/theme-provider';
 import { MobileCover } from './mobile-cover';
@@ -52,7 +53,6 @@ export function MobileMediaDiscoveries({
   onOpenExplore,
 }: MobileMediaDiscoveriesProps) {
   const { colors } = useMobileTheme();
-  const serifFont = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' });
   const [recentlySavedKeys, setRecentlySavedKeys] = useState<string[]>([]);
 
   const orderingSavedKeys = useMemo(() => {
@@ -87,9 +87,8 @@ export function MobileMediaDiscoveries({
         <View style={{ flex: 1, gap: 2 }}>
           <Text
             style={{
-              fontFamily: serifFont,
-              fontSize: 18,
-              fontWeight: '700',
+              fontSize: 17,
+              fontWeight: '600',
               color: colors.foreground,
             }}
           >
@@ -122,8 +121,8 @@ export function MobileMediaDiscoveries({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 12 }}
         >
-          <SkeletonBox width={172} height={268} borderRadius={16} />
-          <SkeletonBox width={172} height={268} borderRadius={16} />
+          <SkeletonBox width={172} height={268} borderRadius={DESIGN_TOKENS.radius.lg} />
+          <SkeletonBox width={172} height={268} borderRadius={DESIGN_TOKENS.radius.lg} />
         </ScrollView>
       ) : error ? (
         <AlertBanner
@@ -162,7 +161,7 @@ export function MobileMediaDiscoveries({
                   <View
                     style={{
                       height: 156,
-                      borderRadius: 12,
+                      borderRadius: DESIGN_TOKENS.radius.lg,
                       backgroundColor: colors.card,
                       borderWidth: 1,
                       borderColor: colors.border,
@@ -217,9 +216,8 @@ export function MobileMediaDiscoveries({
                     <Text
                       numberOfLines={2}
                       style={{
-                        fontFamily: serifFont,
                         fontSize: 14,
-                        fontWeight: '700',
+                        fontWeight: '600',
                         color: colors.foreground,
                       }}
                     >

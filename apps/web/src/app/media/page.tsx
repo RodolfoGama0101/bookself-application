@@ -23,14 +23,12 @@ import {
 } from '@bookself/shared';
 import {
   Bookmark,
-  BookmarkPlus,
   CheckCircle2,
   Clapperboard,
   Compass,
   Disc3,
   Film,
   LayoutGrid,
-  Library,
   Music,
   Pause,
   Play,
@@ -66,6 +64,14 @@ import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -155,7 +161,7 @@ function MediaCardHeader({
       <div className="flex items-start gap-3.5">
         <MediaCover {...cover} size="md" />
         <div className="min-w-0 flex-1 space-y-1.5">
-          <CardTitle className="font-serif line-clamp-2 text-lg leading-snug break-words">
+          <CardTitle className="line-clamp-2 break-words text-base font-semibold leading-snug">
             {cover.title}
           </CardTitle>
           {cover.creator ? (
@@ -569,8 +575,6 @@ function MediaLibrary({
     mediaSummary?.inProgress ?? libraryItems.filter((item) => item.status === 'in_progress').length;
   const completedCount =
     mediaSummary?.completed ?? libraryItems.filter((item) => item.status === 'completed').length;
-  const plannedCount =
-    mediaSummary?.planned ?? libraryItems.filter((item) => item.status === 'planned').length;
 
   const hasSavedFilter =
     mediaFilter.type !== 'all' ||
@@ -800,13 +804,14 @@ function MediaLibrary({
     <div ref={pageFallbackFocusRef} tabIndex={-1} className="space-y-5 focus:outline-none">
       <PageHeader
         title="Mídias"
-        description="Acompanhe filmes, séries e álbuns musicais em um só catálogo."
+        description={`${totalCount} ${totalCount === 1 ? 'item' : 'itens'} · ${inProgressCount} em andamento · ${completedCount} concluídos`}
+        className="border-0 pb-0"
         actions={
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <div
               role="group"
               aria-label="Modo de visualização"
-              className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface-subtle p-1"
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-subtle p-1"
             >
               <Button
                 ref={savedButtonRef}
@@ -816,24 +821,15 @@ function MediaLibrary({
                 aria-pressed={viewMode === 'saved'}
                 onClick={() => switchView('saved')}
                 className={cn(
-                  'min-h-9 gap-1.5 rounded-lg px-3 text-xs font-semibold',
+                  'min-h-8 gap-1.5 rounded-md border px-3 text-xs font-medium',
                   viewMode === 'saved'
-                    ? 'bg-card text-foreground shadow-sm ring-1 ring-border hover:bg-card hover:text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
+                    ? 'border-border bg-card text-foreground hover:bg-card hover:text-foreground'
+                    : 'border-transparent text-muted-foreground hover:text-foreground',
                 )}
               >
                 <Bookmark aria-hidden="true" className="h-3.5 w-3.5" />
                 <span>Minha Lista</span>
-                <span
-                  className={cn(
-                    'font-metric rounded-full px-1.5 py-0.5 text-[10px]',
-                    viewMode === 'saved'
-                      ? 'bg-primary/15 text-primary'
-                      : 'bg-card/80 text-muted-foreground',
-                  )}
-                >
-                  {totalCount}
-                </span>
+                <span className="font-metric text-[11px] text-muted-foreground">{totalCount}</span>
               </Button>
               <Button
                 ref={exploreButtonRef}
@@ -843,10 +839,10 @@ function MediaLibrary({
                 aria-pressed={viewMode === 'explore'}
                 onClick={() => switchView('explore')}
                 className={cn(
-                  'min-h-9 gap-1.5 rounded-lg px-3 text-xs font-semibold',
+                  'min-h-8 gap-1.5 rounded-md border px-3 text-xs font-medium',
                   viewMode === 'explore'
-                    ? 'bg-card text-foreground shadow-sm ring-1 ring-border hover:bg-card hover:text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
+                    ? 'border-border bg-card text-foreground hover:bg-card hover:text-foreground'
+                    : 'border-transparent text-muted-foreground hover:text-foreground',
                 )}
               >
                 <Compass aria-hidden="true" className="h-3.5 w-3.5" />
@@ -858,19 +854,15 @@ function MediaLibrary({
               <Button
                 type="button"
                 size="sm"
-                variant={showManualForm && viewMode === 'saved' ? 'outline' : 'default'}
-                aria-expanded={showManualForm && viewMode === 'saved'}
                 onClick={() => {
                   if (viewMode !== 'saved') {
                     switchView('saved');
-                    setShowManualForm(true);
-                  } else {
-                    setShowManualForm((prev) => !prev);
                   }
+                  setShowManualForm(true);
                 }}
               >
                 <Plus aria-hidden="true" className="h-4 w-4" />
-                {showManualForm && viewMode === 'saved' ? 'Fechar cadastro' : 'Adicionar'}
+                Adicionar
               </Button>
             ) : null}
           </div>
@@ -900,170 +892,126 @@ function MediaLibrary({
         />
       ) : null}
 
-      {viewMode === 'saved' && !focusedItem ? (
-        <>
-          <section
-            aria-label="Resumo do catálogo pessoal"
-            className="grid grid-cols-2 gap-3 sm:grid-cols-4"
-          >
-            <Card className="px-4 py-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">Total na lista</span>
-                <Library className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              </div>
-              <p className="font-metric mt-1.5 text-2xl font-bold text-foreground">{totalCount}</p>
-            </Card>
-
-            <Card className="px-4 py-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">Em andamento</span>
-                <Tv className="h-4 w-4 text-primary" aria-hidden="true" />
-              </div>
-              <p className="font-metric mt-1.5 text-2xl font-bold text-primary">
-                {inProgressCount}
-              </p>
-            </Card>
-
-            <Card className="px-4 py-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">Concluídos</span>
-                <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
-              </div>
-              <p className="font-metric mt-1.5 text-2xl font-bold text-success">{completedCount}</p>
-            </Card>
-
-            <Card className="px-4 py-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">Planejados</span>
-                <BookmarkPlus className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              </div>
-              <p className="font-metric mt-1.5 text-2xl font-bold text-foreground">
-                {plannedCount}
-              </p>
-            </Card>
-          </section>
-
-          {watchingNowSeries.length > 0 ? (
-            <WatchingNowHero
-              seriesList={watchingNowSeries}
-              advancingId={advancingId}
-              onAdvanceEpisode={handleAdvanceEpisode}
-            />
-          ) : null}
-
-          {showManualForm ? (
-            <Card className="border-primary/25">
-              <CardHeader className="flex-row items-start justify-between gap-4">
-                <div>
-                  <CardTitle className="font-serif text-xl">Adicionar mídia</CardTitle>
-                  <CardDescription>
-                    Cadastre um filme, série ou álbum manualmente na sua lista pessoal.
-                  </CardDescription>
-                </div>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Fechar formulário de nova mídia"
-                  onClick={() => setShowManualForm(false)}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
-              </CardHeader>
-              <CardContent>
-                <form className="grid gap-4 sm:grid-cols-2" onSubmit={handleCreateManualMedia}>
-                  <Field>
-                    <Label htmlFor="new-media-title">Título</Label>
-                    <Input
-                      id="new-media-title"
-                      name="title"
-                      placeholder="Ex: Duna: Parte Dois"
-                      value={manualTitle}
-                      onChange={(e) => setManualTitle(e.target.value)}
-                      required
-                      maxLength={200}
-                    />
-                  </Field>
-                  <Field>
-                    <Label htmlFor="new-media-type">Tipo</Label>
-                    <Select
-                      name="type"
-                      value={manualType}
-                      onValueChange={(value) => setManualType(value as CatalogMediaType)}
-                    >
-                      <SelectTrigger id="new-media-type">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="movie">Filme</SelectItem>
-                        <SelectItem value="series">Série</SelectItem>
-                        <SelectItem value="music">Música / Álbum</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field>
-                    <Label htmlFor="new-media-creator">
-                      {manualType === 'music' ? 'Artista / Banda' : 'Diretor / Criador'}
-                    </Label>
-                    <Input
-                      id="new-media-creator"
-                      placeholder={
-                        manualType === 'music' ? 'Ex: Miles Davis' : 'Ex: Denis Villeneuve'
-                      }
-                      value={manualCreator}
-                      onChange={(e) => setManualCreator(e.target.value)}
-                      maxLength={200}
-                    />
-                  </Field>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field>
-                      <Label htmlFor="new-media-year">Ano</Label>
-                      <Input
-                        id="new-media-year"
-                        type="number"
-                        min={1000}
-                        max={2100}
-                        placeholder="2024"
-                        value={manualYear}
-                        onChange={(e) => setManualYear(e.target.value)}
-                      />
-                    </Field>
-                    {manualType === 'series' ? (
-                      <Field>
-                        <Label htmlFor="new-media-total-episodes">Episódios</Label>
-                        <Input
-                          id="new-media-total-episodes"
-                          type="number"
-                          min={1}
-                          max={5000}
-                          placeholder="10"
-                          value={manualTotalEpisodes}
-                          onChange={(e) => setManualTotalEpisodes(e.target.value)}
-                        />
-                      </Field>
-                    ) : null}
-                  </div>
-                  <div className="flex justify-end gap-2 sm:col-span-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setShowManualForm(false)}
-                    >
-                      Cancelar
-                    </Button>
-                    <Button type="submit" disabled={manualPending}>
-                      {manualPending ? 'Salvando…' : 'Adicionar mídia'}
-                    </Button>
-                  </div>
-                </form>
-              </CardContent>
-            </Card>
-          ) : null}
-        </>
+      {viewMode === 'saved' && !focusedItem && watchingNowSeries.length > 0 ? (
+        <WatchingNowHero
+          seriesList={watchingNowSeries}
+          advancingId={advancingId}
+          onAdvanceEpisode={handleAdvanceEpisode}
+        />
       ) : null}
 
+      <Dialog
+        open={showManualForm}
+        onOpenChange={(next) => {
+          if (manualPending && !next) return;
+          setShowManualForm(next);
+        }}
+      >
+        <DialogContent
+          className="max-w-lg"
+          closeDisabled={manualPending}
+          onInteractOutside={(event) => {
+            if (manualPending) event.preventDefault();
+          }}
+          onEscapeKeyDown={(event) => {
+            if (manualPending) event.preventDefault();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Adicionar mídia</DialogTitle>
+            <DialogDescription>
+              Cadastre um filme, série ou álbum manualmente na sua lista pessoal.
+            </DialogDescription>
+          </DialogHeader>
+          <form className="grid gap-4 sm:grid-cols-2" onSubmit={handleCreateManualMedia}>
+            <Field>
+              <Label htmlFor="new-media-title">Título</Label>
+              <Input
+                id="new-media-title"
+                name="title"
+                placeholder="Ex: Duna: Parte Dois"
+                value={manualTitle}
+                onChange={(e) => setManualTitle(e.target.value)}
+                required
+                maxLength={200}
+              />
+            </Field>
+            <Field>
+              <Label htmlFor="new-media-type">Tipo</Label>
+              <Select
+                name="type"
+                value={manualType}
+                onValueChange={(value) => setManualType(value as CatalogMediaType)}
+              >
+                <SelectTrigger id="new-media-type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="movie">Filme</SelectItem>
+                  <SelectItem value="series">Série</SelectItem>
+                  <SelectItem value="music">Música / Álbum</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field>
+              <Label htmlFor="new-media-creator">
+                {manualType === 'music' ? 'Artista / Banda' : 'Diretor / Criador'}
+              </Label>
+              <Input
+                id="new-media-creator"
+                placeholder={manualType === 'music' ? 'Ex: Miles Davis' : 'Ex: Denis Villeneuve'}
+                value={manualCreator}
+                onChange={(e) => setManualCreator(e.target.value)}
+                maxLength={200}
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <Label htmlFor="new-media-year">Ano</Label>
+                <Input
+                  id="new-media-year"
+                  type="number"
+                  min={1000}
+                  max={2100}
+                  placeholder="2024"
+                  value={manualYear}
+                  onChange={(e) => setManualYear(e.target.value)}
+                />
+              </Field>
+              {manualType === 'series' ? (
+                <Field>
+                  <Label htmlFor="new-media-total-episodes">Episódios</Label>
+                  <Input
+                    id="new-media-total-episodes"
+                    type="number"
+                    min={1}
+                    max={5000}
+                    placeholder="10"
+                    value={manualTotalEpisodes}
+                    onChange={(e) => setManualTotalEpisodes(e.target.value)}
+                  />
+                </Field>
+              ) : null}
+            </div>
+            <DialogFooter className="sm:col-span-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={manualPending}
+                onClick={() => setShowManualForm(false)}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={manualPending}>
+                {manualPending ? 'Salvando…' : 'Adicionar mídia'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {!focusedItem ? (
-        <div className="space-y-3 rounded-xl border border-border bg-card p-3.5 shadow-sm sm:p-4">
+        <div className="space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="relative flex-1 lg:max-w-md">
               <Search
@@ -1095,7 +1043,7 @@ function MediaLibrary({
                     setExploreQuery(nextValue);
                   }
                 }}
-                className="h-11 pl-9 pr-11 [&::-webkit-search-cancel-button]:appearance-none"
+                className="h-10 pl-9 pr-11 [&::-webkit-search-cancel-button]:appearance-none"
               />
               {searchValue ? (
                 <Button
@@ -1112,7 +1060,7 @@ function MediaLibrary({
                       setExploreQuery('');
                     }
                   }}
-                  className="absolute right-1 top-1 h-9 w-9"
+                  className="absolute right-0.5 top-0.5 h-9 w-9"
                 >
                   <X aria-hidden="true" className="h-4 w-4" />
                 </Button>
@@ -1127,7 +1075,10 @@ function MediaLibrary({
                     setMediaFilter({ status: value as typeof mediaFilter.status })
                   }
                 >
-                  <SelectTrigger aria-label="Filtrar minha lista por status">
+                  <SelectTrigger
+                    aria-label="Filtrar minha lista por status"
+                    className="sm:min-w-[180px]"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1145,7 +1096,10 @@ function MediaLibrary({
                     setMediaFilter({ collectionId: value === '__all__' ? '' : value })
                   }
                 >
-                  <SelectTrigger aria-label="Filtrar mídias por coleção">
+                  <SelectTrigger
+                    aria-label="Filtrar mídias por coleção"
+                    className="sm:min-w-[180px]"
+                  >
                     <SelectValue placeholder="Todas as coleções" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1195,7 +1149,7 @@ function MediaLibrary({
                   key={chip.value}
                   type="button"
                   size="sm"
-                  variant={active ? 'soft' : 'ghost'}
+                  variant={active ? 'secondary' : 'ghost'}
                   aria-pressed={active}
                   onClick={() => {
                     if (viewMode === 'saved') {
@@ -1205,21 +1159,15 @@ function MediaLibrary({
                       setExploreType(chip.value);
                     }
                   }}
-                  className="font-metric gap-1.5"
+                  className={cn(
+                    'font-metric min-h-9 gap-1.5',
+                    active && 'font-medium text-foreground',
+                  )}
                 >
                   <TypeIcon type={chip.value} className="h-3.5 w-3.5" />
                   <span>{chip.label}</span>
                   {count !== null ? (
-                    <span
-                      className={cn(
-                        'rounded-full px-1.5 py-0.5 text-[10px]',
-                        active
-                          ? 'bg-primary/15 text-primary'
-                          : 'bg-surface-subtle text-muted-foreground',
-                      )}
-                    >
-                      {count}
-                    </span>
+                    <span className="text-[11px] text-muted-foreground">{count}</span>
                   ) : null}
                 </Button>
               );
@@ -1244,11 +1192,13 @@ function MediaLibrary({
             </div>
           ) : currentResult.failed ? (
             <Alert tone="error">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <span>{MEDIA_CATALOG_UNAVAILABLE}</span>
                 <Button
                   type="button"
+                  size="sm"
                   variant="outline"
+                  className="w-full shrink-0 sm:w-auto"
                   onClick={() => {
                     unifiedSearchRef.current?.focus({ preventScroll: true });
                     reloadCatalog();
@@ -1493,13 +1443,15 @@ function MediaLibrary({
             </Button>
           ) : null}
 
-          {mediaError ? (
+          {mediaError && (mediaItems.length > 0 || focusedItem) ? (
             <Alert tone="error">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <span>{mediaError}</span>
                 <Button
                   type="button"
+                  size="sm"
                   variant="outline"
+                  className="w-full shrink-0 sm:w-auto"
                   onClick={focusedItem ? resume.retry : retryMedia}
                 >
                   Tentar novamente
@@ -1509,10 +1461,22 @@ function MediaLibrary({
           ) : null}
 
           <div className={MEDIA_GRID}>
-            {(focusedItem && removedTarget) ||
-            (mediaError && mediaItems.length === 0) ? null : mediaLoading &&
+            {focusedItem && (removedTarget || mediaError) ? null : mediaLoading &&
               mediaItems.length === 0 ? (
               <MediaGridSkeleton label="Carregando minha lista" type={mediaFilter.type} />
+            ) : mediaError && mediaItems.length === 0 ? (
+              <EmptyState
+                icon={Clapperboard}
+                title="Não foi possível carregar sua lista"
+                description={mediaError}
+                className="md:col-span-2"
+                action={
+                  <Button type="button" size="sm" variant="outline" onClick={retryMedia}>
+                    <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                    Tentar novamente
+                  </Button>
+                }
+              />
             ) : mediaItems.length === 0 ? (
               mediaHasMore ? (
                 <EmptyState
@@ -1774,14 +1738,14 @@ function MediaLibrary({
                             label={`Progresso em ${item.title}`}
                             valueText={`${position.progressLabel} (${position.percentage}%)`}
                             size="sm"
-                            tone={item.status === 'completed' ? 'success' : 'primary'}
+                            tone="success"
                           />
                         </div>
                       ) : null}
 
                       {item.type === 'series' && isEditingPos && !focusedItem ? (
                         <form
-                          className="space-y-2.5 rounded-xl border border-primary/20 bg-secondary/25 p-3"
+                          className="space-y-2.5 rounded-xl border border-border bg-surface-subtle p-3"
                           onSubmit={(event) => {
                             event.preventDefault();
                             if (positionSeason.trim() === '' && positionEpisode.trim() === '') {

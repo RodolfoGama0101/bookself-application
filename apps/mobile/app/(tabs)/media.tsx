@@ -21,17 +21,8 @@ import {
   updateMediaItemSchema,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { type Href, useRouter } from 'expo-router';
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemCollections } from '../../src/components/mobile-item-collections';
 import { MobileMediaDiscoveries } from '../../src/components/mobile-media-discoveries';
@@ -256,7 +247,6 @@ function MobileMediaDetails({
 }
 
 export default function MediaTabScreen() {
-  const router = useRouter();
   const {
     mediaItems,
     mediaSummary,
@@ -287,7 +277,6 @@ export default function MediaTabScreen() {
   }, [ensureCollectionsLoaded, ensureMediaLoaded]);
 
   const { colors } = useMobileTheme();
-  const serifFont = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' });
 
   const [viewMode, setViewMode] = useState<ViewMode>('saved');
   const [showManualSheet, setShowManualSheet] = useState(false);
@@ -652,9 +641,8 @@ export default function MediaTabScreen() {
               <Text
                 numberOfLines={2}
                 style={{
-                  fontFamily: serifFont,
                   fontSize: 16,
-                  fontWeight: '700',
+                  fontWeight: '600',
                   color: colors.foreground,
                 }}
               >
@@ -829,16 +817,15 @@ export default function MediaTabScreen() {
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 <Badge label={STATUS_LABELS[item.status]} tone={tone} />
                 {item.type === 'series' && position.badge ? (
-                  <Badge label={position.badge} tone="info" />
+                  <Badge label={position.badge} tone="secondary" />
                 ) : null}
               </View>
 
               <Text
                 numberOfLines={2}
                 style={{
-                  fontFamily: serifFont,
                   fontSize: 16,
-                  fontWeight: '700',
+                  fontWeight: '600',
                   color: colors.foreground,
                 }}
               >
@@ -903,8 +890,8 @@ export default function MediaTabScreen() {
               <Text
                 style={{
                   fontSize: 12,
-                  fontWeight: '700',
-                  color: item.status === 'completed' ? colors.success : colors.primary,
+                  fontWeight: '600',
+                  color: colors.success,
                   fontVariant: ['tabular-nums'],
                 }}
               >
@@ -915,7 +902,7 @@ export default function MediaTabScreen() {
               value={position.percentage}
               label={`Progresso em ${item.title}`}
               valueText={`${position.progressLabel} (${position.percentage}%)`}
-              tone={item.status === 'completed' ? 'success' : 'primary'}
+              tone="success"
             />
           </View>
         ) : null}
@@ -1027,13 +1014,14 @@ export default function MediaTabScreen() {
     <View style={{ gap: 12, marginBottom: 12 }}>
       <PageHeader
         title="Mídias"
-        description={`${totalCount} ${totalCount === 1 ? 'item' : 'itens'} • ${inProgressCount} em andamento • ${completedCount} concluídos`}
+        description={`${totalCount} ${totalCount === 1 ? 'item' : 'itens'} · ${inProgressCount} em andamento · ${completedCount} concluídos`}
         action={
           <Button
-            label="Coleções"
-            icon="layers-outline"
-            variant="outline"
-            onPress={() => router.push('/collections' as unknown as Href)}
+            label="Nova mídia"
+            icon="add"
+            testID="media-new"
+            accessibilityLabel="Adicionar mídia"
+            onPress={() => setShowManualSheet(true)}
           />
         }
       />
@@ -1252,11 +1240,10 @@ export default function MediaTabScreen() {
             windowSize={5}
             keyExtractor={(item) => item.id}
             renderItem={renderSavedMedia}
-            contentContainerStyle={{ paddingBottom: 96 }}
             ListHeaderComponent={
               <>
                 {listHeader}
-                {mediaError ? (
+                {mediaError && mediaItems.length > 0 ? (
                   <View style={{ marginBottom: 12 }}>
                     <AlertBanner
                       tone="error"
@@ -1271,8 +1258,8 @@ export default function MediaTabScreen() {
             ListEmptyComponent={
               mediaLoading ? (
                 <View style={{ gap: 12, paddingVertical: 8 }}>
-                  <SkeletonBox height={124} borderRadius={16} />
-                  <SkeletonBox height={124} borderRadius={16} />
+                  <SkeletonBox height={124} borderRadius={DESIGN_TOKENS.radius.lg} />
+                  <SkeletonBox height={124} borderRadius={DESIGN_TOKENS.radius.lg} />
                 </View>
               ) : mediaError ? (
                 <EmptyState
@@ -1347,38 +1334,6 @@ export default function MediaTabScreen() {
             }
           />
         )}
-
-        {viewMode === 'saved' ? (
-          <Pressable
-            testID="media-new"
-            accessibilityRole="button"
-            accessibilityLabel="Adicionar mídia"
-            onPress={() => setShowManualSheet(true)}
-            style={{
-              position: 'absolute',
-              right: 4,
-              bottom: 16,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-              borderRadius: 999,
-              backgroundColor: colors.primary,
-              paddingHorizontal: 18,
-              paddingVertical: 13,
-              minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-              shadowColor: '#000',
-              shadowOpacity: 0.18,
-              shadowRadius: 8,
-              shadowOffset: { width: 0, height: 4 },
-              elevation: 5,
-            }}
-          >
-            <Ionicons name="add" size={20} color={colors.primaryForeground} accessible={false} />
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.primaryForeground }}>
-              Mídia
-            </Text>
-          </Pressable>
-        ) : null}
       </View>
 
       <Sheet
@@ -1399,9 +1354,8 @@ export default function MediaTabScreen() {
           >
             <Text
               style={{
-                fontFamily: serifFont,
                 fontSize: 18,
-                fontWeight: '700',
+                fontWeight: '600',
                 color: colors.foreground,
               }}
             >

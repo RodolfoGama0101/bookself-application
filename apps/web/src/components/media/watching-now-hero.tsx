@@ -5,6 +5,7 @@ import { ArrowLeftRight, StepForward, Tv } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { MediaCover } from '@/components/media-cover';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import type { MediaItem } from '@/lib/bookself-provider';
@@ -50,27 +51,22 @@ export function WatchingNowHero({
   return (
     <section
       aria-labelledby="watching-now-heading"
-      className="reading-feature min-w-0 space-y-4 rounded-2xl bg-feature p-5 text-feature-foreground shadow-sm sm:p-6"
+      className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-2 rounded-full border border-feature-accent/25 bg-feature-accent/10 px-3 py-1">
-          <Tv aria-hidden="true" className="h-3.5 w-3.5 text-feature-accent" />
-          <h2
-            id="watching-now-heading"
-            className="font-metric text-xs font-medium text-feature-accent"
-          >
-            Assistindo agora
-          </h2>
+        <div className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <Tv aria-hidden="true" className="h-3.5 w-3.5" />
+          <h2 id="watching-now-heading">Assistindo agora</h2>
         </div>
 
         {seriesList.length > 1 ? (
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
             onClick={cycleSeries}
             aria-label={`Alternar série em andamento (${activeIndex + 1} de ${seriesList.length})`}
-            className="font-metric h-9 rounded-full border border-feature-accent/30 bg-feature-accent/10 px-3 text-xs text-feature-accent hover:bg-feature-accent/20 hover:text-feature-foreground"
+            className="font-metric h-8 rounded-lg px-2.5 text-xs"
           >
             <span>
               {activeIndex + 1}/{seriesList.length} · Outra série
@@ -88,15 +84,14 @@ export function WatchingNowHero({
             creator={active.details.creator}
             coverUrl={active.coverUrl}
             size="md"
-            className="border-feature-accent/30 shadow-md"
           />
 
           <div className="min-w-0 flex-1 space-y-2">
             <div className="space-y-0.5">
-              <h3 className="break-words font-serif text-xl font-semibold leading-snug sm:text-2xl">
+              <h3 className="break-words text-lg font-semibold leading-snug text-foreground sm:text-xl">
                 {active.title}
               </h3>
-              <p className="truncate text-xs text-feature-muted sm:text-sm">
+              <p className="truncate text-xs text-muted-foreground sm:text-sm">
                 {active.details.creator ?? 'Série em andamento'}
                 {active.details.releaseYear ? ` · ${active.details.releaseYear}` : ''}
               </p>
@@ -104,18 +99,18 @@ export function WatchingNowHero({
 
             <div className="font-metric flex flex-wrap items-center gap-2 text-xs">
               {position.badge ? (
-                <span className="rounded-md bg-feature-accent/15 px-2 py-0.5 font-semibold text-feature-accent">
+                <Badge variant="secondary" className="font-metric">
                   {position.badge}
-                </span>
+                </Badge>
               ) : null}
               {position.progressLabel ? (
-                <span className="text-feature-accent">{position.progressLabel}</span>
+                <span className="text-muted-foreground">{position.progressLabel}</span>
               ) : null}
               {position.percentage !== null ? (
-                <span className="text-feature-muted">{position.percentage}%</span>
+                <span className="font-medium text-foreground">{position.percentage}%</span>
               ) : null}
               {!position.badge && !position.progressLabel ? (
-                <span className="text-feature-muted">Pronta para registrar o 1º episódio</span>
+                <span className="text-muted-foreground">Pronta para registrar o 1º episódio</span>
               ) : null}
             </div>
 
@@ -123,7 +118,7 @@ export function WatchingNowHero({
               <div className="max-w-md">
                 <Progress
                   size="sm"
-                  tone="feature"
+                  tone="success"
                   value={position.percentage}
                   label={`Progresso de ${active.title}`}
                   valueText={position.progressLabel ?? `${position.percentage}%`}
@@ -137,20 +132,17 @@ export function WatchingNowHero({
           {next ? (
             <Button
               type="button"
+              variant="default"
               disabled={isPending}
               aria-label={`Avançar +1 episódio em ${active.title} (${next.displayLabel})`}
               onClick={() => void onAdvanceEpisode(active)}
-              className="min-h-10 bg-feature-accent px-4 font-semibold text-feature hover:bg-feature-foreground focus-visible:ring-feature-accent focus-visible:ring-offset-feature"
+              className="min-h-10 px-4"
             >
               <StepForward aria-hidden="true" className="h-4 w-4" />
               {isPending ? 'Salvando…' : '+1 ep'}
             </Button>
           ) : null}
-          <Button
-            asChild
-            variant="outline"
-            className="min-h-10 border-feature-accent/45 bg-transparent text-feature-foreground hover:border-feature-accent hover:bg-feature-accent/15 focus-visible:ring-feature-accent focus-visible:ring-offset-feature"
-          >
+          <Button asChild variant="outline" className="min-h-10">
             <Link href={`/media?item=${encodeURIComponent(active.id)}`}>Ver detalhes</Link>
           </Button>
         </div>
