@@ -239,7 +239,6 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 			qTokens,
 			item.Title,
 			creatorOrEmpty(item.Details.Creator),
-			creatorOrEmpty(item.Details.Album),
 		) {
 			continue
 		}

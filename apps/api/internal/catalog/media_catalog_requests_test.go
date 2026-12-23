@@ -15,11 +15,11 @@ import (
 
 func TestMediaCatalogSearchOutcomes(t *testing.T) {
 	tests := []struct {
-		name   string
+		name     string
 		cinemeta string
-		imdb   string
-		status int
-		count  int
+		imdb     string
+		status   int
+		count    int
 	}{
 		{name: "empty", cinemeta: "empty", imdb: "empty", status: http.StatusOK},
 		{name: "partial results", cinemeta: "match", imdb: "429", status: http.StatusOK, count: 1},
