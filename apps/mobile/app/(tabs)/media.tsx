@@ -17,14 +17,13 @@ import {
   mergeMediaSuggestions,
   pickWatchingNowSeries,
   resolveDiscoverRecommendationContext,
-  type UpdateMediaItemInput,
-  updateMediaItemSchema,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemCollections } from '../../src/components/mobile-item-collections';
+import { MobileMediaDetailSheet } from '../../src/components/mobile-media-detail-sheet';
 import { MobileMediaDiscoveries } from '../../src/components/mobile-media-discoveries';
 import { MobileWatchingNowCard } from '../../src/components/mobile-watching-now-card';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
@@ -92,156 +91,6 @@ type ExploreCatalogResult = {
   failed: boolean;
 };
 
-function MobileSeriesEditor({
-  item,
-  onSave,
-}: {
-  item: MediaItem;
-  onSave: (progress: { season: number; episode: number } | null) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [season, setSeason] = useState(String(item.details.seriesProgress?.season ?? ''));
-  const [episode, setEpisode] = useState(String(item.details.seriesProgress?.episode ?? ''));
-  const [invalid, setInvalid] = useState(false);
-
-  function save() {
-    if (season === '' && episode === '') {
-      onSave(null);
-      setOpen(false);
-      return;
-    }
-    if (
-      !/^\d+$/.test(season) ||
-      !/^\d+$/.test(episode) ||
-      Number(season) > 5000 ||
-      Number(episode) < 1 ||
-      Number(episode) > 5000
-    ) {
-      setInvalid(true);
-      return;
-    }
-    setInvalid(false);
-    setOpen(false);
-    onSave({ season: Number(season), episode: Number(episode) });
-  }
-
-  return (
-    <View style={{ gap: 8 }}>
-      <Button
-        label={
-          item.details.seriesProgress
-            ? `Temporada ${item.details.seriesProgress.season}, episódio ${item.details.seriesProgress.episode}`
-            : 'Registrar temporada e episódio'
-        }
-        variant="outline"
-        icon="options-outline"
-        onPress={() => setOpen((value) => !value)}
-      />
-      {open ? (
-        <>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1 }}>
-              <InputField
-                label="Temporada"
-                value={season}
-                onChangeText={setSeason}
-                keyboardType="number-pad"
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <InputField
-                label="Episódio"
-                value={episode}
-                onChangeText={setEpisode}
-                keyboardType="number-pad"
-                error={invalid ? 'Informe temporada (0+) e episódio (1+).' : null}
-              />
-            </View>
-          </View>
-          <Button label="Salvar posição" onPress={save} />
-        </>
-      ) : null}
-    </View>
-  );
-}
-
-function MobileMediaDetails({
-  item,
-  onSave,
-}: {
-  item: MediaItem;
-  onSave: (patch: UpdateMediaItemInput) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState(item.title);
-  const [notes, setNotes] = useState(item.notes);
-  const [tags, setTags] = useState(item.tags.join(', '));
-  const [rating, setRating] = useState(String(item.rating ?? ''));
-  const [status, setStatus] = useState(item.status);
-  const [error, setError] = useState<string | null>(null);
-
-  function save() {
-    const result = updateMediaItemSchema.safeParse({
-      title,
-      notes,
-      tags: tags
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-      rating: rating === '' ? null : Number(rating),
-      status,
-    });
-    if (!result.success) {
-      setError('Confira o título, as tags e a nota de 1 a 5.');
-      return;
-    }
-    setError(null);
-    setOpen(false);
-    onSave(result.data);
-  }
-
-  return (
-    <View style={{ gap: 8 }}>
-      <Button
-        label={open ? 'Fechar detalhes' : 'Editar detalhes'}
-        variant="outline"
-        onPress={() => setOpen((value) => !value)}
-      />
-      {open ? (
-        <>
-          <InputField label="Título" value={title} onChangeText={setTitle} maxLength={200} />
-          <InputField label="Tags separadas por vírgula" value={tags} onChangeText={setTags} />
-          <InputField
-            label="Notas"
-            value={notes}
-            onChangeText={setNotes}
-            maxLength={5000}
-            multiline
-          />
-          <InputField
-            label="Nota de 1 a 5"
-            value={rating}
-            onChangeText={setRating}
-            keyboardType="number-pad"
-            error={error}
-          />
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {(Object.keys(STATUS_LABELS) as MediaStatus[]).map((choice) => (
-              <FilterChip
-                key={choice}
-                label={STATUS_LABELS[choice]}
-                active={status === choice}
-                onPress={() => setStatus(choice)}
-              />
-            ))}
-          </View>
-          <Button label="Salvar detalhes" onPress={save} />
-        </>
-      ) : null}
-    </View>
-  );
-}
-
 export default function MediaTabScreen() {
   const {
     mediaItems,
@@ -275,6 +124,9 @@ export default function MediaTabScreen() {
   const { colors } = useMobileTheme();
 
   const [viewMode, setViewMode] = useState<ViewMode>('saved');
+  const [detailState, setDetailState] = useState<
+    { kind: 'saved'; itemId: string } | { kind: 'catalog'; item: MediaSearchSuggestion } | null
+  >(null);
   const [showManualSheet, setShowManualSheet] = useState(false);
   const [manualTitle, setManualTitle] = useState('');
   const [manualType, setManualType] = useState<CatalogMediaType>('movie');
@@ -330,6 +182,9 @@ export default function MediaTabScreen() {
     setDeletingMediaId(itemId);
     try {
       const outcome = await deleteMediaItem(itemId);
+      if (detailState?.kind === 'saved' && detailState.itemId === itemId) {
+        setDetailState(null);
+      }
       setActionBanner({
         tone: outcome.status === 'queued' ? 'warning' : 'success',
         message:
@@ -609,7 +464,10 @@ export default function MediaTabScreen() {
 
     return (
       <Card style={{ marginBottom: 12, gap: 10 }}>
-        <View
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Ver detalhes de ${item.title}`}
+          onPress={() => setDetailState({ kind: 'catalog', item })}
           style={{
             flexDirection: 'row',
             alignItems: 'flex-start',
@@ -693,7 +551,7 @@ export default function MediaTabScreen() {
               <MobileItemSyncBadge state={getItemSyncState('media', saved.id)} />
             </View>
           ) : null}
-        </View>
+        </Pressable>
 
         <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
           Fonte: {MEDIA_SEARCH_SOURCE_LABELS[item.source]}
@@ -781,7 +639,10 @@ export default function MediaTabScreen() {
 
     return (
       <Card style={{ marginBottom: 12, gap: 12 }}>
-        <View
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Ver detalhes de ${item.title}`}
+          onPress={() => setDetailState({ kind: 'saved', itemId: item.id })}
           style={{
             flexDirection: 'row',
             alignItems: 'flex-start',
@@ -850,7 +711,7 @@ export default function MediaTabScreen() {
           </View>
 
           <MobileItemSyncBadge state={getItemSyncState('media', item.id)} />
-        </View>
+        </Pressable>
 
         {item.type === 'series' &&
         position.progressLabel !== null &&
@@ -885,28 +746,6 @@ export default function MediaTabScreen() {
             />
           </View>
         ) : null}
-
-        {item.type === 'series' ? (
-          <MobileSeriesEditor
-            item={item}
-            onSave={(seriesProgress) =>
-              void runMediaAction(item.title, () =>
-                updateMediaPatch(item.id, {
-                  seriesProgress,
-                  ...(seriesProgress && item.status === 'planned' ? { status: 'in_progress' } : {}),
-                }),
-              )
-            }
-          />
-        ) : null}
-
-        <MobileMediaDetails
-          key={item.id + item.updatedAt}
-          item={item}
-          onSave={(patch) =>
-            void runMediaAction(item.title, () => updateMediaPatch(item.id, patch))
-          }
-        />
 
         <MobileItemCollections
           itemId={item.id}
@@ -952,6 +791,12 @@ export default function MediaTabScreen() {
           ) : null}
 
           <Button
+            label="Detalhes"
+            variant="ghost"
+            onPress={() => setDetailState({ kind: 'saved', itemId: item.id })}
+          />
+
+          <Button
             label={deletingMediaId === item.id ? 'Removendo...' : 'Remover'}
             variant="destructive"
             icon="trash-outline"
@@ -986,6 +831,7 @@ export default function MediaTabScreen() {
         setExploreType(type);
         setViewMode('explore');
       }}
+      onOpenDetails={(suggestion) => setDetailState({ kind: 'catalog', item: suggestion })}
     />
   );
 
@@ -1153,12 +999,26 @@ export default function MediaTabScreen() {
               seriesList={watchingNowSeries}
               advancingId={advancingId}
               onAdvanceEpisode={handleAdvanceEpisode}
+              onOpenDetails={(series) => setDetailState({ kind: 'saved', itemId: series.id })}
             />
           ) : null}
         </>
       ) : null}
     </View>
   );
+
+  const activeDetailSaved = useMemo(() => {
+    if (!detailState) return null;
+    if (detailState.kind === 'saved') {
+      return mediaItems.find((item) => item.id === detailState.itemId) ?? null;
+    }
+    return (
+      savedLookup.get(
+        getExternalMediaKey(detailState.item.type, detailState.item.source, detailState.item.id),
+      ) ?? null
+    );
+  }, [detailState, mediaItems, savedLookup]);
+  const activeDetailCatalog = detailState?.kind === 'catalog' ? detailState.item : null;
 
   return (
     <Screen>
@@ -1312,6 +1172,29 @@ export default function MediaTabScreen() {
           />
         )}
       </View>
+
+      <MobileMediaDetailSheet
+        open={detailState !== null && (activeDetailSaved !== null || activeDetailCatalog !== null)}
+        onClose={() => setDetailState(null)}
+        savedItem={activeDetailSaved}
+        catalogItem={activeDetailCatalog}
+        syncState={activeDetailSaved ? getItemSyncState('media', activeDetailSaved.id) : undefined}
+        advancing={activeDetailSaved ? advancingId === activeDetailSaved.id : false}
+        savingCatalog={activeDetailCatalog ? savingLiveId === activeDetailCatalog.id : false}
+        onQuickUpdate={async (item, patch, label) => {
+          await runMediaAction(label, () => updateMediaPatch(item.id, patch));
+        }}
+        onAdvanceEpisode={handleAdvanceEpisode}
+        onMarkCompleted={async (item) => {
+          await runMediaAction(`Conclusão de "${item.title}"`, () => markMediaCompleted(item.id));
+        }}
+        onSaveFromCatalog={handleSaveFromLive}
+        onRequestDelete={(item) => {
+          setDetailState(null);
+          confirmDeleteMedia(item);
+        }}
+        onBanner={setActionBanner}
+      />
 
       <Sheet
         open={showManualSheet}

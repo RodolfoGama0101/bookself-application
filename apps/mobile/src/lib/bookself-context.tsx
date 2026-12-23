@@ -568,6 +568,7 @@ interface BookselfContextValue {
   createBibleNote: (input: CreateBibleNoteInput) => Promise<BibleNote | null>;
   deleteBibleNote: (noteId: string) => Promise<void>;
   addBook: (input: CreateBookInput) => Promise<MutationOutcome<BookItem>>;
+  updateBookPatch: (bookId: string, patch: UpdateBookInput) => Promise<MutationOutcome<BookItem>>;
   advancePages: (bookId: string, delta: number) => Promise<MutationOutcome<BookItem>>;
   markCompleted: (bookId: string) => Promise<MutationOutcome<BookItem>>;
   deleteBook: (bookId: string) => Promise<MutationOutcome>;
@@ -5480,6 +5481,7 @@ function SessionBookselfProvider({
       createBibleNote,
       deleteBibleNote,
       addBook,
+      updateBookPatch,
       advancePages,
       markCompleted,
       deleteBook,
@@ -5520,6 +5522,7 @@ function SessionBookselfProvider({
       addMediaItem,
       advanceEpisode,
       updateMediaPatch,
+      updateBookPatch,
       advancePages,
       apiOnline,
       archivePlan,

@@ -7,7 +7,7 @@ import {
   type MediaSearchSuggestion,
 } from '@bookself/shared';
 import { useMemo, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import type { MediaItem } from '../lib/bookself-context';
 import { useMobileTheme } from '../lib/theme-provider';
 import { MobileCover } from './mobile-cover';
@@ -35,6 +35,7 @@ interface MobileMediaDiscoveriesProps {
   onRetry: () => void;
   onSave: (suggestion: MediaSearchSuggestion) => Promise<void> | void;
   onOpenExplore: (type: CatalogMediaType) => void;
+  onOpenDetails?: (suggestion: MediaSearchSuggestion) => void;
 }
 
 export function MobileMediaDiscoveries({
@@ -49,6 +50,7 @@ export function MobileMediaDiscoveries({
   onRetry,
   onSave,
   onOpenExplore,
+  onOpenDetails,
 }: MobileMediaDiscoveriesProps) {
   const { colors } = useMobileTheme();
   const [recentlySavedKeys, setRecentlySavedKeys] = useState<string[]>([]);
@@ -156,7 +158,12 @@ export function MobileMediaDiscoveries({
                   justifyContent: 'space-between',
                 }}
               >
-                <View style={{ gap: 8 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Ver detalhes de ${item.title}`}
+                  onPress={() => onOpenDetails?.(item)}
+                  style={{ gap: 8 }}
+                >
                   <View
                     style={{
                       height: 156,
@@ -218,7 +225,7 @@ export function MobileMediaDiscoveries({
                       {item.releaseYear ? ` · ${item.releaseYear}` : ''}
                     </Text>
                   </View>
-                </View>
+                </Pressable>
 
                 {savedItem ? (
                   <Badge label="Na lista" tone="success" />
