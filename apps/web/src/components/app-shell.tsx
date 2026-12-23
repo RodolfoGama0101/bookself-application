@@ -11,6 +11,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   UserRound,
+  Users,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -33,6 +34,7 @@ const PRIMARY_NAV_ITEMS = [
 const SECONDARY_NAV_ITEMS = [
   { href: '/collections', label: 'Coleções', icon: Layers },
   { href: '/reading', label: 'Leitura', icon: CalendarRange },
+  { href: '/family', label: 'Família', icon: Users },
 ] as const;
 
 const MOBILE_TAB_ITEMS = [
@@ -300,6 +302,18 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             >
               <Link href="/reading" aria-current={pathname === '/reading' ? 'page' : undefined}>
                 <CalendarRange aria-hidden="true" className="h-4 w-4" />
+              </Link>
+            </Button>
+            <Button
+              asChild
+              size="icon"
+              variant={pathname === '/family' ? 'secondary' : 'ghost'}
+              aria-label="Família"
+              title="Família"
+              className="h-10 w-10 rounded-lg"
+            >
+              <Link href="/family" aria-current={pathname === '/family' ? 'page' : undefined}>
+                <Users aria-hidden="true" className="h-4 w-4" />
               </Link>
             </Button>
           </div>

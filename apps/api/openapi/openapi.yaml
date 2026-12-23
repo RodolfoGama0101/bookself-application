@@ -1881,6 +1881,343 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /v1/family/members:
+    get:
+      operationId: listFamilyMembers
+      summary: Lista familiares e amigos conectados por convite
+      tags:
+        - family
+      security:
+        - FirebaseBearerAuth: []
+      responses:
+        '200':
+          description: Lista de membros conectados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMembersResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/family/members/{memberUid}:
+    patch:
+      operationId: updateFamilyMember
+      summary: Atualiza grau de parentesco, rótulo e permissões de visualização compartilhadas com o membro
+      tags:
+        - family
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: memberUid
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateFamilyMemberRequest'
+      responses:
+        '200':
+          description: Vínculo atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMember'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: removeFamilyMember
+      summary: Remove o vínculo familiar bilateralmente e revoga imediatamente o acesso
+      tags:
+        - family
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: memberUid
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      responses:
+        '204':
+          description: Vínculo removido
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/family/members/{memberUid}/overview:
+    get:
+      operationId: getFamilyMemberOverview
+      summary: Retorna o resumo compartilhado do membro, filtrado pelas permissões concedidas
+      tags:
+        - family
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: memberUid
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      responses:
+        '200':
+          description: Resumo compartilhado do membro
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMemberOverview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/family/members/{memberUid}/items:
+    get:
+      operationId: listFamilyMemberItems
+      summary: Lista livros, filmes ou séries compartilhados por um membro (somente leitura, sem notas privadas)
+      tags:
+        - family
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: memberUid
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: type
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/MediaType'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MediaStatus'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        '200':
+          description: Página de itens compartilhados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMemberItemsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/family/invites:
+    get:
+      operationId: listFamilyInvites
+      summary: Lista convites familiares enviados pelo usuário autenticado
+      tags:
+        - family
+      security:
+        - FirebaseBearerAuth: []
+      responses:
+        '200':
+          description: Lista de convites enviados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyInvitesResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      operationId: createFamilyInvite
+      summary: Gera um convite único com grau de parentesco e permissões de visualização
+      tags:
+        - family
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFamilyInviteRequest'
+      responses:
+        '201':
+          description: Convite criado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyInvite'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/family/invites/{code}:
+    delete:
+      operationId: revokeFamilyInvite
+      summary: Revoga um convite pendente enviado pelo usuário autenticado
+      tags:
+        - family
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        '204':
+          description: Convite revogado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/family/invites/{code}/preview:
+    get:
+      operationId: previewFamilyInvite
+      summary: Visualiza os dados públicos do convite antes de aceitar (sem expor uid ou email)
+      tags:
+        - family
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        '200':
+          description: Prévia do convite
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyInvitePreview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '410':
+          description: Convite expirado, revogado ou já aceito
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/family/invites/{code}/accept:
+    post:
+      operationId: acceptFamilyInvite
+      summary: Aceita um convite familiar criando os dois vínculos espelhados com permissões assimétricas
+      tags:
+        - family
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptFamilyInviteRequest'
+      responses:
+        '200':
+          description: Vínculo criado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMember'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          description: Convite expirado, revogado ou já aceito
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
 components:
   securitySchemes:
     FirebaseBearerAuth:
@@ -4487,3 +4824,381 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ReadingGoalProgress'
             - type: 'null'
+
+    FamilyRelationship:
+      type: string
+      enum:
+        - spouse
+        - child
+        - parent
+        - sibling
+        - grandparent
+        - grandchild
+        - relative
+        - friend
+        - other
+
+    FamilyInviteStatus:
+      type: string
+      enum:
+        - pending
+        - accepted
+        - revoked
+        - expired
+
+    FamilyVisibility:
+      type: object
+      additionalProperties: false
+      required:
+        - shareBible
+        - shareBooks
+        - shareMovies
+        - shareSeries
+        - shareReadingActivity
+      properties:
+        shareBible:
+          type: boolean
+        shareBooks:
+          type: boolean
+        shareMovies:
+          type: boolean
+        shareSeries:
+          type: boolean
+        shareReadingActivity:
+          type: boolean
+
+    FamilyInvite:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - status
+        - relationship
+        - relationshipLabel
+        - visibility
+        - note
+        - createdAt
+        - expiresAt
+        - acceptedAt
+      properties:
+        code:
+          type: string
+        status:
+          $ref: '#/components/schemas/FamilyInviteStatus'
+        relationship:
+          $ref: '#/components/schemas/FamilyRelationship'
+        relationshipLabel:
+          type:
+            - string
+            - 'null'
+        visibility:
+          $ref: '#/components/schemas/FamilyVisibility'
+        note:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+
+    FamilyInvitePreview:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - inviterDisplayName
+        - inviterRelationship
+        - inviterRelationshipLabel
+        - suggestedRelationship
+        - inviterVisibility
+        - note
+        - expiresAt
+      properties:
+        code:
+          type: string
+        inviterDisplayName:
+          type: string
+        inviterRelationship:
+          $ref: '#/components/schemas/FamilyRelationship'
+        inviterRelationshipLabel:
+          type:
+            - string
+            - 'null'
+        suggestedRelationship:
+          $ref: '#/components/schemas/FamilyRelationship'
+        inviterVisibility:
+          $ref: '#/components/schemas/FamilyVisibility'
+        note:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+
+    CreateFamilyInviteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - relationship
+        - visibility
+      properties:
+        relationship:
+          $ref: '#/components/schemas/FamilyRelationship'
+        relationshipLabel:
+          type:
+            - string
+            - 'null'
+          maxLength: 40
+        visibility:
+          $ref: '#/components/schemas/FamilyVisibility'
+        note:
+          type: string
+          maxLength: 160
+
+    AcceptFamilyInviteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - relationship
+        - visibility
+      properties:
+        relationship:
+          $ref: '#/components/schemas/FamilyRelationship'
+        relationshipLabel:
+          type:
+            - string
+            - 'null'
+          maxLength: 40
+        visibility:
+          $ref: '#/components/schemas/FamilyVisibility'
+
+    FamilyMember:
+      type: object
+      additionalProperties: false
+      required:
+        - memberUid
+        - displayName
+        - relationship
+        - relationshipLabel
+        - myVisibility
+        - theirVisibility
+        - connectedAt
+        - updatedAt
+      properties:
+        memberUid:
+          type: string
+        displayName:
+          type: string
+        relationship:
+          $ref: '#/components/schemas/FamilyRelationship'
+        relationshipLabel:
+          type:
+            - string
+            - 'null'
+        myVisibility:
+          $ref: '#/components/schemas/FamilyVisibility'
+        theirVisibility:
+          $ref: '#/components/schemas/FamilyVisibility'
+        connectedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    UpdateFamilyMemberRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        relationship:
+          $ref: '#/components/schemas/FamilyRelationship'
+        relationshipLabel:
+          type:
+            - string
+            - 'null'
+          maxLength: 40
+        visibility:
+          $ref: '#/components/schemas/FamilyVisibility'
+
+    FamilyMembersResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FamilyMember'
+
+    FamilyInvitesResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FamilyInvite'
+
+    FamilyMediaSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - moviesCount
+        - seriesCount
+        - total
+        - planned
+        - inProgress
+        - completed
+      properties:
+        moviesCount:
+          type:
+            - integer
+            - 'null'
+        seriesCount:
+          type:
+            - integer
+            - 'null'
+        total:
+          type:
+            - integer
+            - 'null'
+        planned:
+          type:
+            - integer
+            - 'null'
+        inProgress:
+          type:
+            - integer
+            - 'null'
+        completed:
+          type:
+            - integer
+            - 'null'
+
+    FamilyReadingSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - currentStreakDays
+        - longestStreakDays
+        - today
+        - recentDays
+        - weeklyPagesRead
+      properties:
+        currentStreakDays:
+          type: integer
+        longestStreakDays:
+          type: integer
+        today:
+          type: string
+          format: date
+        recentDays:
+          type: object
+          additionalProperties:
+            type: integer
+        weeklyPagesRead:
+          type: integer
+
+    FamilyMemberOverview:
+      type: object
+      additionalProperties: false
+      required:
+        - member
+        - books
+        - media
+        - bible
+        - reading
+        - updatedAt
+      properties:
+        member:
+          $ref: '#/components/schemas/FamilyMember'
+        books:
+          oneOf:
+            - $ref: '#/components/schemas/DashboardBooksSummary'
+            - type: 'null'
+        media:
+          oneOf:
+            - $ref: '#/components/schemas/FamilyMediaSummary'
+            - type: 'null'
+        bible:
+          oneOf:
+            - $ref: '#/components/schemas/DashboardBibleSummary'
+            - type: 'null'
+        reading:
+          oneOf:
+            - $ref: '#/components/schemas/FamilyReadingSummary'
+            - type: 'null'
+        updatedAt:
+          type: string
+          format: date-time
+
+    SharedMediaItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - title
+        - coverUrl
+        - status
+        - rating
+        - tags
+        - updatedAt
+      properties:
+        id:
+          type: string
+        type:
+          $ref: '#/components/schemas/MediaType'
+        title:
+          type: string
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        status:
+          $ref: '#/components/schemas/MediaStatus'
+        rating:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 5
+        tags:
+          type: array
+          items:
+            type: string
+        bookDetails:
+          oneOf:
+            - $ref: '#/components/schemas/BookDetails'
+            - type: 'null'
+        mediaDetails:
+          oneOf:
+            - $ref: '#/components/schemas/MediaDetails'
+            - type: 'null'
+        updatedAt:
+          type: string
+          format: date-time
+
+    FamilyMemberItemsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SharedMediaItem'
+        nextCursor:
+          type:
+            - string
+            - 'null'

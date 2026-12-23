@@ -1485,8 +1485,14 @@ export default function AccountTabScreen() {
                     label: `${readingSessions.length} ${readingSessions.length === 1 ? 'sessão' : 'sessões'}`,
                     tone: 'muted',
                   }}
-                  isLast
                   onPress={() => router.push('/reading' as unknown as Href)}
+                />
+                <SettingsRow
+                  icon="people-outline"
+                  title="Família"
+                  subtitle="Convites privados com controle de visualização"
+                  isLast
+                  onPress={() => router.push('/family' as unknown as Href)}
                 />
               </SettingsSection>
 

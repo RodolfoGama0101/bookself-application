@@ -786,6 +786,34 @@ export default function HomeTabScreen() {
           </View>
           <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
         </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/family' as unknown as Href)}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            minHeight: 52,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            borderTopWidth: 1,
+            borderColor: colors.border,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Ionicons name="people-outline" size={18} color={colors.mutedForeground} />
+            <View>
+              <Text style={{ fontSize: 14, fontWeight: '500', color: colors.foreground }}>
+                Família
+              </Text>
+              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                Compartilhar por convite
+              </Text>
+            </View>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+        </Pressable>
       </Card>
     </ScreenScrollView>
   );

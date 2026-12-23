@@ -586,6 +586,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/family/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista familiares e amigos conectados por convite */
+        get: operations["listFamilyMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/family/members/{memberUid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove o vínculo familiar bilateralmente e revoga imediatamente o acesso */
+        delete: operations["removeFamilyMember"];
+        options?: never;
+        head?: never;
+        /** Atualiza grau de parentesco, rótulo e permissões de visualização compartilhadas com o membro */
+        patch: operations["updateFamilyMember"];
+        trace?: never;
+    };
+    "/v1/family/members/{memberUid}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retorna o resumo compartilhado do membro, filtrado pelas permissões concedidas */
+        get: operations["getFamilyMemberOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/family/members/{memberUid}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista livros, filmes ou séries compartilhados por um membro (somente leitura, sem notas privadas) */
+        get: operations["listFamilyMemberItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/family/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista convites familiares enviados pelo usuário autenticado */
+        get: operations["listFamilyInvites"];
+        put?: never;
+        /** Gera um convite único com grau de parentesco e permissões de visualização */
+        post: operations["createFamilyInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/family/invites/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoga um convite pendente enviado pelo usuário autenticado */
+        delete: operations["revokeFamilyInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/family/invites/{code}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Visualiza os dados públicos do convite antes de aceitar (sem expor uid ou email) */
+        get: operations["previewFamilyInvite"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/family/invites/{code}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Aceita um convite familiar criando os dois vínculos espelhados com permissões assimétricas */
+        post: operations["acceptFamilyInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1345,6 +1483,120 @@ export interface components {
             daily: components["schemas"]["ReadingDailyPoint"][];
             weekly: components["schemas"]["ReadingWeeklyPoint"][];
             goal: components["schemas"]["ReadingGoalProgress"] | null;
+        };
+        /** @enum {string} */
+        FamilyRelationship: "spouse" | "child" | "parent" | "sibling" | "grandparent" | "grandchild" | "relative" | "friend" | "other";
+        /** @enum {string} */
+        FamilyInviteStatus: "pending" | "accepted" | "revoked" | "expired";
+        FamilyVisibility: {
+            shareBible: boolean;
+            shareBooks: boolean;
+            shareMovies: boolean;
+            shareSeries: boolean;
+            shareReadingActivity: boolean;
+        };
+        FamilyInvite: {
+            code: string;
+            status: components["schemas"]["FamilyInviteStatus"];
+            relationship: components["schemas"]["FamilyRelationship"];
+            relationshipLabel: string | null;
+            visibility: components["schemas"]["FamilyVisibility"];
+            note: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            acceptedAt: string | null;
+        };
+        FamilyInvitePreview: {
+            code: string;
+            inviterDisplayName: string;
+            inviterRelationship: components["schemas"]["FamilyRelationship"];
+            inviterRelationshipLabel: string | null;
+            suggestedRelationship: components["schemas"]["FamilyRelationship"];
+            inviterVisibility: components["schemas"]["FamilyVisibility"];
+            note: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        CreateFamilyInviteRequest: {
+            relationship: components["schemas"]["FamilyRelationship"];
+            relationshipLabel?: string | null;
+            visibility: components["schemas"]["FamilyVisibility"];
+            note?: string;
+        };
+        AcceptFamilyInviteRequest: {
+            relationship: components["schemas"]["FamilyRelationship"];
+            relationshipLabel?: string | null;
+            visibility: components["schemas"]["FamilyVisibility"];
+        };
+        FamilyMember: {
+            memberUid: string;
+            displayName: string;
+            relationship: components["schemas"]["FamilyRelationship"];
+            relationshipLabel: string | null;
+            myVisibility: components["schemas"]["FamilyVisibility"];
+            theirVisibility: components["schemas"]["FamilyVisibility"];
+            /** Format: date-time */
+            connectedAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        UpdateFamilyMemberRequest: {
+            relationship?: components["schemas"]["FamilyRelationship"];
+            relationshipLabel?: string | null;
+            visibility?: components["schemas"]["FamilyVisibility"];
+        };
+        FamilyMembersResponse: {
+            items: components["schemas"]["FamilyMember"][];
+        };
+        FamilyInvitesResponse: {
+            items: components["schemas"]["FamilyInvite"][];
+        };
+        FamilyMediaSummary: {
+            moviesCount: number | null;
+            seriesCount: number | null;
+            total: number | null;
+            planned: number | null;
+            inProgress: number | null;
+            completed: number | null;
+        };
+        FamilyReadingSummary: {
+            currentStreakDays: number;
+            longestStreakDays: number;
+            /** Format: date */
+            today: string;
+            recentDays: {
+                [key: string]: number;
+            };
+            weeklyPagesRead: number;
+        };
+        FamilyMemberOverview: {
+            member: components["schemas"]["FamilyMember"];
+            books: components["schemas"]["DashboardBooksSummary"] | null;
+            media: components["schemas"]["FamilyMediaSummary"] | null;
+            bible: components["schemas"]["DashboardBibleSummary"] | null;
+            reading: components["schemas"]["FamilyReadingSummary"] | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SharedMediaItem: {
+            id: string;
+            type: components["schemas"]["MediaType"];
+            title: string;
+            coverUrl: string | null;
+            status: components["schemas"]["MediaStatus"];
+            rating: number | null;
+            tags: string[];
+            bookDetails?: components["schemas"]["BookDetails"] | null;
+            mediaDetails?: components["schemas"]["MediaDetails"] | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        FamilyMemberItemsResponse: {
+            items: components["schemas"]["SharedMediaItem"][];
+            nextCursor: string | null;
         };
     };
     responses: {
@@ -2978,6 +3230,295 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listFamilyMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista de membros conectados */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyMembersResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    removeFamilyMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memberUid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vínculo removido */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    updateFamilyMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memberUid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFamilyMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description Vínculo atualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyMember"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getFamilyMemberOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memberUid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resumo compartilhado do membro */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyMemberOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listFamilyMemberItems: {
+        parameters: {
+            query: {
+                type: components["schemas"]["MediaType"];
+                status?: components["schemas"]["MediaStatus"];
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                memberUid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de itens compartilhados */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyMemberItemsResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listFamilyInvites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista de convites enviados */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyInvitesResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    createFamilyInvite: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFamilyInviteRequest"];
+            };
+        };
+        responses: {
+            /** @description Convite criado */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyInvite"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    revokeFamilyInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Convite revogado */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    previewFamilyInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Prévia do convite */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyInvitePreview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Convite expirado, revogado ou já aceito */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    acceptFamilyInvite: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptFamilyInviteRequest"];
+            };
+        };
+        responses: {
+            /** @description Vínculo criado com sucesso */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyMember"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Convite expirado, revogado ou já aceito */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
         };
