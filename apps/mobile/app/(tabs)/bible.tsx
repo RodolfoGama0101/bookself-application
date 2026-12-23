@@ -90,6 +90,9 @@ export default function BibleTabScreen() {
     toggleChapters,
     toggleChaptersBatch,
     toggleWholeBook,
+    chapterSyncError,
+    retryChapterSync,
+    dismissChapterSyncError,
     fetchBibleNotes,
     createBibleNote,
     deleteBibleNote,
@@ -1067,6 +1070,37 @@ export default function BibleTabScreen() {
                     </View>
                   ) : null}
 
+                  {chapterSyncError && viewingPlan && chapterSyncError.planId === viewingPlan.id ? (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        marginBottom: 12,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: colors.destructive,
+                        backgroundColor: colors.surfaceSubtle,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                      }}
+                    >
+                      <Text style={{ flex: 1, fontSize: 12, color: colors.foreground }}>
+                        {chapterSyncError.message}
+                      </Text>
+                      {chapterSyncError.recoverable ? (
+                        <Button
+                          label="Tentar"
+                          variant="secondary"
+                          icon="refresh-outline"
+                          onPress={() => void retryChapterSync()}
+                        />
+                      ) : null}
+                      <Button label="Fechar" variant="ghost" onPress={dismissChapterSyncError} />
+                    </View>
+                  ) : null}
+
                   {undoBar && undoBar.kind === 'batch' && undoBar.planId === viewingPlan.id ? (
                     <View
                       style={{
@@ -1553,6 +1587,37 @@ export default function BibleTabScreen() {
                 onPress={() => handleClearBook(selectedBook)}
               />
             </View>
+
+            {chapterSyncError && viewingPlan && chapterSyncError.planId === viewingPlan.id ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  marginBottom: 12,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: colors.destructive,
+                  backgroundColor: colors.surfaceSubtle,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                }}
+              >
+                <Text style={{ flex: 1, fontSize: 12, color: colors.foreground }}>
+                  {chapterSyncError.message}
+                </Text>
+                {chapterSyncError.recoverable ? (
+                  <Button
+                    label="Tentar"
+                    variant="secondary"
+                    icon="refresh-outline"
+                    onPress={() => void retryChapterSync()}
+                  />
+                ) : null}
+                <Button label="Fechar" variant="ghost" onPress={dismissChapterSyncError} />
+              </View>
+            ) : null}
 
             {undoBar &&
             undoBar.kind === 'single' &&

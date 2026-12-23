@@ -204,6 +204,9 @@ function BibleReader({
     toggleChapters,
     toggleChaptersBatch,
     toggleWholeBook,
+    chapterSyncError,
+    retryChapterSync,
+    dismissChapterSyncError,
     fetchBibleNotes,
     createBibleNote,
     deleteBibleNote,
@@ -238,7 +241,6 @@ function BibleReader({
   const [batchPending, setBatchPending] = useState(false);
   const [undoPending, setUndoPending] = useState(false);
   const [retryPending, setRetryPending] = useState(false);
-  const [pendingChapter, setPendingChapter] = useState<number | null>(null);
 
   // Study notes state (scoped to the currently selected Bible book)
   const [notes, setNotes] = useState<BibleNote[]>([]);
@@ -633,9 +635,6 @@ function BibleReader({
 
   async function runSingleChapterToggle(chapter: number, completed: boolean) {
     if (!selectedBook || !viewingPlan) return;
-    const key = `chapter:${viewingPlan.id}:${selectedBook.code}:${chapter}`;
-    if (!actionLockRef.current.acquire(key)) return;
-    setPendingChapter(chapter);
     try {
       const outcome = await toggleChapters(selectedBook.code, [chapter], completed, viewingPlan.id);
       if (outcome.status === 'queued') {
@@ -653,9 +652,6 @@ function BibleReader({
           ? { retry: () => runSingleChapterToggle(chapter, completed) }
           : {}),
       });
-    } finally {
-      actionLockRef.current.release(key);
-      setPendingChapter((current) => (current === chapter ? null : current));
     }
   }
 
@@ -1082,6 +1078,27 @@ function BibleReader({
             </Button>
           </div>
         </Alert>
+      ) : null}
+
+      {chapterSyncError && viewingPlan && chapterSyncError.planId === viewingPlan.id ? (
+        <ActionFeedbackBanner
+          tone="error"
+          message={chapterSyncError.message}
+          actionPending={retryPending}
+          onAction={
+            chapterSyncError.recoverable
+              ? async () => {
+                  setRetryPending(true);
+                  try {
+                    await retryChapterSync();
+                  } finally {
+                    setRetryPending(false);
+                  }
+                }
+              : undefined
+          }
+          onDismiss={dismissChapterSyncError}
+        />
       ) : null}
 
       {feedback ? (
@@ -1956,7 +1973,7 @@ function BibleReader({
                               }}
                               aria-pressed={isRead}
                               aria-label={`${getChapterButtonLabel(selectedBook.namePt, chapter)}, ${statusHint}`}
-                              disabled={batchPending || pendingChapter === chapter}
+                              disabled={batchPending}
                               onKeyDown={(event) =>
                                 handleChapterGridKeyDown(event, chapter, selectedBook.chapters)
                               }
@@ -1972,12 +1989,8 @@ function BibleReader({
                                     : 'border border-border bg-card font-normal text-muted-foreground hover:border-foreground/30 hover:text-foreground',
                               )}
                             >
-                              {pendingChapter === chapter ? (
-                                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <span>{chapter}</span>
-                              )}
-                              {isRead && pendingChapter !== chapter ? (
+                              <span>{chapter}</span>
+                              {isRead ? (
                                 <Check
                                   aria-hidden="true"
                                   className="absolute right-1 top-1 h-2.5 w-2.5 opacity-80"
