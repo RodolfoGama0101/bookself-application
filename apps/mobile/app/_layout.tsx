@@ -87,6 +87,7 @@ function AuthNavigationGate() {
         <Stack.Screen name="collections" options={{ ...pushHeaderOptions, title: 'Coleções' }} />
         <Stack.Screen name="collection/[id]" options={{ ...pushHeaderOptions, title: 'Coleção' }} />
         <Stack.Screen name="reading" options={{ ...pushHeaderOptions, title: 'Leitura & Metas' }} />
+        <Stack.Screen name="family" options={{ ...pushHeaderOptions, title: 'Família' }} />
       </Stack>
     </>
   );
