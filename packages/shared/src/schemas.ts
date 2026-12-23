@@ -13,9 +13,9 @@ export const mediaStatusSchema = z.enum([
 
 export const bookFormatSchema = z.enum(['physical', 'ebook', 'audiobook']);
 
-export const catalogMediaTypeSchema = z.enum(['movie', 'series', 'music']);
+export const catalogMediaTypeSchema = z.enum(['movie', 'series']);
 
-export const mediaTypeSchema = z.enum(['book', 'movie', 'series', 'music']);
+export const mediaTypeSchema = z.enum(['book', 'movie', 'series']);
 
 export const collectionStatusSchema = z.enum(['active', 'archived']);
 
@@ -299,8 +299,6 @@ export const createMediaItemSchema = z
     runtimeMinutes: z.number().int().min(1).max(2000).nullable().optional(),
     totalEpisodes: z.number().int().min(1).max(5000).nullable().optional(),
     currentEpisode: z.number().int().min(0).max(5000).nullable().optional(),
-    album: z.string().trim().max(200).nullable().optional(),
-    totalTracks: z.number().int().min(1).max(500).nullable().optional(),
     tags: z.array(z.string().trim().min(1).max(40)).max(20).optional().default([]),
     notes: z.string().max(5000).optional().default(''),
   })
@@ -341,8 +339,6 @@ export const updateMediaItemSchema = z
     runtimeMinutes: z.number().int().min(1).max(2000).nullable().optional(),
     totalEpisodes: z.number().int().min(1).max(5000).nullable().optional(),
     currentEpisode: z.number().int().min(0).max(5000).nullable().optional(),
-    album: z.string().trim().max(200).nullable().optional(),
-    totalTracks: z.number().int().min(1).max(500).nullable().optional(),
     tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
     notes: z.string().max(5000).optional(),
   })

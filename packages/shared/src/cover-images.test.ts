@@ -31,14 +31,9 @@ describe('cover image URLs', () => {
         'https://images.metahub.space/poster/small/tt0133093/img',
       ],
       [
-        'https://is1-ssl.mzstatic.com/image/thumb/music/600x600bb.jpg',
+        'https://is1-ssl.mzstatic.com/image/thumb/movie/600x600bb.jpg',
         160,
-        'https://is1-ssl.mzstatic.com/image/thumb/music/240x240bb.jpg',
-      ],
-      [
-        'https://e-cdns-images.dzcdn.net/images/cover/album/500x500-000000-80-0-0.jpg',
-        160,
-        'https://e-cdns-images.dzcdn.net/images/cover/album/250x250-000000-80-0-0.jpg',
+        'https://is1-ssl.mzstatic.com/image/thumb/movie/240x240bb.jpg',
       ],
       [
         'http://books.google.com/books/content?id=1&zoom=3&source=gbs_api',

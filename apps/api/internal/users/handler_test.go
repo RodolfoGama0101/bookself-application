@@ -103,7 +103,7 @@ func TestDashboardSummaryOver50Items(t *testing.T) {
 	}
 
 	for i := 0; i < 55; i++ {
-		mediaType := []catalog.MediaType{catalog.MediaTypeMovie, catalog.MediaTypeSeries, catalog.MediaTypeMusic}[i%3]
+		mediaType := []catalog.MediaType{catalog.MediaTypeMovie, catalog.MediaTypeSeries}[i%2]
 		status := []catalog.MediaStatus{catalog.StatusPlanned, catalog.StatusInProgress, catalog.StatusCompleted}[i%3]
 		if _, err := mediaRepo.Create(ctx, uid, catalog.CreateMediaInput{
 			Title:  fmt.Sprintf("Midia %02d", i+1),
@@ -166,7 +166,7 @@ func TestDashboardSummaryOver50Items(t *testing.T) {
 		resp.Books.PagesReadTotal != expectedPages+delta {
 		t.Fatalf("unexpected books summary: %+v", resp.Books)
 	}
-	if resp.Media.Total != 55 || resp.Media.Movies != 19 || resp.Media.Series != 18 || resp.Media.Music != 18 {
+	if resp.Media.Total != 55 || resp.Media.Movies != 28 || resp.Media.Series != 27 {
 		t.Fatalf("unexpected media summary: %+v", resp.Media)
 	}
 	if resp.Bible.ActivePlanID == nil || *resp.Bible.ActivePlanID != plan.ID ||

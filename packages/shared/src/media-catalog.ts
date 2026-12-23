@@ -183,7 +183,6 @@ export function computeMediaTypeCounts(
       all: summary.total,
       movie: summary.movies,
       series: summary.series,
-      music: summary.music,
     };
   }
 
@@ -192,10 +191,9 @@ export function computeMediaTypeCounts(
       all: items.length,
       movie: 0,
       series: 0,
-      music: 0,
     };
     for (const item of items) {
-      if (item.type === 'movie' || item.type === 'series' || item.type === 'music') {
+      if (item.type === 'movie' || item.type === 'series') {
         counts[item.type] = (counts[item.type] ?? 0) + 1;
       }
     }
@@ -206,7 +204,6 @@ export function computeMediaTypeCounts(
     all: filter.type === 'all' && !hasMore ? items.length : null,
     movie: filter.type === 'movie' && !hasMore ? items.length : null,
     series: filter.type === 'series' && !hasMore ? items.length : null,
-    music: filter.type === 'music' && !hasMore ? items.length : null,
   };
 }
 
@@ -235,13 +232,6 @@ export function resolveDiscoverRecommendationContext(
       subtitle: 'Séries em destaque para maratonar',
     };
   }
-  if (activeFilterType === 'music') {
-    return {
-      mediaType: 'music',
-      title: 'Descobertas recomendadas',
-      subtitle: 'Álbuns e faixas recomendados para ouvir',
-    };
-  }
 
   if (items.some((item) => item.type === 'series' && item.status === 'in_progress')) {
     return {
@@ -253,21 +243,18 @@ export function resolveDiscoverRecommendationContext(
 
   let movieCount = 0;
   let seriesCount = 0;
-  let musicCount = 0;
 
   if (summary && summary.total > 0) {
     movieCount = summary.movies;
     seriesCount = summary.series;
-    musicCount = summary.music;
   } else {
     for (const item of items) {
       if (item.type === 'movie') movieCount += 1;
       else if (item.type === 'series') seriesCount += 1;
-      else if (item.type === 'music') musicCount += 1;
     }
   }
 
-  const totalCount = movieCount + seriesCount + musicCount;
+  const totalCount = movieCount + seriesCount;
   if (totalCount === 0) {
     return {
       mediaType: 'movie',
@@ -276,19 +263,11 @@ export function resolveDiscoverRecommendationContext(
     };
   }
 
-  if (seriesCount > 0 && seriesCount >= movieCount && seriesCount >= musicCount) {
+  if (seriesCount > 0 && seriesCount >= movieCount) {
     return {
       mediaType: 'series',
       title: 'Descobertas recomendadas',
       subtitle: 'Baseado nas séries que você acompanha',
-    };
-  }
-
-  if (musicCount > movieCount && musicCount > seriesCount) {
-    return {
-      mediaType: 'music',
-      title: 'Descobertas recomendadas',
-      subtitle: 'Álbuns e faixas para expandir sua coleção',
     };
   }
 
@@ -343,8 +322,6 @@ export function buildCreateMediaInputFromSuggestion(
     runtimeMinutes: suggestion.type === 'movie' ? suggestion.runtimeMinutes : null,
     totalEpisodes: suggestion.type === 'series' ? suggestion.totalEpisodes : null,
     currentEpisode: suggestion.type === 'series' && suggestion.totalEpisodes ? 0 : null,
-    album: suggestion.type === 'music' ? suggestion.album : null,
-    totalTracks: suggestion.type === 'music' ? suggestion.totalTracks : null,
     tags: suggestion.genres,
     notes: suggestion.description ?? '',
   });

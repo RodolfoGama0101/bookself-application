@@ -140,13 +140,12 @@ describe('Web sync storage', () => {
     const summarySnapshot = {
       books: { total: 60, planned: 10, inProgress: 2, completed: 48, pagesReadTotal: 9000 },
       media: {
-        total: 12,
+        total: 9,
         movies: 5,
         series: 4,
-        music: 3,
         planned: 3,
         inProgress: 2,
-        completed: 7,
+        completed: 4,
       },
       bible: {
         activePlanId: 'plan-1',
@@ -199,7 +198,7 @@ describe('Web sync storage', () => {
     );
 
     assert.equal(loaded.dashboardSummary?.books.total, 60);
-    assert.equal(loaded.dashboardSummary?.media.total, 12);
+    assert.equal(loaded.dashboardSummary?.media.total, 9);
     assert.equal(loaded.recentBooks?.length, 1);
     assert.equal(loaded.readingSessions?.length, 1);
     assert.equal(loaded.readingGoal?.target, 100);

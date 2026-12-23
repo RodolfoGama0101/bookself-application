@@ -15,56 +15,55 @@ import (
 
 func TestMediaCatalogSearchOutcomes(t *testing.T) {
 	tests := []struct {
-		name   string
-		album  string
-		track  string
-		status int
-		count  int
+		name     string
+		cinemeta string
+		imdb     string
+		status   int
+		count    int
 	}{
-		{name: "empty", album: "empty", track: "empty", status: http.StatusOK},
-		{name: "partial results", album: "match", track: "429", status: http.StatusOK, count: 1},
-		{name: "rate limit with no results from fallback", album: "empty", track: "429", status: http.StatusBadGateway},
-		{name: "application error with HTTP 200", album: "error", track: "empty", status: http.StatusBadGateway},
-		{name: "provider times out", album: "timeout", track: "empty", status: http.StatusBadGateway},
+		{name: "empty", cinemeta: "empty", imdb: "empty", status: http.StatusOK},
+		{name: "partial results", cinemeta: "match", imdb: "429", status: http.StatusOK, count: 1},
+		{name: "rate limit with no results from fallback", cinemeta: "empty", imdb: "429", status: http.StatusBadGateway},
+		{name: "provider times out", cinemeta: "timeout", imdb: "empty", status: http.StatusBadGateway},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var outcome string
-				switch r.URL.Path {
-				case "/search/album":
-					outcome = test.album
-				case "/search/track":
-					outcome = test.track
-				case "/search": // iTunes returns zero matches in both countries.
+				switch {
+				case r.URL.Path == "/catalog/movie/top/search=synthetic.json":
+					switch test.cinemeta {
+					case "match":
+						_, _ = w.Write([]byte(`{"metas":[{"id":"tt0000001","name":"Synthetic movie"}]}`))
+					case "empty":
+						_, _ = w.Write([]byte(`{"metas":[]}`))
+					case "timeout":
+						<-r.Context().Done()
+					}
+				case r.URL.Path == "/meta/movie/tt0000001.json":
+					_, _ = w.Write([]byte(`{"meta":{"id":"tt0000001","name":"Synthetic movie"}}`))
+				case r.URL.Path == "/suggestion/x/synthetic.json":
+					switch test.imdb {
+					case "empty":
+						_, _ = w.Write([]byte(`{"d":[]}`))
+					case "429":
+						w.WriteHeader(http.StatusTooManyRequests)
+					}
+				case r.URL.Path == "/search": // iTunes returns zero matches in both countries.
 					_, _ = w.Write([]byte(`{"results":[]}`))
-					return
 				default:
 					t.Errorf("unexpected request %s", r.URL.Path)
 					w.WriteHeader(http.StatusNotFound)
-					return
-				}
-				switch outcome {
-				case "match":
-					_, _ = w.Write([]byte(`{"data":[{"id":1,"title":"Synthetic album"}]}`))
-				case "empty":
-					_, _ = w.Write([]byte(`{"data":[]}`))
-				case "429":
-					w.WriteHeader(http.StatusTooManyRequests)
-				case "error":
-					_, _ = w.Write([]byte(`{"error":{"code":4,"message":"Quota exceeded"}}`))
-				case "timeout":
-					<-r.Context().Done()
 				}
 			}))
 			defer server.Close()
 			client := NewExternalMediaClientWithProviders(ExternalMediaProvidersConfig{
-				DeezerBaseURL: server.URL,
-				ITunesBaseURL: server.URL,
+				CinemetaBaseURL: server.URL,
+				IMDbBaseURL:     server.URL,
+				ITunesBaseURL:   server.URL,
 			}, server.Client())
 			handler := NewHandlerWithSearcher(NewMemoryRepository(), client)
-			req := httptest.NewRequest(http.MethodGet, "/v1/media/search?type=music&q=synthetic", nil)
+			req := httptest.NewRequest(http.MethodGet, "/v1/media/search?type=movie&q=synthetic", nil)
 			req = req.WithContext(httpapi.WithUserID(req.Context(), "synthetic-user"))
 			response := httptest.NewRecorder()
 			handler.Search(response, req)

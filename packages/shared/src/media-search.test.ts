@@ -6,12 +6,8 @@ import {
   normalizeITunesArtworkUrl,
   parseCinemetaCatalogResponse,
   parseCinemetaMetaResponse,
-  parseDeezerAlbumsResponse,
-  parseDeezerChartResponse,
-  parseDeezerTracksResponse,
   parseIMDbSuggestionResponse,
   parseITunesMovieResponse,
-  parseITunesMusicResponse,
   parseRuntimeMinutes,
   parseTMDBMoviesResponse,
   parseTMDBSeriesResponse,
@@ -74,57 +70,6 @@ describe('parseITunesMovieResponse', () => {
   });
 });
 
-describe('parseITunesMusicResponse', () => {
-  it('parses both albums and songs cleanly', () => {
-    const albums = parseITunesMusicResponse({
-      results: [
-        {
-          wrapperType: 'collection',
-          collectionType: 'Album',
-          collectionId: 4455,
-          collectionName: 'Messiah (HWV 56)',
-          artistName: 'Sir Colin Davis & London Symphony Orchestra',
-          releaseDate: '2006-11-01T08:00:00Z',
-          trackCount: 53,
-          primaryGenreName: 'Classical',
-          artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/album/100x100bb.jpg',
-        },
-      ],
-    });
-
-    assert.equal(albums.length, 1);
-    assert.equal(albums[0]?.id, 'itunes-album-4455');
-    assert.equal(albums[0]?.kind, 'album');
-    assert.equal(albums[0]?.album, 'Messiah (HWV 56)');
-    assert.equal(albums[0]?.totalTracks, 53);
-    assert.equal(albums[0]?.releaseYear, 2006);
-
-    const songs = parseITunesMusicResponse({
-      results: [
-        {
-          wrapperType: 'track',
-          kind: 'song',
-          trackId: 7788,
-          trackName: 'Hallelujah',
-          collectionName: 'Messiah Highlights',
-          artistName: 'Georg Friedrich Händel',
-          releaseDate: '2001-01-01T00:00:00Z',
-          trackCount: 14,
-          primaryGenreName: 'Classical',
-          artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/song/100x100bb.jpg',
-        },
-      ],
-    });
-
-    assert.equal(songs.length, 1);
-    assert.equal(songs[0]?.id, 'itunes-song-7788');
-    assert.equal(songs[0]?.kind, 'song');
-    assert.equal(songs[0]?.title, 'Hallelujah');
-    assert.equal(songs[0]?.album, 'Messiah Highlights');
-    assert.equal(songs[0]?.totalTracks, 14);
-  });
-});
-
 describe('parseTVMazeSeriesResponse and mergeMediaSuggestions', () => {
   it('parses TVMaze shows and interleaves unique suggestions up to limit', () => {
     const shows = parseTVMazeSeriesResponse([
@@ -173,7 +118,7 @@ describe('parseTVMazeSeriesResponse and mergeMediaSuggestions', () => {
   });
 });
 
-describe('TMDB, Deezer and TVMaze discover parsers', () => {
+describe('TMDB and TVMaze discover parsers', () => {
   it('parses TMDB movies and series with Portuguese genres, posters and ratings', () => {
     const movies = parseTMDBMoviesResponse({
       results: [
@@ -214,72 +159,6 @@ describe('TMDB, Deezer and TVMaze discover parsers', () => {
     assert.equal(series[0]?.id, 'tmdb-tv-1396');
     assert.equal(series[0]?.type, 'series');
     assert.equal(series[0]?.externalRating, 8.9);
-  });
-
-  it('parses Deezer albums, tracks with 30s previewUrl and chart response', () => {
-    const albums = parseDeezerAlbumsResponse({
-      data: [
-        {
-          id: 302127,
-          title: 'Discovery',
-          cover_big: 'https://e-cdns-images.dzcdn.net/images/cover/abc/500x500.jpg',
-          nb_tracks: 14,
-          release_date: '2001-03-07',
-          artist: { name: 'Daft Punk' },
-        },
-      ],
-    });
-    assert.equal(albums[0]?.id, 'deezer-album-302127');
-    assert.equal(albums[0]?.totalTracks, 14);
-    assert.equal(albums[0]?.previewUrl, null);
-
-    const tracks = parseDeezerTracksResponse({
-      data: [
-        {
-          id: 3135556,
-          title: 'Harder, Better, Faster, Stronger',
-          preview: 'http://cdns-preview.dzcdn.net/stream/sample.mp3',
-          artist: { name: 'Daft Punk' },
-          album: {
-            title: 'Discovery',
-            cover_big: 'https://e-cdns-images.dzcdn.net/images/cover/abc/500x500.jpg',
-          },
-        },
-      ],
-    });
-    assert.equal(tracks[0]?.id, 'deezer-track-3135556');
-    assert.equal(tracks[0]?.previewUrl, 'https://cdns-preview.dzcdn.net/stream/sample.mp3');
-
-    const chart = parseDeezerChartResponse(
-      {
-        albums: {
-          data: [
-            {
-              id: 10,
-              title: 'Album Top',
-              cover_big: 'https://cdn.example.com/a.jpg',
-              artist: { name: 'Artista A' },
-            },
-          ],
-        },
-        tracks: {
-          data: [
-            {
-              id: 20,
-              title: 'Faixa Top',
-              preview: 'https://cdn.example.com/p.mp3',
-              artist: { name: 'Artista B' },
-              album: { title: 'Album B', cover_big: 'https://cdn.example.com/b.jpg' },
-            },
-          ],
-        },
-      },
-      4,
-    );
-    assert.deepEqual(
-      chart.map((i) => i.id),
-      ['deezer-album-10', 'deezer-track-20'],
-    );
   });
 
   it('orders TVMaze shows list by weight descending', () => {

@@ -1367,7 +1367,7 @@ paths:
       description: >
         Retorna os itens ordenados de forma determinística por `(updatedAt DESC, id DESC)`.
         A busca `q` realiza correspondência AND case-insensitive e sem acentos por prefixo de
-        palavra em `title`, `creator` e `album`. Quando há pós-filtragem (múltiplos termos ou
+        palavra em `title` e `creator`. Quando há pós-filtragem (múltiplos termos ou
         busca sem `type` específico), a varredura por página é limitada e pode retornar
         `nextCursor` não nulo para continuar na próxima fatia. Cursors inválidos ou usados
         com filtros divergentes retornam HTTP 400 (`invalid_cursor`).
@@ -1473,7 +1473,7 @@ paths:
         - name: type
           in: query
           required: true
-          description: Tipo de mídia para descoberta ao vivo (movie, music ou series)
+          description: Tipo de mídia para descoberta ao vivo (movie ou series)
           schema:
             $ref: '#/components/schemas/CatalogMediaType'
         - name: limit
@@ -1503,7 +1503,7 @@ paths:
   /v1/media/search:
     get:
       operationId: searchMedia
-      summary: Busca filmes, músicas e séries nos catálogos externos
+      summary: Busca filmes e séries nos catálogos externos
       tags:
         - catalog
       security:
@@ -1512,13 +1512,13 @@ paths:
         - name: type
           in: query
           required: true
-          description: Tipo de mídia para busca (movie, music ou series)
+          description: Tipo de mídia para busca (movie ou series)
           schema:
             $ref: '#/components/schemas/CatalogMediaType'
         - name: q
           in: query
           required: true
-          description: Termo de busca (título, diretor, artista ou álbum)
+          description: Termo de busca (título ou diretor/criador)
           schema:
             type: string
             minLength: 2
@@ -2383,7 +2383,6 @@ components:
         - total
         - movies
         - series
-        - music
         - planned
         - inProgress
         - completed
@@ -2393,8 +2392,6 @@ components:
         movies:
           type: integer
         series:
-          type: integer
-        music:
           type: integer
         planned:
           type: integer
@@ -3331,7 +3328,6 @@ components:
         - book
         - movie
         - series
-        - music
 
     CollectionStatus:
       type: string
@@ -3366,7 +3362,6 @@ components:
         - book
         - movie
         - series
-        - music
       properties:
         book:
           type: integer
@@ -3375,9 +3370,6 @@ components:
           type: integer
           minimum: 0
         series:
-          type: integer
-          minimum: 0
-        music:
           type: integer
           minimum: 0
 
@@ -3711,7 +3703,6 @@ components:
       enum:
         - movie
         - series
-        - music
 
     ExternalMediaSource:
       type: object
@@ -3765,14 +3756,6 @@ components:
             - $ref: '#/components/schemas/SeriesProgress'
             - type: 'null'
         currentEpisode:
-          type:
-            - integer
-            - 'null'
-        album:
-          type:
-            - string
-            - 'null'
-        totalTracks:
           type:
             - integer
             - 'null'
@@ -3857,7 +3840,6 @@ components:
         - tmdb
         - cinemeta
         - imdb
-        - deezer
         - itunes
         - tvmaze
 
@@ -3865,8 +3847,6 @@ components:
       type: string
       enum:
         - movie
-        - album
-        - song
         - series
 
     MediaSearchSuggestion:
@@ -3881,13 +3861,10 @@ components:
         - creator
         - releaseYear
         - runtimeMinutes
-        - album
-        - totalTracks
         - totalEpisodes
         - genres
         - description
         - coverUrl
-        - previewUrl
         - externalRating
       properties:
         id:
@@ -3912,14 +3889,6 @@ components:
           type:
             - integer
             - 'null'
-        album:
-          type:
-            - string
-            - 'null'
-        totalTracks:
-          type:
-            - integer
-            - 'null'
         totalEpisodes:
           type:
             - integer
@@ -3933,10 +3902,6 @@ components:
             - string
             - 'null'
         coverUrl:
-          type:
-            - string
-            - 'null'
-        previewUrl:
           type:
             - string
             - 'null'
@@ -4009,17 +3974,6 @@ components:
             - 'null'
           minimum: 0
           maximum: 5000
-        album:
-          type:
-            - string
-            - 'null'
-          maxLength: 200
-        totalTracks:
-          type:
-            - integer
-            - 'null'
-          minimum: 1
-          maximum: 500
         tags:
           type: array
           maxItems: 20
@@ -4037,7 +3991,7 @@ components:
         Atualização parcial (tri-state): campos omitidos preservam o valor atual;
         valores definidos atualizam o campo; `null` limpa explicitamente os campos
         anuláveis (`coverUrl`, `rating`, `creator`, `releaseYear`, `runtimeMinutes`,
-        `totalEpisodes`, `currentEpisode`, `album`, `totalTracks`). Enviar `null` em
+        `totalEpisodes`, `currentEpisode`). Enviar `null` em
         campos não anuláveis ou enviar propriedades desconhecidas retorna `400 validation_error`.
       additionalProperties: false
       properties:
@@ -4093,17 +4047,6 @@ components:
             - 'null'
           minimum: 0
           maximum: 5000
-        album:
-          type:
-            - string
-            - 'null'
-          maxLength: 200
-        totalTracks:
-          type:
-            - integer
-            - 'null'
-          minimum: 1
-          maximum: 500
         tags:
           type: array
           maxItems: 20

@@ -5,7 +5,7 @@ import {
   type CollectionPreviewSlot,
   type MediaType,
 } from '@bookself/shared';
-import { BookOpen, Film, Layers, Music, Tv } from 'lucide-react';
+import { BookOpen, Film, Layers, Tv } from 'lucide-react';
 import { CoverArtwork } from '@/components/cover-artwork';
 import { cn } from '@/lib/utils';
 
@@ -48,14 +48,12 @@ const CELL_PALETTES: Record<MediaType, string> = {
   book: 'bg-[#27272A] text-[#FAFAFA]',
   movie: 'bg-[#3F3F46] text-[#FAFAFA]',
   series: 'bg-[#18181B] text-[#FAFAFA]',
-  music: 'bg-[#15803D] text-[#FAFAFA]',
 };
 
 function MediaTypeMiniIcon({ type, className }: { type: MediaType; className?: string }) {
   if (type === 'book') return <BookOpen className={className} aria-hidden="true" />;
   if (type === 'movie') return <Film className={className} aria-hidden="true" />;
-  if (type === 'series') return <Tv className={className} aria-hidden="true" />;
-  return <Music className={className} aria-hidden="true" />;
+  return <Tv className={className} aria-hidden="true" />;
 }
 
 export function CollectionMosaic({

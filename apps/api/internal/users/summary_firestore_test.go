@@ -73,19 +73,14 @@ func TestFirestoreDashboardSummarySingleReadOver50Items(t *testing.T) {
 
 	expectedMovies := 0
 	expectedSeries := 0
-	expectedMusic := 0
 	for i := 0; i < totalMedia; i++ {
 		var mediaType catalog.MediaType
-		switch i % 3 {
-		case 0:
+		if i%2 == 0 {
 			mediaType = catalog.MediaTypeMovie
 			expectedMovies++
-		case 1:
+		} else {
 			mediaType = catalog.MediaTypeSeries
 			expectedSeries++
-		default:
-			mediaType = catalog.MediaTypeMusic
-			expectedMusic++
 		}
 		status := []catalog.MediaStatus{
 			catalog.StatusPlanned,
@@ -146,8 +141,7 @@ func TestFirestoreDashboardSummarySingleReadOver50Items(t *testing.T) {
 	}
 	if gotSummary.Media.Total != totalMedia ||
 		gotSummary.Media.Movies != expectedMovies ||
-		gotSummary.Media.Series != expectedSeries ||
-		gotSummary.Media.Music != expectedMusic {
+		gotSummary.Media.Series != expectedSeries {
 		t.Fatalf("media summary mismatch: got %+v", gotSummary.Media)
 	}
 	if gotSummary.Bible.ActivePlanID == nil || *gotSummary.Bible.ActivePlanID != plan.ID ||

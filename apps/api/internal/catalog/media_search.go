@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -21,7 +20,6 @@ const (
 	defaultTMDBBaseURL      = "https://api.themoviedb.org/3"
 	defaultCinemetaBaseURL  = "https://v3-cinemeta.strem.io"
 	defaultIMDbBaseURL      = "https://v3.sg.media-imdb.com"
-	defaultDeezerBaseURL    = "https://api.deezer.com"
 	defaultITunesBaseURL    = "https://itunes.apple.com"
 	defaultTVMazeBaseURL    = "https://api.tvmaze.com"
 	mediaSearchCacheTTL     = 10 * time.Minute
@@ -70,7 +68,7 @@ var tmdbGenreNamesPT = map[int]string{
 	10768: "Guerra e Política",
 }
 
-// MediaSearchSuggestion represents normalized metadata returned by external movie, music, or series APIs.
+// MediaSearchSuggestion represents normalized metadata returned by external movie or series APIs.
 type MediaSearchSuggestion struct {
 	ID             string    `json:"id"`
 	Type           MediaType `json:"type"`
@@ -80,17 +78,14 @@ type MediaSearchSuggestion struct {
 	Creator        *string   `json:"creator"`
 	ReleaseYear    *int      `json:"releaseYear"`
 	RuntimeMinutes *int      `json:"runtimeMinutes"`
-	Album          *string   `json:"album"`
-	TotalTracks    *int      `json:"totalTracks"`
 	TotalEpisodes  *int      `json:"totalEpisodes"`
 	Genres         []string  `json:"genres"`
 	Description    *string   `json:"description"`
 	CoverURL       *string   `json:"coverUrl"`
-	PreviewURL     *string   `json:"previewUrl"`
 	ExternalRating *float64  `json:"externalRating"`
 }
 
-// MediaSearcher queries external catalogs (TMDB, Deezer, iTunes, TVMaze) and returns normalized suggestions.
+// MediaSearcher queries external catalogs (TMDB, Cinemeta, IMDb, iTunes, TVMaze) and returns normalized suggestions.
 type MediaSearcher interface {
 	Search(ctx context.Context, mediaType MediaType, query string, limit int) ([]MediaSearchSuggestion, error)
 	Discover(ctx context.Context, mediaType MediaType, limit int) ([]MediaSearchSuggestion, error)
@@ -102,7 +97,6 @@ type ExternalMediaProvidersConfig struct {
 	TMDBAPIKey      string
 	CinemetaBaseURL string
 	IMDbBaseURL     string
-	DeezerBaseURL   string
 	ITunesBaseURL   string
 	TVMazeBaseURL   string
 }
@@ -120,13 +114,12 @@ type cachedMovieMeta struct {
 	expiresAt  time.Time
 }
 
-// ExternalMediaClient queries TMDB, Cinemeta, IMDb, Deezer, iTunes, and TVMaze APIs with an in-memory TTL cache.
+// ExternalMediaClient queries TMDB, Cinemeta, IMDb, iTunes, and TVMaze APIs with an in-memory TTL cache.
 type ExternalMediaClient struct {
 	tmdbBaseURL     string
 	tmdbAPIKey      string
 	cinemetaBaseURL string
 	imdbBaseURL     string
-	deezerBaseURL   string
 	itunesBaseURL   string
 	tvmazeBaseURL   string
 	httpClient      *http.Client
@@ -139,7 +132,7 @@ type ExternalMediaClient struct {
 	providerSlots    chan struct{}
 }
 
-// NewExternalMediaClient builds a client targeting public zero-key APIs (Deezer, iTunes, TVMaze).
+// NewExternalMediaClient builds a client targeting public zero-key APIs (iTunes, TVMaze).
 func NewExternalMediaClient() *ExternalMediaClient {
 	return NewExternalMediaClientWithTMDB("")
 }
@@ -175,10 +168,6 @@ func NewExternalMediaClientWithProviders(cfg ExternalMediaProvidersConfig, httpC
 	if imdbBaseURL == "" {
 		imdbBaseURL = defaultIMDbBaseURL
 	}
-	deezerBaseURL := strings.TrimSpace(cfg.DeezerBaseURL)
-	if deezerBaseURL == "" {
-		deezerBaseURL = defaultDeezerBaseURL
-	}
 	itunesBaseURL := strings.TrimSpace(cfg.ITunesBaseURL)
 	if itunesBaseURL == "" {
 		itunesBaseURL = defaultITunesBaseURL
@@ -196,7 +185,6 @@ func NewExternalMediaClientWithProviders(cfg ExternalMediaProvidersConfig, httpC
 		tmdbAPIKey:       strings.TrimSpace(cfg.TMDBAPIKey),
 		cinemetaBaseURL:  strings.TrimRight(cinemetaBaseURL, "/"),
 		imdbBaseURL:      strings.TrimRight(imdbBaseURL, "/"),
-		deezerBaseURL:    strings.TrimRight(deezerBaseURL, "/"),
 		itunesBaseURL:    strings.TrimRight(itunesBaseURL, "/"),
 		tvmazeBaseURL:    strings.TrimRight(tvmazeBaseURL, "/"),
 		httpClient:       httpClient,
@@ -315,8 +303,6 @@ func (c *ExternalMediaClient) Search(ctx context.Context, mediaType MediaType, q
 		switch mediaType {
 		case MediaTypeMovie:
 			return c.searchMovies(ctx, trimmed, limit)
-		case MediaTypeMusic:
-			return c.searchMusic(ctx, trimmed, limit)
 		default:
 			return c.searchSeries(ctx, trimmed, limit)
 		}
@@ -339,8 +325,6 @@ func (c *ExternalMediaClient) Discover(ctx context.Context, mediaType MediaType,
 		switch mediaType {
 		case MediaTypeMovie:
 			return c.discoverMovies(ctx, discoverFetchLimit)
-		case MediaTypeMusic:
-			return c.discoverMusic(ctx, discoverFetchLimit)
 		default:
 			return c.discoverSeries(ctx, discoverFetchLimit)
 		}
@@ -403,29 +387,6 @@ func (c *ExternalMediaClient) searchMovies(ctx context.Context, query string, li
 
 func tmdbSearchParams(query string) url.Values {
 	return url.Values{"language": {"pt-BR"}, "include_adult": {"false"}, "query": {query}}
-}
-
-func (c *ExternalMediaClient) discoverMusic(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
-	return c.lookupMusic(ctx, "a", "love", limit, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-		return c.fetchDeezerChart(ctx, limit)
-	})
-}
-
-func (c *ExternalMediaClient) searchMusic(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
-	return c.lookupMusic(ctx, query, query, limit, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-		return c.searchDeezerMusic(ctx, query, limit)
-	})
-}
-
-func (c *ExternalMediaClient) lookupMusic(ctx context.Context, brQuery, usQuery string, limit int, deezer mediaCatalogLookup) ([]MediaSearchSuggestion, error) {
-	return lookupMediaProviders(ctx, deezer,
-		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-			return c.searchITunesMusicByCountry(ctx, "BR", brQuery, limit)
-		},
-		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-			return c.searchITunesMusicByCountry(ctx, "US", usQuery, limit)
-		},
-	)
 }
 
 func (c *ExternalMediaClient) discoverSeries(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
@@ -644,13 +605,10 @@ func (c *ExternalMediaClient) fetchIMDbMovieSuggestions(ctx context.Context, que
 			Creator:        trimmedStringPtr(raw.S),
 			ReleaseYear:    releaseYear,
 			RuntimeMinutes: nil,
-			Album:          nil,
-			TotalTracks:    nil,
 			TotalEpisodes:  nil,
 			Genres:         []string{},
 			Description:    nil,
 			CoverURL:       coverURL,
-			PreviewURL:     nil,
 			ExternalRating: nil,
 		})
 		if len(items) >= limit {
@@ -710,13 +668,10 @@ func (c *ExternalMediaClient) fetchTMDBMovies(ctx context.Context, path string, 
 			Creator:        nil,
 			ReleaseYear:    extractReleaseYear(raw.ReleaseDate),
 			RuntimeMinutes: nil,
-			Album:          nil,
-			TotalTracks:    nil,
 			TotalEpisodes:  nil,
 			Genres:         mapTMDBGenres(raw.GenreIDs),
 			Description:    cleanMediaDescription(raw.Overview),
 			CoverURL:       buildTMDBPosterURL(raw.PosterPath),
-			PreviewURL:     nil,
 			ExternalRating: roundRating(raw.VoteAverage),
 		})
 		if len(items) >= limit {
@@ -751,135 +706,15 @@ func (c *ExternalMediaClient) fetchTMDBSeries(ctx context.Context, path string, 
 			Creator:        nil,
 			ReleaseYear:    extractReleaseYear(raw.FirstAirDate),
 			RuntimeMinutes: nil,
-			Album:          nil,
-			TotalTracks:    nil,
 			TotalEpisodes:  nil,
 			Genres:         mapTMDBGenres(raw.GenreIDs),
 			Description:    cleanMediaDescription(raw.Overview),
 			CoverURL:       buildTMDBPosterURL(raw.PosterPath),
-			PreviewURL:     nil,
 			ExternalRating: roundRating(raw.VoteAverage),
 		})
 		if len(items) >= limit {
 			break
 		}
-	}
-	return items, nil
-}
-
-func (c *ExternalMediaClient) fetchDeezerChart(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
-	params := url.Values{}
-	params.Set("limit", strconv.Itoa(limit))
-	var payload deezerChartResponse
-	if err := c.fetchProviderJSON(ctx, "deezer", c.deezerBaseURL+"/chart?"+params.Encode(), "", &payload); err != nil {
-		return nil, err
-	}
-
-	albums := mapDeezerAlbums(payload.Albums.Data)
-	tracks := mapDeezerTracks(payload.Tracks.Data)
-	return mergeMediaSuggestions([][]MediaSearchSuggestion{albums, tracks}, limit), nil
-}
-
-func (c *ExternalMediaClient) searchDeezerMusic(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
-	albumLimit := max(1, (limit+1)/2)
-	songLimit := limit - albumLimit
-	if songLimit < 1 {
-		return lookupMediaProviders(ctx,
-			func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-				return c.fetchDeezerAlbumsSearch(ctx, query, 1)
-			},
-			func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-				return c.fetchDeezerTracksSearch(ctx, query, 1)
-			},
-		)
-	}
-
-	var (
-		albums   []MediaSearchSuggestion
-		tracks   []MediaSearchSuggestion
-		albumErr error
-		trackErr error
-		wg       sync.WaitGroup
-	)
-
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		albums, albumErr = c.fetchDeezerAlbumsSearch(ctx, query, albumLimit)
-	}()
-	go func() {
-		defer wg.Done()
-		tracks, trackErr = c.fetchDeezerTracksSearch(ctx, query, songLimit)
-	}()
-	wg.Wait()
-
-	items := mergeMediaSuggestions([][]MediaSearchSuggestion{albums, tracks}, limit)
-	if len(items) == 0 {
-		return items, errors.Join(albumErr, trackErr)
-	}
-	return items, nil
-}
-
-func (c *ExternalMediaClient) fetchDeezerAlbumsSearch(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
-	params := url.Values{}
-	params.Set("q", query)
-	params.Set("limit", strconv.Itoa(limit))
-	var payload deezerAlbumsResponse
-	if err := c.fetchProviderJSON(ctx, "deezer", c.deezerBaseURL+"/search/album?"+params.Encode(), "", &payload); err != nil {
-		return nil, err
-	}
-
-	return mapDeezerAlbums(payload.Data), nil
-}
-
-func (c *ExternalMediaClient) fetchDeezerTracksSearch(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
-	params := url.Values{}
-	params.Set("q", query)
-	params.Set("limit", strconv.Itoa(limit))
-	var payload deezerTracksResponse
-	if err := c.fetchProviderJSON(ctx, "deezer", c.deezerBaseURL+"/search/track?"+params.Encode(), "", &payload); err != nil {
-		return nil, err
-	}
-
-	return mapDeezerTracks(payload.Data), nil
-}
-
-func (c *ExternalMediaClient) searchITunesMusicByCountry(ctx context.Context, country, query string, limit int) ([]MediaSearchSuggestion, error) {
-	albumLimit := max(1, (limit+1)/2)
-	songLimit := limit - albumLimit
-	if songLimit < 1 {
-		return lookupMediaProviders(ctx,
-			func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-				return c.fetchITunes(ctx, "music", "album", country, query, 1, normalizeITunesMusic)
-			},
-			func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-				return c.fetchITunes(ctx, "music", "song", country, query, 1, normalizeITunesMusic)
-			},
-		)
-	}
-
-	var (
-		albums   []MediaSearchSuggestion
-		songs    []MediaSearchSuggestion
-		albumErr error
-		songErr  error
-		wg       sync.WaitGroup
-	)
-
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		albums, albumErr = c.fetchITunes(ctx, "music", "album", country, query, albumLimit, normalizeITunesMusic)
-	}()
-	go func() {
-		defer wg.Done()
-		songs, songErr = c.fetchITunes(ctx, "music", "song", country, query, songLimit, normalizeITunesMusic)
-	}()
-	wg.Wait()
-
-	items := mergeMediaSuggestions([][]MediaSearchSuggestion{albums, songs}, limit)
-	if len(items) == 0 {
-		return items, errors.Join(albumErr, songErr)
 	}
 	return items, nil
 }
@@ -987,53 +822,6 @@ type tmdbMediaItem struct {
 	VoteAverage   float64 `json:"vote_average"`
 }
 
-type deezerResponseError struct {
-	Error json.RawMessage `json:"error"`
-}
-
-func (r deezerResponseError) hasProviderError() bool {
-	return len(r.Error) > 0 && string(r.Error) != "null"
-}
-
-type deezerChartResponse struct {
-	deezerResponseError
-	Albums deezerAlbumsResponse `json:"albums"`
-	Tracks deezerTracksResponse `json:"tracks"`
-}
-
-type deezerAlbumsResponse struct {
-	deezerResponseError
-	Data []deezerAlbum `json:"data"`
-}
-
-type deezerTracksResponse struct {
-	deezerResponseError
-	Data []deezerTrack `json:"data"`
-}
-
-type deezerArtist struct {
-	Name string `json:"name"`
-}
-
-type deezerAlbum struct {
-	ID          int64         `json:"id"`
-	Title       string        `json:"title"`
-	CoverMedium string        `json:"cover_medium"`
-	CoverBig    string        `json:"cover_big"`
-	CoverXL     string        `json:"cover_xl"`
-	NbTracks    int           `json:"nb_tracks"`
-	ReleaseDate string        `json:"release_date"`
-	Artist      *deezerArtist `json:"artist"`
-}
-
-type deezerTrack struct {
-	ID      int64         `json:"id"`
-	Title   string        `json:"title"`
-	Preview string        `json:"preview"`
-	Artist  *deezerArtist `json:"artist"`
-	Album   *deezerAlbum  `json:"album"`
-}
-
 type cinemetaCatalogResponse struct {
 	Metas []cinemetaItem `json:"metas"`
 }
@@ -1110,13 +898,10 @@ func normalizeCinemetaItem(raw cinemetaItem, mediaType MediaType) (MediaSearchSu
 		Creator:        creator,
 		ReleaseYear:    extractReleaseYear(yearStr),
 		RuntimeMinutes: parseRuntimeMinutes(raw.Runtime),
-		Album:          nil,
-		TotalTracks:    nil,
 		TotalEpisodes:  nil,
 		Genres:         normalizeGenres(rawGenres),
 		Description:    cleanMediaDescription(raw.Description),
 		CoverURL:       normalizeCinemetaPosterUrl(raw.Poster),
-		PreviewURL:     nil,
 		ExternalRating: parseFlexibleRating(raw.IMDbRating),
 	}, true
 }
@@ -1273,112 +1058,12 @@ func normalizeTVMazeShow(show *tvMazeShow) (MediaSearchSuggestion, bool) {
 		Creator:        creator,
 		ReleaseYear:    extractReleaseYear(show.Premiered),
 		RuntimeMinutes: runtimeMinutes,
-		Album:          nil,
-		TotalTracks:    nil,
 		TotalEpisodes:  nil,
 		Genres:         normalizeGenres(show.Genres),
 		Description:    cleanMediaDescription(show.Summary),
 		CoverURL:       coverURL,
-		PreviewURL:     nil,
 		ExternalRating: externalRating,
 	}, true
-}
-
-func mapDeezerAlbums(raw []deezerAlbum) []MediaSearchSuggestion {
-	items := make([]MediaSearchSuggestion, 0, len(raw))
-	for _, album := range raw {
-		title := strings.TrimSpace(album.Title)
-		if title == "" {
-			continue
-		}
-
-		var creator *string
-		if album.Artist != nil {
-			creator = trimmedStringPtr(album.Artist.Name)
-		}
-
-		var totalTracks *int
-		if album.NbTracks > 0 {
-			val := album.NbTracks
-			totalTracks = &val
-		}
-
-		cover := normalizeExternalCoverURL(album.CoverBig)
-		if cover == nil {
-			cover = normalizeExternalCoverURL(album.CoverXL)
-		}
-		if cover == nil {
-			cover = normalizeExternalCoverURL(album.CoverMedium)
-		}
-
-		items = append(items, MediaSearchSuggestion{
-			ID:             fmt.Sprintf("deezer-album-%d", album.ID),
-			Type:           MediaTypeMusic,
-			Kind:           "album",
-			Source:         "deezer",
-			Title:          title,
-			Creator:        creator,
-			ReleaseYear:    extractReleaseYear(album.ReleaseDate),
-			RuntimeMinutes: nil,
-			Album:          &title,
-			TotalTracks:    totalTracks,
-			TotalEpisodes:  nil,
-			Genres:         []string{},
-			Description:    nil,
-			CoverURL:       cover,
-			PreviewURL:     nil,
-			ExternalRating: nil,
-		})
-	}
-	return items
-}
-
-func mapDeezerTracks(raw []deezerTrack) []MediaSearchSuggestion {
-	items := make([]MediaSearchSuggestion, 0, len(raw))
-	for _, track := range raw {
-		title := strings.TrimSpace(track.Title)
-		if title == "" {
-			continue
-		}
-
-		var creator *string
-		if track.Artist != nil {
-			creator = trimmedStringPtr(track.Artist.Name)
-		}
-
-		var albumTitle *string
-		var cover *string
-		if track.Album != nil {
-			albumTitle = trimmedStringPtr(track.Album.Title)
-			cover = normalizeExternalCoverURL(track.Album.CoverBig)
-			if cover == nil {
-				cover = normalizeExternalCoverURL(track.Album.CoverXL)
-			}
-			if cover == nil {
-				cover = normalizeExternalCoverURL(track.Album.CoverMedium)
-			}
-		}
-
-		items = append(items, MediaSearchSuggestion{
-			ID:             fmt.Sprintf("deezer-track-%d", track.ID),
-			Type:           MediaTypeMusic,
-			Kind:           "song",
-			Source:         "deezer",
-			Title:          title,
-			Creator:        creator,
-			ReleaseYear:    nil,
-			RuntimeMinutes: nil,
-			Album:          albumTitle,
-			TotalTracks:    nil,
-			TotalEpisodes:  nil,
-			Genres:         []string{},
-			Description:    nil,
-			CoverURL:       cover,
-			PreviewURL:     normalizeExternalCoverURL(track.Preview),
-			ExternalRating: nil,
-		})
-	}
-	return items
 }
 
 func normalizeITunesMovie(raw itunesSearchResult, idx int) (MediaSearchSuggestion, bool) {
@@ -1422,82 +1107,10 @@ func normalizeITunesMovie(raw itunesSearchResult, idx int) (MediaSearchSuggestio
 		Creator:        trimmedStringPtr(raw.ArtistName),
 		ReleaseYear:    extractReleaseYear(raw.ReleaseDate),
 		RuntimeMinutes: runtimeMinutes,
-		Album:          nil,
-		TotalTracks:    nil,
 		TotalEpisodes:  nil,
 		Genres:         genres,
 		Description:    cleanMediaDescription(desc),
 		CoverURL:       cover,
-		PreviewURL:     nil,
-		ExternalRating: nil,
-	}, true
-}
-
-func normalizeITunesMusic(raw itunesSearchResult, idx int) (MediaSearchSuggestion, bool) {
-	isAlbum := raw.WrapperType == "collection" || raw.CollectionType == "Album"
-
-	var title string
-	var id string
-	kind := "song"
-
-	if isAlbum {
-		title = strings.TrimSpace(raw.CollectionName)
-		kind = "album"
-		if raw.CollectionID > 0 {
-			id = fmt.Sprintf("itunes-album-%d", raw.CollectionID)
-		} else {
-			id = fmt.Sprintf("itunes-album-%d", idx)
-		}
-	} else {
-		title = strings.TrimSpace(raw.TrackName)
-		if raw.TrackID > 0 {
-			id = fmt.Sprintf("itunes-song-%d", raw.TrackID)
-		} else {
-			id = fmt.Sprintf("itunes-song-%d", idx)
-		}
-	}
-
-	if title == "" {
-		return MediaSearchSuggestion{}, false
-	}
-
-	album := trimmedStringPtr(raw.CollectionName)
-	if isAlbum {
-		album = &title
-	}
-
-	var totalTracks *int
-	if raw.TrackCount > 0 {
-		tracks := raw.TrackCount
-		totalTracks = &tracks
-	}
-
-	genres := []string{}
-	if g := strings.TrimSpace(raw.PrimaryGenreName); g != "" {
-		genres = []string{g}
-	}
-
-	cover := normalizeITunesArtworkURL(raw.ArtworkURL100)
-	if cover == nil {
-		cover = normalizeITunesArtworkURL(raw.ArtworkURL60)
-	}
-
-	return MediaSearchSuggestion{
-		ID:             id,
-		Type:           MediaTypeMusic,
-		Kind:           kind,
-		Source:         "itunes",
-		Title:          title,
-		Creator:        trimmedStringPtr(raw.ArtistName),
-		ReleaseYear:    extractReleaseYear(raw.ReleaseDate),
-		RuntimeMinutes: nil,
-		Album:          album,
-		TotalTracks:    totalTracks,
-		TotalEpisodes:  nil,
-		Genres:         genres,
-		Description:    nil,
-		CoverURL:       cover,
-		PreviewURL:     nil,
 		ExternalRating: nil,
 	}, true
 }

@@ -159,8 +159,6 @@ describe('createBookselfClient', () => {
             runtimeMinutes: null,
             totalEpisodes: null,
             currentEpisode: null,
-            album: null,
-            totalTracks: null,
           },
           createdAt: '2026-12-04T00:00:00Z',
           updatedAt: '2026-12-04T00:00:00Z',
@@ -184,8 +182,6 @@ describe('createBookselfClient', () => {
         runtimeMinutes: null,
         totalEpisodes: null,
         currentEpisode: null,
-        album: null,
-        totalTracks: null,
         title: undefined,
       },
     });
@@ -200,8 +196,6 @@ describe('createBookselfClient', () => {
       'runtimeMinutes',
       'totalEpisodes',
       'currentEpisode',
-      'album',
-      'totalTracks',
     ]) {
       assert.equal(key in parsed && parsed[key] === null, true, `${key} should be explicit null`);
     }
@@ -444,7 +438,7 @@ describe('createBookselfClient', () => {
       completedCount: 1,
       averageRating: 5,
       ratedCount: 1,
-      typeCounts: { book: 1, movie: 0, series: 0, music: 0 },
+      typeCounts: { book: 1, movie: 0, series: 0 },
       previewItems: [],
       items: [],
       truncated: false,
@@ -803,7 +797,6 @@ describe('createBookselfClient', () => {
                 total: 0,
                 movies: 0,
                 series: 0,
-                music: 0,
                 planned: 0,
                 inProgress: 0,
                 completed: 0,

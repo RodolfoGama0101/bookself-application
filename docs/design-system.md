@@ -69,4 +69,4 @@ Uma única família tipográfica limpa em toda a aplicação, reduzindo ruído v
 
 As capas reservam suas dimensões desde a primeira renderização. Na Web, as imagens são solicitadas quando chegam a 160 px da área visível e o navegador escolhe a variante para a densidade da tela. No Mobile, as listas montam os itens próximos à área visível, e o Expo Image guarda as imagens em memória e em disco.
 
-A política compartilhada em `packages/shared/src/cover-images.ts` aceita origens HTTPS de capas do Google Livros, Open Library, TMDB, TVmaze, Cinemeta, IMDb, iTunes e Deezer. URLs ausentes, indisponíveis ou de origens fora da lista exibem a capa tipográfica e o título salvo.
+A política compartilhada em `packages/shared/src/cover-images.ts` aceita origens HTTPS de capas do Google Livros, Open Library, TMDB, TVmaze, Cinemeta, IMDb e iTunes. URLs ausentes, indisponíveis ou de origens fora da lista exibem a capa tipográfica e o título salvo.

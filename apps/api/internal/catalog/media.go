@@ -7,13 +7,12 @@ type MediaType string
 const (
 	MediaTypeBook   MediaType = "book"
 	MediaTypeMovie  MediaType = "movie"
-	MediaTypeMusic  MediaType = "music"
 	MediaTypeSeries MediaType = "series"
 )
 
 func IsValidCatalogMediaType(mediaType MediaType) bool {
 	switch mediaType {
-	case MediaTypeMovie, MediaTypeSeries, MediaTypeMusic:
+	case MediaTypeMovie, MediaTypeSeries:
 		return true
 	default:
 		return false
@@ -103,8 +102,6 @@ type MediaDetails struct {
 	RuntimeMinutes *int            `json:"runtimeMinutes"`
 	TotalEpisodes  *int            `json:"totalEpisodes"`
 	CurrentEpisode *int            `json:"currentEpisode"`
-	Album          *string         `json:"album"`
-	TotalTracks    *int            `json:"totalTracks"`
 }
 
 type ExternalMediaSource struct {
@@ -133,7 +130,6 @@ type Summary struct {
 	Total      int `json:"total" firestore:"total"`
 	Movies     int `json:"movies" firestore:"movies"`
 	Series     int `json:"series" firestore:"series"`
-	Music      int `json:"music" firestore:"music"`
 	Planned    int `json:"planned" firestore:"planned"`
 	InProgress int `json:"inProgress" firestore:"inProgress"`
 	Completed  int `json:"completed" firestore:"completed"`

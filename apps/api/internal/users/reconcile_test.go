@@ -49,7 +49,7 @@ func TestReconcileUserSummary(t *testing.T) {
 		summary: books.Summary{Total: 3, Completed: 1, InProgress: 2, PagesReadTotal: 420},
 	}
 	mediaStub := &stubMediaReconciler{
-		summary: catalog.Summary{Total: 4, Movies: 2, Series: 1, Music: 1, Completed: 2},
+		summary: catalog.Summary{Total: 4, Movies: 2, Series: 2, Completed: 2},
 	}
 	bibleStub := &stubBibleReconciler{
 		summary: bible.Summary{ActivePlanID: &planID, ChaptersRead: 15, TotalChapters: bible.TotalBibleChapters, CurrentStreakDays: 3, LongestStreakDays: 5},

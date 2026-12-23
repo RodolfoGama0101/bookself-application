@@ -10,13 +10,10 @@ const movie = {
   creator: 'Synthetic creator',
   releaseYear: 2020,
   runtimeMinutes: 90,
-  album: null,
-  totalTracks: null,
   totalEpisodes: null,
   genres: [],
   description: null,
   coverUrl: null,
-  previewUrl: null,
   externalRating: null,
 };
 

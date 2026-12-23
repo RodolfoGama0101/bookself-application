@@ -21,13 +21,10 @@ const baseSuggestion = (overrides: Partial<MediaSearchSuggestion> = {}): MediaSe
   creator: 'Christopher Nolan',
   releaseYear: 2014,
   runtimeMinutes: 169,
-  album: null,
-  totalTracks: null,
   totalEpisodes: null,
   genres: ['Ficção científica'],
   description: 'Uma jornada pelo espaço.',
   coverUrl: 'https://image.tmdb.org/t/p/w500/example.jpg',
-  previewUrl: null,
   externalRating: 8.7,
   ...overrides,
 });
@@ -200,13 +197,12 @@ describe('pickWatchingNowSeries', () => {
 
 describe('computeMediaTypeCounts', () => {
   const summary = {
-    total: 9,
+    total: 7,
     movies: 4,
     series: 3,
-    music: 2,
-    planned: 3,
+    planned: 2,
     inProgress: 2,
-    completed: 4,
+    completed: 3,
   };
 
   it('uses summary counts when unfiltered', () => {
@@ -217,7 +213,7 @@ describe('computeMediaTypeCounts', () => {
         { type: 'all', status: 'all', query: '', collectionId: '' },
         true,
       ),
-      { all: 9, movie: 4, series: 3, music: 2 },
+      { all: 7, movie: 4, series: 3 },
     );
   });
 
@@ -234,7 +230,7 @@ describe('computeMediaTypeCounts', () => {
         { type: 'all', status: 'in_progress', query: '', collectionId: '' },
         false,
       ),
-      { all: 3, movie: 1, series: 2, music: 0 },
+      { all: 3, movie: 1, series: 2 },
     );
   });
 
@@ -246,15 +242,15 @@ describe('computeMediaTypeCounts', () => {
         { type: 'movie', status: 'all', query: '', collectionId: 'col-1' },
         false,
       ),
-      { all: null, movie: 2, series: null, music: null },
+      { all: null, movie: 2, series: null },
     );
   });
 });
 
 describe('resolveDiscoverRecommendationContext', () => {
   it('matches explicit active filter type', () => {
-    const ctx = resolveDiscoverRecommendationContext([], 'music', null);
-    assert.equal(ctx.mediaType, 'music');
+    const ctx = resolveDiscoverRecommendationContext([], 'series', null);
+    assert.equal(ctx.mediaType, 'series');
   });
 
   it('prioritizes series when user has a series in progress', () => {
@@ -265,7 +261,7 @@ describe('resolveDiscoverRecommendationContext', () => {
         { type: 'series', status: 'in_progress' },
       ],
       'all',
-      { total: 3, movies: 2, series: 1, music: 0, planned: 0, inProgress: 1, completed: 2 },
+      { total: 3, movies: 2, series: 1, planned: 0, inProgress: 1, completed: 2 },
     );
     assert.equal(ctx.mediaType, 'series');
   });
@@ -292,7 +288,7 @@ describe('filterRecommendedDiscoveries', () => {
 });
 
 describe('buildCreateMediaInputFromSuggestion', () => {
-  it('maps series and music fields cleanly', () => {
+  it('maps series fields cleanly', () => {
     const series = buildCreateMediaInputFromSuggestion(
       baseSuggestion({
         id: 's1',
@@ -309,23 +305,6 @@ describe('buildCreateMediaInputFromSuggestion', () => {
       assert.equal(series.data.totalEpisodes, 24);
       assert.equal(series.data.currentEpisode, 0);
       assert.equal(series.data.runtimeMinutes, null);
-    }
-
-    const album = buildCreateMediaInputFromSuggestion(
-      baseSuggestion({
-        id: 'm1',
-        type: 'music',
-        kind: 'album',
-        source: 'deezer',
-        album: 'Random Access Memories',
-        totalTracks: 13,
-      }),
-      'planned',
-    );
-    assert.equal(album.success, true);
-    if (album.success) {
-      assert.equal(album.data.album, 'Random Access Memories');
-      assert.equal(album.data.totalTracks, 13);
     }
   });
 });

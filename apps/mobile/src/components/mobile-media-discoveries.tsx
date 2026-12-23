@@ -16,13 +16,11 @@ import { AlertBanner, Badge, Button, Card, FilterChip, FilterList, SkeletonBox }
 const TYPE_LABEL: Record<CatalogMediaType, string> = {
   movie: 'Filme',
   series: 'Série',
-  music: 'Música',
 };
 
 const TYPE_CHIP_LABEL: Record<CatalogMediaType, string> = {
   movie: 'Filmes',
   series: 'Séries',
-  music: 'Músicas',
 };
 
 interface MobileMediaDiscoveriesProps {
@@ -105,7 +103,7 @@ export function MobileMediaDiscoveries({
       </View>
 
       <FilterList>
-        {(['movie', 'series', 'music'] as const).map((type) => (
+        {(['movie', 'series'] as const).map((type) => (
           <FilterChip
             key={type}
             label={TYPE_CHIP_LABEL[type]}
@@ -170,26 +168,14 @@ export function MobileMediaDiscoveries({
                       justifyContent: 'center',
                     }}
                   >
-                    {item.type === 'music' ? (
-                      <MobileCover
-                        type="music"
-                        title={item.title}
-                        coverUrl={item.coverUrl}
-                        width={112}
-                        height={112}
-                        framed
-                        priority={priority}
-                      />
-                    ) : (
-                      <MobileCover
-                        type={item.type}
-                        title={item.title}
-                        coverUrl={item.coverUrl}
-                        width={96}
-                        height={144}
-                        priority={priority}
-                      />
-                    )}
+                    <MobileCover
+                      type={item.type}
+                      title={item.title}
+                      coverUrl={item.coverUrl}
+                      width={96}
+                      height={144}
+                      priority={priority}
+                    />
                   </View>
 
                   <View style={{ gap: 4 }}>

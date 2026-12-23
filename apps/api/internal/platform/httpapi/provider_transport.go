@@ -63,8 +63,6 @@ func providerName(host string) string {
 		return "cinemeta"
 	case "v3.sg.media-imdb.com", "sg.media-imdb.com":
 		return "imdb"
-	case "api.deezer.com":
-		return "deezer"
 	case "itunes.apple.com":
 		return "itunes"
 	case "api.tvmaze.com":

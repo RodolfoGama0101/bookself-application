@@ -42,7 +42,7 @@ Perfil e preferências básicas do usuário (`GET /v1/me` e `PATCH /v1/me`).
 Documento único de contadores agregados para carregar o Dashboard em **1 read** (`GET /v1/dashboard/summary` via `users.FirestoreSummaryReader`, sem fallback de varredura).
 
 - `books`: `{ total: number, planned: number, inProgress: number, completed: number, pagesReadTotal: number }`
-- `media`: `{ total: number, movies: number, series: number, music: number, planned: number, inProgress: number, completed: number }`
+- `media`: `{ total: number, movies: number, series: number, planned: number, inProgress: number, completed: number }`
 - `bible`: `{ activePlanId: string | null, activePlanName: string | null, chaptersRead: number, totalChapters: 1189, completedBooks: number, oldTestamentChaptersRead: number, newTestamentChaptersRead: number, bookChapterCounts: Record<string, number>, currentStreakDays: number, longestStreakDays: number, lastReadDate: string | null, recentDays: Record<string, number> }`
 - `reading`: `{ currentStreakDays: number, longestStreakDays: number, lastReadDate: string | null, recentDays: Record<string, number>, recentActivity: Array<{ id, kind, title, detail, occurredAt }>, featuredQuote: { text, sourceTitle, sourceAuthor } | null }` (mantido atomicamente em `POST /v1/reading/sessions` para alimentar a sequência diária, a janela de 7 dias, a linha do tempo e a citação em destaque no Início em **1 único read**)
 - `timezone`: cópia transacional da preferência da conta. A API usa esse fuso e `lastReadDate` para expirar a sequência no calendário local sem uma leitura adicional. Em disco, `currentStreakDays` guarda o comprimento da sequência até `lastReadDate`, e `recentDays` mantém os últimos dias (podados além de 14 dias) para montar a janela móvel de 7 dias no painel em 1 único read.
@@ -55,10 +55,10 @@ Documento único de contadores agregados para carregar o Dashboard em **1 read**
 Entidade polimórfica extensível para **livros** e futuras mídias (**filmes**, **séries**, **músicas**).
 
 - Campos comuns:
-  - `type`: `"book" | "movie" | "music" | "series"`
+  - `type`: `"book" | "movie" | "series"`
   - `title`: `string`
   - `titleLower`: `string` (para ordenação/busca legada)
-  - `searchTokens`: `string[]` (prefixos normalizados sem acentos de `title`, `author`/`creator` e `album` para consulta indexada `array-contains`)
+  - `searchTokens`: `string[]` (prefixos normalizados sem acentos de `title` e `author`/`creator` para consulta indexada `array-contains`)
   - `coverUrl`: `string | null`
   - `status`: `"planned" | "in_progress" | "completed" | "paused" | "dropped"`
   - `rating`: `number | null` (`1..5`)
@@ -78,7 +78,6 @@ Entidade polimórfica extensível para **livros** e futuras mídias (**filmes**,
     - `currentPage`: `number`
     - `format`: `"physical" | "ebook" | "audiobook"`
   - Futuro `type === "movie"` / `"series"`: `director`, `releaseYear`, `runtimeMinutes`, `totalEpisodes`, `currentEpisode`, `externalId` (TMDB).
-  - Futuro `type === "music"`: `artist`, `album`, `format`, `releaseYear`, `externalId`.
 
 ### `users/{uid}/bookQuotes/{quoteId}`
 
@@ -100,7 +99,7 @@ Estantes e listas personalizadas (ex.: _"Favoritos"_, _"Teologia"_, _"Filmes 202
 - `name`: `string` (`1..80`)
 - `description`: `string` (`0..300`)
 - `status`: `"active" | "archived"` (documentos legados sem `status` são tratados como `"active"`)
-- `allowedTypes`: `string[]` (vazio = estante mista aceitando qualquer mídia; caso contrário subconjunto de `["book", "movie", "series", "music"]`)
+- `allowedTypes`: `string[]` (vazio = estante mista aceitando qualquer mídia; caso contrário subconjunto de `["book", "movie", "series"]`)
 - `itemCount`: `number` (mantido atomicamente em transação nas operações `PUT/DELETE /v1/collections/{collectionId}/items/{itemId}` e decrementado na mesma transação ao excluir um livro ou mídia associado)
 - `previewItems`: `Array<{ id, type, title, coverUrl }>` (até `4` capas recentes mantidas em transação para compor o mosaico 2×2 sem N+1 reads nos cards)
 - `shareId`: `string | null` (token opaco gerado em `POST /v1/collections/{collectionId}/share` e limpo ao revogar)
@@ -123,7 +122,7 @@ Snapshot público somente leitura de uma estante compartilhada (`POST /v1/collec
 - `allowedTypes`: `string[]`
 - `itemCount`, `completedCount`, `ratedCount`: `number`
 - `averageRating`: `number | null`
-- `typeCounts`: `{ book, movie, series, music }`
+- `typeCounts`: `{ book, movie, series }`
 - `previewItems`: `Array<{ id, type, title, coverUrl }>` (até `4`)
 - `items`: `Array<{ id, type, title, subtitle, coverUrl, status, rating, tags }>` (até `50` itens ordenados por atualização; omite intencionalmente `notes`, `uid`, `email` e `collectionIds`)
 - `truncated`: `boolean`
@@ -137,7 +136,7 @@ Histórico transacional de sessões e eventos de leitura para gráficos semanais
 
 - `mediaItemId`: `string` (referência ao livro em `mediaItems`)
 - `bookTitle`, `bookAuthor`: `string` (desnormalizados no registro para evitar leituras N+1 ao listar o histórico)
-- `mediaType`: `"book" | "movie" | "music" | "series"` (inicialmente `"book"`)
+- `mediaType`: `"book" | "movie" | "series"` (inicialmente `"book"`)
 - `kind`: `"reading" | "reread" | "correction" | "edition_change"`
 - `source`: `"manual" | "progress_advance" | "timer"`
 - `amount`: `number` (positivo em `reading`/`reread`, assinado não nulo em `correction`, `0` em `edition_change`)
@@ -224,7 +223,7 @@ Registros transacionais para deduplicação de retentativas quando o cliente env
 
 Os índices compostos iniciais ficam declarados em `infra/firebase/firestore.indexes.json`:
 
-1. `mediaItems`: `(type ASC, updatedAt DESC)` — listagem por tipo de mídia (`book`, `movie`, `series`, `music`).
+1. `mediaItems`: `(type ASC, updatedAt DESC)` — listagem por tipo de mídia (`book`, `movie`, `series`).
 2. `mediaItems`: `(type ASC, status ASC, updatedAt DESC)` — listagem filtrada por tipo e status.
 3. `mediaItems`: `(status ASC, updatedAt DESC)` — visão geral por status.
 4. `mediaItems`: `(type ASC, tags CONTAINS, updatedAt DESC)` — filtragem de livros por tag exata.

@@ -72,8 +72,8 @@ export default function PrivacyPolicyPage() {
               no navegador separada por conta (UID) e limpa esses dados ao sair ou excluir a conta.
             </p>
             <p>
-              Buscas de catálogo e capas (como Google Books, Open Library, TMDB, TVMaze, Deezer e
-              iTunes) enviam apenas os termos pesquisados pela API, sem compartilhar seu e-mail ou
+              Buscas de catálogo e capas (como Google Books, Open Library, TMDB, TVMaze e iTunes)
+              enviam apenas os termos pesquisados pela API, sem compartilhar seu e-mail ou
               identificador de conta com esses provedores.
             </p>
           </CardContent>

@@ -98,8 +98,6 @@ func TestFirestoreCatalogPatchTriState(t *testing.T) {
 	runtime := 55
 	totalEps := 24
 	curEp := 5
-	album := "OST"
-	totalTracks := 10
 	created, err := repo.Create(ctx, uid, CreateMediaInput{
 		Title:          "The Chosen",
 		Type:           MediaTypeSeries,
@@ -110,8 +108,6 @@ func TestFirestoreCatalogPatchTriState(t *testing.T) {
 		RuntimeMinutes: &runtime,
 		TotalEpisodes:  &totalEps,
 		CurrentEpisode: &curEp,
-		Album:          &album,
-		TotalTracks:    &totalTracks,
 		Tags:           []string{"drama"},
 		Notes:          "Nota inicial",
 	})
@@ -144,13 +140,11 @@ func TestFirestoreCatalogPatchTriState(t *testing.T) {
 		gotPartial.Details.ReleaseYear == nil || *gotPartial.Details.ReleaseYear != year ||
 		gotPartial.Details.RuntimeMinutes == nil || *gotPartial.Details.RuntimeMinutes != runtime ||
 		gotPartial.Details.TotalEpisodes == nil || *gotPartial.Details.TotalEpisodes != totalEps ||
-		gotPartial.Details.CurrentEpisode == nil || *gotPartial.Details.CurrentEpisode != curEp ||
-		gotPartial.Details.Album == nil || *gotPartial.Details.Album != album ||
-		gotPartial.Details.TotalTracks == nil || *gotPartial.Details.TotalTracks != totalTracks {
+		gotPartial.Details.CurrentEpisode == nil || *gotPartial.Details.CurrentEpisode != curEp {
 		t.Fatalf("partial update did not preserve nullable fields: %+v", gotPartial)
 	}
 
-	// Clear all 9 nullable fields with Null
+	// Clear all 7 nullable fields with Null
 	if _, err := repo.Update(ctx, uid, created.ID, UpdateMediaInput{
 		CoverURL:       httpapi.Null[string](),
 		Rating:         httpapi.Null[int](),
@@ -159,8 +153,6 @@ func TestFirestoreCatalogPatchTriState(t *testing.T) {
 		RuntimeMinutes: httpapi.Null[int](),
 		TotalEpisodes:  httpapi.Null[int](),
 		CurrentEpisode: httpapi.Null[int](),
-		Album:          httpapi.Null[string](),
-		TotalTracks:    httpapi.Null[int](),
 	}); err != nil {
 		t.Fatalf("clear update failed: %v", err)
 	}
@@ -175,10 +167,8 @@ func TestFirestoreCatalogPatchTriState(t *testing.T) {
 		gotCleared.Details.ReleaseYear != nil ||
 		gotCleared.Details.RuntimeMinutes != nil ||
 		gotCleared.Details.TotalEpisodes != nil ||
-		gotCleared.Details.CurrentEpisode != nil ||
-		gotCleared.Details.Album != nil ||
-		gotCleared.Details.TotalTracks != nil {
-		t.Fatalf("expected all 9 nullable fields cleared in Firestore, got %+v", gotCleared)
+		gotCleared.Details.CurrentEpisode != nil {
+		t.Fatalf("expected all 7 nullable fields cleared in Firestore, got %+v", gotCleared)
 	}
 	if gotCleared.Title != "The Chosen" || gotCleared.Status != StatusInProgress || len(gotCleared.Tags) != 1 || gotCleared.Notes != updatedNotes {
 		t.Fatalf("clear update altered non-nullable fields: %+v", gotCleared)
@@ -193,8 +183,6 @@ func TestFirestoreCatalogPatchTriState(t *testing.T) {
 		RuntimeMinutes: httpapi.Some(62),
 		TotalEpisodes:  httpapi.Some(32),
 		CurrentEpisode: httpapi.Some(12),
-		Album:          httpapi.Some("OST V2"),
-		TotalTracks:    httpapi.Some(15),
 	}); err != nil {
 		t.Fatalf("re-set update failed: %v", err)
 	}
@@ -209,9 +197,7 @@ func TestFirestoreCatalogPatchTriState(t *testing.T) {
 		gotReset.Details.ReleaseYear == nil || *gotReset.Details.ReleaseYear != 2021 ||
 		gotReset.Details.RuntimeMinutes == nil || *gotReset.Details.RuntimeMinutes != 62 ||
 		gotReset.Details.TotalEpisodes == nil || *gotReset.Details.TotalEpisodes != 32 ||
-		gotReset.Details.CurrentEpisode == nil || *gotReset.Details.CurrentEpisode != 12 ||
-		gotReset.Details.Album == nil || *gotReset.Details.Album != "OST V2" ||
-		gotReset.Details.TotalTracks == nil || *gotReset.Details.TotalTracks != 15 {
+		gotReset.Details.CurrentEpisode == nil || *gotReset.Details.CurrentEpisode != 12 {
 		t.Fatalf("re-set update did not persist nullable fields: %+v", gotReset)
 	}
 
@@ -263,13 +249,11 @@ func TestFirestoreCatalogPaginationIndexesAndBoundedReads(t *testing.T) {
 		if i%3 == 0 {
 			mediaType = MediaTypeSeries
 			status = StatusInProgress
-		} else if i%5 == 0 {
-			mediaType = MediaTypeMusic
 		}
 		if i == 7 {
 			title = "Sinfonia da Esperança"
 			creator = "Antônio Vivaldi"
-			mediaType = MediaTypeMusic
+			mediaType = MediaTypeMovie
 		}
 
 		updatedAt := sharedTimestamp.Add(time.Duration(i) * time.Second)
@@ -342,9 +326,9 @@ func TestFirestoreCatalogPaginationIndexesAndBoundedReads(t *testing.T) {
 		t.Fatalf("unexpected all-type search result: items=%d reads=%d", len(allTypeSearch.Items), allTypeReads)
 	}
 
-	musicType := MediaTypeMusic
+	movieType := MediaTypeMovie
 	repo.ResetReadCount()
-	typedSearch, err := repo.List(ctx, uid, ListParams{Limit: 20, Type: &musicType, Query: "sinfonia"})
+	typedSearch, err := repo.List(ctx, uid, ListParams{Limit: 20, Type: &movieType, Query: "sinfonia"})
 	if err != nil {
 		t.Fatalf("typed search failed: %v", err)
 	}
@@ -393,14 +377,6 @@ func TestFirestoreCatalogAtomicSummaryAndReconcile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create series failed: %v", err)
 	}
-	music, err := repo.Create(ctx, uid, CreateMediaInput{
-		Title:  "Oceans",
-		Type:   MediaTypeMusic,
-		Status: StatusCompleted,
-	})
-	if err != nil {
-		t.Fatalf("Create music failed: %v", err)
-	}
 
 	repo.ResetReadCount()
 	sum, err := repo.Summary(ctx, uid)
@@ -410,7 +386,7 @@ func TestFirestoreCatalogAtomicSummaryAndReconcile(t *testing.T) {
 	if repo.ReadCount() != 1 {
 		t.Fatalf("expected Summary to perform 1 read, got %d", repo.ReadCount())
 	}
-	want := Summary{Total: 3, Movies: 1, Series: 1, Music: 1, Planned: 1, InProgress: 1, Completed: 1}
+	want := Summary{Total: 2, Movies: 1, Series: 1, Planned: 1, InProgress: 1, Completed: 0}
 	if sum != want {
 		t.Fatalf("unexpected initial summary: got %+v, want %+v", sum, want)
 	}
@@ -431,20 +407,20 @@ func TestFirestoreCatalogAtomicSummaryAndReconcile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Summary after update/rollback failed: %v", err)
 	}
-	want = Summary{Total: 3, Movies: 1, Series: 1, Music: 1, Planned: 0, InProgress: 1, Completed: 2}
+	want = Summary{Total: 2, Movies: 1, Series: 1, Planned: 0, InProgress: 1, Completed: 1}
 	if sum != want {
 		t.Fatalf("unexpected summary after update/rollback: got %+v, want %+v", sum, want)
 	}
 
-	// Delete music item
-	if err := repo.Delete(ctx, uid, music.ID); err != nil {
-		t.Fatalf("Delete music failed: %v", err)
+	// Delete series item
+	if err := repo.Delete(ctx, uid, series.ID); err != nil {
+		t.Fatalf("Delete series failed: %v", err)
 	}
 	sum, err = repo.Summary(ctx, uid)
 	if err != nil {
 		t.Fatalf("Summary after delete failed: %v", err)
 	}
-	want = Summary{Total: 2, Movies: 1, Series: 1, Music: 0, Planned: 0, InProgress: 1, Completed: 1}
+	want = Summary{Total: 1, Movies: 1, Series: 0, Planned: 0, InProgress: 0, Completed: 1}
 	if sum != want {
 		t.Fatalf("unexpected summary after delete: got %+v, want %+v", sum, want)
 	}

@@ -14,7 +14,6 @@ const COVER_ICONS: Record<MediaType, ComponentProps<typeof Ionicons>['name']> = 
   book: 'book-outline',
   movie: 'film-outline',
   series: 'tv-outline',
-  music: 'musical-notes-outline',
 };
 
 interface MobileCollectionMosaicProps {
@@ -36,7 +35,6 @@ function MosaicCell({ slot, cellSize }: { slot: CollectionPreviewSlot; cellSize:
     book: { background: '#18181B', text: '#FAFAFA', icon: '#D4D4D8' },
     movie: { background: '#27272A', text: '#FAFAFA', icon: '#D4D4D8' },
     series: { background: '#3F3F46', text: '#FAFAFA', icon: '#E4E4E7' },
-    music: { background: '#15803D', text: '#F0FDF4', icon: '#BBF7D0' },
   }[slot.type];
 
   return (

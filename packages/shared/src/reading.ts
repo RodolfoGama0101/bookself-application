@@ -50,7 +50,7 @@ export interface ReadingSessionData {
   bookId: string;
   bookTitle: string;
   bookAuthor: string;
-  mediaType: 'book' | 'movie' | 'series' | 'music';
+  mediaType: 'book' | 'movie' | 'series';
   kind: ReadingSessionKind;
   source: ReadingSessionSource;
   amount: number;

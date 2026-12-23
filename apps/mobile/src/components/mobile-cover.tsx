@@ -10,7 +10,6 @@ type CoverType = CatalogMediaType | 'book';
 const COVER_ICONS: Record<CoverType, ComponentProps<typeof Ionicons>['name']> = {
   book: 'book-outline',
   movie: 'film-outline',
-  music: 'musical-notes-outline',
   series: 'tv-outline',
 };
 
@@ -20,7 +19,6 @@ interface MobileCoverProps {
   coverUrl?: string | null;
   width?: number;
   height?: number;
-  framed?: boolean;
   priority?: 'low' | 'normal' | 'high';
 }
 
@@ -28,19 +26,16 @@ export function MobileCover({
   coverUrl,
   width: explicitWidth,
   height: explicitHeight,
-  framed,
   priority = 'normal',
   ...props
 }: MobileCoverProps) {
-  const { colors } = useMobileTheme();
-  const width = explicitWidth ?? (props.type === 'music' ? 68 : 60);
-  const height = explicitHeight ?? (props.type === 'music' ? width : Math.round((width * 3) / 2));
+  const width = explicitWidth ?? 60;
+  const height = explicitHeight ?? Math.round((width * 3) / 2);
   const original = getCoverImageUrl(coverUrl);
   const targetPx = Math.round(width * Math.min(PixelRatio.get(), 2));
   const source = getCoverImageUrl(original, targetPx);
-  const showFrame = props.type === 'music' && Boolean(framed);
 
-  const coverNode = (
+  return (
     <CoverContent
       key={`${original}:${source}`}
       original={original}
@@ -50,26 +45,6 @@ export function MobileCover({
       priority={priority}
       {...props}
     />
-  );
-
-  if (!showFrame) {
-    return coverNode;
-  }
-
-  return (
-    <View
-      style={{
-        padding: 5,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.surfaceSubtle,
-        alignSelf: 'flex-start',
-        flexShrink: 0,
-      }}
-    >
-      {coverNode}
-    </View>
   );
 }
 
@@ -95,7 +70,6 @@ function CoverContent({
     book: { background: colors.secondary, icon: colors.primary, text: colors.secondaryForeground },
     movie: { background: colors.secondary, icon: colors.primary, text: colors.foreground },
     series: { background: colors.infoSubtle, icon: colors.info, text: colors.foreground },
-    music: { background: colors.successSubtle, icon: colors.success, text: colors.foreground },
   }[type];
   const name = title || 'Sem título';
 

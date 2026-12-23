@@ -4,7 +4,6 @@ type summaryDelta struct {
 	Total      int
 	Movies     int
 	Series     int
-	Music      int
 	Planned    int
 	InProgress int
 	Completed  int
@@ -14,7 +13,6 @@ func (d summaryDelta) isZero() bool {
 	return d.Total == 0 &&
 		d.Movies == 0 &&
 		d.Series == 0 &&
-		d.Music == 0 &&
 		d.Planned == 0 &&
 		d.InProgress == 0 &&
 		d.Completed == 0
@@ -26,8 +24,6 @@ func addMediaTypeCount(d *summaryDelta, mediaType MediaType, sign int) {
 		d.Movies += sign
 	case MediaTypeSeries:
 		d.Series += sign
-	case MediaTypeMusic:
-		d.Music += sign
 	}
 }
 
@@ -70,7 +66,6 @@ func applySummaryDelta(base Summary, d summaryDelta) Summary {
 		Total:      max(0, base.Total+d.Total),
 		Movies:     max(0, base.Movies+d.Movies),
 		Series:     max(0, base.Series+d.Series),
-		Music:      max(0, base.Music+d.Music),
 		Planned:    max(0, base.Planned+d.Planned),
 		InProgress: max(0, base.InProgress+d.InProgress),
 		Completed:  max(0, base.Completed+d.Completed),

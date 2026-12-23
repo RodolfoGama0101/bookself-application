@@ -50,8 +50,6 @@ type CreateMediaInput struct {
 	RuntimeMinutes *int
 	TotalEpisodes  *int
 	CurrentEpisode *int
-	Album          *string
-	TotalTracks    *int
 	Tags           []string
 	Notes          string
 }
@@ -67,8 +65,6 @@ type UpdateMediaInput struct {
 	RuntimeMinutes httpapi.Optional[int]
 	TotalEpisodes  httpapi.Optional[int]
 	CurrentEpisode httpapi.Optional[int]
-	Album          httpapi.Optional[string]
-	TotalTracks    httpapi.Optional[int]
 	Tags           *[]string
 	Notes          *string
 }
@@ -243,7 +239,6 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 			qTokens,
 			item.Title,
 			creatorOrEmpty(item.Details.Creator),
-			creatorOrEmpty(item.Details.Album),
 		) {
 			continue
 		}
@@ -368,8 +363,6 @@ func (r *MemoryRepository) Create(ctx context.Context, uid string, input CreateM
 			RuntimeMinutes: cloneIntPtr(input.RuntimeMinutes),
 			TotalEpisodes:  cloneIntPtr(input.TotalEpisodes),
 			CurrentEpisode: cloneIntPtr(input.CurrentEpisode),
-			Album:          normalizeOptionalString(input.Album),
-			TotalTracks:    cloneIntPtr(input.TotalTracks),
 		},
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -466,12 +459,6 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, itemID string, input
 		*item.Details.CurrentEpisode > *item.Details.TotalEpisodes {
 		r.mu.Unlock()
 		return MediaItem{}, ErrInvalidEpisodeProgress
-	}
-	if input.Album.Set {
-		item.Details.Album = normalizeOptionalString(input.Album.Value)
-	}
-	if input.TotalTracks.Set {
-		item.Details.TotalTracks = cloneIntPtr(input.TotalTracks.Value)
 	}
 	if input.Tags != nil {
 		item.Tags = slices.Clone(*input.Tags)
@@ -699,7 +686,5 @@ func cloneMediaItem(item MediaItem) MediaItem {
 	item.Details.TotalEpisodes = cloneIntPtr(item.Details.TotalEpisodes)
 	item.Details.CurrentEpisode = cloneIntPtr(item.Details.CurrentEpisode)
 	item.Details.SeriesProgress = cloneSeriesProgress(item.Details.SeriesProgress)
-	item.Details.Album = cloneStringPtr(item.Details.Album)
-	item.Details.TotalTracks = cloneIntPtr(item.Details.TotalTracks)
 	return item
 }

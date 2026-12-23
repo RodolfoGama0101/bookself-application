@@ -180,7 +180,7 @@ Crie sempre uma branch a partir de `origin/main` atualizado, usando o padrão:
    - **Paginação obrigatória**: listagens de `mediaItems` e `consumptionLogs` devem usar cursor (`startAfter`) e `limit` explícito (padrão `20`, máximo `50`).
 
 5. **Extensibilidade Multi-mídia**
-   - O domínio `catalog` opera sobre a entidade polimórfica `mediaItems` com campo discriminador `type` (`book` inicialmente; preparado para `movie`, `music`, `series`) e campo `details` tipado por mídia.
+   - O domínio `catalog` opera sobre a entidade polimórfica `mediaItems` com campo discriminador `type` (`book`, `movie`, `series`) e campo `details` tipado por mídia.
    - Estantes (`collections`), tags, avaliações e logs de consumo (`consumptionLogs`) devem permanecer agnósticos ao tipo de mídia.
 
 ---

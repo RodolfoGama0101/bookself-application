@@ -416,10 +416,8 @@ export interface LibraryExportMediaLike {
   updatedAt?: string;
   details?: {
     creator?: string | null;
-    album?: string | null;
     totalEpisodes?: number | null;
     currentEpisode?: number | null;
-    totalTracks?: number | null;
     runtimeMinutes?: number | null;
   };
 }
@@ -475,8 +473,6 @@ export function buildLibraryExportCsv(payload: {
     let progress = '';
     if (details?.totalEpisodes != null || details?.currentEpisode != null) {
       progress = `${details?.currentEpisode ?? 0}/${details?.totalEpisodes ?? ''}`;
-    } else if (details?.totalTracks != null) {
-      progress = `${details.totalTracks} faixas`;
     } else if (details?.runtimeMinutes != null) {
       progress = `${details.runtimeMinutes} min`;
     }
@@ -484,14 +480,14 @@ export function buildLibraryExportCsv(payload: {
     rows.push([
       item.type,
       item.title,
-      details?.creator ?? details?.album ?? '',
+      details?.creator ?? '',
       item.status,
       '',
       '',
       progress,
       item.rating != null ? String(item.rating) : '',
       '',
-      details?.album ? 'album' : '',
+      '',
       (item.tags ?? []).join('|'),
       item.notes ?? '',
       item.updatedAt ?? '',

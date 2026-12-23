@@ -167,7 +167,7 @@ describe('destructive impact copy builders', () => {
     assert.equal(minimal.details.length, 2);
   });
 
-  it('builds delete media copy for series, movies and music', () => {
+  it('builds delete media copy for series and movies', () => {
     const series = buildDeleteMediaCopy({
       title: 'The Chosen',
       type: 'series',
@@ -183,15 +183,15 @@ describe('destructive impact copy builders', () => {
     assert.ok(series.details.some((d) => d.includes('5 estrelas')));
     assert.ok(series.details.some((d) => d.includes('anotações')));
 
-    const music = buildDeleteMediaCopy({
-      title: 'Hinos',
-      type: 'music',
+    const movie = buildDeleteMediaCopy({
+      title: 'Interstellar',
+      type: 'movie',
       statusLabel: 'Planejado',
       rating: null,
       hasNotes: false,
     });
-    assert.equal(music.details.length, 1);
-    assert.match(music.details[0] ?? '', /Música · Status: Planejado/);
+    assert.equal(movie.details.length, 1);
+    assert.match(movie.details[0] ?? '', /Filme · Status: Planejado/);
   });
 
   it('builds archive and delete collection copies clarifying that member items are preserved', () => {

@@ -10,7 +10,6 @@ const COVER_HOSTS = new Set([
 ]);
 
 const ITUNES_HOST = /^is\d+(?:-ssl)?\.mzstatic\.com$/;
-const DEEZER_HOST = /^(?:cdn-images\.dzcdn\.net|e-cdns-images\.dzcdn\.net)$/;
 const GOOGLE_BOOK_SIZES = new Map([
   ['5', 80],
   ['1', 128],
@@ -30,8 +29,7 @@ export function getCoverImageUrl(value?: string | null, pixelWidth?: number): st
 
   const host = match[1].toLowerCase();
   const isITunes = ITUNES_HOST.test(host);
-  const isDeezer = DEEZER_HOST.test(host);
-  if (!COVER_HOSTS.has(host) && !isITunes && !isDeezer) return null;
+  if (!COVER_HOSTS.has(host) && !isITunes) return null;
 
   let path = match[2];
   let query = match[3] ?? '';
@@ -70,8 +68,6 @@ export function getCoverImageUrl(value?: string | null, pixelWidth?: number): st
       path = path.replace(/\/(\d+)x\1bb(\.(?:jpe?g|png))$/i, (original, width, extension) =>
         Number(width) > size ? `/${size}x${size}bb${extension}` : original,
       );
-    } else if (isDeezer && path.startsWith('/images/cover/') && pixelWidth <= 250) {
-      path = path.replace(/\/(?:500x500|1000x1000|1200x1200)(-[^/]+)$/, '/250x250$1');
     } else if (host === 'books.google.com' && (path === '/books/content' || path === '/books')) {
       const targetSize = [...GOOGLE_BOOK_SIZES].find(([, width]) => width >= pixelWidth);
       if (targetSize) {
