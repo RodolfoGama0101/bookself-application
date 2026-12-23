@@ -22,12 +22,12 @@ export function VisibilitySwitches({
       {FAMILY_VISIBILITY_FIELDS.map((field) => {
         const switchId = `${idPrefix}-${field.key}`;
         return (
-          <div key={field.key} className="flex items-start justify-between gap-4 px-3.5 py-3">
+          <div key={field.key} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
             <div className="min-w-0 flex-1 space-y-0.5">
               <Label htmlFor={switchId} className="text-sm font-medium text-foreground">
                 {field.label}
               </Label>
-              <p className="text-xs leading-relaxed text-muted-foreground">{field.description}</p>
+              <p className="text-xs leading-snug text-muted-foreground">{field.description}</p>
             </div>
             <Switch
               id={switchId}
