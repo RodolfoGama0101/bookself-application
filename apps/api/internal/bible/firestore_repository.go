@@ -1233,7 +1233,7 @@ func (r *FirestoreRepository) GetActivity(ctx context.Context, uid, planID, mont
 
 	// Legacy migration fallback: initialize readingHistory inside a transaction.
 	var response ActivityResponse
-	err = r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		r.readCount.Add(1)
 		snap, err := tx.Get(planRef)
 		if status.Code(err) == codes.NotFound {
