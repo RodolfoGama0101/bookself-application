@@ -54,13 +54,11 @@ type ExploreTypeFilter = 'all' | CatalogMediaType;
 
 const TYPE_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filme',
-  music: 'Música',
   series: 'Série',
 };
 
 const TYPE_PLURAL_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filmes',
-  music: 'Músicas',
   series: 'Séries',
 };
 
@@ -74,7 +72,6 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
 
 const TYPE_ICON: Record<CatalogMediaType, ComponentProps<typeof Ionicons>['name']> = {
   movie: 'film-outline',
-  music: 'musical-notes-outline',
   series: 'tv-outline',
 };
 
@@ -86,7 +83,6 @@ const EXPLORE_CHIPS: ReadonlyArray<{
   { value: 'all', label: 'Todos', icon: 'grid-outline' },
   { value: 'movie', label: 'Filmes', icon: 'film-outline' },
   { value: 'series', label: 'Séries', icon: 'tv-outline' },
-  { value: 'music', label: 'Músicas', icon: 'musical-notes-outline' },
 ];
 
 type ExploreCatalogResult = {
@@ -374,7 +370,7 @@ export default function MediaTabScreen() {
         const fetchCatalog = async (): Promise<ExploreCatalogResult> => {
           if (exploreType === 'all') {
             const isSearch = queryLength >= 2;
-            const types: readonly CatalogMediaType[] = ['movie', 'series', 'music'];
+            const types: readonly CatalogMediaType[] = ['movie', 'series'];
             const settled = await Promise.allSettled(
               types.map((type) => {
                 const options = {
@@ -393,7 +389,6 @@ export default function MediaTabScreen() {
               all: 0,
               movie: null,
               series: null,
-              music: null,
             };
             let succeeded = 0;
 
@@ -412,7 +407,7 @@ export default function MediaTabScreen() {
               return {
                 key: catalogKey,
                 items: [],
-                counts: { all: null, movie: null, series: null, music: null },
+                counts: { all: null, movie: null, series: null },
                 failed: true,
               };
             }
@@ -438,7 +433,6 @@ export default function MediaTabScreen() {
               all: null,
               movie: exploreType === 'movie' ? items.length : null,
               series: exploreType === 'series' ? items.length : null,
-              music: exploreType === 'music' ? items.length : null,
             },
             failed: false,
           };
@@ -457,7 +451,7 @@ export default function MediaTabScreen() {
               setLiveResult({
                 key: catalogKey,
                 items: [],
-                counts: { all: null, movie: null, series: null, music: null },
+                counts: { all: null, movie: null, series: null },
                 failed: true,
               });
             }
@@ -624,24 +618,13 @@ export default function MediaTabScreen() {
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, flex: 1 }}>
-            {item.type === 'music' ? (
-              <MobileCover
-                type="music"
-                title={item.title}
-                coverUrl={item.coverUrl}
-                width={68}
-                height={68}
-                framed
-              />
-            ) : (
-              <MobileCover
-                type={item.type}
-                title={item.title}
-                coverUrl={item.coverUrl}
-                width={64}
-                height={96}
-              />
-            )}
+            <MobileCover
+              type={item.type}
+              title={item.title}
+              coverUrl={item.coverUrl}
+              width={64}
+              height={96}
+            />
 
             <View style={{ flex: 1, gap: 3 }}>
               <View
@@ -698,17 +681,6 @@ export default function MediaTabScreen() {
                     }}
                   >
                     {item.runtimeMinutes} min
-                  </Text>
-                ) : null}
-                {item.totalTracks ? (
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      color: colors.mutedForeground,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {item.totalTracks} faixas
                   </Text>
                 ) : null}
               </View>
@@ -818,24 +790,13 @@ export default function MediaTabScreen() {
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, flex: 1 }}>
-            {item.type === 'music' ? (
-              <MobileCover
-                type="music"
-                title={item.title}
-                coverUrl={item.coverUrl}
-                width={68}
-                height={68}
-                framed
-              />
-            ) : (
-              <MobileCover
-                type={item.type}
-                title={item.title}
-                coverUrl={item.coverUrl}
-                width={64}
-                height={96}
-              />
-            )}
+            <MobileCover
+              type={item.type}
+              title={item.title}
+              coverUrl={item.coverUrl}
+              width={64}
+              height={96}
+            />
 
             <View style={{ flex: 1, gap: 3 }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -882,12 +843,6 @@ export default function MediaTabScreen() {
                     }}
                   >
                     {item.details.runtimeMinutes} min
-                  </Text>
-                ) : null}
-                {item.type === 'music' && item.details.album ? (
-                  <Text numberOfLines={1} style={{ fontSize: 11, color: colors.mutedForeground }}>
-                    {item.details.album}
-                    {item.details.totalTracks ? ` (${item.details.totalTracks} faixas)` : ''}
                   </Text>
                 ) : null}
               </View>
@@ -1012,7 +967,7 @@ export default function MediaTabScreen() {
   const activeTypeCounts =
     viewMode === 'saved'
       ? savedTypeCounts
-      : (currentResult?.counts ?? { all: null, movie: null, series: null, music: null });
+      : (currentResult?.counts ?? { all: null, movie: null, series: null });
   const searchValue = viewMode === 'saved' ? savedSearchInput : exploreQuery;
 
   const discoveriesSection = (
@@ -1085,14 +1040,12 @@ export default function MediaTabScreen() {
         icon="search-outline"
         placeholder={
           viewMode === 'saved'
-            ? 'Buscar por título, criador ou álbum...'
+            ? 'Buscar por título ou criador...'
             : exploreType === 'all'
-              ? 'Buscar filmes, séries e músicas...'
+              ? 'Buscar filmes e séries...'
               : exploreType === 'movie'
                 ? 'Buscar filmes ao vivo...'
-                : exploreType === 'music'
-                  ? 'Buscar músicas ou álbuns...'
-                  : 'Buscar séries ao vivo...'
+                : 'Buscar séries ao vivo...'
         }
         maxLength={200}
         value={searchValue}
@@ -1408,7 +1361,7 @@ export default function MediaTabScreen() {
               />
 
               <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                {(['movie', 'series', 'music'] as const).map((type) => (
+                {(['movie', 'series'] as const).map((type) => (
                   <FilterChip
                     key={type}
                     label={TYPE_LABELS[type]}
@@ -1420,8 +1373,8 @@ export default function MediaTabScreen() {
               </View>
 
               <InputField
-                label={manualType === 'music' ? 'Artista / Banda' : 'Diretor / Criador'}
-                placeholder={manualType === 'music' ? 'Ex: Miles Davis' : 'Ex: Denis Villeneuve'}
+                label="Diretor / Criador"
+                placeholder="Ex: Denis Villeneuve"
                 value={manualCreator}
                 onChangeText={setManualCreator}
                 maxLength={200}

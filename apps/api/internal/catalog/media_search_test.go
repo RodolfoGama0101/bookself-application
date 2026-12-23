@@ -14,7 +14,6 @@ import (
 func TestExternalMediaSearchHandlerAndClient(t *testing.T) {
 	var itunesCalls atomic.Int32
 	var tvmazeCalls atomic.Int32
-	var deezerCalls atomic.Int32
 
 	itunesUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		itunesCalls.Add(1)
@@ -54,66 +53,6 @@ func TestExternalMediaSearchHandlerAndClient(t *testing.T) {
 		_, _ = w.Write([]byte(`{"results":[]}`))
 	}))
 	defer itunesUpstream.Close()
-
-	deezerUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		deezerCalls.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/chart":
-			_, _ = w.Write([]byte(`{
-				"albums": {
-					"data": [{
-						"id": 1001,
-						"title": "Top Album BR",
-						"cover_big": "https://cdn.deezer.com/album-500.jpg",
-						"nb_tracks": 12,
-						"artist": {"name": "Artista Top"}
-					}]
-				},
-				"tracks": {
-					"data": [{
-						"id": 2002,
-						"title": "Faixa Viral",
-						"preview": "http://cdn.deezer.com/preview.mp3",
-						"artist": {"name": "Cantor Top"},
-						"album": {"title": "Single", "cover_big": "https://cdn.deezer.com/track-500.jpg"}
-					}]
-				}
-			}`))
-		case "/search/album":
-			if r.URL.Query().Get("q") == "Messiah" {
-				_, _ = w.Write([]byte(`{
-					"data": [{
-						"id": 5566,
-						"title": "Handel: Messiah",
-						"cover_big": "https://cdn.deezer.com/messiah-500.jpg",
-						"nb_tracks": 53,
-						"release_date": "2006-01-01",
-						"artist": {"name": "London Symphony Orchestra"}
-					}]
-				}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"data":[]}`))
-		case "/search/track":
-			if r.URL.Query().Get("q") == "Messiah" {
-				_, _ = w.Write([]byte(`{
-					"data": [{
-						"id": 7788,
-						"title": "Hallelujah Chorus",
-						"preview": "https://cdn.deezer.com/hallelujah.mp3",
-						"artist": {"name": "Georg Friedrich Händel"},
-						"album": {"title": "Handel: Messiah", "cover_big": "https://cdn.deezer.com/messiah-500.jpg"}
-					}]
-				}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"data":[]}`))
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer deezerUpstream.Close()
 
 	tvmazeUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tvmazeCalls.Add(1)
@@ -163,7 +102,6 @@ func TestExternalMediaSearchHandlerAndClient(t *testing.T) {
 	client := NewExternalMediaClientWithProviders(ExternalMediaProvidersConfig{
 		CinemetaBaseURL: cinemetaFail.URL,
 		IMDbBaseURL:     imdbFail.URL,
-		DeezerBaseURL:   deezerUpstream.URL,
 		ITunesBaseURL:   itunesUpstream.URL,
 		TVMazeBaseURL:   tvmazeUpstream.URL,
 	}, itunesUpstream.Client())
@@ -207,7 +145,7 @@ func TestExternalMediaSearchHandlerAndClient(t *testing.T) {
 			t.Fatalf("short q status = %d, want %d", shortQRec.Code, http.StatusBadRequest)
 		}
 
-		badLimit := httptest.NewRequest(http.MethodGet, "/v1/media/discover?type=music&limit=50", nil)
+		badLimit := httptest.NewRequest(http.MethodGet, "/v1/media/discover?type=movie&limit=50", nil)
 		badLimit.Header.Set("Authorization", "Bearer dev:user-1")
 		badLimitRec := httptest.NewRecorder()
 		authRouter.ServeHTTP(badLimitRec, badLimit)
@@ -249,49 +187,6 @@ func TestExternalMediaSearchHandlerAndClient(t *testing.T) {
 
 		if diff := itunesCalls.Load() - beforeCalls; diff != 2 {
 			t.Fatalf("expected 2 itunes calls (BR fallback to US, then cache hit), got %d", diff)
-		}
-	})
-
-	t.Run("discovers and searches music via Deezer with 30s previewUrl", func(t *testing.T) {
-		for attempt := 0; attempt < 2; attempt++ {
-			discReq := httptest.NewRequest(http.MethodGet, "/v1/media/discover?type=music&limit=4", nil)
-			discReq.Header.Set("Authorization", "Bearer dev:user-1")
-			discRec := httptest.NewRecorder()
-			authRouter.ServeHTTP(discRec, discReq)
-			if discRec.Code != http.StatusOK {
-				t.Fatalf("discover music status = %d, want %d", discRec.Code, http.StatusOK)
-			}
-			var discPayload searchMediaResponse
-			if err := json.NewDecoder(discRec.Body).Decode(&discPayload); err != nil {
-				t.Fatalf("decode discover music: %v", err)
-			}
-			if len(discPayload.Items) != 2 || discPayload.Items[0].Source != "deezer" {
-				t.Fatalf("unexpected discover music items: %+v", discPayload.Items)
-			}
-			if discPayload.Items[1].PreviewURL == nil || *discPayload.Items[1].PreviewURL != "https://cdn.deezer.com/preview.mp3" {
-				t.Fatalf("expected https previewUrl, got %v", discPayload.Items[1].PreviewURL)
-			}
-		}
-		if deezerCalls.Load() != 1 {
-			t.Fatalf("expected 1 deezer /chart call due to discover cache, got %d", deezerCalls.Load())
-		}
-
-		req := httptest.NewRequest(http.MethodGet, "/v1/media/search?type=music&q=Messiah&limit=6", nil)
-		req.Header.Set("Authorization", "Bearer dev:user-1")
-		rec := httptest.NewRecorder()
-		authRouter.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("search music status = %d, want %d", rec.Code, http.StatusOK)
-		}
-		var payload searchMediaResponse
-		if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
-			t.Fatalf("decode music response: %v", err)
-		}
-		if len(payload.Items) != 2 || payload.Items[0].Kind != "album" || payload.Items[1].Kind != "song" {
-			t.Fatalf("unexpected music items: %+v", payload.Items)
-		}
-		if payload.Items[0].TotalTracks == nil || *payload.Items[0].TotalTracks != 53 {
-			t.Fatalf("unexpected TotalTracks = %v", payload.Items[0].TotalTracks)
 		}
 	})
 

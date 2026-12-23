@@ -47,7 +47,7 @@ func validateAllowedTypes(raw []catalog.MediaType) ([]catalog.MediaType, string)
 	for _, item := range raw {
 		mt := catalog.MediaType(strings.TrimSpace(string(item)))
 		if !IsValidMediaType(mt) {
-			return nil, "allowedTypes entries must be book, movie, series or music"
+			return nil, "allowedTypes entries must be book, movie or series"
 		}
 		if _, ok := seen[mt]; ok {
 			continue

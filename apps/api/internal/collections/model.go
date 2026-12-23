@@ -44,7 +44,6 @@ type CollectionTypeCounts struct {
 	Book   int `json:"book" firestore:"book"`
 	Movie  int `json:"movie" firestore:"movie"`
 	Series int `json:"series" firestore:"series"`
-	Music  int `json:"music" firestore:"music"`
 }
 
 type SharedCollectionItem struct {
@@ -301,8 +300,6 @@ func buildShowcaseFromMembers(
 			counts.Movie++
 		case catalog.MediaTypeSeries:
 			counts.Series++
-		case catalog.MediaTypeMusic:
-			counts.Music++
 		}
 		if member.Status == catalog.StatusCompleted {
 			completedCount++

@@ -1,15 +1,8 @@
 import { z } from 'zod';
 import { catalogMediaTypeSchema } from './schemas.ts';
 
-export const mediaSearchSourceSchema = z.enum([
-  'tmdb',
-  'cinemeta',
-  'imdb',
-  'deezer',
-  'itunes',
-  'tvmaze',
-]);
-export const mediaSuggestionKindSchema = z.enum(['movie', 'album', 'song', 'series']);
+export const mediaSearchSourceSchema = z.enum(['tmdb', 'cinemeta', 'imdb', 'itunes', 'tvmaze']);
+export const mediaSuggestionKindSchema = z.enum(['movie', 'series']);
 
 export const mediaSearchSuggestionSchema = z.object({
   id: z.string(),
@@ -20,13 +13,10 @@ export const mediaSearchSuggestionSchema = z.object({
   creator: z.string().nullable(),
   releaseYear: z.number().int().nullable(),
   runtimeMinutes: z.number().int().positive().nullable(),
-  album: z.string().nullable(),
-  totalTracks: z.number().int().positive().nullable(),
   totalEpisodes: z.number().int().positive().nullable(),
   genres: z.array(z.string()),
   description: z.string().nullable(),
   coverUrl: z.string().url().nullable(),
-  previewUrl: z.string().url().nullable(),
   externalRating: z.number().min(0).max(10).nullable(),
 });
 
@@ -38,7 +28,6 @@ export const MEDIA_SEARCH_SOURCE_LABELS: Record<MediaSearchSource, string> = {
   tmdb: 'TMDB',
   cinemeta: 'Cinemeta',
   imdb: 'IMDb',
-  deezer: 'Deezer',
   itunes: 'Apple / iTunes',
   tvmaze: 'TVMaze',
 };
@@ -152,58 +141,6 @@ const tmdbMediaItemSchema = z.object({
 
 const tmdbListResponseSchema = z.object({
   results: z.array(tmdbMediaItemSchema).optional(),
-});
-
-const deezerAlbumItemSchema = z.object({
-  id: z.number().int(),
-  title: z.string().optional(),
-  cover_medium: z.string().nullable().optional(),
-  cover_big: z.string().nullable().optional(),
-  cover_xl: z.string().nullable().optional(),
-  nb_tracks: z.number().int().optional(),
-  release_date: z.string().nullable().optional(),
-  artist: z
-    .object({
-      name: z.string().optional(),
-    })
-    .nullable()
-    .optional(),
-});
-
-const deezerTrackItemSchema = z.object({
-  id: z.number().int(),
-  title: z.string().optional(),
-  preview: z.string().nullable().optional(),
-  artist: z
-    .object({
-      name: z.string().optional(),
-    })
-    .nullable()
-    .optional(),
-  album: z
-    .object({
-      title: z.string().optional(),
-      cover_medium: z.string().nullable().optional(),
-      cover_big: z.string().nullable().optional(),
-      cover_xl: z.string().nullable().optional(),
-    })
-    .nullable()
-    .optional(),
-});
-
-const deezerAlbumsWrapperSchema = z.union([
-  z.array(deezerAlbumItemSchema),
-  z.object({ data: z.array(deezerAlbumItemSchema).optional() }),
-]);
-
-const deezerTracksWrapperSchema = z.union([
-  z.array(deezerTrackItemSchema),
-  z.object({ data: z.array(deezerTrackItemSchema).optional() }),
-]);
-
-const deezerChartResponseSchema = z.object({
-  albums: z.object({ data: z.array(deezerAlbumItemSchema).optional() }).optional(),
-  tracks: z.object({ data: z.array(deezerTrackItemSchema).optional() }).optional(),
 });
 
 const cinemetaItemSchema = z.object({
@@ -401,13 +338,10 @@ function mapCinemetaItem(
     creator,
     releaseYear: extractReleaseYear(yearInput),
     runtimeMinutes: parseRuntimeMinutes(item.runtime),
-    album: null,
-    totalTracks: null,
     totalEpisodes: null,
     genres: normalizeGenres(rawGenres),
     description: cleanMediaDescription(item.description),
     coverUrl: normalizeCinemetaPosterUrl(item.poster),
-    previewUrl: null,
     externalRating: roundRating(parsedRating),
   };
 }
@@ -456,13 +390,10 @@ export function parseIMDbSuggestionResponse(payload: unknown): MediaSearchSugges
       creator: item.s?.trim() || null,
       releaseYear: typeof item.y === 'number' ? item.y : null,
       runtimeMinutes: null,
-      album: null,
-      totalTracks: null,
       totalEpisodes: null,
       genres: [],
       description: null,
       coverUrl: normalizeExternalCoverUrl(item.i?.imageUrl),
-      previewUrl: null,
       externalRating: null,
     });
   }
@@ -485,13 +416,10 @@ function mapTVMazeShow(show: z.infer<typeof tvmazeShowSchema>): MediaSearchSugge
     creator,
     releaseYear: extractReleaseYear(show.premiered),
     runtimeMinutes,
-    album: null,
-    totalTracks: null,
     totalEpisodes: null,
     genres: normalizeGenres(show.genres),
     description: cleanMediaDescription(show.summary),
     coverUrl: normalizeExternalCoverUrl(show.image?.original ?? show.image?.medium),
-    previewUrl: null,
     externalRating: roundRating(show.rating?.average),
   };
 }
@@ -527,60 +455,10 @@ export function parseITunesMovieResponse(payload: unknown): MediaSearchSuggestio
       creator: item.artistName?.trim() || null,
       releaseYear: extractReleaseYear(item.releaseDate),
       runtimeMinutes,
-      album: null,
-      totalTracks: null,
       totalEpisodes: null,
       genres: normalizeGenres(genreList),
       description: cleanMediaDescription(rawDescription),
       coverUrl: normalizeITunesArtworkUrl(item.artworkUrl100 ?? item.artworkUrl60),
-      previewUrl: null,
-      externalRating: null,
-    });
-  }
-
-  return suggestions;
-}
-
-export function parseITunesMusicResponse(payload: unknown): MediaSearchSuggestion[] {
-  const parsed = itunesResponseSchema.safeParse(payload);
-  if (!parsed.success || !parsed.data.results) {
-    return [];
-  }
-
-  const suggestions: MediaSearchSuggestion[] = [];
-  for (let idx = 0; idx < parsed.data.results.length; idx += 1) {
-    const item = parsed.data.results[idx];
-    if (!item) continue;
-
-    const isAlbum = item.wrapperType === 'collection' || item.collectionType === 'Album';
-    const title = isAlbum ? item.collectionName?.trim() : item.trackName?.trim();
-    if (!title) continue;
-
-    const album = item.collectionName?.trim() || null;
-    const totalTracks =
-      typeof item.trackCount === 'number' && item.trackCount > 0 ? item.trackCount : null;
-    const genreList = item.primaryGenreName ? [item.primaryGenreName] : [];
-
-    const id = isAlbum
-      ? `itunes-album-${item.collectionId ?? idx}`
-      : `itunes-song-${item.trackId ?? idx}`;
-
-    suggestions.push({
-      id,
-      type: 'music',
-      kind: isAlbum ? 'album' : 'song',
-      source: 'itunes',
-      title,
-      creator: item.artistName?.trim() || null,
-      releaseYear: extractReleaseYear(item.releaseDate),
-      runtimeMinutes: null,
-      album: isAlbum ? title : album,
-      totalTracks,
-      totalEpisodes: null,
-      genres: normalizeGenres(genreList),
-      description: null,
-      coverUrl: normalizeITunesArtworkUrl(item.artworkUrl100 ?? item.artworkUrl60),
-      previewUrl: null,
       externalRating: null,
     });
   }
@@ -653,13 +531,10 @@ export function parseTMDBMoviesResponse(payload: unknown): MediaSearchSuggestion
       creator: null,
       releaseYear: extractReleaseYear(item.release_date),
       runtimeMinutes: null,
-      album: null,
-      totalTracks: null,
       totalEpisodes: null,
       genres: mapTMDBGenreIds(item.genre_ids),
       description: cleanMediaDescription(item.overview),
       coverUrl: buildTMDBPosterUrl(item.poster_path),
-      previewUrl: null,
       externalRating: roundRating(item.vote_average),
     });
   }
@@ -687,103 +562,15 @@ export function parseTMDBSeriesResponse(payload: unknown): MediaSearchSuggestion
       creator: null,
       releaseYear: extractReleaseYear(item.first_air_date),
       runtimeMinutes: null,
-      album: null,
-      totalTracks: null,
       totalEpisodes: null,
       genres: mapTMDBGenreIds(item.genre_ids),
       description: cleanMediaDescription(item.overview),
       coverUrl: buildTMDBPosterUrl(item.poster_path),
-      previewUrl: null,
       externalRating: roundRating(item.vote_average),
     });
   }
 
   return suggestions;
-}
-
-function mapDeezerAlbum(item: z.infer<typeof deezerAlbumItemSchema>): MediaSearchSuggestion | null {
-  const title = item.title?.trim();
-  if (!title) return null;
-
-  return {
-    id: `deezer-album-${item.id}`,
-    type: 'music',
-    kind: 'album',
-    source: 'deezer',
-    title,
-    creator: item.artist?.name?.trim() || null,
-    releaseYear: extractReleaseYear(item.release_date),
-    runtimeMinutes: null,
-    album: title,
-    totalTracks: typeof item.nb_tracks === 'number' && item.nb_tracks > 0 ? item.nb_tracks : null,
-    totalEpisodes: null,
-    genres: [],
-    description: null,
-    coverUrl: normalizeExternalCoverUrl(item.cover_big ?? item.cover_xl ?? item.cover_medium),
-    previewUrl: null,
-    externalRating: null,
-  };
-}
-
-function mapDeezerTrack(item: z.infer<typeof deezerTrackItemSchema>): MediaSearchSuggestion | null {
-  const title = item.title?.trim();
-  if (!title) return null;
-
-  return {
-    id: `deezer-track-${item.id}`,
-    type: 'music',
-    kind: 'song',
-    source: 'deezer',
-    title,
-    creator: item.artist?.name?.trim() || null,
-    releaseYear: null,
-    runtimeMinutes: null,
-    album: item.album?.title?.trim() || null,
-    totalTracks: null,
-    totalEpisodes: null,
-    genres: [],
-    description: null,
-    coverUrl: normalizeExternalCoverUrl(
-      item.album?.cover_big ?? item.album?.cover_xl ?? item.album?.cover_medium,
-    ),
-    previewUrl: normalizeExternalCoverUrl(item.preview),
-    externalRating: null,
-  };
-}
-
-export function parseDeezerAlbumsResponse(payload: unknown): MediaSearchSuggestion[] {
-  const parsed = deezerAlbumsWrapperSchema.safeParse(payload);
-  if (!parsed.success) return [];
-  const rawList = Array.isArray(parsed.data) ? parsed.data : (parsed.data.data ?? []);
-
-  const suggestions: MediaSearchSuggestion[] = [];
-  for (const item of rawList) {
-    const mapped = mapDeezerAlbum(item);
-    if (mapped) suggestions.push(mapped);
-  }
-  return suggestions;
-}
-
-export function parseDeezerTracksResponse(payload: unknown): MediaSearchSuggestion[] {
-  const parsed = deezerTracksWrapperSchema.safeParse(payload);
-  if (!parsed.success) return [];
-  const rawList = Array.isArray(parsed.data) ? parsed.data : (parsed.data.data ?? []);
-
-  const suggestions: MediaSearchSuggestion[] = [];
-  for (const item of rawList) {
-    const mapped = mapDeezerTrack(item);
-    if (mapped) suggestions.push(mapped);
-  }
-  return suggestions;
-}
-
-export function parseDeezerChartResponse(payload: unknown, limit = 12): MediaSearchSuggestion[] {
-  const parsed = deezerChartResponseSchema.safeParse(payload);
-  if (!parsed.success || limit <= 0) return [];
-
-  const albums = parseDeezerAlbumsResponse(parsed.data.albums?.data ?? []);
-  const tracks = parseDeezerTracksResponse(parsed.data.tracks?.data ?? []);
-  return mergeMediaSuggestions([albums, tracks], limit);
 }
 
 export function mergeMediaSuggestions(

@@ -61,8 +61,6 @@ type fsMediaDetails struct {
 	RuntimeMinutes *int            `firestore:"runtimeMinutes"`
 	TotalEpisodes  *int            `firestore:"totalEpisodes"`
 	CurrentEpisode *int            `firestore:"currentEpisode"`
-	Album          *string         `firestore:"album"`
-	TotalTracks    *int            `firestore:"totalTracks"`
 }
 
 type fsMediaDoc struct {
@@ -122,8 +120,6 @@ func docToMediaItem(id string, d fsMediaDoc) MediaItem {
 			TotalEpisodes:  cloneIntPtr(d.Details.TotalEpisodes),
 			CurrentEpisode: cloneIntPtr(d.Details.CurrentEpisode),
 			SeriesProgress: cloneSeriesProgress(d.Details.SeriesProgress),
-			Album:          normalizeOptionalString(d.Details.Album),
-			TotalTracks:    cloneIntPtr(d.Details.TotalTracks),
 		},
 		CreatedAt: d.CreatedAt,
 		UpdatedAt: d.UpdatedAt,
@@ -185,7 +181,6 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 		q = q.Where("type", "in", []string{
 			string(MediaTypeMovie),
 			string(MediaTypeSeries),
-			string(MediaTypeMusic),
 		})
 	}
 	if params.Status != nil {
@@ -251,7 +246,6 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 			qTokens,
 			item.Title,
 			creatorOrEmpty(item.Details.Creator),
-			creatorOrEmpty(item.Details.Album),
 		) {
 			continue
 		}
@@ -298,7 +292,7 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		Type:           string(input.Type),
 		Title:          input.Title,
 		TitleLower:     strings.ToLower(input.Title),
-		SearchTokens:   pagination.BuildSearchTokens(input.Title, creatorOrEmpty(input.Creator), creatorOrEmpty(input.Album)),
+		SearchTokens:   pagination.BuildSearchTokens(input.Title, creatorOrEmpty(input.Creator)),
 		CoverURL:       normalizeOptionalString(input.CoverURL),
 		Status:         string(input.Status),
 		Rating:         nil,
@@ -311,8 +305,6 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 			RuntimeMinutes: cloneIntPtr(input.RuntimeMinutes),
 			TotalEpisodes:  cloneIntPtr(input.TotalEpisodes),
 			CurrentEpisode: cloneIntPtr(input.CurrentEpisode),
-			Album:          normalizeOptionalString(input.Album),
-			TotalTracks:    cloneIntPtr(input.TotalTracks),
 		},
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -498,12 +490,6 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 			*d.Details.CurrentEpisode > *d.Details.TotalEpisodes {
 			return ErrInvalidEpisodeProgress
 		}
-		if input.Album.Set {
-			d.Details.Album = normalizeOptionalString(input.Album.Value)
-		}
-		if input.TotalTracks.Set {
-			d.Details.TotalTracks = cloneIntPtr(input.TotalTracks.Value)
-		}
 		if input.Tags != nil {
 			d.Tags = slices.Clone(*input.Tags)
 		}
@@ -512,7 +498,7 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 		}
 
 		now := time.Now().UTC().Truncate(time.Microsecond)
-		d.SearchTokens = pagination.BuildSearchTokens(d.Title, creatorOrEmpty(d.Details.Creator), creatorOrEmpty(d.Details.Album))
+		d.SearchTokens = pagination.BuildSearchTokens(d.Title, creatorOrEmpty(d.Details.Creator))
 		d.UpdatedAt = now
 
 		delta := deltaForUpdate(oldStatus, MediaStatus(d.Status))
@@ -746,7 +732,6 @@ func (r *FirestoreRepository) ReconcileSummary(ctx context.Context, uid string) 
 		iter := tx.Documents(r.mediaCollection(uid).Where("type", "in", []string{
 			string(MediaTypeMovie),
 			string(MediaTypeSeries),
-			string(MediaTypeMusic),
 		}))
 		defer iter.Stop()
 

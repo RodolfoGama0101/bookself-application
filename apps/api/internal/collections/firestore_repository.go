@@ -120,8 +120,6 @@ type fsMediaDetails struct {
 	RuntimeMinutes *int                    `firestore:"runtimeMinutes"`
 	TotalEpisodes  *int                    `firestore:"totalEpisodes"`
 	CurrentEpisode *int                    `firestore:"currentEpisode"`
-	Album          *string                 `firestore:"album"`
-	TotalTracks    *int                    `firestore:"totalTracks"`
 }
 
 type fsCollectionItemCommon struct {
@@ -388,7 +386,6 @@ func decodeMemberItem(snap *firestore.DocumentSnapshot) (CollectionMemberItem, e
 			return CollectionMemberItem{}, fmt.Errorf("decode media details %s: %w", snap.Ref.ID, err)
 		}
 		creator := normalizeOptStr(wrapper.Details.Creator)
-		album := normalizeOptStr(wrapper.Details.Album)
 		item.MediaDetails = &catalog.MediaDetails{
 			Creator:        creator,
 			ReleaseYear:    wrapper.Details.ReleaseYear,
@@ -396,13 +393,9 @@ func decodeMemberItem(snap *firestore.DocumentSnapshot) (CollectionMemberItem, e
 			TotalEpisodes:  wrapper.Details.TotalEpisodes,
 			CurrentEpisode: wrapper.Details.CurrentEpisode,
 			SeriesProgress: wrapper.Details.SeriesProgress,
-			Album:          album,
-			TotalTracks:    wrapper.Details.TotalTracks,
 		}
 		if creator != nil {
 			item.Subtitle = creator
-		} else if album != nil {
-			item.Subtitle = album
 		}
 	}
 

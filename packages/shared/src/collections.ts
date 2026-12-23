@@ -36,7 +36,6 @@ export interface CollectionTypeCountsData {
   book: number;
   movie: number;
   series: number;
-  music: number;
 }
 
 export type CollectionMediaTypeFilter = 'all' | MediaType;
@@ -55,13 +54,12 @@ export interface CollectionComputedStats {
 
 const MAX_MOSAIC_SLOTS = 4;
 
-const ORDERED_MEDIA_TYPES: readonly MediaType[] = ['book', 'movie', 'series', 'music'];
+const ORDERED_MEDIA_TYPES: readonly MediaType[] = ['book', 'movie', 'series'];
 
 const TYPE_BREAKDOWN_LABELS: Record<MediaType, { singular: string; plural: string }> = {
   book: { singular: 'livro', plural: 'livros' },
   movie: { singular: 'filme', plural: 'filmes' },
   series: { singular: 'série', plural: 'séries' },
-  music: { singular: 'música', plural: 'músicas' },
 };
 
 function compareUpdatedDesc(a: CollectionLibraryItemLike, b: CollectionLibraryItemLike): number {
@@ -108,7 +106,6 @@ export function computeCollectionStats(
     book: 0,
     movie: 0,
     series: 0,
-    music: 0,
   };
 
   let completedCount = 0;

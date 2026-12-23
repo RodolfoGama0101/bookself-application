@@ -17,7 +17,7 @@ describe('media catalog API', () => {
         const request = new Request(input);
         const url = new URL(request.url);
         assert.equal(url.pathname, '/v1/media/search');
-        assert.equal(url.searchParams.get('type'), 'music');
+        assert.equal(url.searchParams.get('type'), 'movie');
         assert.equal(url.searchParams.get('q'), 'Synthetic title');
         assert.equal(url.searchParams.get('limit'), '12');
         assert.equal(request.headers.get('Authorization'), 'Bearer dev:synthetic-user');
@@ -31,10 +31,10 @@ describe('media catalog API', () => {
       },
     });
 
-    await assert.rejects(searchMediaCatalog(client, 'music', '  Synthetic title '), {
+    await assert.rejects(searchMediaCatalog(client, 'movie', '  Synthetic title '), {
       message: MEDIA_CATALOG_UNAVAILABLE,
     });
-    assert.deepEqual(await searchMediaCatalog(client, 'music', '  Synthetic title '), []);
+    assert.deepEqual(await searchMediaCatalog(client, 'movie', '  Synthetic title '), []);
     assert.equal(calls, 2);
   });
 
@@ -70,13 +70,10 @@ describe('media catalog API', () => {
       creator: null,
       releaseYear: 2024,
       runtimeMinutes: null,
-      album: null,
-      totalTracks: null,
       totalEpisodes: null,
       genres: [],
       description: null,
       coverUrl: null,
-      previewUrl: null,
       externalRating: null,
     });
     const client = createBookselfClient({
@@ -129,13 +126,10 @@ describe('media catalog API', () => {
               creator: null,
               releaseYear: 2019,
               runtimeMinutes: null,
-              album: null,
-              totalTracks: null,
               totalEpisodes: null,
               genres: [],
               description: null,
               coverUrl: null,
-              previewUrl: null,
               externalRating: 9.1,
             },
           ],

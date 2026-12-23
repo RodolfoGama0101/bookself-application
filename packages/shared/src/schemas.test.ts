@@ -135,7 +135,7 @@ describe('shared zod schemas', () => {
     );
   });
 
-  it('validates createMediaItemSchema for movies, series and music', () => {
+  it('validates createMediaItemSchema for movies and series', () => {
     const movie = createMediaItemSchema.safeParse({
       title: 'O Príncipe do Egito',
       type: 'movie',
@@ -162,17 +162,6 @@ describe('shared zod schemas', () => {
       currentEpisode: 10,
     });
     assert.equal(invalidSeries.success, false);
-
-    const music = createMediaItemSchema.safeParse({
-      title: 'Messiah',
-      type: 'music',
-      coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/album/600x600bb.jpg',
-      creator: 'Georg Friedrich Händel',
-      album: 'Oratorio HWV 56',
-      totalTracks: 53,
-      releaseYear: 1741,
-    });
-    assert.equal(music.success, true);
 
     const invalidCover = createMediaItemSchema.safeParse({
       title: 'Invalid Cover',
@@ -311,8 +300,6 @@ describe('shared zod schemas', () => {
       runtimeMinutes: null,
       totalEpisodes: null,
       currentEpisode: null,
-      album: null,
-      totalTracks: null,
     });
     assert.equal(validClear.success, true);
 

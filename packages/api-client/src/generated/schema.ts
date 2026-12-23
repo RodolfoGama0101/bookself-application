@@ -451,7 +451,7 @@ export interface paths {
         };
         /**
          * Lista filmes, séries e músicas do usuário com paginação por cursor
-         * @description Retorna os itens ordenados de forma determinística por `(updatedAt DESC, id DESC)`. A busca `q` realiza correspondência AND case-insensitive e sem acentos por prefixo de palavra em `title`, `creator` e `album`. Quando há pós-filtragem (múltiplos termos ou busca sem `type` específico), a varredura por página é limitada e pode retornar `nextCursor` não nulo para continuar na próxima fatia. Cursors inválidos ou usados com filtros divergentes retornam HTTP 400 (`invalid_cursor`).
+         * @description Retorna os itens ordenados de forma determinística por `(updatedAt DESC, id DESC)`. A busca `q` realiza correspondência AND case-insensitive e sem acentos por prefixo de palavra em `title` e `creator`. Quando há pós-filtragem (múltiplos termos ou busca sem `type` específico), a varredura por página é limitada e pode retornar `nextCursor` não nulo para continuar na próxima fatia. Cursors inválidos ou usados com filtros divergentes retornam HTTP 400 (`invalid_cursor`).
          */
         get: operations["listMediaItems"];
         put?: never;
@@ -487,7 +487,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Busca filmes, músicas e séries nos catálogos externos */
+        /** Busca filmes e séries nos catálogos externos */
         get: operations["searchMedia"];
         put?: never;
         post?: never;
@@ -731,7 +731,6 @@ export interface components {
             total: number;
             movies: number;
             series: number;
-            music: number;
             planned: number;
             inProgress: number;
             completed: number;
@@ -1020,7 +1019,7 @@ export interface components {
             notes?: string;
         };
         /** @enum {string} */
-        MediaType: "book" | "movie" | "series" | "music";
+        MediaType: "book" | "movie" | "series";
         /** @enum {string} */
         CollectionStatus: "active" | "archived";
         CollectionPreviewItem: {
@@ -1033,7 +1032,6 @@ export interface components {
             book: number;
             movie: number;
             series: number;
-            music: number;
         };
         Collection: {
             id: string;
@@ -1127,7 +1125,7 @@ export interface components {
             showcase: components["schemas"]["SharedCollectionShowcase"];
         };
         /** @enum {string} */
-        CatalogMediaType: "movie" | "series" | "music";
+        CatalogMediaType: "movie" | "series";
         ExternalMediaSource: {
             provider: string;
             id: string;
@@ -1144,8 +1142,6 @@ export interface components {
             totalEpisodes?: number | null;
             seriesProgress?: components["schemas"]["SeriesProgress"] | null;
             currentEpisode?: number | null;
-            album?: string | null;
-            totalTracks?: number | null;
         };
         MediaItem: {
             externalSource?: components["schemas"]["ExternalMediaSource"];
@@ -1170,9 +1166,9 @@ export interface components {
             nextCursor: string | null;
         };
         /** @enum {string} */
-        MediaSearchSource: "tmdb" | "cinemeta" | "imdb" | "deezer" | "itunes" | "tvmaze";
+        MediaSearchSource: "tmdb" | "cinemeta" | "imdb" | "itunes" | "tvmaze";
         /** @enum {string} */
-        MediaSuggestionKind: "movie" | "album" | "song" | "series";
+        MediaSuggestionKind: "movie" | "series";
         MediaSearchSuggestion: {
             id: string;
             type: components["schemas"]["CatalogMediaType"];
@@ -1182,13 +1178,10 @@ export interface components {
             creator: string | null;
             releaseYear: number | null;
             runtimeMinutes: number | null;
-            album: string | null;
-            totalTracks: number | null;
             totalEpisodes: number | null;
             genres: string[];
             description: string | null;
             coverUrl: string | null;
-            previewUrl: string | null;
             externalRating: number | null;
         };
         MediaSearchResponse: {
@@ -1206,12 +1199,10 @@ export interface components {
             runtimeMinutes?: number | null;
             totalEpisodes?: number | null;
             currentEpisode?: number | null;
-            album?: string | null;
-            totalTracks?: number | null;
             tags?: string[];
             notes?: string;
         };
-        /** @description Atualização parcial (tri-state): campos omitidos preservam o valor atual; valores definidos atualizam o campo; `null` limpa explicitamente os campos anuláveis (`coverUrl`, `rating`, `creator`, `releaseYear`, `runtimeMinutes`, `totalEpisodes`, `currentEpisode`, `album`, `totalTracks`). Enviar `null` em campos não anuláveis ou enviar propriedades desconhecidas retorna `400 validation_error`. */
+        /** @description Atualização parcial (tri-state): campos omitidos preservam o valor atual; valores definidos atualizam o campo; `null` limpa explicitamente os campos anuláveis (`coverUrl`, `rating`, `creator`, `releaseYear`, `runtimeMinutes`, `totalEpisodes`, `currentEpisode`). Enviar `null` em campos não anuláveis ou enviar propriedades desconhecidas retorna `400 validation_error`. */
         UpdateMediaItemRequest: {
             title?: string;
             /** Format: uri */
@@ -1224,8 +1215,6 @@ export interface components {
             totalEpisodes?: number | null;
             seriesProgress?: components["schemas"]["SeriesProgress"] | null;
             currentEpisode?: number | null;
-            album?: string | null;
-            totalTracks?: number | null;
             tags?: string[];
             notes?: string;
         };
@@ -2664,7 +2653,7 @@ export interface operations {
     discoverMedia: {
         parameters: {
             query: {
-                /** @description Tipo de mídia para descoberta ao vivo (movie, music ou series) */
+                /** @description Tipo de mídia para descoberta ao vivo (movie ou series) */
                 type: components["schemas"]["CatalogMediaType"];
                 limit?: number;
             };
@@ -2692,9 +2681,9 @@ export interface operations {
     searchMedia: {
         parameters: {
             query: {
-                /** @description Tipo de mídia para busca (movie, music ou series) */
+                /** @description Tipo de mídia para busca (movie ou series) */
                 type: components["schemas"]["CatalogMediaType"];
-                /** @description Termo de busca (título, diretor, artista ou álbum) */
+                /** @description Termo de busca (título ou diretor/criador) */
                 q: string;
                 limit?: number;
             };

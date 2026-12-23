@@ -49,9 +49,6 @@ func (s *memoryMemberStore) ListByCollection(uid, collectionID string) []collect
 	for _, m := range mediaItems {
 		details := m.Details
 		subtitle := m.Details.Creator
-		if subtitle == nil {
-			subtitle = m.Details.Album
-		}
 		out = append(out, collections.CollectionMemberItem{
 			ID:            m.ID,
 			Type:          m.Type,

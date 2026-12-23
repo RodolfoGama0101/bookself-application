@@ -24,7 +24,6 @@ export interface DashboardMediaSummaryData {
   total: number;
   movies: number;
   series: number;
-  music: number;
   planned: number;
   inProgress: number;
   completed: number;
@@ -86,7 +85,7 @@ export interface BookSummaryInput {
 }
 
 export interface MediaSummaryInput {
-  type: 'movie' | 'series' | 'music';
+  type: 'movie' | 'series';
   status: MediaStatus;
 }
 
@@ -119,7 +118,6 @@ export function calculateMediaSummaryFromItems(
 ): DashboardMediaSummaryData {
   let movies = 0;
   let series = 0;
-  let music = 0;
   let planned = 0;
   let inProgress = 0;
   let completed = 0;
@@ -127,7 +125,6 @@ export function calculateMediaSummaryFromItems(
   for (const item of mediaItems) {
     if (item.type === 'movie') movies += 1;
     else if (item.type === 'series') series += 1;
-    else if (item.type === 'music') music += 1;
 
     if (item.status === 'planned') planned += 1;
     else if (item.status === 'in_progress') inProgress += 1;
@@ -138,7 +135,6 @@ export function calculateMediaSummaryFromItems(
     total: mediaItems.length,
     movies,
     series,
-    music,
     planned,
     inProgress,
     completed,

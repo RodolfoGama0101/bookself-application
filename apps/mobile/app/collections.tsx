@@ -37,14 +37,12 @@ const MEDIA_TYPE_OPTIONS: Array<{ value: MediaType; label: string }> = [
   { value: 'book', label: 'Livros' },
   { value: 'movie', label: 'Filmes' },
   { value: 'series', label: 'Séries' },
-  { value: 'music', label: 'Músicas' },
 ];
 
 const MEDIA_TYPE_SINGULAR: Record<MediaType, string> = {
   book: 'Livro',
   movie: 'Filme',
   series: 'Série',
-  music: 'Música',
 };
 
 const MEDIA_FILTER_OPTIONS: Array<{
@@ -56,7 +54,6 @@ const MEDIA_FILTER_OPTIONS: Array<{
   { value: 'book', label: 'Livros', icon: 'book-outline' },
   { value: 'movie', label: 'Filmes', icon: 'film-outline' },
   { value: 'series', label: 'Séries', icon: 'tv-outline' },
-  { value: 'music', label: 'Músicas', icon: 'musical-notes-outline' },
 ];
 
 export default function CollectionsScreen() {

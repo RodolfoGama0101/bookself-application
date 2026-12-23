@@ -29,14 +29,12 @@ const MEDIA_TYPE_OPTIONS: Array<{ value: MediaType; label: string }> = [
   { value: 'book', label: 'Livros' },
   { value: 'movie', label: 'Filmes' },
   { value: 'series', label: 'Séries' },
-  { value: 'music', label: 'Músicas' },
 ];
 
 const MEDIA_TYPE_SINGULAR: Record<MediaType, string> = {
   book: 'Livro',
   movie: 'Filme',
   series: 'Série',
-  music: 'Música',
 };
 
 const STATUS_LABELS: Record<MediaStatus, string> = {

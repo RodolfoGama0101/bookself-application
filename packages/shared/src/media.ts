@@ -1,4 +1,4 @@
-export type MediaType = 'book' | 'movie' | 'music' | 'series';
+export type MediaType = 'book' | 'movie' | 'series';
 
 export type MediaStatus = 'planned' | 'in_progress' | 'completed' | 'paused' | 'dropped';
 

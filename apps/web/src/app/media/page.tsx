@@ -26,12 +26,8 @@ import {
   CheckCircle2,
   Clapperboard,
   Compass,
-  Disc3,
   Film,
   LayoutGrid,
-  Music,
-  Pause,
-  Play,
   Plus,
   RefreshCw,
   Search,
@@ -46,7 +42,6 @@ import { useSearchParams } from 'next/navigation';
 import {
   type ReactNode,
   Suspense,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -98,7 +93,6 @@ type ExploreTypeFilter = 'all' | CatalogMediaType;
 
 const TYPE_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filme',
-  music: 'Música',
   series: 'Série',
 };
 
@@ -109,7 +103,6 @@ const EXPLORE_TYPE_CHIPS: ReadonlyArray<{
   { value: 'all', label: 'Todos' },
   { value: 'movie', label: 'Filmes' },
   { value: 'series', label: 'Séries' },
-  { value: 'music', label: 'Músicas' },
 ];
 
 const STATUS_LABELS: Record<MediaStatus, string> = {
@@ -129,10 +122,9 @@ const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
 };
 
 const SEARCH_PLACEHOLDER_BY_TYPE: Record<ExploreTypeFilter, string> = {
-  all: 'Buscar filmes, séries e músicas no catálogo',
+  all: 'Buscar filmes e séries no catálogo',
   movie: 'Buscar filmes no catálogo',
   series: 'Buscar séries no catálogo',
-  music: 'Buscar álbuns e faixas no catálogo',
 };
 
 type CatalogResult = {
@@ -150,7 +142,6 @@ const MEDIA_PANEL = 'space-y-4 [&_:is(button,input,select)]:scroll-my-32';
 function TypeIcon({ type, className }: { type: ExploreTypeFilter; className?: string }) {
   if (type === 'movie') return <Film aria-hidden="true" className={className} />;
   if (type === 'series') return <Tv aria-hidden="true" className={className} />;
-  if (type === 'music') return <Music aria-hidden="true" className={className} />;
   return <LayoutGrid aria-hidden="true" className={className} />;
 }
 
@@ -178,7 +169,7 @@ function MediaCardHeader({
   );
 }
 
-function MediaGridSkeleton({ label, type }: { label: string; type: ExploreTypeFilter }) {
+function MediaGridSkeleton({ label }: { label: string; type?: ExploreTypeFilter }) {
   return (
     <>
       <p role="status" className="sr-only">
@@ -188,12 +179,7 @@ function MediaGridSkeleton({ label, type }: { label: string; type: ExploreTypeFi
         <Card key={slot} aria-hidden="true">
           <CardHeader className="pb-3 sm:pb-4">
             <div className="flex items-start gap-3.5">
-              <Skeleton
-                className={cn(
-                  'shrink-0',
-                  type === 'music' ? 'h-20 w-20 rounded-xl' : 'h-[120px] w-[80px] rounded-lg',
-                )}
-              />
+              <Skeleton className="h-[120px] w-[80px] shrink-0 rounded-lg" />
               <div className="flex-1 space-y-2 pt-1">
                 <Skeleton className="h-5 w-3/4" />
                 <Skeleton className="h-3.5 w-2/5" />
@@ -317,9 +303,6 @@ function MediaLibrary({
   const [positionSeason, setPositionSeason] = useState('1');
   const [positionEpisode, setPositionEpisode] = useState('1');
 
-  const [playingId, setPlayingId] = useState<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-
   const [savedSearchInput, setSavedSearchInput] = useState(mediaFilter.query);
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'warning' | 'error' | 'info';
@@ -393,33 +376,14 @@ function MediaLibrary({
     }, 'Não foi possível remover este item da sua lista.');
   }
 
-  const stopPreview = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.src = '';
-    }
-    setPlayingId(null);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.src = '';
-      }
-    };
-  }, []);
-
   function switchView(nextView: ViewMode) {
     if (nextView === viewMode) return;
     viewPositions.current[viewMode] = window.scrollY;
     scrollOnSwitch.current = true;
-    stopPreview();
     setViewMode(nextView);
   }
 
   function reloadCatalog() {
-    stopPreview();
     setReloadNonce((value) => value + 1);
   }
 
@@ -429,27 +393,6 @@ function MediaLibrary({
     window.scrollTo({ top: viewPositions.current[viewMode], behavior: 'instant' });
   }, [viewMode]);
 
-  const togglePreview = useCallback(
-    (item: MediaSearchSuggestion) => {
-      if (!item.previewUrl) return;
-      if (playingId === item.id) {
-        stopPreview();
-        return;
-      }
-
-      stopPreview();
-      const audio = new Audio(item.previewUrl);
-      audioRef.current = audio;
-      audio.onended = () => setPlayingId(null);
-      audio.onerror = () => setPlayingId(null);
-      setPlayingId(item.id);
-      void audio.play().catch(() => {
-        setPlayingId(null);
-      });
-    },
-    [playingId, stopPreview],
-  );
-
   useEffect(() => {
     if (viewMode !== 'explore' || queryLength === 1) return;
     const controller = new AbortController();
@@ -457,13 +400,12 @@ function MediaLibrary({
     const timer = window.setTimeout(
       () => {
         if (exploreType === 'all') {
-          const types: readonly CatalogMediaType[] = ['movie', 'series', 'music'];
+          const types: readonly CatalogMediaType[] = ['movie', 'series'];
           const byType = new Map<CatalogMediaType, MediaSearchSuggestion[]>();
           const counts: Record<ExploreTypeFilter, number | null> = {
             all: 0,
             movie: null,
             series: null,
-            music: null,
           };
           const remaining = new Set<CatalogMediaType>(types);
           let succeeded = 0;
@@ -513,7 +455,7 @@ function MediaLibrary({
                   setLiveResult({
                     key: catalogKey,
                     items: [],
-                    counts: { all: null, movie: null, series: null, music: null },
+                    counts: { all: null, movie: null, series: null },
                     failed: true,
                     pendingTypes: [],
                   });
@@ -556,7 +498,6 @@ function MediaLibrary({
               all: null,
               movie: exploreType === 'movie' ? items.length : null,
               series: exploreType === 'series' ? items.length : null,
-              music: exploreType === 'music' ? items.length : null,
             };
             setLiveResult({
               key: catalogKey,
@@ -572,7 +513,7 @@ function MediaLibrary({
             setLiveResult({
               key: catalogKey,
               items: [],
-              counts: { all: null, movie: null, series: null, music: null },
+              counts: { all: null, movie: null, series: null },
               failed: true,
               pendingTypes: [],
             });
@@ -850,7 +791,7 @@ function MediaLibrary({
   const activeTypeCounts =
     viewMode === 'saved'
       ? savedTypeCounts
-      : (currentResult?.counts ?? { all: null, movie: null, series: null, music: null });
+      : (currentResult?.counts ?? { all: null, movie: null, series: null });
 
   const searchValue = viewMode === 'saved' ? savedSearchInput : exploreQuery;
 
@@ -1003,17 +944,14 @@ function MediaLibrary({
                 <SelectContent>
                   <SelectItem value="movie">Filme</SelectItem>
                   <SelectItem value="series">Série</SelectItem>
-                  <SelectItem value="music">Música / Álbum</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
             <Field>
-              <Label htmlFor="new-media-creator">
-                {manualType === 'music' ? 'Artista / Banda' : 'Diretor / Criador'}
-              </Label>
+              <Label htmlFor="new-media-creator">Diretor / Criador</Label>
               <Input
                 id="new-media-creator"
-                placeholder={manualType === 'music' ? 'Ex: Miles Davis' : 'Ex: Denis Villeneuve'}
+                placeholder="Ex: Denis Villeneuve"
                 value={manualCreator}
                 onChange={(e) => setManualCreator(e.target.value)}
                 maxLength={200}
@@ -1093,7 +1031,6 @@ function MediaLibrary({
                   if (viewMode === 'saved') {
                     setSavedSearchInput(nextValue);
                   } else {
-                    stopPreview();
                     setExploreQuery(nextValue);
                   }
                 }}
@@ -1110,7 +1047,6 @@ function MediaLibrary({
                     if (viewMode === 'saved') {
                       setSavedSearchInput('');
                     } else {
-                      stopPreview();
                       setExploreQuery('');
                     }
                   }}
@@ -1219,7 +1155,6 @@ function MediaLibrary({
                     if (viewMode === 'saved') {
                       setMediaFilter({ type: chip.value });
                     } else {
-                      stopPreview();
                       setExploreType(chip.value);
                     }
                   }}
@@ -1301,7 +1236,6 @@ function MediaLibrary({
             <div className={MEDIA_GRID}>
               {currentResult.items.map((item, index) => {
                 const saved = savedLookup.get(getExternalMediaKey(item.type, item.source, item.id));
-                const isPlaying = playingId === item.id;
                 const isSaving = savingLiveId === item.id;
                 const tone = saved ? getStatusTone(saved.status) : null;
 
@@ -1318,15 +1252,6 @@ function MediaLibrary({
                         <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
                           {TYPE_LABELS[item.type]}
                         </Badge>
-                        {item.kind === 'album' ? (
-                          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                            Álbum
-                          </Badge>
-                        ) : item.kind === 'song' ? (
-                          <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-                            Faixa
-                          </Badge>
-                        ) : null}
                         <span className="font-metric">
                           {MEDIA_SEARCH_SOURCE_LABELS[item.source]}
                         </span>
@@ -1335,9 +1260,6 @@ function MediaLibrary({
                         ) : null}
                         {item.runtimeMinutes ? (
                           <span className="font-metric">{item.runtimeMinutes} min</span>
-                        ) : null}
-                        {item.totalTracks ? (
-                          <span className="font-metric">{item.totalTracks} faixas</span>
                         ) : null}
                         {item.externalRating ? (
                           <span className="font-metric inline-flex items-center gap-0.5 font-semibold text-warning">
@@ -1374,13 +1296,6 @@ function MediaLibrary({
                         </div>
                       ) : null}
 
-                      {item.album && item.kind === 'song' ? (
-                        <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                          <Disc3 className="h-3.5 w-3.5 shrink-0 text-success" />
-                          <span className="truncate">Álbum: {item.album}</span>
-                        </p>
-                      ) : null}
-
                       {item.description ? (
                         <div className="space-y-0.5 text-xs text-muted-foreground">
                           {item.source !== 'tmdb' ? (
@@ -1403,29 +1318,7 @@ function MediaLibrary({
                         />
                       ) : null}
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-                        {item.previewUrl ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="min-h-10"
-                            variant={isPlaying ? 'default' : 'outline'}
-                            onClick={() => togglePreview(item)}
-                          >
-                            {isPlaying ? (
-                              <>
-                                <Pause aria-hidden="true" className="h-3.5 w-3.5" />
-                                Pausar prévia
-                              </>
-                            ) : (
-                              <>
-                                <Play aria-hidden="true" className="h-3.5 w-3.5" />
-                                Ouvir 30s
-                              </>
-                            )}
-                          </Button>
-                        ) : null}
-
+                      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-3">
                         <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
                           {!saved ? (
                             <>
@@ -1688,9 +1581,6 @@ function MediaLibrary({
                         {item.type === 'movie' && item.details.runtimeMinutes ? (
                           <span>{item.details.runtimeMinutes} min</span>
                         ) : null}
-                        {item.type === 'music' && item.details.totalTracks ? (
-                          <span>{item.details.totalTracks} faixas</span>
-                        ) : null}
                       </div>
                     </MediaCardHeader>
 
@@ -1910,16 +1800,6 @@ function MediaLibrary({
                             </Button>
                           </div>
                         </form>
-                      ) : null}
-
-                      {item.type === 'music' && (item.details.album || item.details.totalTracks) ? (
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                          <Disc3 className="h-3.5 w-3.5 shrink-0 text-success" />
-                          {item.details.album ? <span>Álbum: {item.details.album}</span> : null}
-                          {!item.details.album && item.details.totalTracks ? (
-                            <span className="font-metric">{item.details.totalTracks} faixas</span>
-                          ) : null}
-                        </div>
                       ) : null}
 
                       {item.tags.length > 0 ? (

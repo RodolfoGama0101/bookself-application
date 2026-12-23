@@ -17,18 +17,15 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { MediaItem } from '@/lib/bookself-provider';
-import { cn } from '@/lib/utils';
 
 const TYPE_LABEL: Record<CatalogMediaType, string> = {
   movie: 'Filme',
   series: 'Série',
-  music: 'Música',
 };
 
 const TYPE_CHIP_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filmes',
   series: 'Séries',
-  music: 'Músicas',
 };
 
 interface RecommendedDiscoveriesStripProps {
@@ -101,13 +98,13 @@ export function RecommendedDiscoveriesStrip({
             aria-label="Categoria de descobertas recomendadas"
             value={activeType}
             onValueChange={(value) => {
-              if (value === 'movie' || value === 'series' || value === 'music') {
+              if (value === 'movie' || value === 'series') {
                 onSelectType(value);
               }
             }}
             className="inline-flex rounded-lg border border-border bg-surface-subtle p-1"
           >
-            {(['movie', 'series', 'music'] as const).map((type) => (
+            {(['movie', 'series'] as const).map((type) => (
               <ToggleGroupItem
                 key={type}
                 value={type}
@@ -138,12 +135,7 @@ export function RecommendedDiscoveriesStrip({
               aria-hidden="true"
               className="flex items-start gap-3 rounded-xl border border-border bg-surface-subtle/50 p-3"
             >
-              <Skeleton
-                className={cn(
-                  'shrink-0 motion-reduce:animate-none',
-                  activeType === 'music' ? 'h-16 w-16 rounded-lg' : 'h-[84px] w-[56px] rounded-lg',
-                )}
-              />
+              <Skeleton className="h-[84px] w-[56px] shrink-0 rounded-lg motion-reduce:animate-none" />
               <div className="flex-1 space-y-2 pt-1">
                 <Skeleton className="h-4 w-4/5" />
                 <Skeleton className="h-3 w-1/2" />

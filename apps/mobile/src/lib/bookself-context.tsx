@@ -218,10 +218,7 @@ function matchesMediaFilter(item: MediaItem, filter: MobileMediaFilter): boolean
     return false;
   }
   const tokens = tokenizeSearchQuery(filter.query);
-  if (
-    tokens.length > 0 &&
-    !matchesSearchTokens(tokens, [item.title, item.details.creator, item.details.album])
-  ) {
+  if (tokens.length > 0 && !matchesSearchTokens(tokens, [item.title, item.details.creator])) {
     return false;
   }
   return true;
@@ -358,8 +355,6 @@ function buildLocalMediaItem(id: string, input: CreateMediaItemInput, now: strin
       runtimeMinutes: input.runtimeMinutes ?? null,
       totalEpisodes: input.totalEpisodes ?? null,
       currentEpisode: input.currentEpisode ?? null,
-      album: input.album ?? null,
-      totalTracks: input.totalTracks ?? null,
     },
     createdAt: now,
     updatedAt: now,
@@ -402,8 +397,6 @@ function applyMediaPatchLocally(
           : patch.currentEpisode !== undefined
             ? null
             : (item.details.seriesProgress ?? null),
-      album: patch.album !== undefined ? patch.album : item.details.album,
-      totalTracks: patch.totalTracks !== undefined ? patch.totalTracks : item.details.totalTracks,
     },
     updatedAt: now,
   };

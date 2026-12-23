@@ -61,9 +61,8 @@ Web e Mobile consultam `GET /v1/media/discover` e `GET /v1/media/search` pelo cl
 | :----- | :----------------------------------------------------------------------- |
 | Filmes | TMDB em `pt-BR` (com chave), Cinemeta, IMDb (busca), iTunes Brasil e EUA |
 | Séries | TMDB em `pt-BR` (com chave), TVMaze                                      |
-| Música | Deezer (álbuns e faixas na busca), iTunes Brasil e EUA (álbuns e faixas) |
 
-A API usa a primeira fonte com resultados úteis e mantém os resultados que chegaram se apenas álbuns, faixas ou detalhes opcionais falharem. Uma lista vazia exige que os provedores consultados tenham respondido sem títulos. Se uma consulta falhou e nenhum provedor retornou títulos, a API responde `502 upstream_error`. O campo `source` identifica a fonte original e os cartões de ambos os clientes exibem essa atribuição.
+A API usa a primeira fonte com resultados úteis e mantém os resultados que chegaram se apenas detalhes opcionais falharem. Uma lista vazia exige que os provedores consultados tenham respondido sem títulos. Se uma consulta falhou e nenhum provedor retornou títulos, a API responde `502 upstream_error`. O campo `source` identifica a fonte original e os cartões de ambos os clientes exibem essa atribuição.
 
 A API normaliza os espaços do termo e usa um hash sem distinção de maiúsculas, o tipo e o limite na chave de busca. Cada instância compartilha consultas idênticas em andamento e guarda respostas por 10 minutos na busca e por 15 minutos na descoberta, com até 100 chaves em memória. O cancelamento do último solicitante encerra a consulta compartilhada. Cada instância admite até 64 consultas distintas em andamento e 16 chamadas de provedor simultâneas, com orçamento de 9 segundos por consulta e de 1,5 segundo por chamada, incluindo a fila.
 
@@ -107,7 +106,7 @@ ORDER BY hour DESC
 2. **Fase 1 — Skeleton Executável** _(Concluída)_: autenticação Firebase na API Go, conexão com Firestore Emulator, geração automática de `packages/api-client` a partir do `openapi.yaml` e bootstrap de `apps/web` e `apps/mobile`.
 3. **Fase 2 — Core de Leitura Bíblica** _(Concluída)_: CRUD de planos/ciclos guiados de leitura, marcação individual e em lote de capítulos, estatísticas por livro/testamento/total, notas/versículos em destaque, histórico mensal e _streak_.
 4. **Fase 3 — Estante, Coleções e Sessões de Leitura** _(Concluída)_: CRUD de livros com citações e notas, importação por ISBN/CSV, coleções mistas com vitrine compartilhável, sessões de leitura com cronômetro e metas, e heatmap de constância.
-5. **Fase 4 — Expansão Multi-mídia e Redesenho Editorial Cobalt** _(Concluída)_: `movie`, `series` e `music` sobre `mediaItems`, catálogo ao vivo (`discover`/`search`), avanço rápido de episódios e design system unificado Editorial Cobalt em Web e Mobile.
+5. **Fase 4 — Expansão Multi-mídia e Redesenho Editorial Cobalt** _(Concluída)_: `movie` e `series` sobre `mediaItems`, catálogo ao vivo (`discover`/`search`), avanço rápido de episódios e design system unificado Editorial Cobalt em Web e Mobile.
 6. **Fase 5 — Hardening de Produção, CI e Segurança** _(Concluída)_: smoke tests end-to-end com Firebase Emulators, testes de integração Firestore/isolamento por conta, verificações obrigatórias em `main` e triagem contínua documentada em [docs/ci-and-security.md](./ci-and-security.md).
 
 ### Operação da API

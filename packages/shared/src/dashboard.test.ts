@@ -33,17 +33,15 @@ describe('dashboard summary helpers', () => {
     });
 
     const media = Array.from({ length: 55 }, (_, idx) => ({
-      type: (idx % 3 === 0 ? 'movie' : idx % 3 === 1 ? 'series' : 'music') as
-        'movie' | 'series' | 'music',
+      type: (idx % 2 === 0 ? 'movie' : 'series') as 'movie' | 'series',
       status: (idx % 3 === 0 ? 'planned' : idx % 3 === 1 ? 'in_progress' : 'completed') as
         'planned' | 'in_progress' | 'completed',
     }));
     const mediaSummary = calculateMediaSummaryFromItems(media);
     assert.deepEqual(mediaSummary, {
       total: 55,
-      movies: 19,
-      series: 18,
-      music: 18,
+      movies: 28,
+      series: 27,
       planned: 19,
       inProgress: 18,
       completed: 18,
@@ -78,13 +76,12 @@ describe('dashboard summary helpers', () => {
     const baseSummary: DashboardSummaryData = {
       books: { total: 10, planned: 5, inProgress: 0, completed: 5, pagesReadTotal: 1200 },
       media: {
-        total: 4,
+        total: 3,
         movies: 2,
         series: 1,
-        music: 1,
         planned: 1,
         inProgress: 1,
-        completed: 2,
+        completed: 1,
       },
       bible: {
         activePlanId: null,

@@ -21,7 +21,6 @@ const (
 	maxReleaseYear   = 2100
 	maxRuntimeMins   = 2000
 	maxTotalEpisodes = 5000
-	maxTotalTracks   = 500
 )
 
 type Handler struct {
@@ -60,8 +59,6 @@ type createMediaRequest struct {
 	RuntimeMinutes *int                 `json:"runtimeMinutes"`
 	TotalEpisodes  *int                 `json:"totalEpisodes"`
 	CurrentEpisode *int                 `json:"currentEpisode"`
-	Album          *string              `json:"album"`
-	TotalTracks    *int                 `json:"totalTracks"`
 	Tags           []string             `json:"tags"`
 	Notes          string               `json:"notes"`
 }
@@ -77,8 +74,6 @@ type updateMediaRequest struct {
 	RuntimeMinutes httpapi.Optional[int]            `json:"runtimeMinutes"`
 	TotalEpisodes  httpapi.Optional[int]            `json:"totalEpisodes"`
 	CurrentEpisode httpapi.Optional[int]            `json:"currentEpisode"`
-	Album          httpapi.Optional[string]         `json:"album"`
-	TotalTracks    httpapi.Optional[int]            `json:"totalTracks"`
 	Tags           httpapi.Optional[[]string]       `json:"tags"`
 	Notes          httpapi.Optional[string]         `json:"notes"`
 }
@@ -197,7 +192,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !IsValidCatalogMediaType(req.Type) {
-		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "type must be movie, series or music")
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "type must be movie or series")
 		return
 	}
 
@@ -230,18 +225,6 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 			req.Creator = &trimmed
 		}
 	}
-	if req.Album != nil {
-		trimmed := strings.TrimSpace(*req.Album)
-		if trimmed == "" {
-			req.Album = nil
-		} else {
-			if utf8.RuneCountInString(trimmed) > 200 {
-				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "album cannot exceed 200 characters")
-				return
-			}
-			req.Album = &trimmed
-		}
-	}
 	if req.ReleaseYear != nil && (*req.ReleaseYear < minReleaseYear || *req.ReleaseYear > maxReleaseYear) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "releaseYear must be between 1000 and 2100")
 		return
@@ -256,10 +239,6 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.TotalEpisodes != nil && (*req.TotalEpisodes < 1 || *req.TotalEpisodes > maxTotalEpisodes) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalEpisodes must be between 1 and 5000")
-		return
-	}
-	if req.TotalTracks != nil && (*req.TotalTracks < 1 || *req.TotalTracks > maxTotalTracks) {
-		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalTracks must be between 1 and 500")
 		return
 	}
 	tags, tagErr := httpapi.ValidateTags(req.Tags, maxMediaTags, maxMediaTagLen)
@@ -288,8 +267,6 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		RuntimeMinutes: req.RuntimeMinutes,
 		TotalEpisodes:  req.TotalEpisodes,
 		CurrentEpisode: req.CurrentEpisode,
-		Album:          req.Album,
-		TotalTracks:    req.TotalTracks,
 		Tags:           req.Tags,
 		Notes:          req.Notes,
 	})
@@ -440,34 +417,6 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 			input.RuntimeMinutes = httpapi.Some(runtimeMinutes)
 		}
 	}
-	if req.Album.Set {
-		if req.Album.Value == nil {
-			input.Album = httpapi.Null[string]()
-		} else {
-			trimmed := strings.TrimSpace(*req.Album.Value)
-			if trimmed == "" {
-				input.Album = httpapi.Null[string]()
-			} else {
-				if utf8.RuneCountInString(trimmed) > 200 {
-					httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "album cannot exceed 200 characters")
-					return
-				}
-				input.Album = httpapi.Some(trimmed)
-			}
-		}
-	}
-	if req.TotalTracks.Set {
-		if req.TotalTracks.Value == nil {
-			input.TotalTracks = httpapi.Null[int]()
-		} else {
-			totalTracks := *req.TotalTracks.Value
-			if totalTracks < 1 || totalTracks > maxTotalTracks {
-				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "totalTracks must be between 1 and 500")
-				return
-			}
-			input.TotalTracks = httpapi.Some(totalTracks)
-		}
-	}
 	if req.Tags.Set {
 		if req.Tags.Value == nil {
 			httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "tags cannot be null")
@@ -547,7 +496,7 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 
 	mediaType := MediaType(strings.TrimSpace(r.URL.Query().Get("type")))
 	if !IsValidCatalogMediaType(mediaType) {
-		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "type must be movie, series or music")
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "type must be movie or series")
 		return
 	}
 
@@ -588,7 +537,7 @@ func (h *Handler) Discover(w http.ResponseWriter, r *http.Request) {
 
 	mediaType := MediaType(strings.TrimSpace(r.URL.Query().Get("type")))
 	if !IsValidCatalogMediaType(mediaType) {
-		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "type must be movie, series or music")
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "type must be movie or series")
 		return
 	}
 

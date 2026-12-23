@@ -46,14 +46,12 @@ const MEDIA_TYPE_OPTIONS: Array<{ value: MediaType; label: string }> = [
   { value: 'book', label: 'Livros' },
   { value: 'movie', label: 'Filmes' },
   { value: 'series', label: 'Séries' },
-  { value: 'music', label: 'Músicas' },
 ];
 
 const MEDIA_TYPE_SINGULAR: Record<MediaType, string> = {
   book: 'Livro',
   movie: 'Filme',
   series: 'Série',
-  music: 'Música',
 };
 
 const STATUS_FILTER_OPTIONS: Array<{ value: 'all' | MediaStatus; label: string }> = [
@@ -286,7 +284,7 @@ export default function CollectionDetailScreen() {
         id: m.id,
         type: m.type,
         title: m.title,
-        subtitle: m.details.creator ?? m.details.album ?? '',
+        subtitle: m.details.creator ?? '',
         coverUrl: m.coverUrl ?? null,
         collectionIds: m.collectionIds,
       })),

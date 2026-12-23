@@ -18,7 +18,6 @@ export interface ActionImpactCopy {
 const CATALOG_MEDIA_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filme',
   series: 'Série',
-  music: 'Música',
 };
 
 function pluralize(count: number, singular: string, plural: string): string {

@@ -206,7 +206,6 @@ describe('Mobile AsyncStorage persistence', () => {
         total: 10,
         movies: 4,
         series: 3,
-        music: 3,
         planned: 2,
         inProgress: 2,
         completed: 6,

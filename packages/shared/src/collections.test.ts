@@ -51,13 +51,13 @@ describe('computeCollectionStats', () => {
     assert.equal(stats.completionPercent, 0);
     assert.equal(stats.ratedCount, 0);
     assert.equal(stats.averageRating, null);
-    assert.deepEqual(stats.typeCounts, { book: 0, movie: 0, series: 0, music: 0 });
+    assert.deepEqual(stats.typeCounts, { book: 0, movie: 0, series: 0 });
     assert.deepEqual(stats.mosaicItems, []);
     assert.equal(stats.isPartialSample, false);
   });
 
   it('aggregates counts, completion percentage, rounded rating, and up to 4 mosaic slots', () => {
-    const col = makeCollection({ itemCount: 5 });
+    const col = makeCollection({ itemCount: 4 });
     const items: CollectionLibraryItemLike[] = [
       makeItem({
         id: 'b-1',
@@ -87,26 +87,19 @@ describe('computeCollectionStats', () => {
         rating: null,
         updatedAt: '2026-12-04T10:00:00Z',
       }),
-      makeItem({
-        id: 'a-1',
-        type: 'music',
-        status: 'completed',
-        rating: 4,
-        updatedAt: '2026-12-05T10:00:00Z',
-      }),
     ];
 
     const stats = computeCollectionStats(col, items);
-    assert.equal(stats.totalItems, 5);
-    assert.equal(stats.knownItemsCount, 5);
-    assert.equal(stats.completedCount, 3);
-    assert.equal(stats.completionPercent, 60);
-    assert.equal(stats.ratedCount, 4);
-    assert.equal(stats.averageRating, 4.5);
-    assert.deepEqual(stats.typeCounts, { book: 2, movie: 1, series: 1, music: 1 });
+    assert.equal(stats.totalItems, 4);
+    assert.equal(stats.knownItemsCount, 4);
+    assert.equal(stats.completedCount, 2);
+    assert.equal(stats.completionPercent, 50);
+    assert.equal(stats.ratedCount, 3);
+    assert.equal(stats.averageRating, 4.7);
+    assert.deepEqual(stats.typeCounts, { book: 2, movie: 1, series: 1 });
     assert.deepEqual(
       stats.mosaicItems.map((slot) => slot.id),
-      ['a-1', 's-1', 'm-1', 'b-2'],
+      ['s-1', 'm-1', 'b-2', 'b-1'],
     );
     assert.equal(stats.isPartialSample, false);
   });
@@ -178,10 +171,10 @@ describe('filterCollections', () => {
 
 describe('collection formatting and share helpers', () => {
   it('formats multi-media breakdown in natural Portuguese singular/plural', () => {
-    const entries = formatCollectionTypeBreakdown({ book: 1, movie: 3, series: 0, music: 2 });
+    const entries = formatCollectionTypeBreakdown({ book: 1, movie: 3, series: 2 });
     assert.deepEqual(
       entries.map((e) => e.label),
-      ['1 livro', '3 filmes', '2 músicas'],
+      ['1 livro', '3 filmes', '2 séries'],
     );
   });
 
@@ -204,7 +197,7 @@ describe('collection formatting and share helpers', () => {
         itemCount: 4,
         completedCount: 3,
         averageRating: 4.5,
-        typeCounts: { book: 2, movie: 2, series: 0, music: 0 },
+        typeCounts: { book: 2, movie: 2, series: 0 },
       },
       'https://bookself.app/vitrine?id=tok_abc123',
     );

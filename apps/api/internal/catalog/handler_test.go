@@ -51,12 +51,6 @@ func TestMediaHandlers(t *testing.T) {
 			wantStatus: http.StatusCreated,
 		},
 		{
-			name:       "creates music item",
-			token:      "dev:user-1",
-			body:       `{"title":"Messiah","type":"music","creator":"Händel","album":"Oratorio HWV 56","totalTracks":53,"releaseYear":1741}`,
-			wantStatus: http.StatusCreated,
-		},
-		{
 			name:       "creates series item",
 			token:      "dev:user-1",
 			body:       `{"title":"The Chosen","type":"series","totalEpisodes":32,"currentEpisode":10,"status":"in_progress"}`,
@@ -276,8 +270,6 @@ func TestMediaPatchTriStateAndValidation(t *testing.T) {
 		"runtimeMinutes":55,
 		"totalEpisodes":32,
 		"currentEpisode":10,
-		"album":"Soundtrack Vol 1",
-		"totalTracks":12,
 		"tags":["drama","historico"],
 		"notes":"Primeira temporada"
 	}`, "")
@@ -314,13 +306,11 @@ func TestMediaPatchTriStateAndValidation(t *testing.T) {
 		afterPartial.Details.ReleaseYear == nil || *afterPartial.Details.ReleaseYear != 2019 ||
 		afterPartial.Details.RuntimeMinutes == nil || *afterPartial.Details.RuntimeMinutes != 55 ||
 		afterPartial.Details.TotalEpisodes == nil || *afterPartial.Details.TotalEpisodes != 32 ||
-		afterPartial.Details.CurrentEpisode == nil || *afterPartial.Details.CurrentEpisode != 10 ||
-		afterPartial.Details.Album == nil || *afterPartial.Details.Album != "Soundtrack Vol 1" ||
-		afterPartial.Details.TotalTracks == nil || *afterPartial.Details.TotalTracks != 12 {
+		afterPartial.Details.CurrentEpisode == nil || *afterPartial.Details.CurrentEpisode != 10 {
 		t.Fatalf("partial patch did not preserve omitted fields: %+v", afterPartial)
 	}
 
-	// Clear all 9 nullable fields with explicit null
+	// Clear all 7 nullable fields with explicit null
 	clearRec := doReq(http.MethodPatch, "/v1/media/"+created.ID, `{
 		"coverUrl":null,
 		"rating":null,
@@ -328,9 +318,7 @@ func TestMediaPatchTriStateAndValidation(t *testing.T) {
 		"releaseYear":null,
 		"runtimeMinutes":null,
 		"totalEpisodes":null,
-		"currentEpisode":null,
-		"album":null,
-		"totalTracks":null
+		"currentEpisode":null
 	}`, "")
 	if clearRec.Code != http.StatusOK {
 		t.Fatalf("clear patch status = %d, want 200 (%s)", clearRec.Code, clearRec.Body.String())
@@ -345,10 +333,8 @@ func TestMediaPatchTriStateAndValidation(t *testing.T) {
 		afterClear.Details.ReleaseYear != nil ||
 		afterClear.Details.RuntimeMinutes != nil ||
 		afterClear.Details.TotalEpisodes != nil ||
-		afterClear.Details.CurrentEpisode != nil ||
-		afterClear.Details.Album != nil ||
-		afterClear.Details.TotalTracks != nil {
-		t.Fatalf("expected all 9 nullable fields cleared, got %+v", afterClear)
+		afterClear.Details.CurrentEpisode != nil {
+		t.Fatalf("expected all 7 nullable fields cleared, got %+v", afterClear)
 	}
 	if afterClear.Title != "The Chosen" || afterClear.Status != StatusInProgress || len(afterClear.Tags) != 2 || afterClear.Notes != "Revisto" {
 		t.Fatalf("clear patch altered non-nullable fields: %+v", afterClear)
@@ -362,9 +348,7 @@ func TestMediaPatchTriStateAndValidation(t *testing.T) {
 		"releaseYear":2020,
 		"runtimeMinutes":60,
 		"totalEpisodes":40,
-		"currentEpisode":15,
-		"album":"Soundtrack Vol 2",
-		"totalTracks":14
+		"currentEpisode":15
 	}`, "")
 	if resetRec.Code != http.StatusOK {
 		t.Fatalf("reset patch status = %d, want 200 (%s)", resetRec.Code, resetRec.Body.String())
@@ -379,9 +363,7 @@ func TestMediaPatchTriStateAndValidation(t *testing.T) {
 		afterReset.Details.ReleaseYear == nil || *afterReset.Details.ReleaseYear != 2020 ||
 		afterReset.Details.RuntimeMinutes == nil || *afterReset.Details.RuntimeMinutes != 60 ||
 		afterReset.Details.TotalEpisodes == nil || *afterReset.Details.TotalEpisodes != 40 ||
-		afterReset.Details.CurrentEpisode == nil || *afterReset.Details.CurrentEpisode != 15 ||
-		afterReset.Details.Album == nil || *afterReset.Details.Album != "Soundtrack Vol 2" ||
-		afterReset.Details.TotalTracks == nil || *afterReset.Details.TotalTracks != 14 {
+		afterReset.Details.CurrentEpisode == nil || *afterReset.Details.CurrentEpisode != 15 {
 		t.Fatalf("reset patch did not restore nullable fields: %+v", afterReset)
 	}
 
@@ -398,7 +380,7 @@ func TestMediaPatchTriStateAndValidation(t *testing.T) {
 		{"PATCH null status", http.MethodPatch, "/v1/media/" + created.ID, `{"status":null}`},
 		{"PATCH null tags", http.MethodPatch, "/v1/media/" + created.ID, `{"tags":null}`},
 		{"PATCH null notes", http.MethodPatch, "/v1/media/" + created.ID, `{"notes":null}`},
-		{"POST unknown previewUrl", http.MethodPost, "/v1/media", `{"title":"M","type":"music","previewUrl":"https://example.com/a.mp3"}`},
+		{"POST unknown previewUrl", http.MethodPost, "/v1/media", `{"title":"M","type":"movie","previewUrl":"https://example.com/a.mp3"}`},
 		{"POST unknown externalRating", http.MethodPost, "/v1/media", `{"title":"M","type":"movie","externalRating":8.5}`},
 		{"PATCH unknown previewUrl", http.MethodPatch, "/v1/media/" + created.ID, `{"previewUrl":"https://example.com/a.mp3"}`},
 		{"PATCH unknown externalRating", http.MethodPatch, "/v1/media/" + created.ID, `{"externalRating":8.5}`},
@@ -446,7 +428,7 @@ func TestMediaPaginationValidationAndLargeLibrary(t *testing.T) {
 		if i == 3 {
 			title = "A Paixão Segundo São Mateus"
 			creator = "Johann Sebastián Bach"
-			mediaType = "music"
+			mediaType = "movie"
 		}
 		body := fmt.Sprintf(`{"title":%q,"type":%q,"creator":%q,"status":"planned"}`, title, mediaType, creator)
 		req := httptest.NewRequest(http.MethodPost, "/v1/media", bytes.NewBufferString(body))
