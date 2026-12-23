@@ -8,10 +8,13 @@ import {
   Layers,
   LayoutDashboard,
   Library,
+  PanelLeftClose,
+  PanelLeftOpen,
   UserRound,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import bookselfIcon from '@/app/icon.png';
 import { SyncStatusBanner } from '@/components/sync-status-banner';
 import { Button } from '@/components/ui/button';
@@ -41,12 +44,14 @@ const MOBILE_TAB_ITEMS = [
 ] as const;
 
 const SHELL_GUTTER = 'px-4 sm:px-6 lg:px-8';
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'bookself:sidebar-collapsed';
 
-function Brand({ className }: { className?: string }) {
+function Brand({ className, collapsed = false }: { className?: string; collapsed?: boolean }) {
   return (
     <Link
       href="/"
       aria-label="Bookself, página inicial"
+      title={collapsed ? 'Bookself' : undefined}
       className={cn('flex items-center gap-2 rounded-lg', className)}
     >
       <img
@@ -54,9 +59,13 @@ function Brand({ className }: { className?: string }) {
         alt="Bookself"
         width={28}
         height={28}
-        className="rounded-lg border border-border/60"
+        className="shrink-0 rounded-lg border border-border/60"
       />
-      <span className="text-base font-semibold tracking-tight text-foreground">Bookself</span>
+      {!collapsed && (
+        <span className="truncate text-base font-semibold tracking-tight text-foreground">
+          Bookself
+        </span>
+      )}
     </Link>
   );
 }
@@ -65,6 +74,31 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   const pathname = usePathname();
   const { user, authMode, devUid } = useAuth();
   const { profile } = useAccountProfile();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
+      if (saved === 'true') {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // Ignora erro de localStorage
+    }
+  }, []);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next));
+      } catch {
+        // Ignora erro de localStorage
+      }
+      return next;
+    });
+  };
+
   const resolvedDisplayName = profile?.displayName?.trim() || user?.displayName?.trim() || '';
   const resolvedEmail = profile?.email?.trim() || user?.email?.trim() || '';
   const accountLabel = getAccountLinkLabel({
@@ -80,7 +114,12 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   const accountActive = pathname === '/account';
 
   return (
-    <div className="min-h-screen bg-background text-foreground lg:pl-[224px]">
+    <div
+      className={cn(
+        'min-h-screen bg-background text-foreground transition-[padding] duration-200 ease-in-out motion-reduce:transition-none',
+        sidebarCollapsed ? 'lg:pl-[68px]' : 'lg:pl-[224px]',
+      )}
+    >
       <a
         href="#conteudo-principal"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-lg"
@@ -88,9 +127,44 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         Pular para o conteúdo
       </a>
 
-      <aside className="hidden border-r border-border bg-background px-3 py-4 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-[224px] lg:flex-col lg:justify-between">
+      <aside
+        id="desktop-sidebar"
+        className={cn(
+          'hidden border-r border-border bg-background py-4 transition-[width] duration-200 ease-in-out motion-reduce:transition-none lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:flex-col lg:justify-between',
+          sidebarCollapsed ? 'px-2 lg:w-[68px]' : 'px-3 lg:w-[224px]',
+        )}
+      >
         <div>
-          <Brand className="px-2.5 py-1.5" />
+          <div
+            className={cn(
+              'flex items-center',
+              sidebarCollapsed ? 'flex-col gap-2' : 'justify-between gap-1',
+            )}
+          >
+            <Brand
+              collapsed={sidebarCollapsed}
+              className={sidebarCollapsed ? 'justify-center p-1' : 'min-w-0 px-2 py-1.5'}
+            />
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={toggleSidebar}
+              aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+              aria-expanded={!sidebarCollapsed}
+              aria-controls="desktop-sidebar"
+              title={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
+              className={cn(
+                'shrink-0 rounded-lg text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
+                sidebarCollapsed ? 'h-9 w-9' : 'h-8 w-8',
+              )}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen aria-hidden="true" className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose aria-hidden="true" className="h-4 w-4" />
+              )}
+            </Button>
+          </div>
 
           <nav aria-label="Navegação principal" className="mt-6 flex flex-col gap-0.5">
             {PRIMARY_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
@@ -99,9 +173,12 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                 <Link
                   key={href}
                   href={href}
+                  aria-label={sidebarCollapsed ? label : undefined}
                   aria-current={active ? 'page' : undefined}
+                  title={sidebarCollapsed ? label : undefined}
                   className={cn(
-                    'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors duration-150',
+                    'flex min-h-10 items-center rounded-lg py-2 text-sm transition-colors duration-150',
+                    sidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
                     active
                       ? 'bg-secondary font-medium text-foreground'
                       : 'font-normal text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
@@ -114,7 +191,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                       active ? 'text-foreground' : 'text-muted-foreground',
                     )}
                   />
-                  <span>{label}</span>
+                  {!sidebarCollapsed && <span className="truncate">{label}</span>}
                 </Link>
               );
             })}
@@ -129,9 +206,12 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                 <Link
                   key={href}
                   href={href}
+                  aria-label={sidebarCollapsed ? label : undefined}
                   aria-current={active ? 'page' : undefined}
+                  title={sidebarCollapsed ? label : undefined}
                   className={cn(
-                    'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors duration-150',
+                    'flex min-h-10 items-center rounded-lg py-2 text-sm transition-colors duration-150',
+                    sidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
                     active
                       ? 'bg-secondary font-medium text-foreground'
                       : 'font-normal text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
@@ -144,7 +224,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                       active ? 'text-foreground' : 'text-muted-foreground',
                     )}
                   />
-                  <span>{label}</span>
+                  {!sidebarCollapsed && <span className="truncate">{label}</span>}
                 </Link>
               );
             })}
@@ -157,8 +237,10 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             href="/account"
             aria-label={accountLabel}
             aria-current={accountActive ? 'page' : undefined}
+            title={sidebarCollapsed ? accountTitle : undefined}
             className={cn(
-              'flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors duration-150',
+              'flex min-h-11 items-center rounded-lg py-2 transition-colors duration-150',
+              sidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
               accountActive
                 ? 'bg-secondary text-foreground'
                 : 'text-foreground hover:bg-surface-subtle',
@@ -170,14 +252,16 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             >
               {accountInitials}
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium leading-tight">
-                {accountTitle}
+            {!sidebarCollapsed && (
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium leading-tight">
+                  {accountTitle}
+                </span>
+                <span className="block truncate text-[11px] text-muted-foreground">
+                  {accountSubtitle}
+                </span>
               </span>
-              <span className="block truncate text-[11px] text-muted-foreground">
-                {accountSubtitle}
-              </span>
-            </span>
+            )}
           </Link>
         </div>
       </aside>
