@@ -1151,80 +1151,84 @@ func (r *FirestoreRepository) GetActivity(ctx context.Context, uid, planID, mont
 	planRef := r.plansCollection(uid).Doc(planID)
 	userRef := r.userDoc(uid)
 
-	// Fast non-transactional path: fetch plan, user settings and target month in a single GetAll.
-	predictedToday := activityTime(now, DefaultTimezone)
-	predictedMonth := month
-	if predictedMonth == "" {
-		predictedMonth = predictedToday.Format(activityMonth)
-	}
-	refs := []*firestore.DocumentRef{
-		planRef,
-		userRef,
-		r.activityCollection(uid).Doc(planID + "_" + predictedMonth),
-	}
-	r.readCount.Add(int64(len(refs)))
-	snaps, err := r.client.GetAll(ctx, refs)
-	if err != nil {
-		return ActivityResponse{}, fmt.Errorf("read bible activity bundle %s: %w", planID, err)
-	}
-	if !snaps[0].Exists() {
-		return ActivityResponse{}, ErrPlanNotFound
-	}
-	var plan fsPlanDoc
-	if err := snaps[0].DataTo(&plan); err != nil {
-		return ActivityResponse{}, fmt.Errorf("decode bible plan %s: %w", planID, err)
-	}
-	if plan.ReadingHistory != nil {
-		settings, err := decodeUserSettingsSnapshot(snaps[1])
+	// Fast non-transactional path: fetch known refs via GetAll without guessing timezone-dependent months.
+	if month != "" {
+		refs := []*firestore.DocumentRef{
+			planRef,
+			userRef,
+			r.activityCollection(uid).Doc(planID + "_" + month),
+		}
+		r.readCount.Add(int64(len(refs)))
+		snaps, err := r.client.GetAll(ctx, refs)
 		if err != nil {
-			return ActivityResponse{}, err
+			return ActivityResponse{}, fmt.Errorf("read bible activity bundle %s: %w", planID, err)
 		}
-		today := activityTime(now, settings.timezone)
-		requestedMonth := month
-		if requestedMonth == "" {
-			requestedMonth = today.Format(activityMonth)
+		if !snaps[0].Exists() {
+			return ActivityResponse{}, ErrPlanNotFound
 		}
-		var days map[string]int
-		if requestedMonth == predictedMonth {
-			days, err = decodeMonthSnapshot(snaps[2], requestedMonth)
+		var plan fsPlanDoc
+		if err := snaps[0].DataTo(&plan); err != nil {
+			return ActivityResponse{}, fmt.Errorf("decode bible plan %s: %w", planID, err)
+		}
+		if plan.ReadingHistory != nil {
+			settings, err := decodeUserSettingsSnapshot(snaps[1])
 			if err != nil {
 				return ActivityResponse{}, err
 			}
-		} else {
-			r.readCount.Add(1)
-			monthSnap, getErr := r.activityCollection(uid).Doc(planID + "_" + requestedMonth).Get(ctx)
-			if status.Code(getErr) == codes.NotFound {
-				days = map[string]int{}
-			} else if getErr != nil {
-				return ActivityResponse{}, fmt.Errorf("read bible activity for %s: %w", requestedMonth, getErr)
-			} else {
-				days, err = decodeMonthSnapshot(monthSnap, requestedMonth)
+			today := activityTime(now, settings.timezone)
+			days, err := decodeMonthSnapshot(snaps[2], month)
+			if err != nil {
+				return ActivityResponse{}, err
+			}
+			return newActivityResponse(planID, month, today, days, nil, plan.ReadingHistory.streak()), nil
+		}
+	} else {
+		refs := []*firestore.DocumentRef{planRef, userRef}
+		r.readCount.Add(int64(len(refs)))
+		snaps, err := r.client.GetAll(ctx, refs)
+		if err != nil {
+			return ActivityResponse{}, fmt.Errorf("read bible activity header %s: %w", planID, err)
+		}
+		if !snaps[0].Exists() {
+			return ActivityResponse{}, ErrPlanNotFound
+		}
+		var plan fsPlanDoc
+		if err := snaps[0].DataTo(&plan); err != nil {
+			return ActivityResponse{}, fmt.Errorf("decode bible plan %s: %w", planID, err)
+		}
+		if plan.ReadingHistory != nil {
+			settings, err := decodeUserSettingsSnapshot(snaps[1])
+			if err != nil {
+				return ActivityResponse{}, err
+			}
+			today := activityTime(now, settings.timezone)
+			requestedMonth := today.Format(activityMonth)
+			previousMonth := today.AddDate(0, 0, -6).Format(activityMonth)
+			monthRefs := []*firestore.DocumentRef{
+				r.activityCollection(uid).Doc(planID + "_" + requestedMonth),
+			}
+			if previousMonth != requestedMonth {
+				monthRefs = append(monthRefs, r.activityCollection(uid).Doc(planID+"_"+previousMonth))
+			}
+			r.readCount.Add(int64(len(monthRefs)))
+			monthSnaps, err := r.client.GetAll(ctx, monthRefs)
+			if err != nil {
+				return ActivityResponse{}, fmt.Errorf("read bible activity months for %s: %w", planID, err)
+			}
+			days, err := decodeMonthSnapshot(monthSnaps[0], requestedMonth)
+			if err != nil {
+				return ActivityResponse{}, err
+			}
+			var previousDays map[string]int
+			if len(monthSnaps) > 1 {
+				previousDays, err = decodeMonthSnapshot(monthSnaps[1], previousMonth)
 				if err != nil {
 					return ActivityResponse{}, err
 				}
 			}
+			recent := recentActivityDays(today, days, previousDays)
+			return newActivityResponse(planID, requestedMonth, today, days, recent, plan.ReadingHistory.streak()), nil
 		}
-		var recent map[string]int
-		if month == "" {
-			var previousDays map[string]int
-			previousMonth := today.AddDate(0, 0, -6).Format(activityMonth)
-			if previousMonth != requestedMonth {
-				r.readCount.Add(1)
-				prevSnap, getErr := r.activityCollection(uid).Doc(planID + "_" + previousMonth).Get(ctx)
-				if status.Code(getErr) == codes.NotFound {
-					previousDays = map[string]int{}
-				} else if getErr != nil {
-					return ActivityResponse{}, fmt.Errorf("read bible activity for %s: %w", previousMonth, getErr)
-				} else {
-					previousDays, err = decodeMonthSnapshot(prevSnap, previousMonth)
-					if err != nil {
-						return ActivityResponse{}, err
-					}
-				}
-			}
-			recent = recentActivityDays(today, days, previousDays)
-		}
-		return newActivityResponse(planID, requestedMonth, today, days, recent, plan.ReadingHistory.streak()), nil
 	}
 
 	// Legacy migration fallback: initialize readingHistory inside a transaction.
