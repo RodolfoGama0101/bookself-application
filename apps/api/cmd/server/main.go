@@ -17,6 +17,7 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/books"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/collections"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/family"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/config"
 	fbplatform "github.com/rodolfo/bookself-aplication/apps/api/internal/platform/firebase"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
@@ -36,6 +37,7 @@ type persistedState struct {
 	Collections collections.Snapshot `json:"collections"`
 	Catalog     catalog.Snapshot     `json:"catalog"`
 	Reading     reading.Snapshot     `json:"reading"`
+	Family      family.Snapshot      `json:"family,omitempty"`
 	Users       users.Snapshot       `json:"users"`
 }
 
@@ -95,6 +97,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		collectionsRepo collections.Repository
 		catalogRepo     catalog.Repository
 		readingRepo     reading.Repository
+		familyRepo      family.Repository
 		accountStore    users.AccountStore
 	)
 
@@ -104,6 +107,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		collectionsRepo = collections.NewFirestoreRepository(fbClients.Firestore)
 		catalogRepo = catalog.NewFirestoreRepository(fbClients.Firestore)
 		readingRepo = reading.NewFirestoreRepository(fbClients.Firestore)
+		familyRepo = family.NewFirestoreRepository(fbClients.Firestore)
 		accountStore = users.NewFirestoreAccountStore(fbClients.Firestore)
 	} else {
 		memBible := bible.NewMemoryRepository()
@@ -111,7 +115,9 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		memCollections := collections.NewMemoryRepository()
 		memCatalog := catalog.NewMemoryRepository()
 		memReading := reading.NewMemoryRepository()
+		memFamily := family.NewMemoryRepository()
 		memUsers := users.NewMemoryAccountStore(memBible, memBooks, memCatalog, memCollections, memReading, memBible)
+		memUsers.SetFamilyPurger(memFamily)
 
 		memCollections.SetMemberStore(newMemoryMemberStore(memBooks, memCatalog))
 		memBooks.SetOnItemDeleted(memCollections.DecrementCounts)
@@ -129,6 +135,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 				memCollections.Import(loaded.Collections)
 				memCatalog.Import(loaded.Catalog)
 				memReading.Import(loaded.Reading)
+				memFamily.Import(loaded.Family)
 				memUsers.Import(loaded.Users)
 				logger.Info("loaded local snapshot", "path", cfg.DataFile)
 			}
@@ -140,6 +147,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 					Collections: memCollections.Export(),
 					Catalog:     memCatalog.Export(),
 					Reading:     memReading.Export(),
+					Family:      memFamily.Export(),
 					Users:       memUsers.Export(),
 				}
 				if err := fileStore.Save(snap); err != nil {
@@ -152,6 +160,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 			memCollections.SetOnChange(persist)
 			memCatalog.SetOnChange(persist)
 			memReading.SetOnChange(persist)
+			memFamily.SetOnChange(persist)
 			memUsers.SetOnChange(persist)
 		}
 
@@ -160,6 +169,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		collectionsRepo = memCollections
 		catalogRepo = memCatalog
 		readingRepo = memReading
+		familyRepo = memFamily
 		accountStore = memUsers
 	}
 
@@ -192,6 +202,12 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		SummaryReader:   summaryReader,
 		AccountStore:    accountStore,
 		AuthAdmin:       authAdmin,
+	})
+	familyHandler := family.NewHandler(family.HandlerDeps{
+		Repo:          familyRepo,
+		SummaryReader: familySummaryBridge{reader: summaryReader},
+		ItemsReader:   familyItemsBridge{booksRepo: booksRepo, catalogRepo: catalogRepo},
+		NameReader:    familyNameBridge{accountStore: accountStore},
 	})
 
 	limits := cfg.EffectiveLimits()
@@ -277,6 +293,16 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.Handle("GET /v1/reading/summary", withPolicy(readPolicy, 0, readingHandler.GetSummary))
 	protectedMux.Handle("GET /v1/reading/goal", withPolicy(readPolicy, 0, readingHandler.GetGoal))
 	protectedMux.Handle("PUT /v1/reading/goal", withPolicy(writePolicy, limits.SmallBodyBytes, readingHandler.UpsertGoal))
+	protectedMux.Handle("GET /v1/family/members", withPolicy(readPolicy, 0, familyHandler.ListMembers))
+	protectedMux.Handle("PATCH /v1/family/members/{memberUid}", withPolicy(writePolicy, limits.SmallBodyBytes, familyHandler.UpdateMember))
+	protectedMux.Handle("DELETE /v1/family/members/{memberUid}", withPolicy(writePolicy, limits.SmallBodyBytes, familyHandler.RemoveMember))
+	protectedMux.Handle("GET /v1/family/members/{memberUid}/overview", withPolicy(readPolicy, 0, familyHandler.GetMemberOverview))
+	protectedMux.Handle("GET /v1/family/members/{memberUid}/items", withPolicy(readPolicy, 0, familyHandler.ListMemberItems))
+	protectedMux.Handle("GET /v1/family/invites", withPolicy(readPolicy, 0, familyHandler.ListInvites))
+	protectedMux.Handle("POST /v1/family/invites", withPolicy(writePolicy, limits.SmallBodyBytes, familyHandler.CreateInvite))
+	protectedMux.Handle("DELETE /v1/family/invites/{code}", withPolicy(writePolicy, limits.SmallBodyBytes, familyHandler.RevokeInvite))
+	protectedMux.Handle("GET /v1/family/invites/{code}/preview", withPolicy(readPolicy, 0, familyHandler.PreviewInvite))
+	protectedMux.Handle("POST /v1/family/invites/{code}/accept", withPolicy(writePolicy, limits.SmallBodyBytes, familyHandler.AcceptInvite))
 
 	publicMux.Handle("GET /v1/shared/collections/{shareId}", withPolicy(readPolicy, 0, collectionsHandler.GetSharedShowcase))
 	publicMux.Handle("/v1/", httpapi.Auth(verifier)(httpapi.IdempotencyKey()(protectedMux)))

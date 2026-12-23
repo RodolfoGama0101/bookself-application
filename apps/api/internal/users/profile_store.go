@@ -46,12 +46,13 @@ type MemoryAccountStore struct {
 	bibleRepo   bible.Repository
 	booksPurger UserPurger
 	mediaPurger UserPurger
-	colPurger   UserPurger
-	readPurger  UserPurger
-	biblePurger BibleUserPurger
-	idemp       *idempotency.MemoryStore
-	onChange    func()
-	now         func() time.Time
+	colPurger    UserPurger
+	readPurger   UserPurger
+	biblePurger  BibleUserPurger
+	familyPurger UserPurger
+	idemp        *idempotency.MemoryStore
+	onChange     func()
+	now          func() time.Time
 }
 
 func NewMemoryAccountStore(
@@ -73,6 +74,12 @@ func NewMemoryAccountStore(
 		idemp:       idempotency.NewMemoryStore(),
 		now:         func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}
+}
+
+func (s *MemoryAccountStore) SetFamilyPurger(p UserPurger) {
+	s.mu.Lock()
+	s.familyPurger = p
+	s.mu.Unlock()
 }
 
 func (s *MemoryAccountStore) SetOnChange(fn func()) {
@@ -302,6 +309,9 @@ func (s *MemoryAccountStore) DeleteAccountData(_ context.Context, uid string) (A
 		plans, activity := s.biblePurger.PurgeUser(uid)
 		counts.BiblePlans = plans
 		counts.BibleActivity = activity
+	}
+	if s.familyPurger != nil {
+		s.familyPurger.PurgeUser(uid)
 	}
 	if s.idemp != nil {
 		counts.IdempotencyKeys = s.idemp.PurgeUser(uid)
@@ -615,6 +625,8 @@ var knownUserSubcollections = []string{
 	"biblePlans",
 	"bibleActivity",
 	"bibleNotes",
+	"familyMembers",
+	"familyInvites",
 	"stats",
 	"idempotencyKeys",
 }
@@ -646,7 +658,7 @@ func (s *FirestoreAccountStore) DeleteAccountData(ctx context.Context, uid strin
 	}
 
 	for _, colName := range colOrder {
-		deleted, err := s.deleteCollectionInBatches(ctx, userRef.Collection(colName), colName == "collections")
+		deleted, err := s.deleteCollectionInBatches(ctx, uid, userRef.Collection(colName), colName)
 		if err != nil {
 			return counts, false, fmt.Errorf("delete subcollection %s: %w", colName, err)
 		}
@@ -671,9 +683,12 @@ func (s *FirestoreAccountStore) DeleteAccountData(ctx context.Context, uid strin
 	return counts, verifiedEmpty, nil
 }
 
-func (s *FirestoreAccountStore) deleteCollectionInBatches(ctx context.Context, col *firestore.CollectionRef, cleanupShared bool) (int, error) {
+func (s *FirestoreAccountStore) deleteCollectionInBatches(ctx context.Context, uid string, col *firestore.CollectionRef, colName string) (int, error) {
+	cleanupShared := colName == "collections"
+	cleanupFamilyMembers := colName == "familyMembers"
+	cleanupFamilyInvites := colName == "familyInvites"
 	batchLimit := 400
-	if cleanupShared {
+	if cleanupShared || cleanupFamilyMembers || cleanupFamilyInvites {
 		batchLimit = 200
 	}
 	total := 0
@@ -695,6 +710,16 @@ func (s *FirestoreAccountStore) deleteCollectionInBatches(ctx context.Context, c
 					if shareID := strings.TrimSpace(*shareRefDoc.ShareID); shareID != "" {
 						batch.Delete(s.client.Collection("sharedCollections").Doc(shareID))
 					}
+				}
+			}
+			if cleanupFamilyMembers {
+				if memberUID := strings.TrimSpace(doc.Ref.ID); memberUID != "" {
+					batch.Delete(s.client.Collection("users").Doc(memberUID).Collection("familyMembers").Doc(uid))
+				}
+			}
+			if cleanupFamilyInvites {
+				if code := strings.TrimSpace(doc.Ref.ID); code != "" {
+					batch.Delete(s.client.Collection("familyInvites").Doc(code))
 				}
 			}
 			batch.Delete(doc.Ref)
