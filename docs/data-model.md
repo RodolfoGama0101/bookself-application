@@ -17,7 +17,16 @@ users/{uid}
 ├── biblePlans/{planId}
 ├── bibleActivity/{planId}_{yyyy-mm}
 ├── bibleNotes/{noteId}
+├── familyMembers/{memberUid}
+├── familyInvites/{code}
 └── idempotencyKeys/{opHash}
+```
+
+Coleções raiz auxiliares:
+
+```text
+sharedCollections/{shareId}
+familyInvites/{code}
 ```
 
 ### `users/{uid}`
@@ -205,6 +214,40 @@ Notas de estudo e versículos em destaque vinculados a um livro/capítulo bíbli
 - `verseText`: `string | null` (`1..600` caracteres opcionais com o trecho destacado)
 - `note`: `string` (`1..1000` caracteres com a anotação do leitor)
 - `createdAt`, `updatedAt`: `timestamp`
+
+### `familyInvites/{code}` e `users/{uid}/familyInvites/{code}`
+
+Convite privado de uso único para compartilhamento familiar (`POST /v1/family/invites`, `GET /v1/family/invites`, `DELETE /v1/family/invites/{code}`, `GET /v1/family/invites/{code}/preview`, `POST /v1/family/invites/{code}/accept`).
+
+- `code`: `string` (token aleatório URL-safe de 16 caracteres)
+- `inviterUid`: `string` (nunca retornado no `preview`)
+- `inviterDisplayName`: `string` (nome de exibição resolvido no momento da criação)
+- `relationship`: `"spouse" | "child" | "parent" | "sibling" | "grandparent" | "grandchild" | "relative" | "friend" | "other"`
+- `relationshipLabel`: `string | null` (até 40 caracteres)
+- `visibility`: `{ shareBible, shareBooks, shareMovies, shareSeries, shareReadingActivity }` (`boolean`)
+- `note`: `string` (recado opcional, até 160 caracteres)
+- `status`: `"pending" | "accepted" | "revoked" | "expired"`
+- `createdAt`, `expiresAt`: `timestamp` (validade padrão de 7 dias; limite de 20 convites pendentes por conta)
+- `acceptedByUid`, `acceptedAt`: preenchidos atomicamente no aceite.
+
+> **Espelhamento e custo em reads**: a prévia do convite (`GET /v1/family/invites/{code}/preview`) consome **1 read** em `familyInvites/{code}` sem expor `uid` nem `email`. O espelho em `users/{uid}/familyInvites/{code}` permite listar convites enviados sem índice composto na coleção raiz.
+
+### `users/{uid}/familyMembers/{memberUid}`
+
+Vínculo bilateral espelhado criado atomicamente na transação de aceite do convite (`GET /v1/family/members`, `PATCH /v1/family/members/{memberUid}`, `DELETE /v1/family/members/{memberUid}`, `GET /v1/family/members/{memberUid}/overview`, `GET /v1/family/members/{memberUid}/items`).
+
+- `memberUid`, `displayName`: `string`
+- `relationship`: grau de parentesco escolhido pelo dono do documento (`users/{uid}`)
+- `relationshipLabel`: `string | null` (rótulo personalizado até 40 caracteres)
+- `myVisibility`: categorias que `uid` permite que `memberUid` veja
+- `theirVisibility`: espelho sincronizado atomicamente com o `myVisibility` do lado oposto
+- `connectedAt`, `updatedAt`: `timestamp` (limite de 30 familiares por conta)
+
+> **Privacidade estrita e limpeza automática**:
+>
+> - A rota `overview` consome **2 reads** (`users/{viewerUid}/familyMembers/{memberUid}` + `users/{memberUid}/stats/summary`) e omite (`null`) qualquer bloco desativado em `theirVisibility`, além de omitir sempre `featuredQuote` e `recentActivity` para evitar vazamento de citações ou livros não compartilhados.
+> - A rota `items` reutiliza os índices existentes de `mediaItems`, retorna `403 visibility_restricted` quando a categoria está desabilitada e projeta `SharedMediaItem` sem `notes`, `collectionIds` ou `quotesCount`.
+> - Em `DELETE /v1/family/members/{memberUid}`, ambos os lados são removidos na mesma transação. Em `DELETE /v1/me`, os vínculos espelhados em `users/{memberUid}/familyMembers/{uid}` e os convites raiz em `familyInvites/{code}` são limpos em lotes.
 
 ### `users/{uid}/idempotencyKeys/{opHash}`
 
