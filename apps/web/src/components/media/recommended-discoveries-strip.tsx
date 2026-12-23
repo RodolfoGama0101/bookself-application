@@ -40,6 +40,7 @@ interface RecommendedDiscoveriesStripProps {
   onRetry: () => void;
   onSave: (suggestion: MediaSearchSuggestion) => Promise<void> | void;
   onOpenExplore: (type: CatalogMediaType) => void;
+  onOpenDetails?: (suggestion: MediaSearchSuggestion) => void;
 }
 
 export function RecommendedDiscoveriesStrip({
@@ -54,6 +55,7 @@ export function RecommendedDiscoveriesStrip({
   onRetry,
   onSave,
   onOpenExplore,
+  onOpenDetails,
 }: RecommendedDiscoveriesStripProps) {
   const [recentlySavedKeys, setRecentlySavedKeys] = useState<string[]>([]);
 
@@ -176,7 +178,13 @@ export function RecommendedDiscoveriesStrip({
                 key={key}
                 className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-border bg-surface-subtle/50 p-3.5"
               >
-                <div className="flex min-w-0 items-start gap-3">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="bare"
+                  onClick={() => onOpenDetails?.(item)}
+                  className="group -m-1 flex min-w-0 items-start justify-start gap-3 rounded-lg p-1 text-left hover:bg-card/70"
+                >
                   <MediaCover
                     type={item.type}
                     title={item.title}
@@ -199,7 +207,7 @@ export function RecommendedDiscoveriesStrip({
                       ) : null}
                     </div>
 
-                    <h3 className="line-clamp-2 break-words text-sm font-semibold leading-snug text-foreground">
+                    <h3 className="line-clamp-2 break-words text-sm font-semibold leading-snug text-foreground group-hover:underline">
                       {item.title}
                     </h3>
 
@@ -208,7 +216,7 @@ export function RecommendedDiscoveriesStrip({
                       {item.releaseYear ? ` · ${item.releaseYear}` : ''}
                     </p>
                   </div>
-                </div>
+                </Button>
 
                 <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
                   {savedItem ? (

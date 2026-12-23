@@ -3,7 +3,7 @@
 import { CoverArtwork } from '@/components/cover-artwork';
 import { cn } from '@/lib/utils';
 
-export type BookCoverSize = 'xs' | 'sm' | 'md' | 'lg';
+export type BookCoverSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 export interface BookCoverProps {
   title: string;
@@ -14,11 +14,12 @@ export interface BookCoverProps {
   className?: string;
 }
 
-const COVER_SIZES = {
+const COVER_SIZES: Record<BookCoverSize, { width: number; height: number; radius: string }> = {
   xs: { width: 44, height: 64, radius: 'rounded-md' },
   sm: { width: 52, height: 78, radius: 'rounded-lg' },
   md: { width: 76, height: 114, radius: 'rounded-lg' },
   lg: { width: 96, height: 144, radius: 'rounded-xl' },
+  xl: { width: 116, height: 174, radius: 'rounded-xl' },
 };
 
 const FALLBACK_PALETTES = [

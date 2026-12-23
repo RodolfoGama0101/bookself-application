@@ -39,6 +39,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { AddBookDialog } from '@/components/books/add-book-dialog';
+import { BookDetailSheet } from '@/components/books/book-detail-sheet';
 import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
@@ -186,6 +187,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [showForm, setShowForm] = useState(create);
+  const [detailBookId, setDetailBookId] = useState<string | null>(null);
   const [quotesBookId, setQuotesBookId] = useState<string | null>(null);
   const [quickIncrementBookId, setQuickIncrementBookId] = useState<string | null>(null);
   const [customIncrementInput, setCustomIncrementInput] = useState('');
@@ -231,9 +233,21 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
 
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
   const editTriggerRef = useRef<HTMLElement | null>(null);
+  const detailTriggerRef = useRef<HTMLElement | null>(null);
+  const returnToDetailBookIdRef = useRef<string | null>(null);
+  const focusEditNotesRef = useRef(false);
+  const editNotesRef = useRef<HTMLTextAreaElement | null>(null);
   const quotesTriggerRef = useRef<HTMLElement | null>(null);
   const openedResumeRef = useRef(false);
   const deleteDialog = useConfirmDialog<BookItem>();
+
+  const detailBook = useMemo(() => {
+    if (!detailBookId) return null;
+    const fromShelf = books.find((item) => item.id === detailBookId);
+    if (fromShelf) return fromShelf;
+    if (resume.target?.id === detailBookId) return resume.target;
+    return null;
+  }, [books, detailBookId, resume.target]);
 
   const quotesBook = useMemo(
     () => (quotesBookId ? (books.find((item) => item.id === quotesBookId) ?? null) : null),
@@ -242,8 +256,35 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
 
   const sortedBooks = useMemo(() => sortBooks(books, sortBy), [books, sortBy]);
 
+  const openBookDetails = useCallback((book: BookItem, triggerEl?: HTMLElement | null) => {
+    if (triggerEl) {
+      detailTriggerRef.current = triggerEl;
+    }
+    setDetailBookId(book.id);
+  }, []);
+
+  const closeBookDetails = useCallback(() => {
+    setDetailBookId(null);
+    window.requestAnimationFrame(() => {
+      const trigger = detailTriggerRef.current;
+      detailTriggerRef.current = null;
+      if (trigger && trigger.isConnected) {
+        trigger.focus();
+        return;
+      }
+      pageFallbackFocusRef.current?.focus();
+    });
+  }, []);
+
   const closeEditing = useCallback(() => {
+    const returnBookId = returnToDetailBookIdRef.current;
+    returnToDetailBookIdRef.current = null;
+    focusEditNotesRef.current = false;
     setEditingBook(null);
+    if (returnBookId) {
+      setDetailBookId(returnBookId);
+      return;
+    }
     window.requestAnimationFrame(() => {
       const trigger = editTriggerRef.current;
       editTriggerRef.current = null;
@@ -286,7 +327,12 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
       const outcome = await deleteBook(book.id);
       if (editingBook?.id === book.id) {
         editTriggerRef.current = null;
+        returnToDetailBookIdRef.current = null;
         setEditingBook(null);
+      }
+      if (detailBookId === book.id) {
+        detailTriggerRef.current = null;
+        setDetailBookId(null);
       }
       if (quotesBookId === book.id) {
         quotesTriggerRef.current = null;
@@ -389,8 +435,16 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
   useEffect(() => {
     if (!resume.target || openedResumeRef.current) return;
     openedResumeRef.current = true;
-    startEditing(resume.target);
-  }, [resume.target, startEditing]);
+    openBookDetails(resume.target);
+  }, [openBookDetails, resume.target]);
+
+  useEffect(() => {
+    if (!editingBook || !focusEditNotesRef.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      editNotesRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [editingBook]);
 
   async function handleFindCoverForEditingBook() {
     if (!editingBook) return;
@@ -607,6 +661,32 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         onSearchBooks={searchExternalBooks}
         onCreateBook={addBook}
         onCreated={(message, tone) => setFeedback({ tone, message })}
+      />
+
+      <BookDetailSheet
+        book={detailBook}
+        open={detailBook !== null}
+        onOpenChange={(next) => {
+          if (!next) closeBookDetails();
+        }}
+        syncState={detailBook ? getItemSyncState('book', detailBook.id) : undefined}
+        onQuickUpdate={runQuickBookUpdate}
+        onAdvanceToPage={runQuickProgressSession}
+        onOpenEdit={(book, focusNotes) => {
+          returnToDetailBookIdRef.current = book.id;
+          focusEditNotesRef.current = Boolean(focusNotes);
+          setDetailBookId(null);
+          startEditing(book);
+        }}
+        onOpenQuotes={(book) => {
+          quotesTriggerRef.current = detailTriggerRef.current;
+          setQuotesBookId(book.id);
+        }}
+        onRequestDelete={(book, triggerEl) => {
+          setDetailBookId(null);
+          deleteDialog.open(book, triggerEl);
+        }}
+        onFeedback={setFeedback}
       />
 
       <Dialog
@@ -854,6 +934,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                   <Field className="sm:col-span-2">
                     <Label htmlFor="edit-notes">Notas</Label>
                     <Textarea
+                      ref={editNotesRef}
                       id="edit-notes"
                       value={editNotes}
                       onChange={(e) => setEditNotes(e.target.value)}
@@ -1160,34 +1241,51 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                 <CardHeader className="pb-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex min-w-0 flex-1 basis-56 items-start gap-4">
-                      <BookCover
-                        title={book.title}
-                        author={book.details.author}
-                        coverUrl={book.coverUrl}
-                        size={viewMode === 'list' ? 'sm' : 'md'}
-                        priority={index < 4}
-                        className="shadow-none"
-                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="bare"
+                        aria-label={`Ver detalhes de ${book.title}`}
+                        onClick={(event) => openBookDetails(book, event.currentTarget)}
+                        className="group -m-1 shrink-0 rounded-lg p-1 hover:bg-surface-subtle/60"
+                      >
+                        <BookCover
+                          title={book.title}
+                          author={book.details.author}
+                          coverUrl={book.coverUrl}
+                          size={viewMode === 'list' ? 'sm' : 'md'}
+                          priority={index < 4}
+                          className="shadow-none transition-transform duration-150 group-hover:scale-[1.02]"
+                        />
+                      </Button>
 
                       <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
-                            {STATUS_LABELS[book.status]}
-                          </Badge>
-                          <span className="text-xs text-muted-foreground">
-                            {FORMAT_LABELS[book.details.format]}
-                          </span>
-                          <ItemSyncBadge state={getItemSyncState('book', book.id)} />
-                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="bare"
+                          onClick={(event) => openBookDetails(book, event.currentTarget)}
+                          className="group block w-full min-w-0 rounded-lg p-0 text-left hover:bg-transparent"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
+                              {STATUS_LABELS[book.status]}
+                            </Badge>
+                            <span className="text-xs text-muted-foreground">
+                              {FORMAT_LABELS[book.details.format]}
+                            </span>
+                            <ItemSyncBadge state={getItemSyncState('book', book.id)} />
+                          </div>
 
-                        <CardTitle className="line-clamp-2 text-base font-semibold leading-snug">
-                          {book.title}
-                        </CardTitle>
+                          <CardTitle className="mt-1.5 line-clamp-2 text-base font-semibold leading-snug group-hover:underline">
+                            {book.title}
+                          </CardTitle>
 
-                        <CardDescription className="truncate">
-                          {book.details.author}
-                          {book.details.publisher ? ` • ${book.details.publisher}` : ''}
-                        </CardDescription>
+                          <CardDescription className="mt-0.5 truncate">
+                            {book.details.author}
+                            {book.details.publisher ? ` • ${book.details.publisher}` : ''}
+                          </CardDescription>
+                        </Button>
 
                         <StarRating
                           value={book.rating ?? null}

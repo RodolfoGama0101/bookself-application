@@ -11,7 +11,7 @@ import {
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
@@ -641,7 +641,11 @@ export default function HomeTabScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Abrir ${book.title}`}
-                    onPress={() => router.navigate('/books')}
+                    onPress={() =>
+                      router.navigate(
+                        `/books?bookId=${encodeURIComponent(book.id)}` as unknown as Href,
+                      )
+                    }
                     style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
                   >
                     <MobileCover

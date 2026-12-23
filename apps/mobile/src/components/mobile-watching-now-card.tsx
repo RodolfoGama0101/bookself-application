@@ -11,12 +11,14 @@ interface MobileWatchingNowCardProps {
   seriesList: readonly MediaItem[];
   advancingId: string | null;
   onAdvanceEpisode: (series: MediaItem) => Promise<void> | void;
+  onOpenDetails?: (series: MediaItem) => void;
 }
 
 export function MobileWatchingNowCard({
   seriesList,
   advancingId,
   onAdvanceEpisode,
+  onOpenDetails,
 }: MobileWatchingNowCardProps) {
   const { colors } = useMobileTheme();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -101,7 +103,12 @@ export function MobileWatchingNowCard({
         ) : null}
       </View>
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Ver detalhes de ${active.title}`}
+        onPress={() => onOpenDetails?.(active)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}
+      >
         <MobileCover
           type="series"
           title={active.title}
@@ -169,7 +176,7 @@ export function MobileWatchingNowCard({
             />
           ) : null}
         </View>
-      </View>
+      </Pressable>
 
       {next ? (
         <Pressable

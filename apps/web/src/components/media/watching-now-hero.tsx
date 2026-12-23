@@ -14,12 +14,14 @@ interface WatchingNowHeroProps {
   seriesList: readonly MediaItem[];
   advancingId: string | null;
   onAdvanceEpisode: (series: MediaItem) => Promise<void> | void;
+  onOpenDetails?: (series: MediaItem) => void;
 }
 
 export function WatchingNowHero({
   seriesList,
   advancingId,
   onAdvanceEpisode,
+  onOpenDetails,
 }: WatchingNowHeroProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -77,7 +79,13 @@ export function WatchingNowHero({
       </div>
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-1 items-start gap-4">
+        <Button
+          type="button"
+          variant="ghost"
+          size="bare"
+          onClick={() => onOpenDetails?.(active)}
+          className="group flex min-w-0 flex-1 items-start justify-start gap-4 rounded-xl p-1 -m-1 text-left hover:bg-surface-subtle/60"
+        >
           <MediaCover
             type="series"
             title={active.title}
@@ -89,7 +97,7 @@ export function WatchingNowHero({
 
           <div className="min-w-0 flex-1 space-y-2">
             <div className="space-y-0.5">
-              <h3 className="break-words text-lg font-semibold leading-snug text-foreground sm:text-xl">
+              <h3 className="break-words text-lg font-semibold leading-snug text-foreground group-hover:underline sm:text-xl">
                 {active.title}
               </h3>
               <p className="truncate text-xs text-muted-foreground sm:text-sm">
@@ -127,7 +135,7 @@ export function WatchingNowHero({
               </div>
             ) : null}
           </div>
-        </div>
+        </Button>
 
         <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
           {next ? (
@@ -143,9 +151,20 @@ export function WatchingNowHero({
               {isPending ? 'Salvando…' : '+1 ep'}
             </Button>
           ) : null}
-          <Button asChild variant="outline" className="min-h-10">
-            <Link href={`/media?item=${encodeURIComponent(active.id)}`}>Ver detalhes</Link>
-          </Button>
+          {onOpenDetails ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-10"
+              onClick={() => onOpenDetails(active)}
+            >
+              Ver detalhes
+            </Button>
+          ) : (
+            <Button asChild variant="outline" className="min-h-10">
+              <Link href={`/media?item=${encodeURIComponent(active.id)}`}>Ver detalhes</Link>
+            </Button>
+          )}
         </div>
       </div>
     </section>

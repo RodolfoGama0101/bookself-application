@@ -10,9 +10,10 @@ import {
   type MediaStatus,
 } from '@bookself/shared';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { type Href, useRouter } from 'expo-router';
+import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { MobileBookDetailSheet } from '../../src/components/mobile-book-detail-sheet';
 import { MobileBookQuotesModal } from '../../src/components/mobile-book-quotes-modal';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemCollections } from '../../src/components/mobile-item-collections';
@@ -56,6 +57,8 @@ const FILTER_STATUS_LABELS: Record<'all' | MediaStatus, string> = {
 
 export default function BooksTabScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ bookId?: string | string[] }>();
+  const targetBookId = Array.isArray(params.bookId) ? params.bookId[0] : params.bookId;
   const {
     books,
     booksSummary,
@@ -71,6 +74,7 @@ export default function BooksTabScreen() {
     loadMoreBooks,
     retryBooks,
     addBook,
+    updateBookPatch,
     advancePages,
     markCompleted,
     deleteBook,
@@ -87,7 +91,17 @@ export default function BooksTabScreen() {
 
   const [searchInput, setSearchInput] = useState(booksFilter.query);
   const [showForm, setShowForm] = useState(false);
+  const [detailBookId, setDetailBookId] = useState<string | null>(null);
   const [quotesBookId, setQuotesBookId] = useState<string | null>(null);
+  const openedParamRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!targetBookId || openedParamRef.current === targetBookId) return;
+    if (books.some((item) => item.id === targetBookId)) {
+      openedParamRef.current = targetBookId;
+      setDetailBookId(targetBookId);
+    }
+  }, [books, targetBookId]);
 
   useEffect(() => {
     setSearchInput(booksFilter.query);
@@ -124,6 +138,11 @@ export default function BooksTabScreen() {
   const [deletingBookId, setDeletingBookId] = useState<string | null>(null);
   const deletingBookRef = useRef<string | null>(null);
 
+  const detailBook = useMemo(
+    () => (detailBookId ? (books.find((item) => item.id === detailBookId) ?? null) : null),
+    [books, detailBookId],
+  );
+
   const quotesBook = useMemo(
     () => (quotesBookId ? (books.find((item) => item.id === quotesBookId) ?? null) : null),
     [books, quotesBookId],
@@ -135,6 +154,9 @@ export default function BooksTabScreen() {
     setDeletingBookId(bookId);
     try {
       const outcome = await deleteBook(bookId);
+      if (detailBookId === bookId) {
+        setDetailBookId(null);
+      }
       if (quotesBookId === bookId) {
         setQuotesBookId(null);
       }
@@ -362,7 +384,12 @@ export default function BooksTabScreen() {
 
     return (
       <Card style={{ marginBottom: 12, gap: 12 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Ver detalhes de ${item.title}`}
+          onPress={() => setDetailBookId(item.id)}
+          style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}
+        >
           <MobileCover
             type="book"
             title={item.title}
@@ -458,7 +485,7 @@ export default function BooksTabScreen() {
               />
             </View>
           </View>
-        </View>
+        </Pressable>
 
         <MobileItemCollections
           itemId={item.id}
@@ -709,6 +736,29 @@ export default function BooksTabScreen() {
           }
         />
       </View>
+
+      <MobileBookDetailSheet
+        book={detailBook}
+        open={detailBook !== null}
+        onClose={() => setDetailBookId(null)}
+        syncState={detailBook ? getItemSyncState('book', detailBook.id) : undefined}
+        onQuickUpdate={async (book, patch, label) => {
+          await runBookAction(label, () => updateBookPatch(book.id, patch));
+        }}
+        onAdvancePages={async (book, delta) => {
+          await runBookAction(`+${delta} págs`, () => advancePages(book.id, delta));
+        }}
+        onMarkCompleted={async (book) => {
+          await runBookAction('Conclusão do livro', () => markCompleted(book.id));
+        }}
+        onOpenQuotes={(book) => setQuotesBookId(book.id)}
+        onOpenSession={(book) => router.push(`/reading?bookId=${book.id}` as unknown as Href)}
+        onRequestDelete={(book) => {
+          setDetailBookId(null);
+          confirmDeleteBook(book);
+        }}
+        onBanner={setActionBanner}
+      />
 
       <Sheet
         open={showForm}
