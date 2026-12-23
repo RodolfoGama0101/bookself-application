@@ -5,7 +5,7 @@ import { Film, Tv } from 'lucide-react';
 import { CoverArtwork } from '@/components/cover-artwork';
 import { cn } from '@/lib/utils';
 
-export type MediaCoverSize = 'xs' | 'sm' | 'md' | 'lg' | 'poster';
+export type MediaCoverSize = 'xs' | 'sm' | 'md' | 'lg' | 'poster' | 'xl';
 
 export interface MediaCoverProps {
   type: CatalogMediaType;
@@ -23,6 +23,7 @@ const POSTER_SIZES: Record<MediaCoverSize, { width: number; height: number; radi
   md: { width: 80, height: 120, radius: 'rounded-lg' },
   lg: { width: 96, height: 144, radius: 'rounded-xl' },
   poster: { width: 120, height: 180, radius: 'rounded-xl' },
+  xl: { width: 128, height: 192, radius: 'rounded-xl' },
 };
 
 const FALLBACK_STYLES: Record<CatalogMediaType, string> = {

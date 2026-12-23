@@ -42,6 +42,7 @@ import { useSearchParams } from 'next/navigation';
 import {
   type ReactNode,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -50,6 +51,7 @@ import {
 } from 'react';
 import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
+import { MediaDetailSheet } from '@/components/media/media-detail-sheet';
 import { RecommendedDiscoveriesStrip } from '@/components/media/recommended-discoveries-strip';
 import { WatchingNowHero } from '@/components/media/watching-now-hero';
 import { MediaCover, type MediaCoverProps } from '@/components/media-cover';
@@ -83,7 +85,6 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
-import { Textarea } from '@/components/ui/textarea';
 import { type MediaItem, useBookself } from '@/lib/bookself-provider';
 import { readResumeMedia, useResumeTarget } from '@/lib/use-resume-target';
 import { cn } from '@/lib/utils';
@@ -147,24 +148,53 @@ function TypeIcon({ type, className }: { type: ExploreTypeFilter; className?: st
 
 function MediaCardHeader({
   children,
+  onOpen,
   ...cover
 }: Pick<MediaCoverProps, 'type' | 'title' | 'creator' | 'coverUrl' | 'priority'> & {
   children: ReactNode;
+  onOpen?: (triggerEl: HTMLElement) => void;
 }) {
+  const inner = (
+    <div className="flex w-full items-start gap-3.5 text-left">
+      <MediaCover
+        {...cover}
+        size="md"
+        className={
+          onOpen ? 'transition-transform duration-150 group-hover:scale-[1.02]' : undefined
+        }
+      />
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <CardTitle
+          className={cn(
+            'line-clamp-2 break-words text-base font-semibold leading-snug',
+            onOpen && 'group-hover:underline',
+          )}
+        >
+          {cover.title}
+        </CardTitle>
+        {cover.creator ? (
+          <CardDescription className="truncate break-words">{cover.creator}</CardDescription>
+        ) : null}
+        {children}
+      </div>
+    </div>
+  );
+
   return (
     <CardHeader className="pb-3 sm:pb-4">
-      <div className="flex items-start gap-3.5">
-        <MediaCover {...cover} size="md" />
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <CardTitle className="line-clamp-2 break-words text-base font-semibold leading-snug">
-            {cover.title}
-          </CardTitle>
-          {cover.creator ? (
-            <CardDescription className="truncate break-words">{cover.creator}</CardDescription>
-          ) : null}
-          {children}
-        </div>
-      </div>
+      {onOpen ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="bare"
+          onClick={(event) => onOpen(event.currentTarget)}
+          className="group -m-1.5 flex w-[calc(100%+0.75rem)] items-start justify-start rounded-xl p-1.5 text-left hover:bg-surface-subtle/60"
+        >
+          {inner}
+        </Button>
+      ) : (
+        inner
+      )}
     </CardHeader>
   );
 }
@@ -333,16 +363,44 @@ function MediaLibrary({
   }, [mediaFilter.query, savedSearchInput, setMediaFilter]);
 
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
-  const resumeEpisodeRef = useRef<HTMLButtonElement | null>(null);
-  const focusedResumeRef = useRef(false);
+  const detailTriggerRef = useRef<HTMLElement | null>(null);
+  const openedResumeRef = useRef(false);
   const deleteDialog = useConfirmDialog<MediaItem>();
 
+  const [detailState, setDetailState] = useState<
+    { kind: 'saved'; itemId: string } | { kind: 'catalog'; item: MediaSearchSuggestion } | null
+  >(null);
+
+  const openSavedDetails = useCallback((item: MediaItem, triggerEl?: HTMLElement | null) => {
+    if (triggerEl) detailTriggerRef.current = triggerEl;
+    setDetailState({ kind: 'saved', itemId: item.id });
+  }, []);
+
+  const openCatalogDetails = useCallback(
+    (item: MediaSearchSuggestion, triggerEl?: HTMLElement | null) => {
+      if (triggerEl) detailTriggerRef.current = triggerEl;
+      setDetailState({ kind: 'catalog', item });
+    },
+    [],
+  );
+
+  const closeDetails = useCallback(() => {
+    setDetailState(null);
+    window.requestAnimationFrame(() => {
+      const trigger = detailTriggerRef.current;
+      detailTriggerRef.current = null;
+      if (trigger && trigger.isConnected) {
+        trigger.focus();
+        return;
+      }
+      pageFallbackFocusRef.current?.focus();
+    });
+  }, []);
+
   useEffect(() => {
-    const button = resumeEpisodeRef.current;
-    if (!button || focusedResumeRef.current) return;
-    focusedResumeRef.current = true;
-    button.scrollIntoView({ block: 'center' });
-    button.focus({ preventScroll: true });
+    if (!focusedItem || !resume.target || openedResumeRef.current) return;
+    openedResumeRef.current = true;
+    setDetailState({ kind: 'saved', itemId: resume.target.id });
   }, [focusedItem, resume.target]);
 
   const deleteCopy = useMemo(() => {
@@ -365,6 +423,10 @@ function MediaLibrary({
       if (item.id === focusedItem) {
         setRemovedTarget(true);
         resume.setTarget(null);
+      }
+      if (detailState?.kind === 'saved' && detailState.itemId === item.id) {
+        detailTriggerRef.current = null;
+        setDetailState(null);
       }
       setFeedback({
         tone: outcome.status === 'queued' ? 'warning' : 'success',
@@ -787,6 +849,23 @@ function MediaLibrary({
     }
   }
 
+  const activeDetailSaved = useMemo(() => {
+    if (!detailState) return null;
+    if (detailState.kind === 'saved') {
+      const found = libraryItems.find((item) => item.id === detailState.itemId);
+      if (found) return found;
+      if (resume.target?.id === detailState.itemId) return resume.target;
+      return null;
+    }
+    return (
+      savedLookup.get(
+        getExternalMediaKey(detailState.item.type, detailState.item.source, detailState.item.id),
+      ) ?? null
+    );
+  }, [detailState, libraryItems, resume.target, savedLookup]);
+
+  const activeDetailCatalog = detailState?.kind === 'catalog' ? detailState.item : null;
+
   const activeTypeFilter: ExploreTypeFilter = viewMode === 'saved' ? mediaFilter.type : exploreType;
   const activeTypeCounts =
     viewMode === 'saved'
@@ -892,8 +971,29 @@ function MediaLibrary({
           seriesList={watchingNowSeries}
           advancingId={advancingId}
           onAdvanceEpisode={handleAdvanceEpisode}
+          onOpenDetails={(series) => openSavedDetails(series)}
         />
       ) : null}
+
+      <MediaDetailSheet
+        open={detailState !== null && (activeDetailSaved !== null || activeDetailCatalog !== null)}
+        onOpenChange={(next) => {
+          if (!next) closeDetails();
+        }}
+        savedItem={activeDetailSaved}
+        catalogItem={activeDetailCatalog}
+        syncState={activeDetailSaved ? getItemSyncState('media', activeDetailSaved.id) : undefined}
+        advancing={activeDetailSaved ? advancingId === activeDetailSaved.id : false}
+        savingCatalog={activeDetailCatalog ? savingLiveId === activeDetailCatalog.id : false}
+        onQuickUpdate={runQuickMediaUpdate}
+        onAdvanceEpisode={handleAdvanceEpisode}
+        onSaveFromCatalog={saveOrUpdateFromLive}
+        onRequestDelete={(item, triggerEl) => {
+          setDetailState(null);
+          deleteDialog.open(item, triggerEl);
+        }}
+        onFeedback={setFeedback}
+      />
 
       <Dialog
         open={showManualForm}
@@ -1247,6 +1347,7 @@ function MediaLibrary({
                       creator={item.creator}
                       coverUrl={item.coverUrl}
                       priority={index < 4}
+                      onOpen={(triggerEl) => openCatalogDetails(item, triggerEl)}
                     >
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] text-muted-foreground">
                         <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
@@ -1561,6 +1662,7 @@ function MediaLibrary({
                       creator={item.details.creator}
                       coverUrl={item.coverUrl}
                       priority={index < 4}
+                      onOpen={(triggerEl) => openSavedDetails(item, triggerEl)}
                     >
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
@@ -1585,113 +1687,6 @@ function MediaLibrary({
                     </MediaCardHeader>
 
                     <CardContent className="space-y-3 px-4 pb-4 sm:px-6 sm:pb-6">
-                      {focusedItem ? (
-                        <form
-                          className="space-y-3 rounded-xl border border-border bg-surface-subtle/50 p-3.5"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            const fields = new FormData(event.currentTarget);
-                            const season = fields.get('season');
-                            const episode = fields.get('episode');
-                            void runQuickMediaUpdate(
-                              item,
-                              {
-                                title: String(fields.get('title')).trim(),
-                                notes: String(fields.get('notes')),
-                                status: fields.get('status') as MediaStatus,
-                                tags: String(fields.get('tags'))
-                                  .split(',')
-                                  .map((tag) => tag.trim())
-                                  .filter(Boolean),
-                                ...(season !== null && episode !== null
-                                  ? {
-                                      seriesProgress:
-                                        season === '' || episode === ''
-                                          ? null
-                                          : { season: Number(season), episode: Number(episode) },
-                                    }
-                                  : {}),
-                              },
-                              'Detalhes atualizados',
-                            );
-                          }}
-                        >
-                          <Field>
-                            <Label htmlFor={`media-title-${item.id}`}>Título</Label>
-                            <Input
-                              id={`media-title-${item.id}`}
-                              name="title"
-                              defaultValue={item.title}
-                              required
-                              maxLength={200}
-                            />
-                          </Field>
-                          <Field>
-                            <Label htmlFor={`media-tags-${item.id}`}>
-                              Tags separadas por vírgula
-                            </Label>
-                            <Input
-                              id={`media-tags-${item.id}`}
-                              name="tags"
-                              defaultValue={item.tags.join(', ')}
-                            />
-                          </Field>
-                          <Field>
-                            <Label htmlFor={`media-notes-${item.id}`}>Notas</Label>
-                            <Textarea
-                              id={`media-notes-${item.id}`}
-                              name="notes"
-                              defaultValue={item.notes}
-                              maxLength={5000}
-                            />
-                          </Field>
-                          <Field>
-                            <Label htmlFor={`media-status-${item.id}`}>Status</Label>
-                            <Select name="status" defaultValue={item.status}>
-                              <SelectTrigger id={`media-status-${item.id}`}>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {(Object.keys(STATUS_LABELS) as MediaStatus[]).map((status) => (
-                                  <SelectItem key={status} value={status}>
-                                    {STATUS_LABELS[status]}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </Field>
-                          {item.type === 'series' ? (
-                            <div className="grid grid-cols-2 gap-2">
-                              <Field>
-                                <Label htmlFor={`media-season-${item.id}`}>Temporada</Label>
-                                <Input
-                                  id={`media-season-${item.id}`}
-                                  name="season"
-                                  type="number"
-                                  min={0}
-                                  max={5000}
-                                  defaultValue={item.details.seriesProgress?.season}
-                                />
-                              </Field>
-                              <Field>
-                                <Label htmlFor={`media-episode-${item.id}`}>Episódio</Label>
-                                <Input
-                                  id={`media-episode-${item.id}`}
-                                  name="episode"
-                                  type="number"
-                                  min={1}
-                                  max={5000}
-                                  defaultValue={item.details.seriesProgress?.episode}
-                                />
-                              </Field>
-                            </div>
-                          ) : null}
-                          <Button type="submit" size="sm">
-                            Salvar detalhes
-                          </Button>
-                        </form>
-                      ) : null}
-
                       {item.type === 'series' &&
                       position.progressLabel !== null &&
                       position.percentage !== null ? (
@@ -1847,7 +1842,6 @@ function MediaLibrary({
                         <div className="flex flex-wrap items-center gap-1.5">
                           {item.type === 'series' && item.status !== 'completed' && nextEpisode ? (
                             <Button
-                              ref={focusedItem ? resumeEpisodeRef : undefined}
                               type="button"
                               size="sm"
                               variant="soft"
@@ -1916,13 +1910,14 @@ function MediaLibrary({
                             </Button>
                           ) : null}
 
-                          {!focusedItem ? (
-                            <Button asChild variant="ghost" size="sm">
-                              <Link href={'/media?item=' + encodeURIComponent(item.id)}>
-                                Detalhes
-                              </Link>
-                            </Button>
-                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={(event) => openSavedDetails(item, event.currentTarget)}
+                          >
+                            Detalhes
+                          </Button>
 
                           <Button
                             type="button"
@@ -1979,6 +1974,9 @@ function MediaLibrary({
               onOpenExplore={(type) => {
                 setExploreType(type);
                 switchView('explore');
+              }}
+              onOpenDetails={(suggestion) => {
+                openCatalogDetails(suggestion);
               }}
             />
           ) : null}
