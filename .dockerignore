@@ -12,3 +12,7 @@ dist
 tmp
 *.log
 *.tsbuildinfo
+.env
+.env.*
+**/.env
+**/.env.*

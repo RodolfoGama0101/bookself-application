@@ -51,20 +51,28 @@ pnpm emulators
 
 ---
 
-## Ambiente de Testes com Docker (1 comando)
+## Ambiente de Desenvolvimento com Docker e Hot Reload (Homelab)
 
-Com o Docker Desktop aberto, você pode controlar toda a stack (`Web`, `API Go` e `Firebase Emulators`) com um único comando na raiz:
+Por padrão, os comandos `.\bookself` sobem a stack diretamente no servidor homelab (`ssh://dell-server`, `192.168.18.110`) usando `docker-compose.dev.yml` com **hot reload**:
+
+- **API Go (`:8080`)**: usa **Air** (`apps/api/Dockerfile.dev`) com cache de módulos/build para recompilar e recarregar o binário dentro do próprio container.
+- **Web Next.js (`:3001`)**: roda `next dev` com HMR/Fast Refresh (usa a porta `3001` no homelab para não conflitar com o Grafana em `:3000`).
+- **Firebase Emulators (`:4000/:8081/:9099`)**: persistem dados em volume nomeado (`firebase-data`) entre reinicializações.
 
 ```powershell
-.\bookself up      # Sobe Web (:3000), API Go (:8080) e Firebase Emulators (:4000/:8081/:9099)
+.\bookself dev     # Sobe a stack no homelab e ativa o watch automatico (recomendado)
+.\bookself up      # Sobe Web (:3001), API Go (:8080) e Firebase Emulators (:4000/:8081/:9099)
+.\bookself watch   # Sincroniza alteracoes locais nos containers sem reiniciar
 .\bookself status  # Mostra status dos containers e testa os endpoints HTTP
-.\bookself test    # Executa go vet + go test -race e testes JS/TS dentro do Docker
 .\bookself logs    # Acompanha logs em tempo real (opcional: .\bookself logs api)
-.\bookself down    # Desliga os containers preservando o volume de dados
-.\bookself reset   # Desliga tudo e limpa o volume de dados local
+.\bookself down    # Desliga os containers preservando os volumes de dados
+.\bookself reset   # Desliga tudo e limpa os volumes de dados
+.\bookself test    # Executa go vet + go test -race e testes JS/TS via Docker local
 ```
 
-_(Também disponível via `pnpm env:up`, `pnpm env:status`, `pnpm env:down`, `pnpm env:test` ou `./scripts/env.sh` no Linux/macOS.)_
+Para usar o Docker Desktop local em vez do homelab, adicione `-Local` (ex.: `.\bookself dev -Local`) ou defina `BOOKSELF_LOCAL=1` ao usar `./scripts/env.sh`.
+
+Também disponível via `pnpm env:dev`, `pnpm env:up`, `pnpm env:watch`, `pnpm env:status`, `pnpm env:down`, `pnpm env:test` ou `./scripts/env.sh` no Linux/macOS.
 
 ---
 
