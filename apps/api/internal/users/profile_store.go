@@ -41,11 +41,11 @@ type Snapshot struct {
 }
 
 type MemoryAccountStore struct {
-	mu          sync.RWMutex
-	profiles    map[string]storedUserProfile
-	bibleRepo   bible.Repository
-	booksPurger UserPurger
-	mediaPurger UserPurger
+	mu           sync.RWMutex
+	profiles     map[string]storedUserProfile
+	bibleRepo    bible.Repository
+	booksPurger  UserPurger
+	mediaPurger  UserPurger
 	colPurger    UserPurger
 	readPurger   UserPurger
 	biblePurger  BibleUserPurger
