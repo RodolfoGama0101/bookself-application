@@ -335,6 +335,7 @@ func (h *Handler) ToggleChapters(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, idempotency.ErrConflict):
 			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
 		default:
+			slog.ErrorContext(r.Context(), "toggle bible chapters failed", "plan_id", planID, "book_code", req.BookCode, "completed", req.Completed, "chapters_count", len(req.Chapters), "error", err)
 			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to update chapters")
 		}
 		return
@@ -400,6 +401,7 @@ func (h *Handler) ToggleChaptersBatch(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, idempotency.ErrConflict):
 			httpapi.WriteError(w, http.StatusConflict, "idempotency_conflict", err.Error())
 		default:
+			slog.ErrorContext(r.Context(), "toggle bible chapters batch failed", "plan_id", planID, "completed", req.Completed, "items_count", len(normalized), "chapters_count", totalChapters, "error", err)
 			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to update chapters batch")
 		}
 		return

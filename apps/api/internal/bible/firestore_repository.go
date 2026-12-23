@@ -894,23 +894,56 @@ func (r *FirestoreRepository) toggleItems(
 	summaryRef := r.summaryDoc(uid)
 
 	now := r.now().UTC()
+	var (
+		idempRef *firestore.DocumentRef
+		idempKey string
+		reqHash  string
+	)
+	if key, hasKey := httpapi.IdempotencyKeyFromContext(ctx); hasKey {
+		var hashErr error
+		reqHash, hashErr = idempotency.HashPayload(payload)
+		if hashErr != nil {
+			return Plan{}, hashErr
+		}
+		idempKey = key
+		idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID(op, key))
+	}
+
+	predictedMonth := activityTime(now, DefaultTimezone).Format(activityMonth)
+	var predictedActRef *firestore.DocumentRef
+	if completed {
+		predictedActRef = r.activityCollection(uid).Doc(planID + "_" + predictedMonth)
+	}
+
+	refs := make([]*firestore.DocumentRef, 0, 5)
+	refs = append(refs, planRef, userRef, summaryRef)
+	idempIdx := -1
+	if idempRef != nil {
+		idempIdx = len(refs)
+		refs = append(refs, idempRef)
+	}
+	actIdx := -1
+	if predictedActRef != nil {
+		actIdx = len(refs)
+		refs = append(refs, predictedActRef)
+	}
+
 	var updatedPlan Plan
 	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		updatedPlan = Plan{}
 
-		var idempRef *firestore.DocumentRef
-		var idempKey string
-		var reqHash string
-		if key, hasKey := httpapi.IdempotencyKeyFromContext(ctx); hasKey {
-			var hashErr error
-			reqHash, hashErr = idempotency.HashPayload(payload)
-			if hashErr != nil {
-				return hashErr
-			}
-			idempKey = key
-			idempRef = idempotency.Collection(r.client, uid).Doc(idempotency.DocID(op, key))
-			r.readCount.Add(1)
-			rec, hit, checkErr := idempotency.CheckInTx(tx, idempRef, reqHash)
+		r.readCount.Add(int64(len(refs)))
+		snaps, err := tx.GetAll(refs)
+		if err != nil {
+			return fmt.Errorf("batch read bible toggle docs for %s: %w", planID, err)
+		}
+
+		planSnap := snaps[0]
+		userSnap := snaps[1]
+		summarySnap := snaps[2]
+
+		if idempIdx >= 0 {
+			rec, hit, checkErr := idempotency.CheckSnapshot(snaps[idempIdx], reqHash)
 			if checkErr != nil {
 				return checkErr
 			}
@@ -924,17 +957,12 @@ func (r *FirestoreRepository) toggleItems(
 			}
 		}
 
-		r.readCount.Add(1)
-		snap, err := tx.Get(planRef)
-		if err != nil {
-			if status.Code(err) == codes.NotFound {
-				return ErrPlanNotFound
-			}
-			return err
+		if !planSnap.Exists() {
+			return ErrPlanNotFound
 		}
 
 		var d fsPlanDoc
-		if err := snap.DataTo(&d); err != nil {
+		if err := planSnap.DataTo(&d); err != nil {
 			return err
 		}
 		if d.CompletedChapters == nil {
@@ -957,10 +985,15 @@ func (r *FirestoreRepository) toggleItems(
 			d.FinishedAt = nil
 		}
 
-		storedID, hasUserField, timezone, sumErr := r.resolveStoredActiveIDInTx(tx, userRef, summaryRef)
-		if sumErr != nil {
-			return sumErr
+		settings, err := decodeUserSettingsSnapshot(userSnap)
+		if err != nil {
+			return err
 		}
+		prevSum, hasPrevSum, err := decodeSummarySnapshot(summarySnap)
+		if err != nil {
+			return err
+		}
+		storedID, hasUserField, timezone := resolveStoredActiveIDFromSnapshots(settings, prevSum, hasPrevSum)
 		localNow := activityTime(now, timezone)
 		month := localNow.Format(activityMonth)
 		dayKey := localNow.Format(activityDate)
@@ -973,12 +1006,18 @@ func (r *FirestoreRepository) toggleItems(
 		var actDoc fsActivityDoc
 		if addedDelta > 0 {
 			actRef = r.activityCollection(uid).Doc(planID + "_" + month)
-			r.readCount.Add(1)
-			actSnap, actErr := tx.Get(actRef)
-			if actErr != nil {
-				if status.Code(actErr) != codes.NotFound {
+			var actSnap *firestore.DocumentSnapshot
+			if actIdx >= 0 && month == predictedMonth {
+				actSnap = snaps[actIdx]
+			} else {
+				r.readCount.Add(1)
+				var actErr error
+				actSnap, actErr = tx.Get(actRef)
+				if actErr != nil && status.Code(actErr) != codes.NotFound {
 					return actErr
 				}
+			}
+			if actSnap == nil || !actSnap.Exists() {
 				actDoc = fsActivityDoc{
 					PlanID: planID,
 					Month:  month,
@@ -1018,10 +1057,6 @@ func (r *FirestoreRepository) toggleItems(
 		var nextSummary fsBibleSummary
 		if isActivePlan {
 			var recentDays map[string]int
-			prevSum, hasPrevSum, err := r.readSummaryInTx(tx, summaryRef)
-			if err != nil {
-				return err
-			}
 			if hasPrevSum && prevSum.ActivePlanID != nil && *prevSum.ActivePlanID == planID && prevSum.RecentDays != nil {
 				recentDays = make(map[string]int, len(prevSum.RecentDays)+1)
 				for k, v := range prevSum.RecentDays {
@@ -1085,14 +1120,9 @@ func (r *FirestoreRepository) toggleItems(
 	return updatedPlan, nil
 }
 
-func (r *FirestoreRepository) readMonthInTx(tx *firestore.Transaction, uid, planID, month string) (map[string]int, error) {
-	r.readCount.Add(1)
-	snap, err := tx.Get(r.activityCollection(uid).Doc(planID + "_" + month))
-	if status.Code(err) == codes.NotFound {
+func decodeMonthSnapshot(snap *firestore.DocumentSnapshot, month string) (map[string]int, error) {
+	if snap == nil || !snap.Exists() {
 		return map[string]int{}, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read bible activity for %s: %w", month, err)
 	}
 	doc := fsActivityDoc{Days: map[string]int{}}
 	if err := snap.DataTo(&doc); err != nil {
@@ -1104,9 +1134,104 @@ func (r *FirestoreRepository) readMonthInTx(tx *firestore.Transaction, uid, plan
 	return doc.Days, nil
 }
 
+func (r *FirestoreRepository) readMonthInTx(tx *firestore.Transaction, uid, planID, month string) (map[string]int, error) {
+	r.readCount.Add(1)
+	snap, err := tx.Get(r.activityCollection(uid).Doc(planID + "_" + month))
+	if status.Code(err) == codes.NotFound {
+		return map[string]int{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read bible activity for %s: %w", month, err)
+	}
+	return decodeMonthSnapshot(snap, month)
+}
+
 func (r *FirestoreRepository) GetActivity(ctx context.Context, uid, planID, month string) (ActivityResponse, error) {
 	now := r.now()
 	planRef := r.plansCollection(uid).Doc(planID)
+	userRef := r.userDoc(uid)
+
+	// Fast non-transactional path: fetch known refs via GetAll without guessing timezone-dependent months.
+	if month != "" {
+		refs := []*firestore.DocumentRef{
+			planRef,
+			userRef,
+			r.activityCollection(uid).Doc(planID + "_" + month),
+		}
+		r.readCount.Add(int64(len(refs)))
+		snaps, err := r.client.GetAll(ctx, refs)
+		if err != nil {
+			return ActivityResponse{}, fmt.Errorf("read bible activity bundle %s: %w", planID, err)
+		}
+		if !snaps[0].Exists() {
+			return ActivityResponse{}, ErrPlanNotFound
+		}
+		var plan fsPlanDoc
+		if err := snaps[0].DataTo(&plan); err != nil {
+			return ActivityResponse{}, fmt.Errorf("decode bible plan %s: %w", planID, err)
+		}
+		if plan.ReadingHistory != nil {
+			settings, err := decodeUserSettingsSnapshot(snaps[1])
+			if err != nil {
+				return ActivityResponse{}, err
+			}
+			today := activityTime(now, settings.timezone)
+			days, err := decodeMonthSnapshot(snaps[2], month)
+			if err != nil {
+				return ActivityResponse{}, err
+			}
+			return newActivityResponse(planID, month, today, days, nil, plan.ReadingHistory.streak()), nil
+		}
+	} else {
+		refs := []*firestore.DocumentRef{planRef, userRef}
+		r.readCount.Add(int64(len(refs)))
+		snaps, err := r.client.GetAll(ctx, refs)
+		if err != nil {
+			return ActivityResponse{}, fmt.Errorf("read bible activity header %s: %w", planID, err)
+		}
+		if !snaps[0].Exists() {
+			return ActivityResponse{}, ErrPlanNotFound
+		}
+		var plan fsPlanDoc
+		if err := snaps[0].DataTo(&plan); err != nil {
+			return ActivityResponse{}, fmt.Errorf("decode bible plan %s: %w", planID, err)
+		}
+		if plan.ReadingHistory != nil {
+			settings, err := decodeUserSettingsSnapshot(snaps[1])
+			if err != nil {
+				return ActivityResponse{}, err
+			}
+			today := activityTime(now, settings.timezone)
+			requestedMonth := today.Format(activityMonth)
+			previousMonth := today.AddDate(0, 0, -6).Format(activityMonth)
+			monthRefs := []*firestore.DocumentRef{
+				r.activityCollection(uid).Doc(planID + "_" + requestedMonth),
+			}
+			if previousMonth != requestedMonth {
+				monthRefs = append(monthRefs, r.activityCollection(uid).Doc(planID+"_"+previousMonth))
+			}
+			r.readCount.Add(int64(len(monthRefs)))
+			monthSnaps, err := r.client.GetAll(ctx, monthRefs)
+			if err != nil {
+				return ActivityResponse{}, fmt.Errorf("read bible activity months for %s: %w", planID, err)
+			}
+			days, err := decodeMonthSnapshot(monthSnaps[0], requestedMonth)
+			if err != nil {
+				return ActivityResponse{}, err
+			}
+			var previousDays map[string]int
+			if len(monthSnaps) > 1 {
+				previousDays, err = decodeMonthSnapshot(monthSnaps[1], previousMonth)
+				if err != nil {
+					return ActivityResponse{}, err
+				}
+			}
+			recent := recentActivityDays(today, days, previousDays)
+			return newActivityResponse(planID, requestedMonth, today, days, recent, plan.ReadingHistory.streak()), nil
+		}
+	}
+
+	// Legacy migration fallback: initialize readingHistory inside a transaction.
 	var response ActivityResponse
 	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		r.readCount.Add(1)
@@ -1121,7 +1246,7 @@ func (r *FirestoreRepository) GetActivity(ctx context.Context, uid, planID, mont
 		if err := snap.DataTo(&plan); err != nil {
 			return fmt.Errorf("decode bible plan %s: %w", planID, err)
 		}
-		settings, err := r.readUserSettingsInTx(tx, r.userDoc(uid))
+		settings, err := r.readUserSettingsInTx(tx, userRef)
 		if err != nil {
 			return err
 		}
@@ -1172,14 +1297,9 @@ type userBibleSettings struct {
 	timezone      string
 }
 
-func (r *FirestoreRepository) readUserSettingsInTx(tx *firestore.Transaction, userRef *firestore.DocumentRef) (userBibleSettings, error) {
-	r.readCount.Add(1)
-	snap, err := tx.Get(userRef)
-	if status.Code(err) == codes.NotFound {
+func decodeUserSettingsSnapshot(snap *firestore.DocumentSnapshot) (userBibleSettings, error) {
+	if snap == nil || !snap.Exists() {
 		return userBibleSettings{}, nil
-	}
-	if err != nil {
-		return userBibleSettings{}, fmt.Errorf("read user bible settings: %w", err)
 	}
 	values := snap.Data()
 	timezone, _ := values["timezone"].(string)
@@ -1190,6 +1310,34 @@ func (r *FirestoreRepository) readUserSettingsInTx(tx *firestore.Transaction, us
 		settings.activePlanID = &id
 	}
 	return settings, nil
+}
+
+func resolveStoredActiveIDFromSnapshots(
+	settings userBibleSettings,
+	previous fsBibleSummary,
+	hasSummary bool,
+) (*string, bool, string) {
+	if settings.hasActivePlan {
+		return settings.activePlanID, true, settings.timezone
+	}
+	if hasSummary && previous.ActivePlanID != nil {
+		if trimmed := strings.TrimSpace(*previous.ActivePlanID); trimmed != "" {
+			return &trimmed, false, settings.timezone
+		}
+	}
+	return nil, false, settings.timezone
+}
+
+func (r *FirestoreRepository) readUserSettingsInTx(tx *firestore.Transaction, userRef *firestore.DocumentRef) (userBibleSettings, error) {
+	r.readCount.Add(1)
+	snap, err := tx.Get(userRef)
+	if status.Code(err) == codes.NotFound {
+		return userBibleSettings{}, nil
+	}
+	if err != nil {
+		return userBibleSettings{}, fmt.Errorf("read user bible settings: %w", err)
+	}
+	return decodeUserSettingsSnapshot(snap)
 }
 
 func (r *FirestoreRepository) resolveStoredActiveIDInTx(
@@ -1341,14 +1489,9 @@ func (r *FirestoreRepository) writeActiveAndSummaryInTx(
 	return nil
 }
 
-func (r *FirestoreRepository) readSummaryInTx(tx *firestore.Transaction, summaryRef *firestore.DocumentRef) (fsBibleSummary, bool, error) {
-	r.readCount.Add(1)
-	snap, err := tx.Get(summaryRef)
-	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return fsBibleSummary{}, false, nil
-		}
-		return fsBibleSummary{}, false, fmt.Errorf("read bible summary: %w", err)
+func decodeSummarySnapshot(snap *firestore.DocumentSnapshot) (fsBibleSummary, bool, error) {
+	if snap == nil || !snap.Exists() {
+		return fsBibleSummary{}, false, nil
 	}
 
 	var raw struct {
@@ -1361,6 +1504,19 @@ func (r *FirestoreRepository) readSummaryInTx(tx *firestore.Transaction, summary
 		return fsBibleSummary{}, false, nil
 	}
 	return *raw.Bible, true, nil
+}
+
+func (r *FirestoreRepository) readSummaryInTx(tx *firestore.Transaction, summaryRef *firestore.DocumentRef) (fsBibleSummary, bool, error) {
+	r.readCount.Add(1)
+	snap, err := tx.Get(summaryRef)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return fsBibleSummary{}, false, nil
+		}
+		return fsBibleSummary{}, false, fmt.Errorf("read bible summary: %w", err)
+	}
+
+	return decodeSummarySnapshot(snap)
 }
 
 func (r *FirestoreRepository) loadActivityDaysInTx(tx *firestore.Transaction, uid, planID string) (map[string]int, error) {

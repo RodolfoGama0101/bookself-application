@@ -90,6 +90,23 @@ export {
   type Testament,
 } from './bible-books.ts';
 export {
+  applyChapterItemsToMap,
+  applyPendingChaptersToMap,
+  type ApplyPendingChaptersResult,
+  BIBLE_TOGGLE_DEBOUNCE_MS,
+  BIBLE_TOGGLE_MAX_CHAPTERS_PER_REQUEST,
+  BIBLE_TOGGLE_MAX_ITEMS,
+  buildChapterToggleChunks,
+  type ChapterToggleBatchChunk,
+  chunkToPendingMap,
+  clonePendingChapterMap,
+  countPendingChapters,
+  mergePendingChapterMaps,
+  type PendingChapterMap,
+  pendingMapToChunk,
+  recordChapterToggles,
+} from './bible-toggle-queue.ts';
+export {
   type BiblePlanLike,
   type BiblePlanStatus,
   resolveActiveBiblePlanId,

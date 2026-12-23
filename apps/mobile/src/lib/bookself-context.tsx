@@ -5,17 +5,24 @@ import {
   searchMediaCatalog,
 } from '@bookself/api-client';
 import {
+  applyPendingChaptersToMap,
   applyReadingSessionToBookLocally,
   BIBLE_BOOKS,
+  BIBLE_TOGGLE_DEBOUNCE_MS,
   type BiblePlanSchedule,
+  buildChapterToggleChunks,
   buildReadingSummaryFromSessions,
+  calculateBibleProgress,
   calculateBooksSummaryFromItems,
   calculateMediaSummaryFromItems,
   type CatalogMediaType,
+  type ChapterToggleBatchChunk,
+  chunkToPendingMap,
   classifyHttpError,
   classifyThrownError,
   computeNextEpisodeUpdate,
   type ConnectivityState,
+  countPendingChapters,
   type CreateBibleNoteInput,
   type CreateBiblePlanInput,
   type CreateBookInput,
@@ -42,6 +49,7 @@ import {
   type MediaSearchSuggestion,
   type MediaStatus,
   type MediaType,
+  mergePendingChapterMaps,
   mergeUniqueById,
   type MutationInvalidationKind,
   type MutationOutcome,
@@ -49,6 +57,7 @@ import {
   type OfflineQueueOperation,
   type OverallSyncSummary,
   paginateLocalSlice,
+  type PendingChapterMap,
   prepareOperationForRetry,
   type QueriesState,
   type QueryDomain,
@@ -56,6 +65,7 @@ import {
   type ReadingGoalPeriod,
   type ReadingSessionKind,
   type ReadingSessionSource,
+  recordChapterToggles,
   removeQueueOperation,
   resolveActiveBiblePlanId,
   selectFallbackActiveBiblePlan,
@@ -434,14 +444,6 @@ function mergeServerItemsWithPending<T extends { id: string }>(
 
 const bookChapterMap = new Map(BIBLE_BOOKS.map((book) => [book.code, book.chapters]));
 
-function recountPlan(completedChapters: Record<string, number[]>): number {
-  let total = 0;
-  for (const list of Object.values(completedChapters)) {
-    total += list.length;
-  }
-  return total;
-}
-
 interface BookselfContextValue {
   apiOnline: boolean | null;
   syncMode: SyncMode;
@@ -547,6 +549,13 @@ interface BookselfContextValue {
     completed: boolean,
     planId?: string,
   ) => Promise<MutationOutcome>;
+  chapterSyncError: {
+    planId: string;
+    message: string;
+    recoverable: boolean;
+  } | null;
+  retryChapterSync: () => Promise<void>;
+  dismissChapterSyncError: () => void;
   fetchBibleNotes: (params?: {
     bookCode?: string;
     chapter?: number;
@@ -674,6 +683,21 @@ function SessionBookselfProvider({
   const mediaLoadedOnceRef = useRef(false);
   const collectionsLoadedOnceRef = useRef(false);
   const readingLoadedOnceRef = useRef(false);
+
+  const chapterPendingByPlanRef = useRef<Map<string, PendingChapterMap>>(new Map());
+  const chapterInFlightByPlanRef = useRef<Map<string, PendingChapterMap>>(new Map());
+  const chapterTimersByPlanRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const chapterFlushPromiseByPlanRef = useRef<Map<string, Promise<void>>>(new Map());
+  const lastConfirmedPlansRef = useRef<Map<string, BiblePlan>>(new Map());
+  const failedChapterChunksRef = useRef<{
+    planId: string;
+    chunks: ChapterToggleBatchChunk[];
+  } | null>(null);
+  const [chapterSyncError, setChapterSyncError] = useState<{
+    planId: string;
+    message: string;
+    recoverable: boolean;
+  } | null>(null);
 
   stateRef.current = state;
   queueRef.current = queue;
@@ -1264,6 +1288,9 @@ function SessionBookselfProvider({
           }
 
           const loadedPlans = plansRes.data.items;
+          for (const serverPlan of loadedPlans) {
+            lastConfirmedPlansRef.current.set(serverPlan.id, serverPlan);
+          }
           const resolvedActivePlanId = resolveActiveBiblePlanId(
             loadedPlans,
             plansRes.data.activePlanId,
@@ -1279,11 +1306,30 @@ function SessionBookselfProvider({
           setAuthState('authenticated');
           setState((prev) => ({
             ...prev,
-            plans: loadedPlans.map((serverPlan) =>
-              pendingBiblePlanIds.has(serverPlan.id)
-                ? (prev.plans.find((p) => p.id === serverPlan.id) ?? serverPlan)
-                : serverPlan,
-            ),
+            plans: loadedPlans.map((serverPlan) => {
+              if (pendingBiblePlanIds.has(serverPlan.id)) {
+                return prev.plans.find((p) => p.id === serverPlan.id) ?? serverPlan;
+              }
+              const overlay = mergePendingChapterMaps(
+                chapterInFlightByPlanRef.current.get(serverPlan.id) ?? {},
+                chapterPendingByPlanRef.current.get(serverPlan.id) ?? {},
+              );
+              if (countPendingChapters(overlay) === 0) {
+                return serverPlan;
+              }
+              const applied = applyPendingChaptersToMap(serverPlan.completedChapters, overlay);
+              return {
+                ...serverPlan,
+                completedChapters: applied.completedChapters,
+                completedCount: applied.completedCount,
+                status:
+                  serverPlan.status === 'archived'
+                    ? 'archived'
+                    : applied.completedCount >= TOTAL_BIBLE_CHAPTERS
+                      ? 'completed'
+                      : 'active',
+              };
+            }),
             activePlanId: resolvedActivePlanId,
           }));
           setQueryState('plans', {
@@ -2981,6 +3027,19 @@ function SessionBookselfProvider({
         activityLoadedPlanIdRef.current = null;
       }
 
+      const pendingTimer = chapterTimersByPlanRef.current.get(planId);
+      if (pendingTimer !== undefined) {
+        clearTimeout(pendingTimer);
+        chapterTimersByPlanRef.current.delete(planId);
+      }
+      chapterPendingByPlanRef.current.delete(planId);
+      chapterInFlightByPlanRef.current.delete(planId);
+      lastConfirmedPlansRef.current.delete(planId);
+      if (failedChapterChunksRef.current?.planId === planId) {
+        failedChapterChunksRef.current = null;
+        setChapterSyncError(null);
+      }
+
       const nextQueue = queueRef.current.filter(
         (op) => !(op.entityKind === 'bible_plan' && op.entityId === planId),
       );
@@ -3005,83 +3064,476 @@ function SessionBookselfProvider({
     [activePlan?.id, beginSaving, client, invalidateDomains, requireRemoteOnline],
   );
 
+  const applyOverlayToServerPlan = useCallback(
+    (serverPlan: BiblePlan, overlay: PendingChapterMap): BiblePlan => {
+      if (countPendingChapters(overlay) === 0) {
+        return serverPlan;
+      }
+      const applied = applyPendingChaptersToMap(serverPlan.completedChapters, overlay);
+      const now = new Date().toISOString();
+      const { lastRead, ...otherFields } = serverPlan;
+      let position = lastRead;
+      if (applied.lastAdded) {
+        position = {
+          bookCode: applied.lastAdded.bookCode,
+          chapter: applied.lastAdded.chapter,
+          readAt: now,
+        };
+      } else if (lastRead && applied.modifiedBooks.includes(lastRead.bookCode)) {
+        if (!(applied.completedChapters[lastRead.bookCode] ?? []).includes(lastRead.chapter)) {
+          position = undefined;
+        }
+      }
+      const nextStatus: BiblePlan['status'] =
+        serverPlan.status === 'archived'
+          ? 'archived'
+          : applied.completedCount >= TOTAL_BIBLE_CHAPTERS
+            ? 'completed'
+            : 'active';
+      return {
+        ...otherFields,
+        ...(position ? { lastRead: position } : {}),
+        completedChapters: applied.completedChapters,
+        completedCount: applied.completedCount,
+        status: nextStatus,
+        finishedAt:
+          applied.completedCount >= TOTAL_BIBLE_CHAPTERS ? (serverPlan.finishedAt ?? now) : null,
+        updatedAt: serverPlan.updatedAt,
+      };
+    },
+    [],
+  );
+
   const applyLocalChapterItems = useCallback(
     (
       targetPlanId: string,
       items: ReadonlyArray<{ bookCode: string; chapters: readonly number[] }>,
       completed: boolean,
     ) => {
+      const pendingOverlay = recordChapterToggles({}, items, completed);
       setState((prev) => {
+        let addedDelta = 0;
+        let nextCompletedMap: Record<string, number[]> | null = null;
+        let updatedTargetPlan = false;
+
         const nextPlans = prev.plans.map((plan) => {
           if (plan.id !== targetPlanId) return plan;
-
-          const nextMap: Record<string, number[]> = { ...plan.completedChapters };
-          const modifiedBooks = new Set<string>();
-          let lastAddedBook = '';
-          let lastAddedChapter = 0;
-
-          for (const item of items) {
-            modifiedBooks.add(item.bookCode);
-            const set = new Set(nextMap[item.bookCode] ?? []);
-            let bookMaxAdded = 0;
-
-            for (const ch of item.chapters) {
-              if (completed) {
-                if (!set.has(ch)) {
-                  set.add(ch);
-                  bookMaxAdded = Math.max(bookMaxAdded, ch);
-                }
-              } else {
-                set.delete(ch);
-              }
-            }
-
-            if (bookMaxAdded > 0) {
-              lastAddedBook = item.bookCode;
-              lastAddedChapter = bookMaxAdded;
-            }
-
-            if (set.size === 0) {
-              delete nextMap[item.bookCode];
-            } else {
-              nextMap[item.bookCode] = Array.from(set).sort((a, b) => a - b);
-            }
+          updatedTargetPlan = true;
+          if (!lastConfirmedPlansRef.current.has(plan.id)) {
+            lastConfirmedPlansRef.current.set(plan.id, plan);
           }
 
-          const completedCount = recountPlan(nextMap);
+          const applied = applyPendingChaptersToMap(plan.completedChapters, pendingOverlay);
+          addedDelta = applied.addedDelta;
+          nextCompletedMap = applied.completedChapters;
+
           const now = new Date().toISOString();
           const { lastRead, ...otherFields } = plan;
           let position = lastRead;
-          if (lastAddedBook) {
-            position = { bookCode: lastAddedBook, chapter: lastAddedChapter, readAt: now };
-          } else if (lastRead && modifiedBooks.has(lastRead.bookCode)) {
-            if (!(nextMap[lastRead.bookCode] ?? []).includes(lastRead.chapter)) {
+          if (applied.lastAdded) {
+            position = {
+              bookCode: applied.lastAdded.bookCode,
+              chapter: applied.lastAdded.chapter,
+              readAt: now,
+            };
+          } else if (lastRead && applied.modifiedBooks.includes(lastRead.bookCode)) {
+            if (!(applied.completedChapters[lastRead.bookCode] ?? []).includes(lastRead.chapter)) {
               position = undefined;
             }
           }
           const nextStatus: BiblePlan['status'] =
             plan.status === 'archived'
               ? 'archived'
-              : completedCount >= TOTAL_BIBLE_CHAPTERS
+              : applied.completedCount >= TOTAL_BIBLE_CHAPTERS
                 ? 'completed'
                 : 'active';
 
           return {
             ...otherFields,
             ...(position ? { lastRead: position } : {}),
-            completedChapters: nextMap,
-            completedCount,
+            completedChapters: applied.completedChapters,
+            completedCount: applied.completedCount,
             status: nextStatus,
-            finishedAt: completedCount >= TOTAL_BIBLE_CHAPTERS ? (plan.finishedAt ?? now) : null,
+            finishedAt:
+              applied.completedCount >= TOTAL_BIBLE_CHAPTERS ? (plan.finishedAt ?? now) : null,
             updatedAt: now,
           };
         });
 
-        return { ...prev, plans: nextPlans };
+        if (!updatedTargetPlan) return prev;
+
+        let nextDashboardSummary = prev.dashboardSummary;
+        if (
+          nextCompletedMap &&
+          prev.dashboardSummary &&
+          prev.activePlanId === targetPlanId &&
+          prev.dashboardSummary.bible.activePlanId === targetPlanId
+        ) {
+          const progress = calculateBibleProgress(nextCompletedMap);
+          const bookChapterCounts: Record<string, number> = {};
+          for (const [code, list] of Object.entries(nextCompletedMap as Record<string, number[]>)) {
+            if (list.length > 0) {
+              bookChapterCounts[code] = list.length;
+            }
+          }
+          const todayKey = prev.dashboardSummary.bible.today;
+          const prevRecentDays = prev.dashboardSummary.bible.recentDays;
+          const nextRecentDays =
+            addedDelta > 0 && todayKey && prevRecentDays
+              ? {
+                  ...prevRecentDays,
+                  [todayKey]: (prevRecentDays[todayKey] ?? 0) + addedDelta,
+                }
+              : prevRecentDays;
+          nextDashboardSummary = {
+            ...prev.dashboardSummary,
+            bible: {
+              ...prev.dashboardSummary.bible,
+              chaptersRead: progress.completedChapters,
+              completedBooks: progress.completedBooks,
+              oldTestamentChaptersRead: progress.oldTestament.completed,
+              newTestamentChaptersRead: progress.newTestament.completed,
+              bookChapterCounts,
+              recentDays: nextRecentDays,
+            },
+          };
+        }
+
+        let nextActivity = prev.activity;
+        if (addedDelta > 0 && prev.activity && prev.activity.planId === targetPlanId) {
+          const dayKey = prev.activity.today;
+          if (dayKey && dayKey.startsWith(prev.activity.month)) {
+            nextActivity = {
+              ...prev.activity,
+              days: {
+                ...prev.activity.days,
+                [dayKey]: (prev.activity.days[dayKey] ?? 0) + addedDelta,
+              },
+              totalChaptersInMonth: prev.activity.totalChaptersInMonth + addedDelta,
+            };
+          }
+        }
+
+        return {
+          ...prev,
+          plans: nextPlans,
+          dashboardSummary: nextDashboardSummary,
+          activity: nextActivity,
+        };
       });
     },
     [],
   );
+
+  const enqueueChunkOffline = useCallback(
+    (targetPlanId: string, chunk: ChapterToggleBatchChunk, idempotencyKey: string) => {
+      let payload: OfflineOperationPayload;
+      let opLabel: string;
+      if (chunk.kind === 'single') {
+        const bookLabel =
+          BIBLE_BOOKS.find((b) => b.code === chunk.bookCode)?.namePt ?? chunk.bookCode;
+        opLabel = `${chunk.completed ? 'Marcar' : 'Desmarcar'} ${chunk.chapters.length} cap. em ${bookLabel}`;
+        payload = {
+          type: 'bible:toggle_chapters',
+          planId: targetPlanId,
+          bookCode: chunk.bookCode,
+          chapters: [...chunk.chapters],
+          completed: chunk.completed,
+        };
+      } else {
+        const totalChapters = chunk.items.reduce((sum, item) => sum + item.chapters.length, 0);
+        opLabel = `${chunk.completed ? 'Concluir' : 'Desmarcar'} leitura em lote (${totalChapters} cap.)`;
+        payload = {
+          type: 'bible:toggle_chapters_batch',
+          planId: targetPlanId,
+          items: chunk.items.map((item) => ({
+            bookCode: item.bookCode,
+            chapters: [...item.chapters],
+          })),
+          completed: chunk.completed,
+        };
+      }
+
+      const enq = enqueueOfflineOperation(queueRef.current, {
+        idempotencyKey,
+        entityKind: 'bible_plan',
+        entityId: targetPlanId,
+        label: opLabel,
+        payload,
+      });
+      queueRef.current = enq.queue;
+      setQueue(enq.queue);
+      return enq;
+    },
+    [],
+  );
+
+  const flushChapterTogglesForPlan = useCallback(
+    (targetPlanId: string, throwOnError = false): Promise<void> => {
+      const existingTimer = chapterTimersByPlanRef.current.get(targetPlanId);
+      if (existingTimer !== undefined) {
+        clearTimeout(existingTimer);
+        chapterTimersByPlanRef.current.delete(targetPlanId);
+      }
+
+      const activeFlush = chapterFlushPromiseByPlanRef.current.get(targetPlanId);
+      if (activeFlush) {
+        if (!throwOnError) {
+          return activeFlush;
+        }
+        return activeFlush.then(() => {
+          if (countPendingChapters(chapterPendingByPlanRef.current.get(targetPlanId)) > 0) {
+            return flushChapterTogglesForPlan(targetPlanId, true);
+          }
+        });
+      }
+
+      const initialPending = chapterPendingByPlanRef.current.get(targetPlanId);
+      if (!initialPending || countPendingChapters(initialPending) === 0) {
+        return Promise.resolve();
+      }
+
+      const sessionSeq = sessionSeqRef.current;
+      const run = (async () => {
+        const endSaving = beginSaving('bible_plan', targetPlanId);
+        try {
+          while (true) {
+            if (sessionSeq !== sessionSeqRef.current) return;
+            const pendingSnapshot = chapterPendingByPlanRef.current.get(targetPlanId);
+            if (!pendingSnapshot || countPendingChapters(pendingSnapshot) === 0) {
+              break;
+            }
+            chapterPendingByPlanRef.current.delete(targetPlanId);
+            chapterInFlightByPlanRef.current.set(targetPlanId, pendingSnapshot);
+
+            const chunks = buildChapterToggleChunks(pendingSnapshot);
+            let queuedOffline = false;
+
+            for (let i = 0; i < chunks.length; i += 1) {
+              const chunk = chunks[i]!;
+              const remainingChunks = chunks.slice(i);
+              const payload: OfflineOperationPayload =
+                chunk.kind === 'single'
+                  ? {
+                      type: 'bible:toggle_chapters',
+                      planId: targetPlanId,
+                      bookCode: chunk.bookCode,
+                      chapters: [...chunk.chapters],
+                      completed: chunk.completed,
+                    }
+                  : {
+                      type: 'bible:toggle_chapters_batch',
+                      planId: targetPlanId,
+                      items: chunk.items.map((item) => ({
+                        bookCode: item.bookCode,
+                        chapters: [...item.chapters],
+                      })),
+                      completed: chunk.completed,
+                    };
+              const idempotencyKey = generateIdempotencyKey(
+                chunk.kind === 'single' ? 'bible-ch' : 'bible-batch',
+              );
+
+              if (connectivityRef.current === 'offline') {
+                for (const rem of remainingChunks) {
+                  enqueueChunkOffline(targetPlanId, rem, generateIdempotencyKey('bible-ch'));
+                }
+                queuedOffline = true;
+                break;
+              }
+
+              if (authStateRef.current === 'expired') {
+                const authErr = new SyncMutationError(
+                  'Sessão expirada. Entre novamente para salvar os capítulos lidos.',
+                  { kind: 'auth', status: 401, recoverable: true },
+                );
+                failedChapterChunksRef.current = { planId: targetPlanId, chunks: remainingChunks };
+                setChapterSyncError({
+                  planId: targetPlanId,
+                  message: authErr.message,
+                  recoverable: true,
+                });
+                const confirmed = lastConfirmedPlansRef.current.get(targetPlanId);
+                if (confirmed) {
+                  const stillPending = chapterPendingByPlanRef.current.get(targetPlanId) ?? {};
+                  const reverted = applyOverlayToServerPlan(confirmed, stillPending);
+                  setState((prev) => ({
+                    ...prev,
+                    plans: prev.plans.map((p) => (p.id === reverted.id ? reverted : p)),
+                  }));
+                }
+                if (throwOnError) throw authErr;
+                return;
+              }
+
+              try {
+                const result = await executeRemoteOperation(payload, idempotencyKey);
+                if (sessionSeq !== sessionSeqRef.current) return;
+                const updatedPlan = result.plan;
+                if (!updatedPlan) return;
+                lastConfirmedPlansRef.current.set(updatedPlan.id, updatedPlan);
+                setAuthState('authenticated');
+                setConnectivity('online');
+
+                let overlay: PendingChapterMap = {};
+                let stillInFlight: PendingChapterMap = {};
+                for (let j = i + 1; j < chunks.length; j += 1) {
+                  const pendingChunk = chunkToPendingMap(chunks[j]!);
+                  overlay = mergePendingChapterMaps(overlay, pendingChunk);
+                  stillInFlight = mergePendingChapterMaps(stillInFlight, pendingChunk);
+                }
+                const newerPending = chapterPendingByPlanRef.current.get(targetPlanId);
+                if (newerPending) {
+                  overlay = mergePendingChapterMaps(overlay, newerPending);
+                }
+                if (countPendingChapters(stillInFlight) > 0) {
+                  chapterInFlightByPlanRef.current.set(targetPlanId, stillInFlight);
+                } else {
+                  chapterInFlightByPlanRef.current.delete(targetPlanId);
+                }
+
+                const mergedPlan = applyOverlayToServerPlan(updatedPlan, overlay);
+                setState((prev) => ({
+                  ...prev,
+                  plans: prev.plans.map((p) => (p.id === mergedPlan.id ? mergedPlan : p)),
+                }));
+                if (failedChapterChunksRef.current?.planId === targetPlanId) {
+                  failedChapterChunksRef.current = null;
+                  setChapterSyncError(null);
+                }
+                invalidatedDomainsRef.current.add('summary');
+                invalidatedDomainsRef.current.add('activity');
+              } catch (err) {
+                if (sessionSeq !== sessionSeqRef.current) return;
+                const classified = classifyThrownError(
+                  err,
+                  'Não foi possível atualizar os capítulos na API.',
+                );
+                if (classified.kind === 'auth') {
+                  setAuthState('expired');
+                  failedChapterChunksRef.current = {
+                    planId: targetPlanId,
+                    chunks: remainingChunks,
+                  };
+                  setChapterSyncError({
+                    planId: targetPlanId,
+                    message: classified.message,
+                    recoverable: true,
+                  });
+                  const confirmed = lastConfirmedPlansRef.current.get(targetPlanId);
+                  if (confirmed) {
+                    const stillPending = chapterPendingByPlanRef.current.get(targetPlanId) ?? {};
+                    const reverted = applyOverlayToServerPlan(confirmed, stillPending);
+                    setState((prev) => ({
+                      ...prev,
+                      plans: prev.plans.map((p) => (p.id === reverted.id ? reverted : p)),
+                    }));
+                  }
+                  if (throwOnError) throw classified;
+                  return;
+                }
+                if (shouldQueueOfflineError(classified)) {
+                  setConnectivity('offline');
+                  for (let r = 0; r < remainingChunks.length; r += 1) {
+                    enqueueChunkOffline(
+                      targetPlanId,
+                      remainingChunks[r]!,
+                      r === 0 ? idempotencyKey : generateIdempotencyKey('bible-ch'),
+                    );
+                  }
+                  queuedOffline = true;
+                  break;
+                }
+
+                failedChapterChunksRef.current = { planId: targetPlanId, chunks: remainingChunks };
+                setChapterSyncError({
+                  planId: targetPlanId,
+                  message: classified.message,
+                  recoverable: classified.recoverable,
+                });
+                const confirmed = lastConfirmedPlansRef.current.get(targetPlanId);
+                if (confirmed) {
+                  const stillPending = chapterPendingByPlanRef.current.get(targetPlanId) ?? {};
+                  const reverted = applyOverlayToServerPlan(confirmed, stillPending);
+                  setState((prev) => ({
+                    ...prev,
+                    plans: prev.plans.map((p) => (p.id === reverted.id ? reverted : p)),
+                  }));
+                }
+                if (throwOnError) throw classified;
+                return;
+              }
+            }
+
+            chapterInFlightByPlanRef.current.delete(targetPlanId);
+            if (queuedOffline) {
+              break;
+            }
+          }
+        } finally {
+          chapterInFlightByPlanRef.current.delete(targetPlanId);
+          chapterFlushPromiseByPlanRef.current.delete(targetPlanId);
+          endSaving();
+        }
+      })();
+
+      chapterFlushPromiseByPlanRef.current.set(targetPlanId, run);
+      return run;
+    },
+    [applyOverlayToServerPlan, beginSaving, enqueueChunkOffline, executeRemoteOperation],
+  );
+
+  const scheduleChapterFlush = useCallback(
+    (targetPlanId: string) => {
+      const existing = chapterTimersByPlanRef.current.get(targetPlanId);
+      if (existing !== undefined) {
+        clearTimeout(existing);
+      }
+      const timer = setTimeout(() => {
+        chapterTimersByPlanRef.current.delete(targetPlanId);
+        void flushChapterTogglesForPlan(targetPlanId, false);
+      }, BIBLE_TOGGLE_DEBOUNCE_MS);
+      chapterTimersByPlanRef.current.set(targetPlanId, timer);
+    },
+    [flushChapterTogglesForPlan],
+  );
+
+  useEffect(() => {
+    return () => {
+      const planIds = new Set<string>([
+        ...chapterTimersByPlanRef.current.keys(),
+        ...chapterPendingByPlanRef.current.keys(),
+      ]);
+      for (const id of planIds) {
+        void flushChapterTogglesForPlan(id, false);
+      }
+    };
+  }, [flushChapterTogglesForPlan]);
+
+  const dismissChapterSyncError = useCallback(() => {
+    failedChapterChunksRef.current = null;
+    setChapterSyncError(null);
+  }, []);
+
+  const retryChapterSync = useCallback(async () => {
+    const failed = failedChapterChunksRef.current;
+    if (!failed || failed.chunks.length === 0) return;
+    const { planId, chunks } = failed;
+    failedChapterChunksRef.current = null;
+    setChapterSyncError(null);
+
+    let overlay: PendingChapterMap = chapterPendingByPlanRef.current.get(planId) ?? {};
+    for (const chunk of chunks) {
+      overlay = mergePendingChapterMaps(overlay, chunkToPendingMap(chunk));
+      const items =
+        chunk.kind === 'single'
+          ? [{ bookCode: chunk.bookCode, chapters: chunk.chapters }]
+          : chunk.items;
+      applyLocalChapterItems(planId, items, chunk.completed);
+    }
+    chapterPendingByPlanRef.current.set(planId, overlay);
+    await flushChapterTogglesForPlan(planId, true);
+  }, [applyLocalChapterItems, flushChapterTogglesForPlan]);
 
   const executeChapterMutation = useCallback(
     async (
@@ -3091,6 +3543,7 @@ function SessionBookselfProvider({
       payload: OfflineOperationPayload,
       opLabel: string,
       idempotencyKey: string,
+      options?: { coalesce?: boolean },
     ): Promise<MutationOutcome> => {
       if (authMode !== 'firebase') {
         throw new SyncMutationError('Entre na sua conta para realizar esta ação.', {
@@ -3099,7 +3552,6 @@ function SessionBookselfProvider({
           recoverable: true,
         });
       }
-      const isEditingActive = targetPlan.id === activePlan?.id && targetPlan.status !== 'archived';
 
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError(
@@ -3108,7 +3560,7 @@ function SessionBookselfProvider({
         );
       }
 
-      const queueOffline = () => {
+      if (connectivityRef.current === 'offline') {
         const enq = enqueueOfflineOperation(queueRef.current, {
           idempotencyKey,
           entityKind: 'bible_plan',
@@ -3123,62 +3575,43 @@ function SessionBookselfProvider({
           status: 'queued' as const,
           ...(enq.operation ? { operationId: enq.operation.id } : {}),
         };
-      };
-
-      if (connectivityRef.current === 'offline') {
-        return queueOffline();
       }
 
-      const endSaving = beginSaving('bible_plan', targetPlan.id);
-      try {
-        const result = await executeRemoteOperation(payload, idempotencyKey);
-        const updatedPlan = result.plan;
-        if (!updatedPlan) {
-          return { status: 'saved' };
+      const shouldCoalesce = Boolean(options?.coalesce);
+      const inFlight = chapterInFlightByPlanRef.current.has(targetPlan.id);
+      const baselineMap =
+        shouldCoalesce && !inFlight
+          ? lastConfirmedPlansRef.current.get(targetPlan.id)?.completedChapters
+          : undefined;
+
+      applyLocalChapterItems(targetPlan.id, items, completed);
+
+      const currentPending = chapterPendingByPlanRef.current.get(targetPlan.id) ?? {};
+      const nextPending = recordChapterToggles(currentPending, items, completed, baselineMap);
+      if (countPendingChapters(nextPending) === 0) {
+        chapterPendingByPlanRef.current.delete(targetPlan.id);
+        const timer = chapterTimersByPlanRef.current.get(targetPlan.id);
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          chapterTimersByPlanRef.current.delete(targetPlan.id);
         }
-        setAuthState('authenticated');
-        let nextActivity: BibleActivity | undefined;
-        if (isEditingActive && requestedDomainsRef.current.has('activity')) {
-          const actRes = await client.GET('/v1/bible/plans/{planId}/activity', {
-            params: { path: { planId: targetPlan.id } },
-          });
-          nextActivity = actRes.data;
-        }
-        setState((prev) => ({
-          ...prev,
-          plans: prev.plans.map((p) => (p.id === updatedPlan.id ? updatedPlan : p)),
-          activity:
-            prev.activePlanId === targetPlan.id ? (nextActivity ?? prev.activity) : prev.activity,
-        }));
-        void invalidateDomains('bible:toggle_chapters');
         return { status: 'saved' };
-      } catch (err) {
-        const classified = classifyThrownError(
-          err,
-          'Não foi possível atualizar os capítulos na API.',
-        );
-        if (classified.kind === 'auth') {
-          setAuthState('expired');
-          throw classified;
-        }
-        if (shouldQueueOfflineError(classified)) {
-          setConnectivity('offline');
-          return queueOffline();
-        }
-        throw classified;
-      } finally {
-        endSaving();
       }
+
+      chapterPendingByPlanRef.current.set(targetPlan.id, nextPending);
+
+      if (shouldCoalesce) {
+        scheduleChapterFlush(targetPlan.id);
+        return { status: 'saved' };
+      }
+
+      await flushChapterTogglesForPlan(targetPlan.id, true);
+      const queuedAfterError = queueRef.current.some(
+        (op) => op.entityKind === 'bible_plan' && op.entityId === targetPlan.id,
+      );
+      return { status: queuedAfterError ? 'queued' : 'saved' };
     },
-    [
-      activePlan?.id,
-      applyLocalChapterItems,
-      authMode,
-      beginSaving,
-      client,
-      executeRemoteOperation,
-      invalidateDomains,
-    ],
+    [applyLocalChapterItems, authMode, flushChapterTogglesForPlan, scheduleChapterFlush],
   );
 
   const toggleChapters = useCallback(
@@ -3208,6 +3641,7 @@ function SessionBookselfProvider({
         },
         opLabel,
         generateIdempotencyKey('bible-ch'),
+        { coalesce: chapters.length === 1 },
       );
     },
     [activePlan, executeChapterMutation],
@@ -5039,6 +5473,9 @@ function SessionBookselfProvider({
       toggleChapters,
       toggleChaptersBatch,
       toggleWholeBook,
+      chapterSyncError,
+      retryChapterSync,
+      dismissChapterSyncError,
       fetchBibleNotes,
       createBibleNote,
       deleteBibleNote,
@@ -5182,6 +5619,9 @@ function SessionBookselfProvider({
       toggleChapters,
       toggleChaptersBatch,
       toggleWholeBook,
+      chapterSyncError,
+      retryChapterSync,
+      dismissChapterSyncError,
       unarchivePlan,
       updateCollection,
       updatePlanSchedule,

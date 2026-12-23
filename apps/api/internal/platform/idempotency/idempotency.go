@@ -47,13 +47,9 @@ func Collection(client *firestore.Client, uid string) *firestore.CollectionRef {
 	return client.Collection("users").Doc(uid).Collection("idempotencyKeys")
 }
 
-func CheckInTx(tx *firestore.Transaction, ref *firestore.DocumentRef, requestHash string) (*Record, bool, error) {
-	snap, err := tx.Get(ref)
-	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return nil, false, nil
-		}
-		return nil, false, fmt.Errorf("read idempotency record: %w", err)
+func CheckSnapshot(snap *firestore.DocumentSnapshot, requestHash string) (*Record, bool, error) {
+	if snap == nil || !snap.Exists() {
+		return nil, false, nil
 	}
 
 	var rec Record
@@ -64,6 +60,18 @@ func CheckInTx(tx *firestore.Transaction, ref *firestore.DocumentRef, requestHas
 		return nil, false, ErrConflict
 	}
 	return &rec, true, nil
+}
+
+func CheckInTx(tx *firestore.Transaction, ref *firestore.DocumentRef, requestHash string) (*Record, bool, error) {
+	snap, err := tx.Get(ref)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("read idempotency record: %w", err)
+	}
+
+	return CheckSnapshot(snap, requestHash)
 }
 
 func SaveInTx(
