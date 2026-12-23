@@ -40,7 +40,9 @@ func TestMediaCatalogSearchOutcomes(t *testing.T) {
 					case "timeout":
 						<-r.Context().Done()
 					}
-				case r.URL.Path == "/suggestion/s/synthetic.json":
+				case r.URL.Path == "/meta/movie/tt0000001.json":
+					_, _ = w.Write([]byte(`{"meta":{"id":"tt0000001","name":"Synthetic movie"}}`))
+				case r.URL.Path == "/suggestion/x/synthetic.json":
 					switch test.imdb {
 					case "empty":
 						_, _ = w.Write([]byte(`{"d":[]}`))
