@@ -407,6 +407,7 @@ function FamilyPageContent() {
               type="button"
               variant="outline"
               size="sm"
+              className="whitespace-nowrap"
               onClick={() => {
                 setAcceptError(null);
                 setAcceptPreview(null);
@@ -416,7 +417,12 @@ function FamilyPageContent() {
               <Link2 aria-hidden="true" className="h-4 w-4" />
               <span>Usar código</span>
             </Button>
-            <Button type="button" size="sm" onClick={openCreateDialog}>
+            <Button
+              type="button"
+              size="sm"
+              className="whitespace-nowrap"
+              onClick={openCreateDialog}
+            >
               <UserPlus aria-hidden="true" className="h-4 w-4" />
               <span>Convidar</span>
             </Button>
@@ -644,7 +650,7 @@ function FamilyPageContent() {
 
       {/* Create invite dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-2xl gap-4 sm:p-5">
           <DialogHeader>
             <DialogTitle>{createdInvite ? 'Convite pronto!' : 'Convidar familiar'}</DialogTitle>
             <DialogDescription>
@@ -697,7 +703,7 @@ function FamilyPageContent() {
               </DialogFooter>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {createError ? (
                 <Alert tone="error">
                   <p>{createError}</p>
@@ -755,19 +761,19 @@ function FamilyPageContent() {
                   placeholder="Ex.: Vamos acompanhar o plano de leitura juntos!"
                   maxLength={160}
                   rows={2}
-                  className="text-base sm:text-sm"
+                  className="min-h-[56px] text-base sm:text-sm"
                 />
               </div>
 
-              <div className="flex items-start gap-2 rounded-lg bg-surface-subtle p-3 text-xs text-muted-foreground">
-                <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+              <div className="flex items-center gap-2 rounded-lg bg-surface-subtle px-3 py-2 text-xs text-muted-foreground">
+                <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0 text-success" />
                 <span>
                   Notas pessoais, citações de livros, anotações bíblicas e seu e-mail nunca são
                   compartilhados.
                 </span>
               </div>
 
-              <DialogFooter>
+              <DialogFooter className="pt-1">
                 <Button
                   type="button"
                   variant="outline"
@@ -794,7 +800,7 @@ function FamilyPageContent() {
 
       {/* Accept invite dialog */}
       <Dialog open={acceptOpen} onOpenChange={setAcceptOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-2xl gap-4 sm:p-5">
           <DialogHeader>
             <DialogTitle>Aceitar convite familiar</DialogTitle>
             <DialogDescription>
@@ -802,7 +808,7 @@ function FamilyPageContent() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
+          <div className="space-y-3">
             {acceptError ? (
               <Alert tone="error">
                 <p>{acceptError}</p>
@@ -835,8 +841,8 @@ function FamilyPageContent() {
             </div>
 
             {acceptPreview ? (
-              <div className="space-y-4">
-                <div className="space-y-1.5 rounded-xl border border-border bg-surface-subtle p-3.5">
+              <div className="space-y-3">
+                <div className="space-y-1 rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5">
                   <p className="text-sm font-semibold text-foreground">
                     Convite de {acceptPreview.inviterDisplayName}
                   </p>
@@ -921,7 +927,7 @@ function FamilyPageContent() {
         open={editingMember !== null}
         onOpenChange={(open) => !open && setEditingMember(null)}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-2xl gap-4 sm:p-5">
           <DialogHeader>
             <DialogTitle>Permissões de {editingMember?.displayName}</DialogTitle>
             <DialogDescription>
@@ -929,7 +935,7 @@ function FamilyPageContent() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
+          <div className="space-y-3">
             {editError ? (
               <Alert tone="error">
                 <p>{editError}</p>
