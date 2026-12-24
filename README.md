@@ -51,28 +51,46 @@ pnpm emulators
 
 ---
 
-## Ambiente de Desenvolvimento com Docker e Hot Reload (Homelab)
+## Ambiente de Desenvolvimento com Docker (WSL Ubuntu)
 
-Por padrão, os comandos `.\bookself` sobem a stack diretamente no servidor homelab (`ssh://dell-server`, `192.168.18.110`) usando `docker-compose.dev.yml` com **hot reload**:
+A stack de desenvolvimento roda localmente via **Docker Engine nativo dentro do WSL Ubuntu** (`docker-compose.dev.yml`) com **hot reload**, sem precisar de servidor externo nem do Docker Desktop:
 
-- **API Go (`:8080`)**: usa **Air** (`apps/api/Dockerfile.dev`) com cache de módulos/build para recompilar e recarregar o binário dentro do próprio container.
-- **Web Next.js (`:3001`)**: roda `next dev` com HMR/Fast Refresh (usa a porta `3001` no homelab para não conflitar com o Grafana em `:3000`).
-- **Firebase Emulators (`:4000/:8081/:9099`)**: persistem dados em volume nomeado (`firebase-data`) entre reinicializações.
+- **Web Next.js (`http://localhost:47300`)**: roda `next dev` com HMR/Fast Refresh.
+- **API Go (`http://localhost:47080/health`)**: usa **Air** (`apps/api/Dockerfile.dev`) com cache de módulos/build para recompilar e recarregar o binário dentro do próprio container.
+- **Firebase Emulators (`http://localhost:47400`)**: Firestore em `localhost:47081` e Auth em `http://localhost:47099`, com dados persistidos no volume `firebase-data`.
+
+### Como usar (no PowerShell ou CMD do Windows)
+
+Os comandos `.\bookself` já chamam o Docker do WSL Ubuntu automaticamente:
 
 ```powershell
-.\bookself dev     # Sobe a stack no homelab e ativa o watch automatico (recomendado)
-.\bookself up      # Sobe Web (:3001), API Go (:8080) e Firebase Emulators (:4000/:8081/:9099)
+.\bookself dev     # Sobe a stack no WSL Ubuntu e ativa o watch automatico (recomendado)
+.\bookself up      # Sobe Web (:47300), API Go (:47080) e Firebase Emulators (:47400/:47081/:47099)
 .\bookself watch   # Sincroniza alteracoes locais nos containers sem reiniciar
 .\bookself status  # Mostra status dos containers e testa os endpoints HTTP
 .\bookself logs    # Acompanha logs em tempo real (opcional: .\bookself logs api)
 .\bookself down    # Desliga os containers preservando os volumes de dados
 .\bookself reset   # Desliga tudo e limpa os volumes de dados
-.\bookself test    # Executa go vet + go test -race e testes JS/TS via Docker local
+.\bookself test    # Executa go vet + go test -race e testes JS/TS em containers Docker
 ```
 
-Para usar o Docker Desktop local em vez do homelab, adicione `-Local` (ex.: `.\bookself dev -Local`) ou defina `BOOKSELF_LOCAL=1` ao usar `./scripts/env.sh`.
+Se quiser rodar diretamente **de dentro do WSL Ubuntu** (ou Linux/macOS), use `./scripts/env.sh <comando>` (ex.: `./scripts/env.sh dev`).
+Caso prefira usar o Docker Desktop no Windows em vez do WSL Ubuntu, passe `-Desktop` (ex.: `.\bookself dev -Desktop`).
 
-Também disponível via `pnpm env:dev`, `pnpm env:up`, `pnpm env:watch`, `pnpm env:status`, `pnpm env:down`, `pnpm env:test` ou `./scripts/env.sh` no Linux/macOS.
+### Se o Docker do WSL Ubuntu estiver parado
+
+```powershell
+wsl -d Ubuntu -u root -- systemctl start docker
+```
+
+Se um novo ambiente WSL Ubuntu apresentar erro de DNS no Go (`lookup proxy.golang.org on 10.255.255.254:53: no such host`) durante o build da API, configure DNS público no daemon Docker do WSL Ubuntu:
+
+```powershell
+'{"dns": ["1.1.1.1", "8.8.8.8"]}' | wsl -d Ubuntu -u root -- tee /etc/docker/daemon.json
+wsl -d Ubuntu -u root -- systemctl restart docker
+```
+
+Também disponível via `pnpm env:dev`, `pnpm env:up`, `pnpm env:watch`, `pnpm env:status`, `pnpm env:down`, `pnpm env:test` e `pnpm env:reset`.
 
 ---
 

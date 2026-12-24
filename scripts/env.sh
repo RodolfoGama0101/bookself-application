@@ -4,47 +4,63 @@ set -eu
 ACTION="${1:-help}"
 SERVICE="${2:-}"
 COMPOSE_FILE="docker-compose.dev.yml"
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 
-if [ "${BOOKSELF_LOCAL:-0}" = "1" ]; then
-  unset DOCKER_HOST || true
-  TARGET_HOST="${BOOKSELF_HOST:-localhost}"
-  WEB_PORT="${BOOKSELF_WEB_PORT:-3000}"
-  TARGET_LABEL="Docker local"
-else
-  export DOCKER_HOST="${BOOKSELF_DOCKER_HOST:-ssh://dell-server}"
-  TARGET_HOST="${BOOKSELF_HOST:-192.168.18.110}"
-  WEB_PORT="${BOOKSELF_WEB_PORT:-3001}"
-  TARGET_LABEL="Homelab ($DOCKER_HOST)"
+# Carrega chaves opcionais de apps/api/.env sem imprimir valores
+if [ -f "$REPO_ROOT/apps/api/.env" ]; then
+  while IFS='=' read -r key val; do
+    case "$key" in
+      GOOGLE_BOOKS_API_KEY|TMDB_API_KEY)
+        val="$(printf '%s' "$val" | tr -d '\r')"
+        if [ -n "$val" ]; then
+          eval "current=\${$key:-}"
+          if [ -z "$current" ]; then
+            export "$key=$val"
+          fi
+        fi
+        ;;
+    esac
+  done < "$REPO_ROOT/apps/api/.env"
 fi
+
+TARGET_HOST="${BOOKSELF_HOST:-localhost}"
+WEB_PORT="${BOOKSELF_WEB_PORT:-47300}"
 
 export BOOKSELF_HOST="$TARGET_HOST"
 export BOOKSELF_WEB_PORT="$WEB_PORT"
-export BOOKSELF_API_PORT="${BOOKSELF_API_PORT:-8080}"
-export BOOKSELF_FIREBASE_UI_PORT="${BOOKSELF_FIREBASE_UI_PORT:-4000}"
-export BOOKSELF_FIRESTORE_PORT="${BOOKSELF_FIRESTORE_PORT:-8081}"
-export BOOKSELF_FIREBASE_AUTH_PORT="${BOOKSELF_FIREBASE_AUTH_PORT:-9099}"
+export BOOKSELF_API_PORT="${BOOKSELF_API_PORT:-47080}"
+export BOOKSELF_FIREBASE_UI_PORT="${BOOKSELF_FIREBASE_UI_PORT:-47400}"
+export BOOKSELF_FIRESTORE_PORT="${BOOKSELF_FIRESTORE_PORT:-47081}"
+export BOOKSELF_FIREBASE_AUTH_PORT="${BOOKSELF_FIREBASE_AUTH_PORT:-47099}"
 
 show_help() {
   cat <<EOF
-Bookself - Ambiente Docker com Hot Reload ($TARGET_LABEL)
+Bookself - Ambiente Docker com Hot Reload (Docker local / WSL Ubuntu)
 Uso: ./scripts/env.sh <comando> [servico]
 
 Comandos:
-  dev     Sobe a stack com hot reload e ativa o watch automatico
+  dev     Sobe a stack com hot reload e ativa o watch automatico (recomendado)
   up      Sobe Web ($WEB_PORT), API Go ($BOOKSELF_API_PORT) e Firebase Emulators ($BOOKSELF_FIREBASE_UI_PORT/$BOOKSELF_FIRESTORE_PORT/$BOOKSELF_FIREBASE_AUTH_PORT)
   watch   Sincroniza alteracoes locais nos containers sem reiniciar (Air + Next.js HMR)
   down    Para e remove os containers mantendo os dados nos volumes
   status  Mostra o status dos containers e testa os endpoints HTTP
   logs    Exibe os logs em tempo real (opcional: web, api, firebase-emulators)
-  test    Executa os testes Go (-race) e JS/TS via Docker local
+  test    Executa os testes Go (-race) e JS/TS via Docker
   reset   Derruba tudo e apaga volumes (zera dados locais)
   help    Mostra esta ajuda
 
+URLs padrao:
+  Web App (HMR):  http://${TARGET_HOST}:${WEB_PORT}
+  API Go (Air):   http://${TARGET_HOST}:${BOOKSELF_API_PORT}/health
+  Firebase UI:    http://${TARGET_HOST}:${BOOKSELF_FIREBASE_UI_PORT}
+  Firestore Emu:  ${TARGET_HOST}:${BOOKSELF_FIRESTORE_PORT}
+  Auth Emu:       http://${TARGET_HOST}:${BOOKSELF_FIREBASE_AUTH_PORT}
+
 Variaveis:
-  BOOKSELF_LOCAL=1        Usa Docker local em vez de ssh://dell-server
-  BOOKSELF_DOCKER_HOST    Override do DOCKER_HOST (padrao: ssh://dell-server)
-  BOOKSELF_HOST           IP/host usado nas URLs (padrao: 192.168.18.110)
-  BOOKSELF_WEB_PORT       Porta externa da Web (padrao: 3001 no homelab, 3000 local)
+  BOOKSELF_HOST               Host usado nas URLs (padrao: localhost)
+  BOOKSELF_WEB_PORT           Porta externa da Web (padrao: 47300)
+  BOOKSELF_API_PORT           Porta externa da API Go (padrao: 47080)
 EOF
 }
 
@@ -53,13 +69,35 @@ if [ "$ACTION" = "help" ]; then
   exit 0
 fi
 
-if [ "$ACTION" != "test" ] && ! docker info >/dev/null 2>&1; then
-  echo "[ERRO] Nao foi possivel conectar ao Docker em $TARGET_LABEL." >&2
+cd "$REPO_ROOT"
+
+if ! docker info >/dev/null 2>&1; then
+  echo "[ERRO] Nao foi possivel conectar ao daemon Docker local." >&2
+  echo "No WSL Ubuntu, tente: sudo systemctl start docker" >&2
   exit 1
 fi
 
 print_urls() {
-  echo "Web (HMR): http://${TARGET_HOST}:${WEB_PORT} | API (Air): http://${TARGET_HOST}:${BOOKSELF_API_PORT}/health | Firebase UI: http://${TARGET_HOST}:${BOOKSELF_FIREBASE_UI_PORT}"
+  echo ""
+  echo "Ambiente ativo:"
+  echo "  Web App (HMR):  http://${TARGET_HOST}:${WEB_PORT}"
+  echo "  API Go (Air):   http://${TARGET_HOST}:${BOOKSELF_API_PORT}/health"
+  echo "  Firebase UI:    http://${TARGET_HOST}:${BOOKSELF_FIREBASE_UI_PORT}"
+  echo "  Firestore Emu:  ${TARGET_HOST}:${BOOKSELF_FIRESTORE_PORT}"
+  echo "  Auth Emu:       http://${TARGET_HOST}:${BOOKSELF_FIREBASE_AUTH_PORT}"
+  echo ""
+}
+
+check_endpoint() {
+  label="$1"
+  url="$2"
+  if command -v curl >/dev/null 2>&1; then
+    if code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$url")"; then
+      printf "  [ONLINE]  %-20s %s (HTTP %s)\n" "$label" "$url" "$code"
+    else
+      printf "  [OFFLINE] %-20s %s\n" "$label" "$url"
+    fi
+  fi
 }
 
 case "$ACTION" in
@@ -81,6 +119,14 @@ case "$ACTION" in
     ;;
   status)
     docker compose -f "$COMPOSE_FILE" ps
+    if command -v curl >/dev/null 2>&1; then
+      echo ""
+      echo "Endpoints:"
+      check_endpoint "Web (Next.js)" "http://${TARGET_HOST}:${WEB_PORT}"
+      check_endpoint "API Go (/health)" "http://${TARGET_HOST}:${BOOKSELF_API_PORT}/health"
+      check_endpoint "Firebase UI" "http://${TARGET_HOST}:${BOOKSELF_FIREBASE_UI_PORT}"
+      echo ""
+    fi
     ;;
   logs)
     if [ -n "$SERVICE" ]; then
@@ -90,7 +136,6 @@ case "$ACTION" in
     fi
     ;;
   test)
-    unset DOCKER_HOST || true
     docker compose --profile test run --rm api-tests
     docker compose --profile test run --rm js-tests
     ;;

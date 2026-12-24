@@ -243,7 +243,39 @@ Crie sempre uma branch a partir de `origin/main` atualizado, usando o padrão:
 
 ---
 
-## 7. Segurança, Variáveis de Ambiente e Segredos
+## 7. Ambiente de Desenvolvimento Local (WSL Ubuntu + Docker)
+
+A stack de desenvolvimento **não** usa mais servidor homelab remoto. Tudo roda localmente via **Docker Engine nativo no WSL Ubuntu** usando `docker-compose.dev.yml` (sem depender do Docker Desktop).
+
+### Onde testar (URLs oficiais em dev)
+
+A stack usa portas dedicadas na faixa `47xxx` no host (evitando conflitos com portas comuns como `3000`, `4000` e `8080`; internamente nos containers permanecem as portas padrão):
+
+| Serviço                | Endereço                        | Observação                                  |
+| :--------------------- | :------------------------------ | :------------------------------------------ |
+| **Web (Next.js HMR)**  | `http://localhost:47300`        | Frontend dev com Fast Refresh               |
+| **API Go (Air)**       | `http://localhost:47080/health` | Backend Go com reload automático            |
+| **Firebase UI**        | `http://localhost:47400`        | Interface dos emuladores                    |
+| **Firestore Emulator** | `localhost:47081`               | Dados persistidos no volume `firebase-data` |
+| **Auth Emulator**      | `http://localhost:47099`        | Autenticação local (`AUTH_MODE=hybrid`)     |
+
+### Comandos rápidos (a partir da raiz no Windows)
+
+- `.\bookself status` — conferir containers ativos no WSL Ubuntu e testar os endpoints HTTP (`:47300`, `:47080/health`, `:47400`).
+- `.\bookself up` — subir/reconstruir a stack em background no WSL Ubuntu.
+- `.\bookself dev` — subir a stack e iniciar `docker compose watch` (sincronização para hot reload).
+- `.\bookself logs [web|api|firebase-emulators]` — acompanhar logs em tempo real.
+- `.\bookself down` — parar containers preservando volumes.
+- `.\bookself reset` — parar containers e apagar volumes de dados.
+- `.\bookself test` — executar `go vet` + `go test -race` e testes JS/TS em containers Docker no WSL Ubuntu.
+- Dentro do WSL Ubuntu (ou Linux/macOS), use `./scripts/env.sh <comando>`.
+- Se o daemon Docker não responder no WSL Ubuntu: `wsl -d Ubuntu -u root -- systemctl start docker`.
+
+> **Nota para agentes de IA:** antes de testar no navegador ou rodar smoke tests, execute `.\bookself status`. Se os serviços estiverem offline, suba com `.\bookself up` e valide em `http://localhost:47300` (Web), `http://localhost:47080/health` (API) e `http://localhost:47400` (Firebase UI). Nunca assuma IP de servidor remoto (`192.168.18.110` / `ssh://dell-server`).
+
+---
+
+## 8. Segurança, Variáveis de Ambiente e Segredos
 
 - **Nunca** commite arquivos `.env`, service accounts (`*service-account*.json`), chaves privadas ou credenciais do Google Cloud.
 - Toda nova variável de ambiente deve ser documentada no respectivo `.env.example` com valores seguros de desenvolvimento local.
@@ -252,7 +284,7 @@ Crie sempre uma branch a partir de `origin/main` atualizado, usando o padrão:
 
 ---
 
-## 8. Checklist Obrigatório Antes de Finalizar Qualquer Tarefa
+## 9. Checklist Obrigatório Antes de Finalizar Qualquer Tarefa
 
 Para agentes de IA e contribuidores, antes de concluir uma entrega:
 

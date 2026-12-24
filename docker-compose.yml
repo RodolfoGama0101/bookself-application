@@ -67,7 +67,7 @@ services:
       start_period: 15s
 
   api-tests:
-    image: golang:1.24-bookworm
+    image: golang:1.26-bookworm
     profiles: ['test']
     working_dir: /src
     volumes:

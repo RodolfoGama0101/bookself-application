@@ -32,11 +32,14 @@ flowchart LR
 
 ### Desenvolvimento Local
 
-- **API Go**: roda localmente na porta `8080` conectada à **Firebase Emulator Suite**:
-  - Auth Emulator: `localhost:9099`
-  - Firestore Emulator: `localhost:8081` _(porta 8081 para não colidir com a API Go em `8080`)_
-  - Emulator UI: `localhost:4000`
-- **Web & Mobile**: consomem a API Go local usando o cliente tipado de `packages/api-client`.
+A stack recomendada de desenvolvimento roda via **Docker Engine nativo no WSL Ubuntu** usando `.\bookself up` ou `.\bookself dev` (`docker-compose.dev.yml`), com portas dedicadas na faixa `47xxx` no host (mantendo as portas padrão dentro dos containers):
+
+- **API Go**: roda em `http://localhost:47080` (`GET /health`) conectada à **Firebase Emulator Suite**:
+  - Auth Emulator: `http://localhost:47099`
+  - Firestore Emulator: `localhost:47081`
+  - Emulator UI: `http://localhost:47400`
+- **Web**: roda em `http://localhost:47300` (`next dev` com HMR) e consome a API Go local usando o cliente tipado de `packages/api-client`.
+- **Mobile**: consome a API Go local usando o cliente tipado de `packages/api-client`.
 
 ### Sessão e cache da biblioteca Web e carregamento sob demanda
 
