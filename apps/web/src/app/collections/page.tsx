@@ -22,6 +22,7 @@ import {
   ArrowUpRight,
   Check,
   Layers,
+  MoreHorizontal,
   Pencil,
   Plus,
   Search,
@@ -56,6 +57,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { CollectionsSplitSkeleton } from '@/components/ui/page-skeleton';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Progress } from '@/components/ui/progress';
 import {
   Select,
@@ -176,6 +178,7 @@ export default function CollectionsPage() {
   const [shareOpenId, setShareOpenId] = useState<string | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
 
   const [itemsTypeFilter, setItemsTypeFilter] = useState<'all' | MediaType>('all');
   const [itemsStatusFilter, setItemsStatusFilter] = useState<'all' | MediaStatus>('all');
@@ -556,7 +559,7 @@ export default function CollectionsPage() {
       <PageHeader
         className="border-0 pb-0"
         title="Coleções"
-        description="Reúna livros, filmes, séries e músicas em estantes curadas."
+        description="Reúna livros, filmes e séries em estantes curadas."
         badge={
           <Badge variant="secondary" className="font-metric tabular-nums">
             {collections.length} {collections.length === 1 ? 'coleção' : 'coleções'}
@@ -715,7 +718,7 @@ export default function CollectionsPage() {
         <EmptyState
           icon={Layers}
           title="Nenhuma coleção criada ainda"
-          description="Crie coleções para reunir livros, filmes, séries e músicas com mosaico de capas e vitrine compartilhável."
+          description="Crie coleções para reunir livros, filmes e séries com mosaico de capas e vitrine compartilhável."
           action={
             <Button type="button" size="sm" onClick={() => setShowCreateForm(true)}>
               <Plus className="h-4 w-4" aria-hidden="true" />
@@ -724,99 +727,83 @@ export default function CollectionsPage() {
           }
         />
       ) : (
-        <div className="grid gap-5 lg:grid-cols-[310px_1fr] lg:items-start">
+        <div className="grid gap-5 lg:grid-cols-[276px_minmax(0,1fr)] lg:items-start">
           {/* Coluna mestre: abas, busca, filtro por mídia e cards com mosaico 2x2 */}
-          <div className="space-y-4">
-            <Card>
-              <CardContent className="space-y-3 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex rounded-lg border border-border bg-surface-subtle p-1">
-                    {(
-                      [
-                        { value: 'active', label: 'Ativas' },
-                        { value: 'archived', label: 'Arquivadas' },
-                      ] as const
-                    ).map((tab) => {
-                      const count = collections.filter(
-                        (c) => (c.status ?? 'active') === tab.value,
-                      ).length;
-                      const active = statusTab === tab.value;
-                      return (
-                        <Button
-                          variant="ghost"
-                          size="bare"
-                          key={tab.value}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setStatusTab(tab.value)}
-                          className={cn(
-                            'min-h-8 rounded-md px-3 py-1 text-xs font-medium transition-colors tabular-nums',
-                            active
-                              ? 'bg-primary text-primary-foreground'
-                              : 'text-muted-foreground hover:text-foreground',
-                          )}
-                        >
-                          {tab.label} ({count})
-                        </Button>
-                      );
-                    })}
-                  </div>
-
-                  {collectionsHasMore ? (
+          <div className="min-w-0 space-y-3">
+            <div className="space-y-2.5">
+              <div
+                className="grid grid-cols-2 rounded-lg border border-border bg-surface-subtle p-1"
+                role="group"
+                aria-label="Filtrar coleções por status"
+              >
+                {(
+                  [
+                    { value: 'active', label: 'Ativas' },
+                    { value: 'archived', label: 'Arquivadas' },
+                  ] as const
+                ).map((tab) => {
+                  const count = collections.filter(
+                    (c) => (c.status ?? 'active') === tab.value,
+                  ).length;
+                  const active = statusTab === tab.value;
+                  return (
                     <Button
+                      variant="ghost"
+                      size="bare"
+                      key={tab.value}
                       type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={collectionsLoadingMore}
-                      onClick={() => void loadMoreCollections()}
+                      aria-pressed={active}
+                      onClick={() => setStatusTab(tab.value)}
+                      className={cn(
+                        'min-h-8 rounded-md px-2.5 py-1 text-xs font-medium transition-colors tabular-nums',
+                        active
+                          ? 'bg-card text-foreground shadow-sm ring-1 ring-inset ring-border'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
                     >
-                      {collectionsLoadingMore ? 'Carregando…' : 'Carregar mais'}
+                      {tab.label} ({count})
                     </Button>
-                  ) : null}
-                </div>
+                  );
+                })}
+              </div>
 
-                <div className="relative">
-                  <Search
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                  />
-                  <Input
-                    id="collections-search"
-                    aria-label="Buscar coleções por nome ou descrição"
-                    placeholder="Buscar coleções…"
-                    value={collectionQuery}
-                    onChange={(e) => setCollectionQuery(e.target.value)}
-                    className="pl-9"
-                  />
-                </div>
+              <div className="relative">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  id="collections-search"
+                  aria-label="Buscar coleções por nome ou descrição"
+                  placeholder="Buscar coleções…"
+                  value={collectionQuery}
+                  onChange={(e) => setCollectionQuery(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
 
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por mídia">
-                  {([{ value: 'all', label: 'Todas' }, ...MEDIA_TYPE_OPTIONS] as const).map(
-                    (option) => {
-                      const selected = collectionTypeFilter === option.value;
-                      return (
-                        <Button
-                          key={option.value}
-                          variant="ghost"
-                          size="bare"
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => setCollectionTypeFilter(option.value)}
-                          className={cn(
-                            'rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors',
-                            selected
-                              ? 'border-primary bg-primary text-primary-foreground'
-                              : 'border-border bg-card text-muted-foreground hover:text-foreground',
-                          )}
-                        >
-                          {option.label}
-                        </Button>
-                      );
-                    },
-                  )}
-                </div>
-              </CardContent>
-            </Card>
+              <ToggleGroup
+                type="single"
+                aria-label="Filtrar por mídia"
+                value={collectionTypeFilter}
+                onValueChange={(value) => {
+                  if (value) setCollectionTypeFilter(value as CollectionMediaTypeFilter);
+                }}
+                className="gap-1.5"
+              >
+                {([{ value: 'all', label: 'Todas' }, ...MEDIA_TYPE_OPTIONS] as const).map(
+                  (option) => (
+                    <ToggleGroupItem
+                      key={option.value}
+                      value={option.value}
+                      className="min-h-9 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-none data-[state=on]:ring-0 sm:min-h-8"
+                    >
+                      {option.label}
+                    </ToggleGroupItem>
+                  ),
+                )}
+              </ToggleGroup>
+            </div>
 
             {filteredCollections.length === 0 ? (
               <EmptyState
@@ -857,133 +844,154 @@ export default function CollectionsPage() {
                 }
               />
             ) : (
-              <div
-                className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1"
-                aria-label="Grade de coleções"
-              >
-                {filteredCollections.map((col) => {
-                  const selected = col.id === activeCollection?.id;
-                  const computed =
-                    col.id === activeCollection?.id && activeStats
-                      ? activeStats
-                      : (unfilteredStatsMap.get(col.id) ??
-                        computeCollectionStats(col, combinedLibraryItems));
-                  const breakdown = formatCollectionTypeBreakdown(computed.typeCounts);
-                  const subtitleSummary =
-                    breakdown.length > 0
-                      ? breakdown.map((entry) => entry.label).join(' · ')
-                      : formatAllowedTypesSummary(col.allowedTypes);
+              <div className="space-y-3">
+                <div
+                  className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-1"
+                  aria-label="Grade de coleções"
+                >
+                  {filteredCollections.map((col) => {
+                    const selected = col.id === activeCollection?.id;
+                    const computed =
+                      col.id === activeCollection?.id && activeStats
+                        ? activeStats
+                        : (unfilteredStatsMap.get(col.id) ??
+                          computeCollectionStats(col, combinedLibraryItems));
+                    const breakdown = formatCollectionTypeBreakdown(computed.typeCounts);
+                    const subtitleSummary =
+                      breakdown.length > 0
+                        ? breakdown.map((entry) => entry.label).join(' · ')
+                        : formatAllowedTypesSummary(col.allowedTypes);
 
-                  return (
-                    <Card
-                      key={col.id}
-                      interactive
-                      className={cn(
-                        'overflow-hidden transition-colors',
-                        selected ? 'border-foreground bg-surface-subtle/50' : '',
-                      )}
-                    >
-                      <Button
-                        variant="ghost"
-                        size="bare"
-                        type="button"
-                        aria-current={selected ? 'true' : undefined}
-                        onClick={() => {
-                          setSelectedCollectionId(col.id);
-                          setEditingId(null);
-                          setShowAddPicker(false);
-                          setShareError(null);
-                        }}
-                        className="flex w-full items-start gap-3 p-3.5 text-left"
+                    return (
+                      <Card
+                        key={col.id}
+                        interactive
+                        className={cn(
+                          'overflow-hidden transition-colors',
+                          selected ? 'border-primary/60 bg-surface-subtle/60' : '',
+                        )}
                       >
-                        <CollectionMosaic
-                          items={computed.mosaicItems}
-                          name={col.name}
-                          totalCount={computed.totalItems}
-                          size="sm"
-                        />
+                        <Button
+                          variant="ghost"
+                          size="bare"
+                          type="button"
+                          aria-current={selected ? 'true' : undefined}
+                          onClick={() => {
+                            setSelectedCollectionId(col.id);
+                            setEditingId(null);
+                            setShowAddPicker(false);
+                            setActionsMenuOpen(false);
+                            setShareError(null);
+                          }}
+                          className="flex w-full items-start gap-3 p-3 text-left"
+                        >
+                          <CollectionMosaic
+                            items={computed.mosaicItems}
+                            name={col.name}
+                            totalCount={computed.totalItems}
+                            size="sm"
+                          />
 
-                        <div className="min-w-0 flex-1 space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0 flex-1">
-                              <p className="text-sm font-semibold leading-snug text-foreground break-words">
-                                {col.name}
-                              </p>
-                              {col.description ? (
-                                <p className="mt-0.5 text-xs text-muted-foreground line-clamp-1">
-                                  {col.description}
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-semibold leading-snug text-foreground">
+                                  {col.name}
                                 </p>
-                              ) : null}
+                                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                                  {col.description || subtitleSummary}
+                                </p>
+                              </div>
+
+                              <Badge
+                                variant={selected ? 'default' : 'secondary'}
+                                className="font-metric shrink-0 tabular-nums"
+                              >
+                                {computed.totalItems}
+                              </Badge>
                             </div>
 
-                            <Badge
-                              variant={selected ? 'default' : 'secondary'}
-                              className="font-metric shrink-0 tabular-nums"
-                            >
-                              {computed.totalItems}
-                            </Badge>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[11px] font-medium text-muted-foreground line-clamp-1">
-                              {subtitleSummary}
-                            </span>
-                            {col.shareId ? <Badge variant="success">Vitrine</Badge> : null}
-                            {col.status === 'archived' ? (
-                              <Badge variant="warning">Arquivada</Badge>
+                            {col.shareId || col.status === 'archived' ? (
+                              <div className="flex flex-wrap items-center gap-1">
+                                {col.shareId ? <Badge variant="success">Vitrine</Badge> : null}
+                                {col.status === 'archived' ? (
+                                  <Badge variant="warning">Arquivada</Badge>
+                                ) : null}
+                              </div>
                             ) : null}
-                          </div>
 
-                          <div className="space-y-1">
-                            <Progress
-                              value={computed.completionPercent}
-                              tone="success"
-                              size="sm"
-                              label={`Progresso de conclusão da coleção ${col.name}`}
-                              valueText={`${computed.completionPercent}%`}
-                            />
-                            <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
-                              <span className="font-metric font-medium text-foreground">
-                                {computed.completionPercent}% concluído
-                              </span>
-                              {computed.averageRating !== null ? (
-                                <span className="font-metric inline-flex items-center gap-1 font-medium text-foreground">
-                                  <Star className="h-3 w-3 text-warning" aria-hidden="true" />
-                                  <span>{computed.averageRating.toFixed(1)}</span>
-                                </span>
-                              ) : (
-                                <span>Sem notas</span>
-                              )}
-                            </div>
+                            {computed.totalItems > 0 ? (
+                              <div className="space-y-1 pt-0.5">
+                                <Progress
+                                  value={computed.completionPercent}
+                                  tone="success"
+                                  size="sm"
+                                  label={`Progresso de conclusão da coleção ${col.name}`}
+                                  valueText={`${computed.completionPercent}%`}
+                                />
+                                <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
+                                  <span className="font-metric font-medium text-foreground">
+                                    {computed.completionPercent}% concluído
+                                  </span>
+                                  {computed.averageRating !== null ? (
+                                    <span className="font-metric inline-flex items-center gap-1 font-medium text-foreground">
+                                      <Star className="h-3 w-3 text-warning" aria-hidden="true" />
+                                      <span>{computed.averageRating.toFixed(1)}</span>
+                                    </span>
+                                  ) : (
+                                    <span>Sem notas</span>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-muted-foreground">Sem itens ainda</p>
+                            )}
                           </div>
-                        </div>
-                      </Button>
-                    </Card>
-                  );
-                })}
+                        </Button>
+                      </Card>
+                    );
+                  })}
+                </div>
+
+                {collectionsHasMore ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="w-full"
+                    disabled={collectionsLoadingMore}
+                    onClick={() => void loadMoreCollections()}
+                  >
+                    {collectionsLoadingMore ? 'Carregando…' : 'Carregar mais coleções'}
+                  </Button>
+                ) : null}
               </div>
             )}
           </div>
 
-          {/* Painel lateral de detalhes: hero, métricas, vitrine compartilhável e gestão de itens */}
+          {/* Painel lateral de detalhes: hero, ações, métricas, vitrine e gestão de itens */}
           {activeCollection && activeStats ? (
-            <div className="space-y-4 lg:sticky lg:top-6">
+            <div className="min-w-0 space-y-4 lg:sticky lg:top-6">
               <Card>
                 <CardContent className="space-y-5 p-5 sm:p-6">
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex min-w-0 items-start gap-4">
-                      <CollectionMosaic
-                        items={activeStats.mosaicItems}
-                        name={activeCollection.name}
-                        totalCount={activeStats.totalItems}
-                        size="md"
-                      />
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge variant="secondary" className="font-metric tabular-nums">
-                            {activeStats.totalItems}{' '}
-                            {activeStats.totalItems === 1 ? 'item' : 'itens'}
-                          </Badge>
+                  {/* Cabeçalho de identidade: ocupa 100% da largura do card sem disputar espaço com botões */}
+                  <div className="flex min-w-0 items-start gap-4">
+                    <CollectionMosaic
+                      items={activeStats.mosaicItems}
+                      name={activeCollection.name}
+                      totalCount={activeStats.totalItems}
+                      size="md"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <h2 className="text-xl font-semibold leading-tight tracking-tight text-foreground sm:text-2xl break-words">
+                        {activeCollection.name}
+                      </h2>
+                      <p className="text-sm leading-relaxed text-muted-foreground break-words">
+                        {activeCollection.description ||
+                          formatAllowedTypesSummary(activeCollection.allowedTypes)}
+                      </p>
+                      {activeCollection.shareId || activeCollection.status === 'archived' ? (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                           {activeCollection.shareId ? (
                             <Badge variant="success">Vitrine ativa</Badge>
                           ) : null}
@@ -991,17 +999,13 @@ export default function CollectionsPage() {
                             <Badge variant="warning">Arquivada</Badge>
                           ) : null}
                         </div>
-                        <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl break-words">
-                          {activeCollection.name}
-                        </h2>
-                        <p className="text-sm text-muted-foreground break-words">
-                          {activeCollection.description ||
-                            formatAllowedTypesSummary(activeCollection.allowedTypes)}
-                        </p>
-                      </div>
+                      ) : null}
                     </div>
+                  </div>
 
-                    <div className="flex shrink-0 flex-wrap gap-1.5">
+                  {/* Barra de ações separada: primárias à esquerda e menu secundário/destrutivo à direita */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-4">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         type="button"
                         size="sm"
@@ -1038,55 +1042,84 @@ export default function CollectionsPage() {
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Editar</span>
                       </Button>
-
-                      {activeCollection.status === 'archived' ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => void handleRestoreCollection(activeCollection)}
-                        >
-                          <ArchiveRestore className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Restaurar</span>
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={(e) => archiveConfirm.open(activeCollection, e.currentTarget)}
-                        >
-                          <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Arquivar</span>
-                        </Button>
-                      )}
-
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="destructive"
-                        onClick={(e) => deleteConfirm.open(activeCollection, e.currentTarget)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Excluir</span>
-                      </Button>
                     </div>
+
+                    <Popover open={actionsMenuOpen} onOpenChange={setActionsMenuOpen}>
+                      <PopoverTrigger asChild>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          aria-label="Mais ações da coleção"
+                          title="Mais ações"
+                        >
+                          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="end" className="w-52 p-1.5 sm:p-1.5">
+                        <div className="flex flex-col gap-0.5">
+                          {activeCollection.status === 'archived' ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="w-full justify-start text-foreground"
+                              onClick={() => {
+                                setActionsMenuOpen(false);
+                                void handleRestoreCollection(activeCollection);
+                              }}
+                            >
+                              <ArchiveRestore className="h-4 w-4" aria-hidden="true" />
+                              <span>Restaurar coleção</span>
+                            </Button>
+                          ) : (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="w-full justify-start text-foreground"
+                              onClick={(e) => {
+                                setActionsMenuOpen(false);
+                                archiveConfirm.open(activeCollection, e.currentTarget);
+                              }}
+                            >
+                              <Archive className="h-4 w-4" aria-hidden="true" />
+                              <span>Arquivar coleção</span>
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="w-full justify-start text-destructive hover:bg-destructive-subtle hover:text-destructive-foreground"
+                            onClick={(e) => {
+                              setActionsMenuOpen(false);
+                              deleteConfirm.open(activeCollection, e.currentTarget);
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            <span>Excluir coleção</span>
+                          </Button>
+                        </div>
+                      </PopoverContent>
+                    </Popover>
                   </div>
 
+                  {/* Faixa de métricas */}
                   <div className="grid grid-cols-1 divide-y divide-border rounded-xl border border-border bg-surface-subtle/50 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-                    <div className="p-4">
+                    <div className="min-w-0 p-4">
                       <p className="text-xs font-medium text-muted-foreground">Acervo</p>
-                      <p className="font-metric mt-1 text-2xl font-semibold text-foreground tabular-nums">
+                      <p className="font-metric mt-1 text-2xl font-semibold leading-none text-foreground tabular-nums">
                         {activeStats.totalItems}
                       </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      <p className="mt-1.5 text-xs leading-snug text-muted-foreground">
                         {formatCollectionTypeBreakdown(activeStats.typeCounts)
                           .map((entry) => entry.label)
-                          .join(' · ') || 'Sem itens associados'}
+                          .join(' · ') || 'Nenhum item ainda'}
                       </p>
                     </div>
 
-                    <div className="space-y-2 p-4">
+                    <div className="min-w-0 space-y-2 p-4">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-xs font-medium text-muted-foreground">Conclusão</p>
                         <span className="font-metric text-sm font-semibold text-foreground tabular-nums">
@@ -1100,27 +1133,27 @@ export default function CollectionsPage() {
                         label={`Progresso de conclusão da coleção ${activeCollection.name}`}
                         valueText={`${activeStats.completionPercent}%`}
                       />
-                      <p className="text-xs text-muted-foreground tabular-nums">
-                        {activeStats.completedCount} de{' '}
-                        {activeStats.knownItemsCount || activeStats.totalItems}{' '}
-                        {activeStats.knownItemsCount === 1 ? 'obra concluída' : 'obras concluídas'}
+                      <p className="text-xs leading-snug text-muted-foreground tabular-nums">
+                        {activeStats.totalItems === 0
+                          ? 'Sem progresso ainda'
+                          : `${activeStats.completedCount} de ${activeStats.knownItemsCount || activeStats.totalItems} ${activeStats.knownItemsCount === 1 ? 'obra concluída' : 'obras concluídas'}`}
                       </p>
                     </div>
 
-                    <div className="p-4">
+                    <div className="min-w-0 p-4">
                       <p className="text-xs font-medium text-muted-foreground">Nota média</p>
-                      <p className="font-metric mt-1 flex items-center gap-1.5 text-2xl font-semibold text-foreground tabular-nums">
-                        <Star className="h-5 w-5 text-warning" aria-hidden="true" />
+                      <p className="font-metric mt-1 flex items-center gap-1.5 text-2xl font-semibold leading-none text-foreground tabular-nums">
+                        <Star className="h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
                         <span>
                           {activeStats.averageRating !== null
                             ? activeStats.averageRating.toFixed(1)
                             : '—'}
                         </span>
                       </p>
-                      <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                      <p className="mt-1.5 text-xs leading-snug text-muted-foreground tabular-nums">
                         {activeStats.ratedCount > 0
                           ? `${activeStats.ratedCount} ${activeStats.ratedCount === 1 ? 'item avaliado' : 'itens avaliados'}`
-                          : 'Nenhuma nota atribuída'}
+                          : 'Sem avaliações'}
                       </p>
                     </div>
                   </div>
@@ -1238,15 +1271,22 @@ export default function CollectionsPage() {
                       </CardDescription>
                     </div>
                     {activeCollection.status === 'active' ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={showAddPicker ? 'outline' : 'default'}
-                        onClick={() => setShowAddPicker((prev) => !prev)}
-                      >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        <span>{showAddPicker ? 'Fechar seleção' : 'Adicionar itens'}</span>
-                      </Button>
+                      memberItems.length > 0 ||
+                      memberLoading ||
+                      itemsTypeFilter !== 'all' ||
+                      itemsStatusFilter !== 'all' ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setPickerQuery('');
+                            setShowAddPicker(true);
+                          }}
+                        >
+                          <Plus className="h-4 w-4" aria-hidden="true" />
+                          <span>Adicionar itens</span>
+                        </Button>
+                      ) : null
                     ) : (
                       <Button
                         type="button"
@@ -1262,113 +1302,134 @@ export default function CollectionsPage() {
                 </CardHeader>
 
                 <CardContent className="space-y-4">
-                  {showAddPicker && activeCollection.status === 'active' ? (
-                    <div className="rounded-xl border border-border bg-surface-subtle p-4 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-semibold text-foreground">
-                          Adicionar livros ou mídias da sua biblioteca
-                        </p>
-                        <span className="text-xs text-muted-foreground">
-                          Um item pode participar de várias coleções ao mesmo tempo.
-                        </span>
-                      </div>
+                  <Dialog
+                    open={showAddPicker && activeCollection.status === 'active'}
+                    onOpenChange={(open) => {
+                      setShowAddPicker(open);
+                      if (!open) setPickerQuery('');
+                    }}
+                  >
+                    <DialogContent className="sm:max-w-lg">
+                      <DialogHeader>
+                        <DialogTitle>Adicionar itens</DialogTitle>
+                        <DialogDescription>
+                          Escolha obras da sua biblioteca para &ldquo;{activeCollection.name}
+                          &rdquo;. Um item pode participar de várias coleções.
+                        </DialogDescription>
+                      </DialogHeader>
 
-                      <div className="relative">
-                        <Search
-                          aria-hidden="true"
-                          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                        />
-                        <Input
-                          id="collection-add-search"
-                          aria-label="Buscar livros e mídias para adicionar"
-                          placeholder="Buscar por título, autor ou criador…"
-                          value={pickerQuery}
-                          onChange={(e) => setPickerQuery(e.target.value)}
-                          className="pl-9"
-                        />
-                      </div>
-
-                      {candidateLibraryItems.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">
-                          Nenhum item compatível encontrado na sua biblioteca.
-                        </p>
-                      ) : (
-                        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                          {candidateLibraryItems.map((candidate) => {
-                            const alreadyIn = candidate.collectionIds.includes(activeCollection.id);
-                            const busy = membershipBusyId === candidate.id;
-                            return (
-                              <div
-                                key={candidate.id}
-                                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-2.5 sm:flex-nowrap"
-                              >
-                                <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                                  {candidate.type === 'book' ? (
-                                    <BookCover
-                                      title={candidate.title}
-                                      author={candidate.subtitle ?? undefined}
-                                      coverUrl={candidate.coverUrl}
-                                      size="xs"
-                                    />
-                                  ) : (
-                                    <MediaCover
-                                      type={candidate.type}
-                                      title={candidate.title}
-                                      creator={candidate.subtitle}
-                                      coverUrl={candidate.coverUrl}
-                                      size="xs"
-                                    />
-                                  )}
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-2">
-                                      <Badge variant="muted">
-                                        {MEDIA_TYPE_SINGULAR[candidate.type]}
-                                      </Badge>
-                                      <span className="truncate text-sm font-semibold text-foreground">
-                                        {candidate.title}
-                                      </span>
-                                    </div>
-                                    {candidate.subtitle ? (
-                                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                                        {candidate.subtitle}
-                                      </p>
-                                    ) : null}
-                                  </div>
-                                </div>
-
-                                {alreadyIn ? (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={membershipBusyId !== null}
-                                    onClick={() =>
-                                      void handleRemoveMember(candidate.id, candidate.title)
-                                    }
-                                  >
-                                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>{busy ? 'Removendo…' : 'Na coleção'}</span>
-                                  </Button>
-                                ) : (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={membershipBusyId !== null}
-                                    onClick={() =>
-                                      void handleAddMember(candidate.id, candidate.title)
-                                    }
-                                  >
-                                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>{busy ? 'Adicionando…' : 'Adicionar'}</span>
-                                  </Button>
-                                )}
-                              </div>
-                            );
-                          })}
+                      <div className="space-y-3">
+                        <div className="relative">
+                          <Search
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                          />
+                          <Input
+                            id="collection-add-search"
+                            aria-label="Buscar livros e mídias para adicionar"
+                            placeholder="Buscar por título, autor ou criador…"
+                            value={pickerQuery}
+                            onChange={(e) => setPickerQuery(e.target.value)}
+                            className="pl-9"
+                          />
                         </div>
-                      )}
-                    </div>
-                  ) : null}
+
+                        {candidateLibraryItems.length === 0 ? (
+                          <p className="py-6 text-center text-xs text-muted-foreground">
+                            Nenhum item compatível encontrado na sua biblioteca.
+                          </p>
+                        ) : (
+                          <div className="scrollbar-thin max-h-[50vh] space-y-2 overflow-y-auto pr-1">
+                            {candidateLibraryItems.map((candidate) => {
+                              const alreadyIn = candidate.collectionIds.includes(
+                                activeCollection.id,
+                              );
+                              const busy = membershipBusyId === candidate.id;
+                              return (
+                                <div
+                                  key={candidate.id}
+                                  className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-2.5"
+                                >
+                                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                    {candidate.type === 'book' ? (
+                                      <BookCover
+                                        title={candidate.title}
+                                        author={candidate.subtitle ?? undefined}
+                                        coverUrl={candidate.coverUrl}
+                                        size="xs"
+                                      />
+                                    ) : (
+                                      <MediaCover
+                                        type={candidate.type}
+                                        title={candidate.title}
+                                        creator={candidate.subtitle}
+                                        coverUrl={candidate.coverUrl}
+                                        size="xs"
+                                      />
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex min-w-0 items-center gap-2">
+                                        <Badge variant="muted" className="shrink-0">
+                                          {MEDIA_TYPE_SINGULAR[candidate.type]}
+                                        </Badge>
+                                        <span className="truncate text-sm font-semibold text-foreground">
+                                          {candidate.title}
+                                        </span>
+                                      </div>
+                                      {candidate.subtitle ? (
+                                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                                          {candidate.subtitle}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                  </div>
+
+                                  {alreadyIn ? (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      className="shrink-0"
+                                      disabled={membershipBusyId !== null}
+                                      onClick={() =>
+                                        void handleRemoveMember(candidate.id, candidate.title)
+                                      }
+                                    >
+                                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>{busy ? 'Removendo…' : 'Na coleção'}</span>
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      className="shrink-0"
+                                      disabled={membershipBusyId !== null}
+                                      onClick={() =>
+                                        void handleAddMember(candidate.id, candidate.title)
+                                      }
+                                    >
+                                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>{busy ? 'Adicionando…' : 'Adicionar'}</span>
+                                    </Button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <DialogFooter>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => setShowAddPicker(false)}
+                        >
+                          Concluir
+                        </Button>
+                      </DialogFooter>
+                    </DialogContent>
+                  </Dialog>
 
                   <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                     <ToggleGroup
@@ -1459,7 +1520,22 @@ export default function CollectionsPage() {
                       description={
                         activeCollection.status === 'archived'
                           ? 'Esta coleção arquivada não possui itens visíveis com os filtros atuais.'
-                          : 'Use "Adicionar itens" acima ou organize diretamente pelas telas de Livros e Mídias.'
+                          : 'Adicione livros, filmes ou séries da sua biblioteca para começar a montar esta estante.'
+                      }
+                      action={
+                        activeCollection.status === 'active' ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              setPickerQuery('');
+                              setShowAddPicker(true);
+                            }}
+                          >
+                            <Plus className="h-4 w-4" aria-hidden="true" />
+                            <span>Adicionar itens</span>
+                          </Button>
+                        ) : undefined
                       }
                     />
                   ) : (
@@ -1531,7 +1607,7 @@ export default function CollectionsPage() {
                               </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex shrink-0 flex-wrap items-center gap-2">
                               <Button asChild variant="outline" size="sm">
                                 <Link href={itemHref}>
                                   <span>Abrir</span>

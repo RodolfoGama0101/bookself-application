@@ -190,38 +190,61 @@ export function BibleSplitSkeleton() {
 
 export function CollectionsSplitSkeleton() {
   return (
-    <div className="grid gap-5 lg:grid-cols-[310px_1fr]" aria-hidden="true">
+    <div className="grid gap-5 lg:grid-cols-[276px_minmax(0,1fr)]" aria-hidden="true">
       <div className="space-y-3">
-        {Array.from({ length: 3 }, (_, idx) => (
+        <div className="space-y-2.5">
+          <Skeleton className="h-9 w-full rounded-lg" />
+          <Skeleton className="h-10 w-full rounded-lg" />
+          <div className="flex flex-wrap gap-1.5">
+            <Skeleton className="h-8 w-16 rounded-lg" />
+            <Skeleton className="h-8 w-16 rounded-lg" />
+            <Skeleton className="h-8 w-16 rounded-lg" />
+            <Skeleton className="h-8 w-16 rounded-lg" />
+          </div>
+        </div>
+        {Array.from({ length: 2 }, (_, idx) => (
           <Card key={idx}>
             <CardContent className="flex gap-3 p-3.5">
-              <Skeleton className="h-16 w-16 shrink-0 rounded-lg" />
+              <Skeleton className="h-14 w-14 shrink-0 rounded-xl" />
               <div className="min-w-0 flex-1 space-y-2 py-0.5">
                 <Skeleton className="h-4 w-3/4 rounded-md" />
                 <Skeleton className="h-3 w-1/2 rounded-md" />
-                <Skeleton className="h-5 w-16 rounded-full" />
+                <Skeleton className="h-3 w-20 rounded-md" />
               </div>
             </CardContent>
           </Card>
         ))}
       </div>
-      <Card>
-        <CardContent className="space-y-5 p-5">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border/70 pb-4">
-            <div className="flex gap-3.5">
+      <div className="min-w-0 space-y-4">
+        <Card>
+          <CardContent className="space-y-5 p-5 sm:p-6">
+            <div className="flex items-start gap-4">
               <Skeleton className="h-20 w-20 shrink-0 rounded-xl" />
-              <div className="space-y-2 pt-1">
-                <Skeleton className="h-5 w-44 rounded-md" />
-                <Skeleton className="h-3.5 w-60 max-w-full rounded-md" />
-                <Skeleton className="h-5 w-24 rounded-full" />
+              <div className="min-w-0 flex-1 space-y-2 pt-1">
+                <Skeleton className="h-6 w-48 max-w-full rounded-md" />
+                <Skeleton className="h-4 w-64 max-w-full rounded-md" />
               </div>
             </div>
-            <div className="flex gap-2">
-              <Skeleton className="h-9 w-28 rounded-lg" />
+            <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-4">
+              <div className="flex gap-2">
+                <Skeleton className="h-9 w-28 rounded-lg" />
+                <Skeleton className="h-9 w-20 rounded-lg" />
+              </div>
               <Skeleton className="h-9 w-9 rounded-lg" />
             </div>
-          </div>
-          <div className="space-y-3">
+            <div className="grid grid-cols-1 divide-y divide-border rounded-xl border border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              {Array.from({ length: 3 }, (_, idx) => (
+                <div key={idx} className="space-y-2 p-4">
+                  <Skeleton className="h-3 w-14 rounded-md" />
+                  <Skeleton className="h-7 w-12 rounded-md" />
+                  <Skeleton className="h-3 w-24 rounded-md" />
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="space-y-3 p-5">
             {Array.from({ length: 2 }, (_, idx) => (
               <div
                 key={idx}
@@ -235,9 +258,9 @@ export function CollectionsSplitSkeleton() {
                 <Skeleton className="h-8 w-16 shrink-0 rounded-lg" />
               </div>
             ))}
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }
