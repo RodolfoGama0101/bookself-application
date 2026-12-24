@@ -10,6 +10,7 @@ export const mediaSearchSuggestionSchema = z.object({
   kind: mediaSuggestionKindSchema,
   source: mediaSearchSourceSchema,
   title: z.string(),
+  originalTitle: z.string().nullable().optional(),
   creator: z.string().nullable(),
   releaseYear: z.number().int().nullable(),
   runtimeMinutes: z.number().int().positive().nullable(),
@@ -519,7 +520,8 @@ export function parseTMDBMoviesResponse(payload: unknown): MediaSearchSuggestion
 
   const suggestions: MediaSearchSuggestion[] = [];
   for (const item of parsed.data.results) {
-    const title = item.title?.trim() || item.original_title?.trim();
+    const originalTitle = item.original_title?.trim();
+    const title = item.title?.trim() || originalTitle;
     if (!title) continue;
 
     suggestions.push({
@@ -528,6 +530,8 @@ export function parseTMDBMoviesResponse(payload: unknown): MediaSearchSuggestion
       kind: 'movie',
       source: 'tmdb',
       title,
+      originalTitle:
+        originalTitle && originalTitle.toLowerCase() !== title.toLowerCase() ? originalTitle : null,
       creator: null,
       releaseYear: extractReleaseYear(item.release_date),
       runtimeMinutes: null,
@@ -550,7 +554,8 @@ export function parseTMDBSeriesResponse(payload: unknown): MediaSearchSuggestion
 
   const suggestions: MediaSearchSuggestion[] = [];
   for (const item of parsed.data.results) {
-    const title = item.name?.trim() || item.original_name?.trim();
+    const originalName = item.original_name?.trim();
+    const title = item.name?.trim() || originalName;
     if (!title) continue;
 
     suggestions.push({
@@ -559,6 +564,8 @@ export function parseTMDBSeriesResponse(payload: unknown): MediaSearchSuggestion
       kind: 'series',
       source: 'tmdb',
       title,
+      originalTitle:
+        originalName && originalName.toLowerCase() !== title.toLowerCase() ? originalName : null,
       creator: null,
       releaseYear: extractReleaseYear(item.first_air_date),
       runtimeMinutes: null,
