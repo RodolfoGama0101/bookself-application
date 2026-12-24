@@ -8,39 +8,29 @@ import {
   calculateBookProgress,
   extractApiErrorMessage,
   getStatusTone,
-  type GoogleBookSuggestion,
   type MediaStatus,
-  QUICK_PAGE_INCREMENTS,
   sortBooks,
   type StatusTone,
   SyncMutationError,
-  updateBookSchema,
 } from '@bookself/shared';
 import {
   BookOpen,
   CalendarRange,
-  CheckCircle2,
-  ChevronDown,
-  ImagePlus,
+  Layers,
   LayoutGrid,
   Library,
   List,
-  Pencil,
   Plus,
   Quote,
   Search,
-  Trash2,
   Upload,
-  X,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { AddBookDialog } from '@/components/books/add-book-dialog';
-import { BookDetailSheet } from '@/components/books/book-detail-sheet';
-import { ItemCollectionsPicker } from '@/components/item-collections-picker';
+import { BookDetailSheet, type BookDetailTab } from '@/components/books/book-detail-sheet';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
@@ -48,18 +38,8 @@ import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { BookCardSkeleton, PageSkeleton } from '@/components/ui/page-skeleton';
 import { Progress } from '@/components/ui/progress';
@@ -72,7 +52,6 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
-import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { type BookItem, useBookself } from '@/lib/bookself-provider';
 import { readResumeBook, useResumeTarget } from '@/lib/use-resume-target';
@@ -109,15 +88,9 @@ const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
   destructive: 'destructive',
 };
 
-function parseTagsInput(raw: string): string[] {
-  return Array.from(
-    new Set(
-      raw
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean),
-    ),
-  );
+function parseDetailTabParam(raw: string | null): BookDetailTab {
+  if (raw === 'quotes' || raw === 'sessions') return raw;
+  return 'overview';
 }
 
 const BookCsvImport = dynamic(
@@ -125,14 +98,6 @@ const BookCsvImport = dynamic(
   {
     ssr: false,
     loading: () => <Skeleton className="h-28 w-full rounded-xl" />,
-  },
-);
-
-const BookQuotesPanel = dynamic(
-  () => import('@/components/book-quotes-panel').then((mod) => mod.BookQuotesPanel),
-  {
-    ssr: false,
-    loading: () => <Skeleton className="h-48 w-full rounded-xl" />,
   },
 );
 
@@ -147,13 +112,27 @@ export default function BooksPage() {
 function BooksRoute() {
   const params = useSearchParams();
   const targetId = params.get('book');
+  const initialTab = parseDetailTabParam(params.get('tab'));
   const create = params.has('new') && !targetId;
   return (
-    <BooksShelf key={JSON.stringify([targetId, create])} targetId={targetId} create={create} />
+    <BooksShelf
+      key={JSON.stringify([targetId, initialTab, create])}
+      targetId={targetId}
+      initialTab={initialTab}
+      create={create}
+    />
   );
 }
 
-function BooksShelf({ targetId, create }: { targetId: string | null; create: boolean }) {
+function BooksShelf({
+  targetId,
+  initialTab,
+  create,
+}: {
+  targetId: string | null;
+  initialTab: BookDetailTab;
+  create: boolean;
+}) {
   const {
     books,
     booksSummary,
@@ -188,9 +167,13 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [showForm, setShowForm] = useState(create);
   const [detailBookId, setDetailBookId] = useState<string | null>(null);
-  const [quotesBookId, setQuotesBookId] = useState<string | null>(null);
-  const [quickIncrementBookId, setQuickIncrementBookId] = useState<string | null>(null);
-  const [customIncrementInput, setCustomIncrementInput] = useState('');
+  const [detailInitialTab, setDetailInitialTab] = useState<BookDetailTab>(initialTab);
+  const [feedback, setFeedback] = useState<{
+    tone: 'success' | 'warning' | 'error' | 'info';
+    message: string;
+    retry?: () => Promise<void>;
+  } | null>(null);
+  const [retryPending, setRetryPending] = useState(false);
 
   const resume = useResumeTarget(targetId, readResumeBook, findCachedBook);
 
@@ -206,38 +189,8 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
     return () => window.clearTimeout(timer);
   }, [booksFilter.query, searchInput, setBooksFilter]);
 
-  const [editingBook, setEditingBook] = useState<BookItem | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editAuthor, setEditAuthor] = useState('');
-  const [editTotalPages, setEditTotalPages] = useState('1');
-  const [editCurrentPage, setEditCurrentPage] = useState('0');
-  const [editStatus, setEditStatus] = useState<MediaStatus>('in_progress');
-  const [editFormat, setEditFormat] = useState<BookFormat>('physical');
-  const [editPublisher, setEditPublisher] = useState('');
-  const [editIsbn, setEditIsbn] = useState('');
-  const [editCoverUrl, setEditCoverUrl] = useState('');
-  const [editRating, setEditRating] = useState<number | null>(null);
-  const [editTagsInput, setEditTagsInput] = useState('');
-  const [editNotes, setEditNotes] = useState('');
-  const [editError, setEditError] = useState<string | null>(null);
-  const [coverLookupLoading, setCoverLookupLoading] = useState(false);
-  const [coverLookupResults, setCoverLookupResults] = useState<GoogleBookSuggestion[]>([]);
-  const [coverLookupError, setCoverLookupError] = useState<string | null>(null);
-  const [editPending, setEditPending] = useState(false);
-  const [feedback, setFeedback] = useState<{
-    tone: 'success' | 'warning' | 'error' | 'info';
-    message: string;
-    retry?: () => Promise<void>;
-  } | null>(null);
-  const [retryPending, setRetryPending] = useState(false);
-
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
-  const editTriggerRef = useRef<HTMLElement | null>(null);
   const detailTriggerRef = useRef<HTMLElement | null>(null);
-  const returnToDetailBookIdRef = useRef<string | null>(null);
-  const focusEditNotesRef = useRef(false);
-  const editNotesRef = useRef<HTMLTextAreaElement | null>(null);
-  const quotesTriggerRef = useRef<HTMLElement | null>(null);
   const openedResumeRef = useRef(false);
   const deleteDialog = useConfirmDialog<BookItem>();
 
@@ -249,19 +202,23 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
     return null;
   }, [books, detailBookId, resume.target]);
 
-  const quotesBook = useMemo(
-    () => (quotesBookId ? (books.find((item) => item.id === quotesBookId) ?? null) : null),
-    [books, quotesBookId],
+  const collectionMap = useMemo(
+    () => new Map(collections.map((collection) => [collection.id, collection])),
+    [collections],
   );
 
   const sortedBooks = useMemo(() => sortBooks(books, sortBy), [books, sortBy]);
 
-  const openBookDetails = useCallback((book: BookItem, triggerEl?: HTMLElement | null) => {
-    if (triggerEl) {
-      detailTriggerRef.current = triggerEl;
-    }
-    setDetailBookId(book.id);
-  }, []);
+  const openBookDetails = useCallback(
+    (book: BookItem, tab: BookDetailTab = 'overview', triggerEl?: HTMLElement | null) => {
+      if (triggerEl) {
+        detailTriggerRef.current = triggerEl;
+      }
+      setDetailInitialTab(tab);
+      setDetailBookId(book.id);
+    },
+    [],
+  );
 
   const closeBookDetails = useCallback(() => {
     setDetailBookId(null);
@@ -276,38 +233,11 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
     });
   }, []);
 
-  const closeEditing = useCallback(() => {
-    const returnBookId = returnToDetailBookIdRef.current;
-    returnToDetailBookIdRef.current = null;
-    focusEditNotesRef.current = false;
-    setEditingBook(null);
-    if (returnBookId) {
-      setDetailBookId(returnBookId);
-      return;
-    }
-    window.requestAnimationFrame(() => {
-      const trigger = editTriggerRef.current;
-      editTriggerRef.current = null;
-      if (trigger && trigger.isConnected) {
-        trigger.focus();
-        return;
-      }
-      pageFallbackFocusRef.current?.focus();
-    });
-  }, []);
-
-  const closeQuotesPanel = useCallback(() => {
-    setQuotesBookId(null);
-    window.requestAnimationFrame(() => {
-      const trigger = quotesTriggerRef.current;
-      quotesTriggerRef.current = null;
-      if (trigger && trigger.isConnected) {
-        trigger.focus();
-        return;
-      }
-      pageFallbackFocusRef.current?.focus();
-    });
-  }, []);
+  useEffect(() => {
+    if (!resume.target || openedResumeRef.current) return;
+    openedResumeRef.current = true;
+    openBookDetails(resume.target, initialTab);
+  }, [initialTab, openBookDetails, resume.target]);
 
   const deleteCopy = useMemo(() => {
     const book = deleteDialog.target;
@@ -325,18 +255,9 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
   async function handleConfirmDeleteBook() {
     await deleteDialog.confirm(async (book) => {
       const outcome = await deleteBook(book.id);
-      if (editingBook?.id === book.id) {
-        editTriggerRef.current = null;
-        returnToDetailBookIdRef.current = null;
-        setEditingBook(null);
-      }
       if (detailBookId === book.id) {
         detailTriggerRef.current = null;
         setDetailBookId(null);
-      }
-      if (quotesBookId === book.id) {
-        quotesTriggerRef.current = null;
-        setQuotesBookId(null);
       }
       setFeedback({
         tone: outcome.status === 'queued' ? 'warning' : 'success',
@@ -400,118 +321,21 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
     booksSummary,
   ]);
 
-  const totalBooksCount = booksSummary?.total ?? books.length;
+  const totalBooksCount = statusCounts.all ?? booksSummary?.total ?? books.length;
   const readingBooksCount =
-    booksSummary?.inProgress ?? books.filter((book) => book.status === 'in_progress').length;
+    statusCounts.in_progress ??
+    booksSummary?.inProgress ??
+    books.filter((book) => book.status === 'in_progress').length;
   const completedBooksCount =
-    booksSummary?.completed ?? books.filter((book) => book.status === 'completed').length;
+    statusCounts.completed ??
+    booksSummary?.completed ??
+    books.filter((book) => book.status === 'completed').length;
 
   const hasActiveFilter =
     booksFilter.status !== 'all' ||
     booksFilter.query.trim().length > 0 ||
     booksFilter.tag.trim().length > 0 ||
     booksFilter.collectionId.trim().length > 0;
-
-  const startEditing = useCallback((book: BookItem, triggerEl?: HTMLElement | null) => {
-    editTriggerRef.current = triggerEl ?? null;
-    setEditingBook(book);
-    setEditTitle(book.title);
-    setEditAuthor(book.details.author);
-    setEditTotalPages(String(book.details.totalPages));
-    setEditCurrentPage(String(book.details.currentPage));
-    setEditStatus(book.status);
-    setEditFormat(book.details.format);
-    setEditPublisher(book.details.publisher ?? '');
-    setEditIsbn(book.details.isbn ?? '');
-    setEditCoverUrl(book.coverUrl ?? '');
-    setEditRating(book.rating ?? null);
-    setEditTagsInput(book.tags.join(', '));
-    setEditNotes(book.notes);
-    setEditError(null);
-    setCoverLookupResults([]);
-    setCoverLookupError(null);
-  }, []);
-
-  useEffect(() => {
-    if (!resume.target || openedResumeRef.current) return;
-    openedResumeRef.current = true;
-    openBookDetails(resume.target);
-  }, [openBookDetails, resume.target]);
-
-  useEffect(() => {
-    if (!editingBook || !focusEditNotesRef.current) return;
-    const frame = window.requestAnimationFrame(() => {
-      editNotesRef.current?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [editingBook]);
-
-  async function handleFindCoverForEditingBook() {
-    if (!editingBook) return;
-    const query = `${editTitle.trim()} ${editAuthor.trim()}`.trim();
-    if (query.length < 2) {
-      setCoverLookupError('Informe título ou autor para buscar capa.');
-      return;
-    }
-
-    setCoverLookupLoading(true);
-    setCoverLookupError(null);
-    try {
-      const results = await searchExternalBooks(query, { limit: 6 });
-      setCoverLookupResults(results);
-      if (results.length === 0) {
-        setCoverLookupError('Nenhuma capa encontrada para este livro.');
-      }
-    } catch (err) {
-      setCoverLookupError(err instanceof Error ? err.message : 'Falha ao buscar capa.');
-    } finally {
-      setCoverLookupLoading(false);
-    }
-  }
-
-  async function handleSaveEdit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!editingBook) return;
-    setEditError(null);
-
-    const parsed = updateBookSchema.safeParse({
-      title: editTitle,
-      author: editAuthor,
-      totalPages: Number(editTotalPages),
-      currentPage: Number(editCurrentPage),
-      status: editStatus,
-      format: editFormat,
-      publisher: editPublisher.trim() || null,
-      isbn: editIsbn.trim() || null,
-      coverUrl: editCoverUrl.trim() || null,
-      rating: editRating,
-      tags: parseTagsInput(editTagsInput),
-      notes: editNotes,
-    });
-
-    if (!parsed.success) {
-      setEditError(parsed.error.issues[0]?.message ?? 'Dados inválidos');
-      return;
-    }
-
-    setEditPending(true);
-    try {
-      const outcome = await updateBook(editingBook.id, parsed.data);
-      const savedTitle = editTitle.trim() || editingBook.title;
-      closeEditing();
-      setFeedback({
-        tone: outcome.status === 'queued' ? 'warning' : 'success',
-        message:
-          outcome.status === 'queued'
-            ? `Alterações em "${savedTitle}" salvas na fila pendente para envio posterior.`
-            : `Alterações em "${savedTitle}" confirmadas no servidor.`,
-      });
-    } catch (err) {
-      setEditError(extractApiErrorMessage(err, 'Não foi possível salvar as alterações do livro.'));
-    } finally {
-      setEditPending(false);
-    }
-  }
 
   async function runQuickBookUpdate(
     book: BookItem,
@@ -549,8 +373,6 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         note: '',
         syncBookProgress: true,
       });
-      setQuickIncrementBookId((current) => (current === book.id ? null : current));
-      setCustomIncrementInput('');
       setFeedback({
         tone: outcome.status === 'queued' ? 'warning' : 'success',
         message:
@@ -598,15 +420,7 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               <Upload aria-hidden="true" className="h-4 w-4" />
               Importar CSV
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                editTriggerRef.current = null;
-                setEditingBook(null);
-                setShowForm(true);
-              }}
-            >
+            <Button type="button" size="sm" onClick={() => setShowForm(true)}>
               <Plus aria-hidden="true" className="h-4 w-4" />
               Novo livro
             </Button>
@@ -669,306 +483,18 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
       <BookDetailSheet
         book={detailBook}
         open={detailBook !== null}
+        initialTab={detailInitialTab}
         onOpenChange={(next) => {
           if (!next) closeBookDetails();
         }}
         syncState={detailBook ? getItemSyncState('book', detailBook.id) : undefined}
         onQuickUpdate={runQuickBookUpdate}
-        onAdvanceToPage={runQuickProgressSession}
-        onOpenEdit={(book, focusNotes) => {
-          returnToDetailBookIdRef.current = book.id;
-          focusEditNotesRef.current = Boolean(focusNotes);
-          setDetailBookId(null);
-          startEditing(book);
-        }}
-        onOpenQuotes={(book) => {
-          quotesTriggerRef.current = detailTriggerRef.current;
-          setQuotesBookId(book.id);
-        }}
         onRequestDelete={(book, triggerEl) => {
           setDetailBookId(null);
           deleteDialog.open(book, triggerEl);
         }}
         onFeedback={setFeedback}
       />
-
-      <Dialog
-        open={editingBook !== null}
-        onOpenChange={(next) => {
-          if (!next && !editPending) {
-            closeEditing();
-          }
-        }}
-      >
-        <DialogContent
-          className="max-w-2xl"
-          closeDisabled={editPending}
-          onInteractOutside={(event) => {
-            if (editPending) event.preventDefault();
-          }}
-          onEscapeKeyDown={(event) => {
-            if (editPending) event.preventDefault();
-          }}
-        >
-          {editingBook ? (
-            <>
-              <DialogHeader>
-                <DialogTitle id="edit-book-heading">
-                  {editingBook.id === targetId ? editingBook.title : 'Editar livro'}
-                </DialogTitle>
-                <DialogDescription>
-                  {editingBook.id === targetId
-                    ? `Página ${editingBook.details.currentPage} de ${editingBook.details.totalPages}`
-                    : 'Atualize progresso, status, avaliação ou metadados do livro.'}
-                </DialogDescription>
-              </DialogHeader>
-              <form
-                onSubmit={handleSaveEdit}
-                className="grid gap-5 lg:grid-cols-[112px_1fr] lg:items-start"
-              >
-                <div className="flex flex-col items-center gap-2.5">
-                  <BookCover
-                    title={editTitle || editingBook.title}
-                    author={editAuthor || editingBook.details.author}
-                    coverUrl={editCoverUrl || null}
-                    size="lg"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="soft"
-                    disabled={coverLookupLoading}
-                    onClick={() => void handleFindCoverForEditingBook()}
-                    className="w-full text-xs"
-                  >
-                    <ImagePlus className="h-3.5 w-3.5" />
-                    {coverLookupLoading ? 'Buscando...' : 'Buscar capa'}
-                  </Button>
-                  {editCoverUrl.trim() ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setEditCoverUrl('')}
-                      className="w-full text-xs text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      Remover capa
-                    </Button>
-                  ) : null}
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {coverLookupError ? (
-                    <Alert tone="error" className="sm:col-span-2">
-                      {coverLookupError}
-                    </Alert>
-                  ) : null}
-
-                  {coverLookupResults.length > 0 ? (
-                    <div className="space-y-2 rounded-xl border border-border bg-surface-subtle/60 p-3 sm:col-span-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-foreground">
-                          Escolha uma capa do Google Books
-                        </span>
-                        <Button
-                          variant="ghost"
-                          size="bare"
-                          type="button"
-                          onClick={() => setCoverLookupResults([])}
-                          className="min-h-8 px-2 text-xs"
-                        >
-                          Fechar
-                        </Button>
-                      </div>
-                      <div className="grid gap-2 sm:grid-cols-3">
-                        {coverLookupResults.map((candidate) => (
-                          <Button
-                            variant="ghost"
-                            size="bare"
-                            key={candidate.id}
-                            type="button"
-                            onClick={() => {
-                              if (candidate.coverUrl) setEditCoverUrl(candidate.coverUrl);
-                              if (!editIsbn && candidate.isbn) setEditIsbn(candidate.isbn);
-                              if (!editPublisher && candidate.publisher) {
-                                setEditPublisher(candidate.publisher);
-                              }
-                              setCoverLookupResults([]);
-                            }}
-                            className="flex min-w-0 items-center justify-start gap-2.5 rounded-lg border border-border bg-card p-2 text-left text-card-foreground hover:border-primary/50"
-                          >
-                            <BookCover
-                              title={candidate.title}
-                              author={candidate.author}
-                              coverUrl={candidate.coverUrl}
-                              size="xs"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <p className="line-clamp-2 text-xs font-medium text-foreground">
-                                {candidate.title}
-                              </p>
-                              <p className="truncate text-[11px] text-muted-foreground">
-                                {candidate.publisher ?? candidate.author}
-                              </p>
-                            </div>
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <Field>
-                    <Label htmlFor="edit-title">Título</Label>
-                    <Input
-                      id="edit-title"
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                    />
-                  </Field>
-                  <Field>
-                    <Label htmlFor="edit-author">Autor</Label>
-                    <Input
-                      id="edit-author"
-                      value={editAuthor}
-                      onChange={(e) => setEditAuthor(e.target.value)}
-                    />
-                  </Field>
-                  <Field>
-                    <Label htmlFor="edit-current-page">Página atual</Label>
-                    <Input
-                      id="edit-current-page"
-                      type="number"
-                      min={0}
-                      value={editCurrentPage}
-                      onChange={(e) => setEditCurrentPage(e.target.value)}
-                    />
-                  </Field>
-                  <Field>
-                    <Label htmlFor="edit-total-pages">Total de páginas</Label>
-                    <Input
-                      id="edit-total-pages"
-                      type="number"
-                      min={1}
-                      value={editTotalPages}
-                      onChange={(e) => setEditTotalPages(e.target.value)}
-                    />
-                  </Field>
-                  <Field>
-                    <Label htmlFor="edit-status">Status</Label>
-                    <Select
-                      value={editStatus}
-                      onValueChange={(v) => setEditStatus(v as MediaStatus)}
-                    >
-                      <SelectTrigger id="edit-status">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="planned">Quero ler</SelectItem>
-                        <SelectItem value="in_progress">Lendo</SelectItem>
-                        <SelectItem value="completed">Concluído</SelectItem>
-                        <SelectItem value="paused">Pausado</SelectItem>
-                        <SelectItem value="dropped">Abandonado</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field>
-                    <Label htmlFor="edit-format">Formato</Label>
-                    <Select
-                      value={editFormat}
-                      onValueChange={(v) => setEditFormat(v as BookFormat)}
-                    >
-                      <SelectTrigger id="edit-format">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="physical">Físico</SelectItem>
-                        <SelectItem value="ebook">E-book</SelectItem>
-                        <SelectItem value="audiobook">Audiobook</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field>
-                    <Label htmlFor="edit-publisher">Editora</Label>
-                    <Input
-                      id="edit-publisher"
-                      value={editPublisher}
-                      onChange={(e) => setEditPublisher(e.target.value)}
-                    />
-                  </Field>
-                  <Field>
-                    <Label htmlFor="edit-isbn">ISBN</Label>
-                    <Input
-                      id="edit-isbn"
-                      value={editIsbn}
-                      onChange={(e) => setEditIsbn(e.target.value)}
-                    />
-                  </Field>
-                  <Field className="sm:col-span-2">
-                    <Label htmlFor="edit-cover-url">URL da capa</Label>
-                    <Input
-                      id="edit-cover-url"
-                      type="url"
-                      value={editCoverUrl}
-                      onChange={(e) => setEditCoverUrl(e.target.value)}
-                      aria-describedby="edit-cover-url-hint"
-                    />
-                    <p id="edit-cover-url-hint" className="text-xs text-muted-foreground">
-                      Use um link de imagem do Google Livros ou do Open Library.
-                    </p>
-                  </Field>
-                  <Field className="sm:col-span-2">
-                    <Label htmlFor="edit-tags">Tags</Label>
-                    <Input
-                      id="edit-tags"
-                      value={editTagsInput}
-                      onChange={(e) => setEditTagsInput(e.target.value)}
-                    />
-                  </Field>
-                  <div className="space-y-1.5 sm:col-span-2">
-                    <span className="text-sm font-medium leading-none">Avaliação</span>
-                    <StarRating
-                      value={editRating}
-                      onChange={setEditRating}
-                      label="Avaliação"
-                      clearStyle="text"
-                    />
-                  </div>
-                  <Field className="sm:col-span-2">
-                    <Label htmlFor="edit-notes">Notas</Label>
-                    <Textarea
-                      ref={editNotesRef}
-                      id="edit-notes"
-                      value={editNotes}
-                      onChange={(e) => setEditNotes(e.target.value)}
-                    />
-                  </Field>
-
-                  {editError ? (
-                    <Alert tone="error" className="sm:col-span-2">
-                      {editError}
-                    </Alert>
-                  ) : null}
-
-                  <DialogFooter className="sm:col-span-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={editPending}
-                      onClick={closeEditing}
-                    >
-                      Cancelar
-                    </Button>
-                    <Button type="submit" disabled={editPending}>
-                      {editPending ? 'Salvando...' : 'Salvar alterações'}
-                    </Button>
-                  </DialogFooter>
-                </div>
-              </form>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
 
       <Card className="space-y-3 p-3 sm:p-4">
         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
@@ -1089,10 +615,6 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
         </div>
       </Card>
 
-      {quotesBook ? (
-        <BookQuotesPanel book={quotesBook} onClose={closeQuotesPanel} onFeedback={setFeedback} />
-      ) : null}
-
       {booksError && sortedBooks.length > 0 ? (
         <Alert tone="error">
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
@@ -1209,85 +731,81 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
               book.details.totalPages,
             );
             const tone = getStatusTone(book.status);
-            const quotesOpen = quotesBookId === book.id;
-            const quickIncrementOpen = quickIncrementBookId === book.id;
+            const assignedCollections = book.collectionIds
+              .map((id) => collectionMap.get(id))
+              .filter((col): col is NonNullable<typeof col> => Boolean(col));
 
             return (
               <Card
                 key={book.id}
                 interactive
-                className={cn(
-                  'flex min-w-0 flex-col justify-between transition-colors',
-                  quotesOpen && 'border-foreground/40',
-                )}
+                className="flex min-w-0 flex-col justify-between transition-colors"
               >
                 <CardHeader className="pb-3">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex min-w-0 flex-1 basis-56 items-start gap-4">
+                  <div className="flex min-w-0 items-start gap-4">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="bare"
+                      aria-label={`Ver detalhes de ${book.title}`}
+                      onClick={(event) => openBookDetails(book, 'overview', event.currentTarget)}
+                      className="group -m-1 shrink-0 rounded-lg p-1 hover:bg-surface-subtle/60"
+                    >
+                      <BookCover
+                        title={book.title}
+                        author={book.details.author}
+                        coverUrl={book.coverUrl}
+                        size={viewMode === 'list' ? 'sm' : 'md'}
+                        priority={index < 4}
+                        className="shadow-none transition-transform duration-150 group-hover:scale-[1.02]"
+                      />
+                    </Button>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
                       <Button
                         type="button"
                         variant="ghost"
                         size="bare"
-                        aria-label={`Ver detalhes de ${book.title}`}
-                        onClick={(event) => openBookDetails(book, event.currentTarget)}
-                        className="group -m-1 shrink-0 rounded-lg p-1 hover:bg-surface-subtle/60"
+                        onClick={(event) => openBookDetails(book, 'overview', event.currentTarget)}
+                        className="group block w-full min-w-0 rounded-lg p-0 text-left hover:bg-transparent"
                       >
-                        <BookCover
-                          title={book.title}
-                          author={book.details.author}
-                          coverUrl={book.coverUrl}
-                          size={viewMode === 'list' ? 'sm' : 'md'}
-                          priority={index < 4}
-                          className="shadow-none transition-transform duration-150 group-hover:scale-[1.02]"
-                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
+                            {STATUS_LABELS[book.status]}
+                          </Badge>
+                          <span className="text-xs text-muted-foreground">
+                            {FORMAT_LABELS[book.details.format]}
+                          </span>
+                          <ItemSyncBadge state={getItemSyncState('book', book.id)} />
+                        </div>
+
+                        <CardTitle className="mt-1.5 line-clamp-2 text-base font-semibold leading-snug group-hover:underline">
+                          {book.title}
+                        </CardTitle>
+
+                        <CardDescription className="mt-0.5 truncate">
+                          {book.details.author}
+                          {book.details.publisher ? ` • ${book.details.publisher}` : ''}
+                        </CardDescription>
                       </Button>
 
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="bare"
-                          onClick={(event) => openBookDetails(book, event.currentTarget)}
-                          className="group block w-full min-w-0 rounded-lg p-0 text-left hover:bg-transparent"
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge variant={BADGE_VARIANT_BY_TONE[tone]}>
-                              {STATUS_LABELS[book.status]}
-                            </Badge>
-                            <span className="text-xs text-muted-foreground">
-                              {FORMAT_LABELS[book.details.format]}
-                            </span>
-                            <ItemSyncBadge state={getItemSyncState('book', book.id)} />
-                          </div>
-
-                          <CardTitle className="mt-1.5 line-clamp-2 text-base font-semibold leading-snug group-hover:underline">
-                            {book.title}
-                          </CardTitle>
-
-                          <CardDescription className="mt-0.5 truncate">
-                            {book.details.author}
-                            {book.details.publisher ? ` • ${book.details.publisher}` : ''}
-                          </CardDescription>
-                        </Button>
-
-                        <StarRating
-                          value={book.rating ?? null}
-                          onChange={(next) =>
-                            void runQuickBookUpdate(
-                              book,
-                              { rating: next },
-                              next === null ? 'Remoção de avaliação' : 'Avaliação',
-                            )
-                          }
-                          label={`Avaliação de ${book.title}`}
-                          clearStyle="icon"
-                        />
-                      </div>
+                      <StarRating
+                        value={book.rating ?? null}
+                        onChange={(next) =>
+                          void runQuickBookUpdate(
+                            book,
+                            { rating: next },
+                            next === null ? 'Remoção de avaliação' : 'Avaliação',
+                          )
+                        }
+                        label={`Avaliação de ${book.title}`}
+                        clearStyle="none"
+                      />
                     </div>
                   </div>
                 </CardHeader>
 
-                <CardContent className="space-y-3.5">
+                <CardContent className="space-y-3">
                   <div className="space-y-1.5">
                     <div className="font-metric flex items-center justify-between text-xs text-muted-foreground">
                       <span>
@@ -1304,175 +822,70 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
                     />
                   </div>
 
-                  {book.tags.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {book.tags.slice(0, 4).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {book.notes ? (
-                    <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                      {book.notes}
-                    </p>
-                  ) : null}
-
-                  <ItemCollectionsPicker
-                    itemId={book.id}
-                    itemTitle={book.title}
-                    itemType="book"
-                    collectionIds={book.collectionIds}
-                    onFeedback={setFeedback}
-                  />
-
-                  {quickIncrementOpen && book.status !== 'completed' ? (
-                    <div className="space-y-2 rounded-lg border border-border bg-surface-subtle p-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-foreground">
-                          Avançar páginas rapidamente
-                        </span>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {QUICK_PAGE_INCREMENTS.map((delta) => (
-                            <Button
-                              key={delta}
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="font-metric h-7 px-2.5 text-xs"
-                              onClick={() => handleAdvanceByDelta(book, delta)}
-                            >
-                              +{delta}
-                            </Button>
-                          ))}
-                        </div>
-                      </div>
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          handleAdvanceByDelta(book, Number(customIncrementInput));
-                        }}
-                        className="flex items-center gap-2"
-                      >
-                        <Input
-                          id={`quick-page-input-${book.id}`}
-                          type="number"
-                          min={1}
-                          max={Math.max(1, book.details.totalPages - book.details.currentPage)}
-                          placeholder="Outra qtd. de páginas"
-                          aria-label={`Adicionar páginas personalizadas em ${book.title}`}
-                          value={customIncrementInput}
-                          onChange={(e) => setCustomIncrementInput(e.target.value)}
-                          className="h-8 bg-card text-xs"
-                        />
-                        <Button type="submit" size="sm" className="h-8 shrink-0 text-xs">
-                          Aplicar
-                        </Button>
-                      </form>
-                    </div>
-                  ) : null}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+                  {assignedCollections.length > 0 ? (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {book.status !== 'completed' ? (
-                        <>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleAdvanceByDelta(book, 10)}
-                          >
-                            +10 págs
-                          </Button>
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant={quickIncrementOpen ? 'secondary' : 'ghost'}
-                            className="h-8 w-8"
-                            aria-label={`Opções de avanço rápido de páginas para ${book.title}`}
-                            aria-expanded={quickIncrementOpen}
-                            onClick={() => {
-                              setQuickIncrementBookId((current) =>
-                                current === book.id ? null : book.id,
-                              );
-                              setCustomIncrementInput('');
-                            }}
-                          >
-                            <ChevronDown className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="soft"
-                            onClick={() =>
-                              void runQuickProgressSession(
-                                book,
-                                book.details.totalPages,
-                                'Conclusão',
-                              )
-                            }
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Concluir
-                          </Button>
-                        </>
+                      {assignedCollections.slice(0, 2).map((col) => (
+                        <Badge key={col.id} variant="outline" className="gap-1 text-[11px]">
+                          <Layers className="h-3 w-3" aria-hidden="true" />
+                          <span>{col.name}</span>
+                        </Badge>
+                      ))}
+                      {assignedCollections.length > 2 ? (
+                        <span className="font-metric text-[11px] text-muted-foreground">
+                          +{assignedCollections.length - 2}
+                        </span>
                       ) : null}
+                    </div>
+                  ) : null}
+
+                  <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                    <div className="flex min-w-0 items-center gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Ver citações de ${book.title} (${book.quotesCount})`}
+                        onClick={(event) => openBookDetails(book, 'quotes', event.currentTarget)}
+                        className="font-metric h-9 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        <Quote aria-hidden="true" className="h-3.5 w-3.5" />
+                        <span>{book.quotesCount}</span>
+                      </Button>
 
                       <Button
                         type="button"
                         size="sm"
-                        variant={quotesOpen ? 'secondary' : 'ghost'}
-                        aria-expanded={quotesOpen}
-                        onClick={(event) => {
-                          if (quotesOpen) {
-                            closeQuotesPanel();
-                          } else {
-                            quotesTriggerRef.current = event.currentTarget;
-                            setQuotesBookId(book.id);
-                          }
-                        }}
+                        variant="ghost"
+                        aria-label={`Ver sessões de leitura de ${book.title}`}
+                        onClick={(event) => openBookDetails(book, 'sessions', event.currentTarget)}
+                        className="h-9 px-2.5 text-xs text-muted-foreground hover:text-foreground"
                       >
-                        <Quote className="h-3.5 w-3.5" />
-                        Citações ({book.quotesCount})
+                        <CalendarRange aria-hidden="true" className="h-3.5 w-3.5" />
+                        <span>Sessões</span>
                       </Button>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      <Button asChild size="sm" variant="ghost">
-                        <Link href={`/reading?book=${book.id}&log=1`}>
-                          <CalendarRange className="h-3.5 w-3.5" />
-                          Sessão
-                        </Link>
-                      </Button>
-
+                    {book.status !== 'completed' ? (
                       <Button
                         type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                        aria-label={`Editar ${book.title}`}
-                        onClick={(event) => startEditing(book, event.currentTarget)}
+                        size="sm"
+                        variant="outline"
+                        className="font-metric h-9 shrink-0 px-3 text-xs"
+                        onClick={() => handleAdvanceByDelta(book, 10)}
                       >
-                        <Pencil className="h-4 w-4" />
+                        +10 págs
                       </Button>
-
+                    ) : (
                       <Button
                         type="button"
-                        size="icon"
+                        size="sm"
                         variant="ghost"
-                        className="h-8 w-8 text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-foreground"
-                        aria-label={`Excluir ${book.title}`}
-                        disabled={deleteDialog.pending && deleteDialog.target?.id === book.id}
-                        onClick={(event) => deleteDialog.open(book, event.currentTarget)}
+                        className="h-9 shrink-0 px-3 text-xs"
+                        onClick={(event) => openBookDetails(book, 'overview', event.currentTarget)}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        Detalhes
                       </Button>
-                    </div>
+                    )}
                   </div>
                 </CardContent>
               </Card>
