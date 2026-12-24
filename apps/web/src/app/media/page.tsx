@@ -1662,7 +1662,7 @@ function MediaLibrary({
                             )
                           }
                           label={`Avaliação de ${item.title}`}
-                          clearStyle="icon"
+                          clearStyle="none"
                         />
 
                         <div className="flex flex-wrap items-center gap-1.5">

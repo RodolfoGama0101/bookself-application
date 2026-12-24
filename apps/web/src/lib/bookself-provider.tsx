@@ -613,6 +613,10 @@ interface BookselfContextValue {
     bookId: string,
     params?: { limit?: number; cursor?: string | null },
   ) => Promise<{ items: BookQuote[]; nextCursor: string | null }>;
+  listBookReadingSessions: (
+    bookId: string,
+    params?: { limit?: number; cursor?: string | null },
+  ) => Promise<{ items: ReadingSession[]; nextCursor: string | null }>;
   createBookQuote: (bookId: string, input: CreateBookQuoteInput) => Promise<BookQuote | null>;
   deleteBookQuote: (bookId: string, quoteId: string) => Promise<void>;
   searchExternalBooks: (
@@ -4287,6 +4291,52 @@ function SessionLibrary({
     [client, requestForSession],
   );
 
+  const listBookReadingSessions = useCallback(
+    async (
+      bookId: string,
+      params?: { limit?: number; cursor?: string | null },
+    ): Promise<{ items: ReadingSession[]; nextCursor: string | null }> => {
+      if (isPendingEntityId(bookId)) {
+        const local = sortReadingSessionsDesc(
+          stateRef.current.readingSessions.filter((session) => session.bookId === bookId),
+        );
+        return { items: local, nextCursor: null };
+      }
+      const limit = params?.limit ?? 10;
+      const res = await requestForSession((signal) =>
+        client.GET('/v1/reading/sessions', {
+          params: {
+            query: {
+              bookId,
+              limit,
+              ...(params?.cursor ? { cursor: params.cursor } : {}),
+            },
+          },
+          signal,
+        }),
+      );
+      if (!res) {
+        return { items: [], nextCursor: null };
+      }
+      if (res.error || !res.response.ok || !res.data) {
+        const classified = classifyHttpError({
+          status: res.response.status,
+          error: res.error,
+          responseHeaders: res.response.headers,
+          fallbackMessage: 'Não foi possível carregar as sessões de leitura deste livro.',
+        });
+        if (classified.kind === 'auth') setAuthState('expired');
+        throw classified;
+      }
+      setAuthState('authenticated');
+      return {
+        items: res.data.items,
+        nextCursor: res.data.nextCursor ?? null,
+      };
+    },
+    [client, requestForSession],
+  );
+
   const createBookQuote = useCallback(
     async (bookId: string, input: CreateBookQuoteInput): Promise<BookQuote | null> => {
       requireRemoteOnline('salvar a citação');
@@ -5397,14 +5447,14 @@ function SessionLibrary({
           readingSessions: prev.readingSessions.filter((s) => s.id !== sessionId),
         }));
         void invalidateDomains('reading:session_change');
+        if (revertProgress) {
+          void fetchBooksPage(booksFilter, null, false);
+        }
         if (requestedDomainsRef.current.has('reading')) {
           const signal = session.current?.signal;
           if (signal && !signal.aborted) {
             void fetchReadingSummaryInternal(readingFilter, signal);
             void fetchReadingHeatmapInternal(signal);
-            if (revertProgress) {
-              void fetchBooksPage(booksFilter, null, false);
-            }
           }
         }
         return { status: 'saved' };
@@ -5775,6 +5825,7 @@ function SessionLibrary({
       updateBook,
       deleteBook,
       listBookQuotes,
+      listBookReadingSessions,
       createBookQuote,
       deleteBookQuote,
       searchExternalBooks,
@@ -5861,6 +5912,7 @@ function SessionLibrary({
       loadMoreMedia,
       loadMoreReadingSessions,
       listBookQuotes,
+      listBookReadingSessions,
       logReadingSession,
       mediaError,
       mediaFilter,
