@@ -306,6 +306,12 @@ export function MediaDetailSheet({
                 <DialogTitle className="break-words text-xl font-semibold leading-tight tracking-[-0.015em] text-foreground sm:text-2xl">
                   {catalogItem.title}
                 </DialogTitle>
+                {catalogItem.originalTitle &&
+                catalogItem.originalTitle.toLowerCase() !== catalogItem.title.toLowerCase() ? (
+                  <p className="text-xs text-muted-foreground">
+                    Título original: {catalogItem.originalTitle}
+                  </p>
+                ) : null}
                 <DialogDescription className="text-sm text-muted-foreground">
                   {[
                     catalogItem.creator,
@@ -393,6 +399,10 @@ export function MediaDetailSheet({
 
   const specItems: DetailSpecItem[] = [
     { label: 'Tipo', value: TYPE_LABELS[item.type] },
+    ...(item.details.originalTitle &&
+    item.details.originalTitle.toLowerCase() !== item.title.toLowerCase()
+      ? [{ label: 'Título original', value: item.details.originalTitle }]
+      : []),
     ...(item.details.creator ? [{ label: 'Diretor / Criador', value: item.details.creator }] : []),
     ...(item.details.releaseYear
       ? [{ label: 'Ano', value: String(item.details.releaseYear), tabular: true }]
@@ -469,6 +479,13 @@ export function MediaDetailSheet({
               <DialogTitle className="break-words text-xl font-semibold leading-tight tracking-[-0.015em] text-foreground sm:text-2xl">
                 {editing ? `Editar: ${item.title}` : item.title}
               </DialogTitle>
+              {!editing &&
+              item.details.originalTitle &&
+              item.details.originalTitle.toLowerCase() !== item.title.toLowerCase() ? (
+                <p className="text-xs text-muted-foreground">
+                  Título original: {item.details.originalTitle}
+                </p>
+              ) : null}
               <DialogDescription className="text-sm text-muted-foreground">
                 {subtitleParts.length > 0 ? subtitleParts.join(' · ') : TYPE_LABELS[item.type]}
               </DialogDescription>
