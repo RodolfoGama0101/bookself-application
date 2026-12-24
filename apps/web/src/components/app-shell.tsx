@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import bookselfIcon from '@/app/icon.png';
 import { SyncStatusBanner } from '@/components/sync-status-banner';
 import { Button } from '@/components/ui/button';
@@ -77,6 +77,14 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   const { user, authMode, devUid } = useAuth();
   const { profile } = useAccountProfile();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const previousPathnameRef = useRef(pathname);
+
+  useEffect(() => {
+    if (previousPathnameRef.current === pathname) return;
+    previousPathnameRef.current = pathname;
+    if (window.location.hash) return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [pathname]);
 
   useEffect(() => {
     try {
