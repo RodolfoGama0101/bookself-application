@@ -1,12 +1,14 @@
 'use client';
 
-import type { ThemeMode } from '@bookself/shared';
+import { COLOR_THEMES, type ThemeMode } from '@bookself/shared';
 import { useState } from 'react';
-import { ThemeVisualPicker } from '@/components/account/theme-visual-picker';
+import { PaletteVisualPicker, ThemeVisualPicker } from '@/components/account/theme-visual-picker';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
+import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
+import { useTheme } from '@/lib/theme-provider';
 
 export interface AccountAppearanceTabProps {
   theme: ThemeMode;
@@ -25,6 +27,7 @@ export function AccountAppearanceTab({
   onToggleComfortableReading,
   onToggleShowHomeStreak,
 }: AccountAppearanceTabProps) {
+  const { colorTheme, setColorTheme, resolvedTheme } = useTheme();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -51,13 +54,33 @@ export function AccountAppearanceTab({
     <div className="space-y-6">
       <div className="space-y-3 pt-1">
         <div className="space-y-0.5">
-          <h2 className="text-sm font-semibold text-foreground">Tema da interface</h2>
+          <h2 className="text-sm font-semibold text-foreground">Paleta de cores</h2>
+          <p className="text-xs text-muted-foreground">
+            Dê personalidade ao Bookself mantendo superfícies limpas e contraste WCAG AA. Aplicada
+            imediatamente neste aparelho.
+          </p>
+        </div>
+        <PaletteVisualPicker
+          value={colorTheme}
+          resolvedTheme={resolvedTheme}
+          onChange={(nextPalette) => {
+            setColorTheme(nextPalette);
+            setError(null);
+            setSuccess(`Paleta "${COLOR_THEMES[nextPalette].label}" ativada neste aparelho.`);
+          }}
+        />
+      </div>
+
+      <div className="space-y-3 border-t border-border/80 pt-5">
+        <div className="space-y-0.5">
+          <h2 className="text-sm font-semibold text-foreground">Modo de iluminação</h2>
           <p className="text-xs text-muted-foreground">
             Escolha entre claro, escuro ou acompanhar a preferência do sistema.
           </p>
         </div>
         <ThemeVisualPicker
           value={theme}
+          colorTheme={colorTheme}
           disabled={saving}
           onChange={(nextTheme) =>
             void runChange(
@@ -101,19 +124,27 @@ export function AccountAppearanceTab({
             />
           </div>
 
-          <div className="rounded-lg border border-border/80 bg-surface-subtle/50 px-4 py-3">
-            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">Pré-visualização</span>
-              <Badge variant={comfortableReading ? 'success' : 'secondary'}>
+          <div className="space-y-2.5 rounded-xl border border-border/80 bg-surface-subtle/50 px-4 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">
+                Pré-visualização · {COLOR_THEMES[colorTheme].label}
+              </span>
+              <Badge variant={comfortableReading ? 'success' : 'accent'}>
                 {comfortableReading ? 'Confortável (+12,5%)' : 'Escala padrão'}
               </Badge>
             </div>
             <p className="text-base font-semibold text-foreground">
               Salmos 119:105 · Lâmpada para os meus pés
             </p>
-            <p className="mt-0.5 text-sm text-muted-foreground">
-              Superfícies neutras e entrelinha generosa reduzem a fadiga visual em leituras longas.
+            <p className="text-sm text-muted-foreground">
+              Superfícies serenas, movimento fluido e contraste calibrado para leituras longas.
             </p>
+            <Progress
+              value={64}
+              tone="primary"
+              size="sm"
+              label="Pré-visualização da barra de progresso"
+            />
           </div>
         </div>
 

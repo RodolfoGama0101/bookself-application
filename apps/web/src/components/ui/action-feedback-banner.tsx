@@ -54,7 +54,10 @@ export function ActionFeedbackBanner({
       tone={tone}
       showIcon={false}
       aria-live={tone === 'error' ? 'assertive' : 'polite'}
-      className={cn('flex flex-wrap items-center justify-between gap-3 shadow-sm', className)}
+      className={cn(
+        'animate-banner-enter flex flex-wrap items-center justify-between gap-3 shadow-sm',
+        className,
+      )}
     >
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
         <Icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />

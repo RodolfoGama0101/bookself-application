@@ -18,6 +18,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import bookselfIcon from '@/app/icon.png';
 import { SyncStatusBanner } from '@/components/sync-status-banner';
+import { ThemeQuickSwitcher } from '@/components/theme-quick-switcher';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { useAccountProfile } from '@/lib/account-profile-provider';
@@ -155,25 +156,34 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               collapsed={sidebarCollapsed}
               className={sidebarCollapsed ? 'justify-center p-1' : 'min-w-0 px-2 py-1.5'}
             />
-            <Button
-              size="icon"
-              variant="ghost"
-              onClick={toggleSidebar}
-              aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
-              aria-expanded={!sidebarCollapsed}
-              aria-controls="desktop-sidebar"
-              title={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
-              className={cn(
-                'shrink-0 rounded-lg text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
-                sidebarCollapsed ? 'h-9 w-9' : 'h-8 w-8',
-              )}
+            <div
+              className={cn('flex items-center', sidebarCollapsed ? 'flex-col gap-1' : 'gap-0.5')}
             >
-              {sidebarCollapsed ? (
-                <PanelLeftOpen aria-hidden="true" className="h-4 w-4" />
-              ) : (
-                <PanelLeftClose aria-hidden="true" className="h-4 w-4" />
-              )}
-            </Button>
+              <ThemeQuickSwitcher
+                side={sidebarCollapsed ? 'right' : 'bottom'}
+                align={sidebarCollapsed ? 'start' : 'end'}
+                className={sidebarCollapsed ? 'h-9 w-9' : 'h-8 w-8'}
+              />
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={toggleSidebar}
+                aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+                aria-expanded={!sidebarCollapsed}
+                aria-controls="desktop-sidebar"
+                title={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
+                className={cn(
+                  'shrink-0 rounded-lg text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
+                  sidebarCollapsed ? 'h-9 w-9' : 'h-8 w-8',
+                )}
+              >
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen aria-hidden="true" className="h-4 w-4" />
+                ) : (
+                  <PanelLeftClose aria-hidden="true" className="h-4 w-4" />
+                )}
+              </Button>
+            </div>
           </div>
 
           <nav aria-label="Navegação principal" className="mt-6 flex flex-col gap-0.5">
@@ -187,18 +197,18 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                   aria-current={active ? 'page' : undefined}
                   title={sidebarCollapsed ? label : undefined}
                   className={cn(
-                    'flex min-h-10 items-center rounded-lg py-2 text-sm transition-colors duration-150',
+                    'relative flex min-h-10 items-center rounded-lg py-2 text-sm transition-colors duration-150',
                     sidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
                     active
-                      ? 'bg-secondary font-medium text-foreground'
+                      ? 'bg-secondary font-medium text-secondary-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary'
                       : 'font-normal text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
                   )}
                 >
                   <Icon
                     aria-hidden="true"
                     className={cn(
-                      'h-4 w-4 shrink-0',
-                      active ? 'text-foreground' : 'text-muted-foreground',
+                      'h-4 w-4 shrink-0 transition-transform duration-150',
+                      active ? 'text-primary' : 'text-muted-foreground',
                     )}
                   />
                   {!sidebarCollapsed && <span className="truncate">{label}</span>}
@@ -220,18 +230,18 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                   aria-current={active ? 'page' : undefined}
                   title={sidebarCollapsed ? label : undefined}
                   className={cn(
-                    'flex min-h-10 items-center rounded-lg py-2 text-sm transition-colors duration-150',
+                    'relative flex min-h-10 items-center rounded-lg py-2 text-sm transition-colors duration-150',
                     sidebarCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5',
                     active
-                      ? 'bg-secondary font-medium text-foreground'
+                      ? 'bg-secondary font-medium text-secondary-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary'
                       : 'font-normal text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
                   )}
                 >
                   <Icon
                     aria-hidden="true"
                     className={cn(
-                      'h-4 w-4 shrink-0',
-                      active ? 'text-foreground' : 'text-muted-foreground',
+                      'h-4 w-4 shrink-0 transition-transform duration-150',
+                      active ? 'text-primary' : 'text-muted-foreground',
                     )}
                   />
                   {!sidebarCollapsed && <span className="truncate">{label}</span>}
@@ -285,6 +295,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         >
           <Brand />
           <div className="flex items-center gap-1">
+            <ThemeQuickSwitcher className="h-10 w-10" />
             <Button
               asChild
               size="icon"
@@ -341,9 +352,9 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               size="bare"
               variant="ghost"
               className={cn(
-                'flex min-h-[52px] min-w-0 flex-col gap-0.5 rounded-lg px-1 py-1.5 text-[11px] hover:bg-transparent',
+                'relative flex min-h-[52px] min-w-0 flex-col gap-0.5 rounded-lg px-1 py-1.5 text-[11px] hover:bg-transparent',
                 active
-                  ? 'font-semibold text-foreground hover:text-foreground'
+                  ? 'font-semibold text-primary hover:text-primary after:absolute after:bottom-1 after:h-1 after:w-4 after:rounded-full after:bg-primary'
                   : 'font-medium text-muted-foreground hover:text-foreground',
               )}
             >
@@ -355,8 +366,8 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
                 <Icon
                   aria-hidden="true"
                   className={cn(
-                    'h-[18px] w-[18px] shrink-0',
-                    active ? 'text-foreground' : 'text-muted-foreground',
+                    'h-[18px] w-[18px] shrink-0 transition-transform duration-150',
+                    active ? 'scale-105 text-primary' : 'text-muted-foreground',
                   )}
                 />
                 <span className="max-w-full truncate">{label}</span>
@@ -375,7 +386,9 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         )}
       >
         <SyncStatusBanner />
-        {children}
+        <div key={pathname} className="animate-page-enter">
+          {children}
+        </div>
       </main>
       <footer
         className={cn(

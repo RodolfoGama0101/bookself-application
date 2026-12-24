@@ -1,15 +1,31 @@
 'use client';
 
-import type { ResolvedTheme, ThemeMode } from '@bookself/shared';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  type ColorThemeId,
+  DEFAULT_COLOR_THEME,
+  isColorThemeId,
+  type ResolvedTheme,
+  type ThemeMode,
+} from '@bookself/shared';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   WEB_COMFORTABLE_READING_STORAGE_KEY,
+  WEB_PALETTE_STORAGE_KEY,
   WEB_SHOW_HOME_STREAK_STORAGE_KEY,
   WEB_THEME_STORAGE_KEY,
 } from '@/lib/theme-storage';
 
 export {
   WEB_COMFORTABLE_READING_STORAGE_KEY,
+  WEB_PALETTE_STORAGE_KEY,
   WEB_SHOW_HOME_STREAK_STORAGE_KEY,
   WEB_THEME_STORAGE_KEY,
 };
@@ -19,6 +35,8 @@ interface ThemeContextValue {
   resolvedTheme: ResolvedTheme;
   setTheme: (mode: ThemeMode) => void;
   toggleTheme: () => void;
+  colorTheme: ColorThemeId;
+  setColorTheme: (palette: ColorThemeId) => void;
   comfortableReading: boolean;
   setComfortableReading: (enabled: boolean) => void;
   showHomeStreak: boolean;
@@ -47,6 +65,19 @@ function readStoredTheme(): ThemeMode {
   return 'system';
 }
 
+function readStoredPalette(): ColorThemeId {
+  if (typeof window === 'undefined') return DEFAULT_COLOR_THEME;
+  try {
+    const raw = window.localStorage.getItem(WEB_PALETTE_STORAGE_KEY);
+    if (isColorThemeId(raw)) {
+      return raw;
+    }
+  } catch {
+    // Ignore storage read errors in restricted environments.
+  }
+  return DEFAULT_COLOR_THEME;
+}
+
 function readStoredBoolean(key: string, fallback: boolean): boolean {
   if (typeof window === 'undefined') return fallback;
   try {
@@ -69,6 +100,11 @@ function applyRootTheme(resolved: ResolvedTheme) {
   }
 }
 
+function applyRootPalette(palette: ColorThemeId) {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.theme = palette;
+}
+
 function applyRootComfortableReading(enabled: boolean) {
   if (typeof document === 'undefined') return;
   document.documentElement.classList.toggle('comfortable-reading', enabled);
@@ -76,12 +112,34 @@ function applyRootComfortableReading(enabled: boolean) {
 
 export function ThemeProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   const [theme, setThemeState] = useState<ThemeMode>('system');
+  const [colorTheme, setColorThemeState] = useState<ColorThemeId>(DEFAULT_COLOR_THEME);
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>('light');
   const [comfortableReading, setComfortableReadingState] = useState(false);
   const [showHomeStreak, setShowHomeStreakState] = useState(true);
+  const transitionTimerRef = useRef<number | null>(null);
+
+  const pulseThemeTransition = useCallback(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    if (
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    const root = document.documentElement;
+    root.classList.add('theme-transitioning');
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+    }
+    transitionTimerRef.current = window.setTimeout(() => {
+      root.classList.remove('theme-transitioning');
+      transitionTimerRef.current = null;
+    }, 340);
+  }, []);
 
   useEffect(() => {
     setThemeState(readStoredTheme());
+    setColorThemeState(readStoredPalette());
     setSystemTheme(readSystemTheme());
     setComfortableReadingState(readStoredBoolean(WEB_COMFORTABLE_READING_STORAGE_KEY, false));
     setShowHomeStreakState(readStoredBoolean(WEB_SHOW_HOME_STREAK_STORAGE_KEY, true));
@@ -92,7 +150,12 @@ export function ThemeProvider({ children }: Readonly<{ children: React.ReactNode
       setSystemTheme(event.matches ? 'dark' : 'light');
     };
     media.addEventListener('change', handleChange);
-    return () => media.removeEventListener('change', handleChange);
+    return () => {
+      media.removeEventListener('change', handleChange);
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+    };
   }, []);
 
   const resolvedTheme: ResolvedTheme = theme === 'system' ? systemTheme : theme;
@@ -102,17 +165,39 @@ export function ThemeProvider({ children }: Readonly<{ children: React.ReactNode
   }, [resolvedTheme]);
 
   useEffect(() => {
+    applyRootPalette(colorTheme);
+  }, [colorTheme]);
+
+  useEffect(() => {
     applyRootComfortableReading(comfortableReading);
   }, [comfortableReading]);
 
-  const setTheme = useCallback((mode: ThemeMode) => {
-    setThemeState(mode);
-    try {
-      window.localStorage.setItem(WEB_THEME_STORAGE_KEY, mode);
-    } catch {
-      // Ignore storage write errors in restricted environments.
-    }
-  }, []);
+  const setTheme = useCallback(
+    (mode: ThemeMode) => {
+      pulseThemeTransition();
+      setThemeState(mode);
+      try {
+        window.localStorage.setItem(WEB_THEME_STORAGE_KEY, mode);
+      } catch {
+        // Ignore storage write errors in restricted environments.
+      }
+    },
+    [pulseThemeTransition],
+  );
+
+  const setColorTheme = useCallback(
+    (palette: ColorThemeId) => {
+      pulseThemeTransition();
+      setColorThemeState(palette);
+      applyRootPalette(palette);
+      try {
+        window.localStorage.setItem(WEB_PALETTE_STORAGE_KEY, palette);
+      } catch {
+        // Ignore storage write errors in restricted environments.
+      }
+    },
+    [pulseThemeTransition],
+  );
 
   const setComfortableReading = useCallback((enabled: boolean) => {
     setComfortableReadingState(enabled);
@@ -143,14 +228,18 @@ export function ThemeProvider({ children }: Readonly<{ children: React.ReactNode
       resolvedTheme,
       setTheme,
       toggleTheme,
+      colorTheme,
+      setColorTheme,
       comfortableReading,
       setComfortableReading,
       showHomeStreak,
       setShowHomeStreak,
     }),
     [
+      colorTheme,
       comfortableReading,
       resolvedTheme,
+      setColorTheme,
       setComfortableReading,
       setShowHomeStreak,
       setTheme,

@@ -344,7 +344,7 @@ function AccountPageContent() {
                 <Badge variant={verificationBadge.variant}>{verificationBadge.label}</Badge>
               </div>
               <p className="truncate text-xs text-muted-foreground">
-                {heroEmail} · {providerLabel}
+                {heroName === heroEmail ? providerLabel : `${heroEmail} · ${providerLabel}`}
               </p>
             </div>
           </div>
