@@ -34,6 +34,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowRight,
+  BarChart3,
   BookOpen,
   Calendar,
   Check,
@@ -43,6 +44,7 @@ import {
   ChevronRight,
   ChevronUp,
   Loader2,
+  MoreHorizontal,
   NotebookPen,
   Pause,
   Play,
@@ -63,15 +65,24 @@ import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { BibleSplitSkeleton, PageSkeleton } from '@/components/ui/page-skeleton';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Progress } from '@/components/ui/progress';
 import {
   Select,
@@ -141,6 +152,18 @@ function formatNoteDatePt(iso: string): string {
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return '';
   return dt.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+}
+
+function formatMonthLabelPt(monthIso: string): string {
+  const [year, month] = monthIso.split('-').map(Number);
+  if (!year || !month) return monthIso;
+  const dt = new Date(Date.UTC(year, month - 1, 1));
+  const label = dt.toLocaleDateString('pt-BR', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 function formatNoteReference(bookName: string, chapter: number, verse: string | null): string {
@@ -716,7 +739,11 @@ function BibleReader({
     focusedResumeRef.current = false;
   }
 
-  async function handleSaveSchedule(nextSchedule: BiblePlanSchedule, successMessage: string) {
+  async function handleSaveSchedule(
+    nextSchedule: BiblePlanSchedule,
+    successMessage: string,
+    closeOnSuccess = false,
+  ) {
     if (!viewingPlan) return;
     const lockKey = `schedule:${viewingPlan.id}`;
     if (!actionLockRef.current.acquire(lockKey)) return;
@@ -725,6 +752,9 @@ function BibleReader({
       const updated = await updatePlanSchedule(viewingPlan.id, nextSchedule);
       if (updated?.schedule) {
         setScheduleDraft({ planId: viewingPlan.id, schedule: updated.schedule });
+      }
+      if (closeOnSuccess) {
+        setShowCalendarPanel(false);
       }
       setFeedback({ tone: 'success', message: successMessage });
     } catch (err) {
@@ -1322,332 +1352,344 @@ function BibleReader({
                   <Button
                     type="button"
                     size="sm"
-                    variant={showCalendarPanel ? 'secondary' : 'ghost'}
-                    aria-expanded={showCalendarPanel}
-                    aria-controls="bible-schedule-panel"
-                    onClick={() => setShowCalendarPanel((prev) => !prev)}
+                    variant="ghost"
+                    onClick={() => setShowCalendarPanel(true)}
                   >
                     <Calendar aria-hidden="true" className="h-3.5 w-3.5" />
                     Ritmo e calendário
-                    {showCalendarPanel ? (
-                      <ChevronUp aria-hidden="true" className="h-3.5 w-3.5 opacity-70" />
-                    ) : (
-                      <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 opacity-70" />
-                    )}
                   </Button>
 
                   <Button
                     type="button"
                     size="sm"
-                    variant={showMonthlyHistory ? 'secondary' : 'ghost'}
-                    aria-expanded={showMonthlyHistory}
+                    variant="ghost"
                     onClick={() => {
-                      const next = !showMonthlyHistory;
-                      setShowMonthlyHistory(next);
-                      if (next) {
-                        void ensureActivityLoaded(viewingPlan.id);
-                      }
+                      setShowMonthlyHistory(true);
+                      void ensureActivityLoaded(viewingPlan.id);
                     }}
                   >
+                    <BarChart3 aria-hidden="true" className="h-3.5 w-3.5" />
                     Histórico mensal
-                    {showMonthlyHistory ? (
-                      <ChevronUp aria-hidden="true" className="h-3.5 w-3.5 opacity-70" />
-                    ) : (
-                      <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 opacity-70" />
-                    )}
                   </Button>
 
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={showCycleOptions ? 'secondary' : 'ghost'}
-                    aria-expanded={showCycleOptions}
-                    onClick={() => setShowCycleOptions((prev) => !prev)}
-                  >
-                    Opções do ciclo
-                    {showCycleOptions ? (
-                      <ChevronUp aria-hidden="true" className="h-3.5 w-3.5 opacity-70" />
-                    ) : (
-                      <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 opacity-70" />
-                    )}
-                  </Button>
+                  <Popover open={showCycleOptions} onOpenChange={setShowCycleOptions}>
+                    <PopoverTrigger asChild>
+                      <Button type="button" size="sm" variant="ghost">
+                        <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+                        Opções do ciclo
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-56 p-1.5 sm:p-1.5">
+                      <div className="flex flex-col gap-0.5">
+                        {viewingPlan.id !== activePlanId && viewingPlan.status !== 'archived' ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="w-full justify-start text-foreground"
+                            disabled={planActionPending === `activate:${viewingPlan.id}`}
+                            onClick={() => {
+                              setShowCycleOptions(false);
+                              void handleActivateViewingPlan(viewingPlan);
+                            }}
+                          >
+                            <Star aria-hidden="true" className="h-4 w-4" />
+                            <span>
+                              {planActionPending === `activate:${viewingPlan.id}`
+                                ? 'Ativando...'
+                                : 'Definir como ativo'}
+                            </span>
+                          </Button>
+                        ) : null}
+
+                        {viewingPlan.status === 'archived' ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="w-full justify-start text-foreground"
+                            disabled={planActionPending === `restore:${viewingPlan.id}`}
+                            onClick={() => {
+                              setShowCycleOptions(false);
+                              void handleRestoreViewingPlan(viewingPlan);
+                            }}
+                          >
+                            <ArchiveRestore aria-hidden="true" className="h-4 w-4" />
+                            <span>
+                              {planActionPending === `restore:${viewingPlan.id}`
+                                ? 'Restaurando...'
+                                : 'Restaurar ciclo'}
+                            </span>
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="w-full justify-start text-foreground"
+                            disabled={confirmDialog.pending}
+                            onClick={(event) => {
+                              setShowCycleOptions(false);
+                              confirmDialog.open(
+                                {
+                                  kind: 'archive-plan',
+                                  plan: viewingPlan,
+                                  isActive: viewingPlan.id === activePlanId,
+                                },
+                                event.currentTarget,
+                              );
+                            }}
+                          >
+                            <Archive aria-hidden="true" className="h-4 w-4" />
+                            <span>Arquivar ciclo</span>
+                          </Button>
+                        )}
+
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="w-full justify-start text-destructive hover:bg-destructive-subtle hover:text-destructive-foreground"
+                          disabled={confirmDialog.pending}
+                          onClick={(event) => {
+                            setShowCycleOptions(false);
+                            confirmDialog.open(
+                              {
+                                kind: 'delete-plan',
+                                plan: viewingPlan,
+                                isActive: viewingPlan.id === activePlanId,
+                              },
+                              event.currentTarget,
+                            );
+                          }}
+                        >
+                          <Trash2 aria-hidden="true" className="h-4 w-4" />
+                          <span>Excluir ciclo</span>
+                        </Button>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
                 </div>
-
-                {showCycleOptions ? (
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-subtle p-3">
-                    {viewingPlan.id !== activePlanId && viewingPlan.status !== 'archived' ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="bg-card"
-                        disabled={planActionPending === `activate:${viewingPlan.id}`}
-                        onClick={() => void handleActivateViewingPlan(viewingPlan)}
-                      >
-                        <Star aria-hidden="true" className="h-3.5 w-3.5" />
-                        {planActionPending === `activate:${viewingPlan.id}`
-                          ? 'Ativando...'
-                          : 'Definir como ativo'}
-                      </Button>
-                    ) : null}
-
-                    {viewingPlan.status === 'archived' ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="bg-card"
-                        disabled={planActionPending === `restore:${viewingPlan.id}`}
-                        onClick={() => void handleRestoreViewingPlan(viewingPlan)}
-                      >
-                        <ArchiveRestore aria-hidden="true" className="h-3.5 w-3.5" />
-                        {planActionPending === `restore:${viewingPlan.id}`
-                          ? 'Restaurando...'
-                          : 'Restaurar ciclo'}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="bg-card"
-                        disabled={confirmDialog.pending}
-                        onClick={(event) =>
-                          confirmDialog.open(
-                            {
-                              kind: 'archive-plan',
-                              plan: viewingPlan,
-                              isActive: viewingPlan.id === activePlanId,
-                            },
-                            event.currentTarget,
-                          )
-                        }
-                      >
-                        <Archive aria-hidden="true" className="h-3.5 w-3.5" />
-                        Arquivar
-                      </Button>
-                    )}
-
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={confirmDialog.pending}
-                      onClick={(event) =>
-                        confirmDialog.open(
-                          {
-                            kind: 'delete-plan',
-                            plan: viewingPlan,
-                            isActive: viewingPlan.id === activePlanId,
-                          },
-                          event.currentTarget,
-                        )
-                      }
-                    >
-                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                      Excluir ciclo
-                    </Button>
-                  </div>
-                ) : null}
               </div>
             </Card>
           ) : null}
 
           {viewingPlan && guidance && activeScheduleDraft ? (
-            <Collapsible open={showCalendarPanel} onOpenChange={setShowCalendarPanel}>
-              <CollapsibleContent id="bible-schedule-panel">
-                <Card>
-                  <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <CardTitle className="text-base font-semibold">
-                          Calendário e ritmo do ciclo
-                        </CardTitle>
-                        {isScheduleDirty ? (
-                          <Badge variant="warning">Alterações não salvas</Badge>
-                        ) : null}
+            <Dialog
+              open={showCalendarPanel}
+              onOpenChange={(open) => {
+                if (planActionPending !== `schedule:${viewingPlan.id}`) {
+                  setShowCalendarPanel(open);
+                }
+              }}
+            >
+              <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+                <DialogHeader className="shrink-0 border-b border-border/70 px-5 pb-4 pt-5 pr-12 sm:px-6 sm:pt-6">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground"
+                    >
+                      <Calendar className="h-4 w-4" />
+                    </span>
+                    <DialogTitle>Calendário e ritmo do ciclo</DialogTitle>
+                    {isScheduleDirty ? (
+                      <Badge variant="warning">Alterações não salvas</Badge>
+                    ) : null}
+                  </div>
+                  <DialogDescription>
+                    Ajuste capítulos por dia, frequência semanal ou realinhe o cronograma sem perder
+                    o que já foi lido.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="scrollbar-thin flex-1 space-y-5 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
+                  {guidance.upcomingDays.length > 0 ? (
+                    <div className="space-y-2.5">
+                      <p className="text-xs font-semibold text-foreground">
+                        Próximos dias de leitura
+                      </p>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {guidance.upcomingDays.map((day) => {
+                          const firstGroup = day.groups[0];
+                          const firstChapter = firstGroup?.chapters[0];
+                          return (
+                            <Button
+                              variant="ghost"
+                              size="bare"
+                              key={day.date}
+                              type="button"
+                              onClick={() => {
+                                if (firstGroup && firstChapter) {
+                                  setShowCalendarPanel(false);
+                                  jumpToChapter(firstGroup.bookCode, firstChapter);
+                                }
+                              }}
+                              className="group flex flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-subtle/40 px-3 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-secondary/50"
+                            >
+                              <span className="flex w-full items-center justify-between gap-1 font-metric text-[11px] font-semibold tabular-nums text-muted-foreground">
+                                <span>
+                                  {day.date === todayIso
+                                    ? `Hoje (${formatShortCivilDatePt(day.date)})`
+                                    : formatShortCivilDatePt(day.date)}
+                                </span>
+                                <ChevronRight
+                                  aria-hidden="true"
+                                  className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100"
+                                />
+                              </span>
+                              <span className="line-clamp-1 text-xs font-medium text-foreground">
+                                {day.summaryLabel}
+                              </span>
+                              <span className="font-metric text-[11px] tabular-nums text-muted-foreground">
+                                {day.chapterCount}{' '}
+                                {day.chapterCount === 1 ? 'capítulo' : 'capítulos'}
+                              </span>
+                            </Button>
+                          );
+                        })}
                       </div>
-                      <CardDescription>
-                        Ajuste capítulos por dia, frequência semanal ou realinhe o cronograma sem
-                        perder o que já foi lido.
-                      </CardDescription>
                     </div>
+                  ) : null}
+
+                  <div className="space-y-4 rounded-xl border border-border/80 bg-surface-subtle/30 p-4">
+                    <BibleScheduleFields
+                      idPrefix="sched"
+                      columns={2}
+                      value={activeScheduleDraft}
+                      disabled={planActionPending === `schedule:${viewingPlan.id}`}
+                      onChange={(next) =>
+                        setScheduleDraft({
+                          planId: viewingPlan.id,
+                          schedule: {
+                            ...activeScheduleDraft,
+                            ...next,
+                          },
+                        })
+                      }
+                    />
+
+                    {draftRemainingChapters > 0 ? (
+                      <p className="font-metric text-xs tabular-nums text-muted-foreground">
+                        Previsão restante:{' '}
+                        <strong className="text-foreground">
+                          {draftEstimatedDays} {draftEstimatedDays === 1 ? 'dia' : 'dias'}
+                        </strong>{' '}
+                        de leitura ({draftRemainingChapters}{' '}
+                        {draftRemainingChapters === 1 ? 'capítulo' : 'capítulos'})
+                        {draftProjectedEndDate
+                          ? ` · término em ${formatCivilDateNumericPt(draftProjectedEndDate)}`
+                          : ''}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+
+                <DialogFooter className="shrink-0 flex-col gap-2 border-t border-border/70 bg-card px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeScheduleDraft.pausedAt ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={planActionPending === `schedule:${viewingPlan.id}`}
+                        onClick={() =>
+                          void handleSaveSchedule(
+                            shiftScheduleForResume(activeScheduleDraft, todayIso),
+                            'Calendário retomado e ajustado para hoje.',
+                            true,
+                          )
+                        }
+                      >
+                        <Play aria-hidden="true" className="h-3.5 w-3.5" />
+                        Retomar
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={planActionPending === `schedule:${viewingPlan.id}`}
+                        onClick={() =>
+                          void handleSaveSchedule(
+                            { ...activeScheduleDraft, pausedAt: todayIso },
+                            'Calendário pausado. Seu progresso foi preservado.',
+                            true,
+                          )
+                        }
+                      >
+                        <Pause aria-hidden="true" className="h-3.5 w-3.5" />
+                        Pausar plano
+                      </Button>
+                    )}
+
+                    {guidance.behindChapters > 0 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={planActionPending === `schedule:${viewingPlan.id}`}
+                        onClick={() =>
+                          void handleSaveSchedule(
+                            realignScheduleToToday(
+                              activeScheduleDraft,
+                              viewingPlan.completedCount,
+                              todayIso,
+                            ),
+                            'Início realinhado para zerar atrasos mantendo os capítulos já lidos.',
+                            true,
+                          )
+                        }
+                      >
+                        <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                        Zerar atraso
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {isScheduleDirty ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={planActionPending === `schedule:${viewingPlan.id}`}
+                        onClick={() => setScheduleDraft(null)}
+                      >
+                        Descartar
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={planActionPending === `schedule:${viewingPlan.id}`}
+                        onClick={() => setShowCalendarPanel(false)}
+                      >
+                        Fechar
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       size="sm"
-                      variant="ghost"
-                      onClick={() => setShowCalendarPanel(false)}
+                      disabled={planActionPending === `schedule:${viewingPlan.id}`}
+                      onClick={() =>
+                        void handleSaveSchedule(
+                          activeScheduleDraft,
+                          'Calendário e ritmo do plano salvos.',
+                          true,
+                        )
+                      }
                     >
-                      Ocultar
+                      {planActionPending === `schedule:${viewingPlan.id}` ? (
+                        <>
+                          <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                          <span>Salvando...</span>
+                        </>
+                      ) : (
+                        'Salvar calendário'
+                      )}
                     </Button>
-                  </CardHeader>
-                  <CardContent className="space-y-5">
-                    {guidance.upcomingDays.length > 0 ? (
-                      <div className="space-y-2">
-                        <p className="text-xs font-semibold text-foreground">
-                          Próximos dias de leitura
-                        </p>
-                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                          {guidance.upcomingDays.map((day) => {
-                            const firstGroup = day.groups[0];
-                            const firstChapter = firstGroup?.chapters[0];
-                            return (
-                              <Button
-                                variant="ghost"
-                                size="bare"
-                                key={day.date}
-                                type="button"
-                                onClick={() => {
-                                  if (firstGroup && firstChapter) {
-                                    jumpToChapter(firstGroup.bookCode, firstChapter);
-                                  }
-                                }}
-                                className="group flex flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-subtle/40 px-3 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-secondary/50"
-                              >
-                                <span className="flex w-full items-center justify-between gap-1 font-mono text-[11px] font-semibold tabular-nums text-muted-foreground">
-                                  <span>
-                                    {day.date === todayIso
-                                      ? `Hoje (${formatShortCivilDatePt(day.date)})`
-                                      : formatShortCivilDatePt(day.date)}
-                                  </span>
-                                  <ChevronRight
-                                    aria-hidden="true"
-                                    className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100"
-                                  />
-                                </span>
-                                <span className="line-clamp-1 text-xs font-medium text-foreground">
-                                  {day.summaryLabel}
-                                </span>
-                                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                                  {day.chapterCount}{' '}
-                                  {day.chapterCount === 1 ? 'capítulo' : 'capítulos'}
-                                </span>
-                              </Button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    <div className="space-y-4 rounded-xl border border-border/80 bg-surface-subtle/30 p-4">
-                      <BibleScheduleFields
-                        idPrefix="sched"
-                        columns={4}
-                        value={activeScheduleDraft}
-                        disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                        onChange={(next) =>
-                          setScheduleDraft({
-                            planId: viewingPlan.id,
-                            schedule: {
-                              ...activeScheduleDraft,
-                              ...next,
-                            },
-                          })
-                        }
-                      />
-
-                      {draftRemainingChapters > 0 ? (
-                        <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                          Previsão restante: {draftEstimatedDays}{' '}
-                          {draftEstimatedDays === 1 ? 'dia' : 'dias'} de leitura (
-                          {draftRemainingChapters}{' '}
-                          {draftRemainingChapters === 1 ? 'capítulo' : 'capítulos'})
-                          {draftProjectedEndDate
-                            ? ` · término em ${formatCivilDateNumericPt(draftProjectedEndDate)}`
-                            : ''}
-                        </p>
-                      ) : null}
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {activeScheduleDraft.pausedAt ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                              onClick={() =>
-                                void handleSaveSchedule(
-                                  shiftScheduleForResume(activeScheduleDraft, todayIso),
-                                  'Calendário retomado e ajustado para hoje.',
-                                )
-                              }
-                            >
-                              <Play aria-hidden="true" className="h-3.5 w-3.5" />
-                              Retomar
-                            </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                              onClick={() =>
-                                void handleSaveSchedule(
-                                  { ...activeScheduleDraft, pausedAt: todayIso },
-                                  'Calendário pausado. Seu progresso foi preservado.',
-                                )
-                              }
-                            >
-                              <Pause aria-hidden="true" className="h-3.5 w-3.5" />
-                              Pausar plano
-                            </Button>
-                          )}
-
-                          {guidance.behindChapters > 0 ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                              onClick={() =>
-                                void handleSaveSchedule(
-                                  realignScheduleToToday(
-                                    activeScheduleDraft,
-                                    viewingPlan.completedCount,
-                                    todayIso,
-                                  ),
-                                  'Início realinhado para zerar atrasos mantendo os capítulos já lidos.',
-                                )
-                              }
-                            >
-                              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-                              Zerar atraso a partir de hoje
-                            </Button>
-                          ) : null}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          {isScheduleDirty ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                              onClick={() => setScheduleDraft(null)}
-                            >
-                              Descartar
-                            </Button>
-                          ) : null}
-                          <Button
-                            size="sm"
-                            disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                            onClick={() =>
-                              void handleSaveSchedule(
-                                activeScheduleDraft,
-                                'Calendário e ritmo do plano salvos.',
-                              )
-                            }
-                          >
-                            {planActionPending === `schedule:${viewingPlan.id}` ? (
-                              <>
-                                <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                                <span>Salvando...</span>
-                              </>
-                            ) : (
-                              'Salvar calendário'
-                            )}
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </CollapsibleContent>
-            </Collapsible>
+                  </div>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           ) : null}
 
           <section
@@ -2384,31 +2426,34 @@ function BibleReader({
             ) : null}
           </section>
 
-          {viewingPlan && showMonthlyHistory ? (
-            <Card>
-              <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
-                <div>
-                  <CardTitle className="text-base font-semibold">
-                    Histórico mensal de leitura
-                  </CardTitle>
-                  <CardDescription>
-                    Consultado sob demanda para manter o carregamento inicial leve.
-                  </CardDescription>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setShowMonthlyHistory(false)}
-                >
-                  Ocultar
-                </Button>
-              </CardHeader>
-              <CardContent className="space-y-3">
+          {viewingPlan ? (
+            <Dialog open={showMonthlyHistory} onOpenChange={setShowMonthlyHistory}>
+              <DialogContent className="sm:max-w-lg">
+                <DialogHeader>
+                  <div className="flex items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground"
+                    >
+                      <BarChart3 className="h-4 w-4" />
+                    </span>
+                    <DialogTitle>Histórico mensal de leitura</DialogTitle>
+                  </div>
+                  <DialogDescription>
+                    {activity?.month
+                      ? `${viewingPlan.name} · ${formatMonthLabelPt(activity.month)}`
+                      : `Acompanhe o volume diário lido em ${viewingPlan.name}.`}
+                  </DialogDescription>
+                </DialogHeader>
+
                 {queries.activity.status === 'loading' ? (
-                  <div className="space-y-2" aria-busy="true">
-                    <Skeleton className="h-5 w-48" />
-                    <Skeleton className="h-16 w-full" />
+                  <div className="space-y-3" aria-busy="true">
+                    <div className="grid grid-cols-3 gap-2">
+                      <Skeleton className="h-16 rounded-xl" />
+                      <Skeleton className="h-16 rounded-xl" />
+                      <Skeleton className="h-16 rounded-xl" />
+                    </div>
+                    <Skeleton className="h-28 w-full rounded-xl" />
                   </div>
                 ) : queries.activity.status === 'error' ? (
                   <Alert tone="error">
@@ -2428,38 +2473,85 @@ function BibleReader({
                     </div>
                   </Alert>
                 ) : activity && Object.keys(activity.days).length > 0 ? (
-                  <div className="space-y-3">
-                    <div className="font-metric flex flex-wrap items-center gap-2 text-xs">
-                      <Badge variant="secondary">
-                        {activity.totalChaptersInMonth} cap. em {activity.month}
-                      </Badge>
-                      <Badge variant="success">
-                        Sequência atual: {activity.currentStreakDays}{' '}
-                        {activity.currentStreakDays === 1 ? 'dia' : 'dias'}
-                      </Badge>
-                      <Badge variant="outline">
-                        Recorde: {activity.longestStreakDays}{' '}
-                        {activity.longestStreakDays === 1 ? 'dia' : 'dias'}
-                      </Badge>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {Object.entries(activity.days)
-                        .sort(([a], [b]) => b.localeCompare(a))
-                        .map(([day, count]) => (
-                          <Badge key={day} variant="outline" className="font-metric">
-                            {formatShortCivilDatePt(day)}: {count}{' '}
-                            {count === 1 ? 'capítulo' : 'capítulos'}
-                          </Badge>
-                        ))}
-                    </div>
-                  </div>
+                  (() => {
+                    const sortedDays = Object.entries(activity.days).sort(([a], [b]) =>
+                      b.localeCompare(a),
+                    );
+                    const maxChapters = Math.max(...sortedDays.map(([, count]) => count), 1);
+                    return (
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-3 divide-x divide-border/80 rounded-xl border border-border/80 bg-surface-subtle/50">
+                          <div className="px-3 py-2.5 text-center">
+                            <p className="text-[11px] font-medium text-muted-foreground">No mês</p>
+                            <p className="font-metric mt-0.5 text-lg font-semibold text-foreground tabular-nums">
+                              {activity.totalChaptersInMonth}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">capítulos</p>
+                          </div>
+                          <div className="px-3 py-2.5 text-center">
+                            <p className="text-[11px] font-medium text-muted-foreground">
+                              Sequência
+                            </p>
+                            <p className="font-metric mt-0.5 text-lg font-semibold text-success tabular-nums">
+                              {activity.currentStreakDays}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {activity.currentStreakDays === 1 ? 'dia' : 'dias'}
+                            </p>
+                          </div>
+                          <div className="px-3 py-2.5 text-center">
+                            <p className="text-[11px] font-medium text-muted-foreground">Recorde</p>
+                            <p className="font-metric mt-0.5 text-lg font-semibold text-foreground tabular-nums">
+                              {activity.longestStreakDays}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {activity.longestStreakDays === 1 ? 'dia' : 'dias'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="scrollbar-thin max-h-64 space-y-2 overflow-y-auto pr-1">
+                          {sortedDays.map(([day, count]) => {
+                            const widthPct = Math.max(8, Math.round((count / maxChapters) * 100));
+                            return (
+                              <div key={day} className="flex items-center gap-3 text-xs">
+                                <span className="font-metric w-12 shrink-0 text-muted-foreground tabular-nums">
+                                  {formatShortCivilDatePt(day)}
+                                </span>
+                                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-subtle">
+                                  <div
+                                    className="h-full rounded-full bg-success/80 transition-all"
+                                    style={{ width: `${widthPct}%` }}
+                                  />
+                                </div>
+                                <span className="font-metric w-16 shrink-0 text-right font-medium text-foreground tabular-nums">
+                                  {count} {count === 1 ? 'cap.' : 'caps.'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()
                 ) : (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="rounded-xl border border-dashed border-border bg-surface-subtle/30 px-4 py-8 text-center text-xs text-muted-foreground">
                     Nenhuma leitura registrada neste mês para o plano selecionado.
                   </p>
                 )}
-              </CardContent>
-            </Card>
+
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowMonthlyHistory(false)}
+                  >
+                    Fechar
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           ) : null}
         </>
       )}
