@@ -11,7 +11,6 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import bookselfIcon from '@/app/icon.png';
 import { GoogleIcon } from '@/components/auth/google-icon';
-import { ThemeQuickSwitcher } from '@/components/theme-quick-switcher';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -176,9 +175,6 @@ export default function LoginPage() {
 
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10 text-foreground">
-      <div className="fixed right-4 top-4 z-20">
-        <ThemeQuickSwitcher />
-      </div>
       <div className="animate-stagger-item w-full max-w-[400px] space-y-6">
         <div className="flex flex-col items-center gap-2 text-center">
           <div className="flex items-center gap-2.5">

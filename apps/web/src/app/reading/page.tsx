@@ -8,17 +8,12 @@ import {
   deriveReadingMilestones,
   extractApiErrorMessage,
   getReadingPeriodPreset,
-  READING_GOAL_METRIC_LABELS,
-  READING_GOAL_PERIOD_LABELS,
   READING_PERIOD_PRESET_LABELS,
   READING_SESSION_KIND_LABELS,
   READING_SESSION_SOURCE_LABELS,
-  type ReadingGoalMetric,
-  type ReadingGoalPeriod,
   type ReadingMilestone,
   type ReadingPeriodPresetKey,
   type ReadingSessionKind,
-  upsertReadingGoalSchema,
 } from '@bookself/shared';
 import {
   Award,
@@ -43,6 +38,10 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ConsistencyHeatmap } from '@/components/reading/consistency-heatmap';
 import { FocusTimerCard } from '@/components/reading/focus-timer-card';
+import {
+  ReadingGoalDialog,
+  type ReadingGoalSnapshot,
+} from '@/components/reading/reading-goal-dialog';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
@@ -204,12 +203,6 @@ function ReadingWorkspace({
   const [sessionPending, setSessionPending] = useState(false);
 
   const [showGoalEditor, setShowGoalEditor] = useState(false);
-  const [goalMetric, setGoalMetric] = useState<ReadingGoalMetric>(readingGoal?.metric ?? 'pages');
-  const [goalPeriod, setGoalPeriod] = useState<ReadingGoalPeriod>(readingGoal?.period ?? 'weekly');
-  const [goalTarget, setGoalTarget] = useState(String(readingGoal?.target ?? 100));
-  const [goalActive, setGoalActive] = useState(readingGoal?.active ?? true);
-  const [goalError, setGoalError] = useState<string | null>(null);
-  const [goalPending, setGoalPending] = useState(false);
 
   const [revertOnDelete, setRevertOnDelete] = useState(true);
   const [feedback, setFeedback] = useState<{
@@ -228,14 +221,6 @@ function ReadingWorkspace({
       }
     }
   }, [books, selectedBookId]);
-
-  useEffect(() => {
-    if (!readingGoal) return;
-    setGoalMetric(readingGoal.metric);
-    setGoalPeriod(readingGoal.period);
-    setGoalTarget(String(readingGoal.target));
-    setGoalActive(readingGoal.active);
-  }, [readingGoal]);
 
   const selectedBook = useMemo(
     () => books.find((b) => b.id === selectedBookId) ?? null,
@@ -448,34 +433,12 @@ function ReadingWorkspace({
     }
   }
 
-  async function handleSaveGoal(event: React.FormEvent) {
-    event.preventDefault();
-    setGoalError(null);
-
-    const parsed = upsertReadingGoalSchema.safeParse({
-      metric: goalMetric,
-      period: goalPeriod,
-      target: Number(goalTarget),
-      active: goalActive,
+  async function handleSaveGoal(input: ReadingGoalSnapshot) {
+    await saveReadingGoal(input);
+    setFeedback({
+      tone: 'success',
+      message: 'Meta de leitura atualizada.',
     });
-    if (!parsed.success) {
-      setGoalError(parsed.error.issues[0]?.message ?? 'Meta inválida.');
-      return;
-    }
-
-    setGoalPending(true);
-    try {
-      await saveReadingGoal(parsed.data);
-      setShowGoalEditor(false);
-      setFeedback({
-        tone: 'success',
-        message: 'Meta de leitura atualizada.',
-      });
-    } catch (err) {
-      setGoalError(extractApiErrorMessage(err, 'Não foi possível salvar a meta de leitura.'));
-    } finally {
-      setGoalPending(false);
-    }
   }
 
   async function handleConfirmDelete() {
@@ -884,10 +847,10 @@ function ReadingWorkspace({
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => setShowGoalEditor((prev) => !prev)}
+              onClick={() => setShowGoalEditor(true)}
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              {showGoalEditor ? 'Fechar' : readingGoal ? 'Editar meta' : 'Definir meta'}
+              {readingGoal ? 'Editar meta' : 'Definir meta'}
             </Button>
           </CardHeader>
 
@@ -927,85 +890,26 @@ function ReadingWorkspace({
                 </div>
               ))}
             </div>
-
-            {showGoalEditor ? (
-              <form
-                onSubmit={handleSaveGoal}
-                className="grid gap-3 rounded-xl border border-border bg-surface-subtle/70 p-4 sm:grid-cols-2"
-              >
-                <Field>
-                  <Label htmlFor="goal-metric">Métrica</Label>
-                  <Select
-                    value={goalMetric}
-                    onValueChange={(value) => setGoalMetric(value as ReadingGoalMetric)}
-                  >
-                    <SelectTrigger id="goal-metric">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(['pages', 'sessions', 'books_completed'] as const).map((m) => (
-                        <SelectItem key={m} value={m}>
-                          {READING_GOAL_METRIC_LABELS[m]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field>
-                  <Label htmlFor="goal-period">Periodicidade</Label>
-                  <Select
-                    value={goalPeriod}
-                    onValueChange={(value) => setGoalPeriod(value as ReadingGoalPeriod)}
-                  >
-                    <SelectTrigger id="goal-period">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(['daily', 'weekly', 'monthly'] as const).map((p) => (
-                        <SelectItem key={p} value={p}>
-                          {READING_GOAL_PERIOD_LABELS[p]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field className="sm:col-span-2">
-                  <Label htmlFor="goal-target">Alvo</Label>
-                  <Input
-                    id="goal-target"
-                    type="number"
-                    min={1}
-                    max={50000}
-                    value={goalTarget}
-                    onChange={(e) => setGoalTarget(e.target.value)}
-                  />
-                </Field>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
-                  <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-                    <Checkbox
-                      id="goal-active"
-                      checked={goalActive}
-                      onCheckedChange={(checked) => setGoalActive(checked === true)}
-                    />
-                    <Label htmlFor="goal-active" className="cursor-pointer text-inherit">
-                      Meta ativa
-                    </Label>
-                  </div>
-                  <Button type="submit" size="sm" disabled={goalPending}>
-                    {goalPending ? 'Salvando...' : 'Salvar meta'}
-                  </Button>
-                </div>
-                {goalError ? (
-                  <Alert tone="error" className="sm:col-span-2">
-                    {goalError}
-                  </Alert>
-                ) : null}
-              </form>
-            ) : null}
           </CardContent>
         </Card>
       </section>
+
+      <ReadingGoalDialog
+        open={showGoalEditor}
+        onOpenChange={setShowGoalEditor}
+        existingGoal={
+          readingGoal
+            ? {
+                metric: readingGoal.metric,
+                period: readingGoal.period,
+                target: readingGoal.target,
+                active: readingGoal.active,
+              }
+            : null
+        }
+        currentPagesInPeriod={readingSummary?.period.pagesRead}
+        onSave={handleSaveGoal}
+      />
 
       {/* 3. Annual Consistency Heatmap (Full Width) */}
       <section aria-label="Constância anual de leitura">

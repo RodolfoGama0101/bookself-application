@@ -18,7 +18,6 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import bookselfIcon from '@/app/icon.png';
 import { SyncStatusBanner } from '@/components/sync-status-banner';
-import { ThemeQuickSwitcher } from '@/components/theme-quick-switcher';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { useAccountProfile } from '@/lib/account-profile-provider';
@@ -156,34 +155,25 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
               collapsed={sidebarCollapsed}
               className={sidebarCollapsed ? 'justify-center p-1' : 'min-w-0 px-2 py-1.5'}
             />
-            <div
-              className={cn('flex items-center', sidebarCollapsed ? 'flex-col gap-1' : 'gap-0.5')}
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={toggleSidebar}
+              aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+              aria-expanded={!sidebarCollapsed}
+              aria-controls="desktop-sidebar"
+              title={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
+              className={cn(
+                'shrink-0 rounded-lg text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
+                sidebarCollapsed ? 'h-9 w-9' : 'h-8 w-8',
+              )}
             >
-              <ThemeQuickSwitcher
-                side={sidebarCollapsed ? 'right' : 'bottom'}
-                align={sidebarCollapsed ? 'start' : 'end'}
-                className={sidebarCollapsed ? 'h-9 w-9' : 'h-8 w-8'}
-              />
-              <Button
-                size="icon"
-                variant="ghost"
-                onClick={toggleSidebar}
-                aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
-                aria-expanded={!sidebarCollapsed}
-                aria-controls="desktop-sidebar"
-                title={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
-                className={cn(
-                  'shrink-0 rounded-lg text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
-                  sidebarCollapsed ? 'h-9 w-9' : 'h-8 w-8',
-                )}
-              >
-                {sidebarCollapsed ? (
-                  <PanelLeftOpen aria-hidden="true" className="h-4 w-4" />
-                ) : (
-                  <PanelLeftClose aria-hidden="true" className="h-4 w-4" />
-                )}
-              </Button>
-            </div>
+              {sidebarCollapsed ? (
+                <PanelLeftOpen aria-hidden="true" className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose aria-hidden="true" className="h-4 w-4" />
+              )}
+            </Button>
           </div>
 
           <nav aria-label="Navegação principal" className="mt-6 flex flex-col gap-0.5">
@@ -295,7 +285,6 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         >
           <Brand />
           <div className="flex items-center gap-1">
-            <ThemeQuickSwitcher className="h-10 w-10" />
             <Button
               asChild
               size="icon"
@@ -381,7 +370,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
         id="conteudo-principal"
         tabIndex={-1}
         className={cn(
-          'mx-auto max-w-4xl pb-10 pt-6 focus:outline-none sm:pt-8 lg:pb-12',
+          'mx-auto max-w-4xl pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-6 focus:outline-none sm:pt-8 lg:pb-12',
           SHELL_GUTTER,
         )}
       >
@@ -390,22 +379,6 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
           {children}
         </div>
       </main>
-      <footer
-        className={cn(
-          'mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-5 text-xs text-muted-foreground pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-8',
-          SHELL_GUTTER,
-        )}
-      >
-        <span>Bookself</span>
-        <div className="flex flex-wrap items-center gap-4">
-          <Link href="/privacidade" className="hover:text-foreground hover:underline">
-            Privacidade
-          </Link>
-          <Link href="/termos" className="hover:text-foreground hover:underline">
-            Termos de Uso
-          </Link>
-        </div>
-      </footer>
     </div>
   );
 }
