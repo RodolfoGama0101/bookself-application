@@ -13,7 +13,7 @@ import {
   WCAG_AA_NON_TEXT_CONTRAST,
   WCAG_AA_TEXT_CONTRAST,
 } from './accessibility.ts';
-import { DESIGN_TOKENS, type ResolvedTheme } from './design-tokens.ts';
+import { COLOR_THEME_IDS, COLOR_THEMES, type ResolvedTheme } from './design-tokens.ts';
 
 describe('accessibility helpers', () => {
   it('computes relative luminance and contrast ratio for hex colors', () => {
@@ -85,58 +85,61 @@ describe('accessibility helpers', () => {
 describe('DESIGN_TOKENS WCAG 2.2 AA contrast', () => {
   const themes: ResolvedTheme[] = ['light', 'dark'];
 
-  for (const theme of themes) {
-    const palette = DESIGN_TOKENS.colors[theme];
+  for (const colorThemeId of COLOR_THEME_IDS) {
+    const meta = COLOR_THEMES[colorThemeId];
+    for (const theme of themes) {
+      const palette = meta.colors[theme];
 
-    const textPairs = [
-      ['foreground', 'background'],
-      ['foreground', 'card'],
-      ['mutedForeground', 'background'],
-      ['mutedForeground', 'card'],
-      ['mutedForeground', 'muted'],
-      ['mutedForeground', 'surfaceSubtle'],
-      ['primaryForeground', 'primary'],
-      ['primaryForeground', 'primaryHover'],
-      ['primary', 'background'],
-      ['primary', 'card'],
-      ['success', 'background'],
-      ['success', 'card'],
-      ['secondaryForeground', 'secondary'],
-      ['accentForeground', 'accent'],
-      ['successForeground', 'successSubtle'],
-      ['warningForeground', 'warningSubtle'],
-      ['destructiveForeground', 'destructiveSubtle'],
-      ['infoForeground', 'infoSubtle'],
-      ['featureForeground', 'feature'],
-      ['featureMuted', 'feature'],
-      ['featureAccent', 'feature'],
-    ] as const;
+      const textPairs = [
+        ['foreground', 'background'],
+        ['foreground', 'card'],
+        ['mutedForeground', 'background'],
+        ['mutedForeground', 'card'],
+        ['mutedForeground', 'muted'],
+        ['mutedForeground', 'surfaceSubtle'],
+        ['primaryForeground', 'primary'],
+        ['primaryForeground', 'primaryHover'],
+        ['primary', 'background'],
+        ['primary', 'card'],
+        ['success', 'background'],
+        ['success', 'card'],
+        ['secondaryForeground', 'secondary'],
+        ['accentForeground', 'accent'],
+        ['successForeground', 'successSubtle'],
+        ['warningForeground', 'warningSubtle'],
+        ['destructiveForeground', 'destructiveSubtle'],
+        ['infoForeground', 'infoSubtle'],
+        ['featureForeground', 'feature'],
+        ['featureMuted', 'feature'],
+        ['featureAccent', 'feature'],
+      ] as const;
 
-    it(`${theme} theme meets WCAG AA text contrast (>= ${WCAG_AA_TEXT_CONTRAST}:1)`, () => {
-      for (const [fgKey, bgKey] of textPairs) {
-        const ratio = getContrastRatio(palette[fgKey], palette[bgKey]);
-        assert.ok(
-          ratio >= WCAG_AA_TEXT_CONTRAST,
-          `${theme} ${fgKey} (${palette[fgKey]}) on ${bgKey} (${palette[bgKey]}) has contrast ${ratio.toFixed(2)}:1 (< ${WCAG_AA_TEXT_CONTRAST}:1)`,
-        );
-      }
-    });
+      it(`${colorThemeId} (${theme}) meets WCAG AA text contrast (>= ${WCAG_AA_TEXT_CONTRAST}:1)`, () => {
+        for (const [fgKey, bgKey] of textPairs) {
+          const ratio = getContrastRatio(palette[fgKey], palette[bgKey]);
+          assert.ok(
+            ratio >= WCAG_AA_TEXT_CONTRAST,
+            `${colorThemeId} ${theme} ${fgKey} (${palette[fgKey]}) on ${bgKey} (${palette[bgKey]}) has contrast ${ratio.toFixed(2)}:1 (< ${WCAG_AA_TEXT_CONTRAST}:1)`,
+          );
+        }
+      });
 
-    const nonTextPairs = [
-      ['ring', 'background'],
-      ['ring', 'card'],
-      ['input', 'background'],
-      ['input', 'card'],
-    ] as const;
+      const nonTextPairs = [
+        ['ring', 'background'],
+        ['ring', 'card'],
+        ['input', 'background'],
+        ['input', 'card'],
+      ] as const;
 
-    it(`${theme} theme meets WCAG AA non-text focus contrast (>= ${WCAG_AA_NON_TEXT_CONTRAST}:1)`, () => {
-      for (const [fgKey, bgKey] of nonTextPairs) {
-        const ratio = getContrastRatio(palette[fgKey], palette[bgKey]);
-        assert.ok(
-          ratio >= WCAG_AA_NON_TEXT_CONTRAST,
-          `${theme} ${fgKey} (${palette[fgKey]}) on ${bgKey} (${palette[bgKey]}) has contrast ${ratio.toFixed(2)}:1 (< ${WCAG_AA_NON_TEXT_CONTRAST}:1)`,
-        );
-      }
-    });
+      it(`${colorThemeId} (${theme}) meets WCAG AA non-text focus contrast (>= ${WCAG_AA_NON_TEXT_CONTRAST}:1)`, () => {
+        for (const [fgKey, bgKey] of nonTextPairs) {
+          const ratio = getContrastRatio(palette[fgKey], palette[bgKey]);
+          assert.ok(
+            ratio >= WCAG_AA_NON_TEXT_CONTRAST,
+            `${colorThemeId} ${theme} ${fgKey} (${palette[fgKey]}) on ${bgKey} (${palette[bgKey]}) has contrast ${ratio.toFixed(2)}:1 (< ${WCAG_AA_NON_TEXT_CONTRAST}:1)`,
+          );
+        }
+      });
+    }
   }
 });
