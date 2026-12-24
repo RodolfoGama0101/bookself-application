@@ -1,0 +1,163 @@
+name: bookself
+
+services:
+  firebase-emulators:
+    build:
+      context: ./infra/firebase
+      dockerfile: Dockerfile.emulators
+    restart: unless-stopped
+    ports:
+      - '${BOOKSELF_FIREBASE_UI_PORT:-4000}:4000'
+      - '${BOOKSELF_FIRESTORE_PORT:-8081}:8081'
+      - '${BOOKSELF_FIREBASE_AUTH_PORT:-9099}:9099'
+    volumes:
+      - firebase-data:/data
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /data
+        if [ -f /data/firebase-export-metadata.json ]; then
+          exec firebase emulators:start --config firebase.json --project bookself-local --import=/data --export-on-exit=/data
+        else
+          exec firebase emulators:start --config firebase.json --project bookself-local --export-on-exit=/data
+        fi
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:4000']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./infra/firebase/firestore.rules
+          target: /firebase/firestore.rules
+        - action: sync+restart
+          path: ./infra/firebase/firestore.indexes.json
+          target: /firebase/firestore.indexes.json
+        - action: sync+restart
+          path: ./infra/firebase/firebase.json
+          target: /firebase/firebase.json
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile.dev
+      network: host
+    restart: unless-stopped
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+      - 192.168.18.1
+    ports:
+      - '${BOOKSELF_API_PORT:-8080}:8080'
+    environment:
+      PORT: '8080'
+      APP_ENV: development
+      GCP_PROJECT_ID: bookself-local
+      AUTH_MODE: hybrid
+      STORAGE_BACKEND: firestore
+      DATA_FILE: /data/bookself-data.json
+      CORS_ALLOWED_ORIGINS: http://${BOOKSELF_HOST:-192.168.18.110}:${BOOKSELF_WEB_PORT:-3001},http://localhost:${BOOKSELF_WEB_PORT:-3001},http://127.0.0.1:${BOOKSELF_WEB_PORT:-3001},http://localhost:3000,http://127.0.0.1:3000,http://localhost:8082,http://127.0.0.1:8082
+      FIRESTORE_EMULATOR_HOST: firebase-emulators:8081
+      FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
+      GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+    volumes:
+      - api-data:/data
+      - go-mod-cache:/go/pkg/mod
+      - go-build-cache:/root/.cache/go-build
+    depends_on:
+      firebase-emulators:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/health']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+    develop:
+      watch:
+        - action: sync
+          path: ./apps/api
+          target: /src
+          ignore:
+            - tmp/
+            - .git/
+            - .env
+            - .env.*
+            - '*.log'
+        - action: rebuild
+          path: ./apps/api/go.mod
+        - action: rebuild
+          path: ./apps/api/go.sum
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile.dev
+    restart: unless-stopped
+    ports:
+      - '${BOOKSELF_WEB_PORT:-3001}:3000'
+    environment:
+      PORT: '3000'
+      HOSTNAME: '0.0.0.0'
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_API_URL: http://${BOOKSELF_HOST:-192.168.18.110}:${BOOKSELF_API_PORT:-8080}
+      NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
+      NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL: http://${BOOKSELF_HOST:-192.168.18.110}:${BOOKSELF_FIREBASE_AUTH_PORT:-9099}
+      NEXT_PUBLIC_FIREBASE_API_KEY: demo-api-key
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: bookself-local.firebaseapp.com
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: bookself-local
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 25s
+    develop:
+      watch:
+        - action: sync
+          path: ./apps/web/src
+          target: /workspace/apps/web/src
+        - action: sync
+          path: ./apps/web/next.config.ts
+          target: /workspace/apps/web/next.config.ts
+        - action: sync
+          path: ./apps/web/tailwind.config.ts
+          target: /workspace/apps/web/tailwind.config.ts
+        - action: sync
+          path: ./apps/web/postcss.config.mjs
+          target: /workspace/apps/web/postcss.config.mjs
+        - action: sync
+          path: ./apps/web/tsconfig.json
+          target: /workspace/apps/web/tsconfig.json
+        - action: sync
+          path: ./apps/web/components.json
+          target: /workspace/apps/web/components.json
+        - action: sync
+          path: ./packages/shared/src
+          target: /workspace/packages/shared/src
+        - action: sync
+          path: ./packages/api-client/src
+          target: /workspace/packages/api-client/src
+        - action: rebuild
+          path: ./pnpm-lock.yaml
+        - action: rebuild
+          path: ./package.json
+        - action: rebuild
+          path: ./apps/web/package.json
+        - action: rebuild
+          path: ./packages/shared/package.json
+        - action: rebuild
+          path: ./packages/api-client/package.json
+
+volumes:
+  api-data:
+  firebase-data:
+  go-mod-cache:
+  go-build-cache:

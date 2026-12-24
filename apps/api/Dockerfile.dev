@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+
+FROM golang:1.26-alpine
+
+RUN apk add --no-cache git ca-certificates \
+  && go install github.com/air-verse/air@latest
+
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download || (sleep 2 && go mod download) || (sleep 3 && GOPROXY=direct go mod download)
+
+COPY . .
+
+EXPOSE 8080
+ENV PORT=8080
+
+CMD ["air", "-c", ".air.toml"]
