@@ -75,6 +75,7 @@ type MediaSearchSuggestion struct {
 	Kind           string    `json:"kind"`
 	Source         string    `json:"source"`
 	Title          string    `json:"title"`
+	OriginalTitle  *string   `json:"originalTitle,omitempty"`
 	Creator        *string   `json:"creator"`
 	ReleaseYear    *int      `json:"releaseYear"`
 	RuntimeMinutes *int      `json:"runtimeMinutes"`
@@ -96,6 +97,7 @@ type ExternalMediaProvidersConfig struct {
 	TMDBBaseURL     string
 	TMDBAPIKey      string
 	CinemetaBaseURL string
+	WikidataBaseURL string
 	IMDbBaseURL     string
 	ITunesBaseURL   string
 	TVMazeBaseURL   string
@@ -119,6 +121,7 @@ type ExternalMediaClient struct {
 	tmdbBaseURL     string
 	tmdbAPIKey      string
 	cinemetaBaseURL string
+	wikidataBaseURL string
 	imdbBaseURL     string
 	itunesBaseURL   string
 	tvmazeBaseURL   string
@@ -127,6 +130,7 @@ type ExternalMediaClient struct {
 	mu               sync.Mutex
 	cache            map[string]cachedMediaSearchEntry
 	metaCache        map[string]cachedMovieMeta
+	wikidataCache    map[string]wikidataTitleEntry
 	providerCooldown map[string]time.Time
 	inFlight         map[string]*mediaCatalogFlight
 	providerSlots    chan struct{}
@@ -148,10 +152,13 @@ func NewExternalMediaClientWithTMDB(tmdbAPIKey string) *ExternalMediaClient {
 
 // NewExternalMediaClientWithConfig allows injecting custom iTunes and TVMaze base URLs (preserved for tests).
 func NewExternalMediaClientWithConfig(itunesBaseURL, tvmazeBaseURL string, httpClient *http.Client) *ExternalMediaClient {
-	return NewExternalMediaClientWithProviders(ExternalMediaProvidersConfig{
+	client := NewExternalMediaClientWithProviders(ExternalMediaProvidersConfig{
 		ITunesBaseURL: itunesBaseURL,
 		TVMazeBaseURL: tvmazeBaseURL,
 	}, httpClient)
+	client.cinemetaBaseURL = ""
+	client.wikidataBaseURL = ""
+	return client
 }
 
 // NewExternalMediaClientWithProviders allows injecting all provider URLs, TMDB API key, and http.Client.
@@ -163,6 +170,10 @@ func NewExternalMediaClientWithProviders(cfg ExternalMediaProvidersConfig, httpC
 	cinemetaBaseURL := strings.TrimSpace(cfg.CinemetaBaseURL)
 	if cinemetaBaseURL == "" {
 		cinemetaBaseURL = defaultCinemetaBaseURL
+	}
+	wikidataBaseURL := strings.TrimSpace(cfg.WikidataBaseURL)
+	if wikidataBaseURL == "" && strings.TrimSpace(cfg.CinemetaBaseURL) == "" {
+		wikidataBaseURL = defaultWikidataBaseURL
 	}
 	imdbBaseURL := strings.TrimSpace(cfg.IMDbBaseURL)
 	if imdbBaseURL == "" {
@@ -184,12 +195,14 @@ func NewExternalMediaClientWithProviders(cfg ExternalMediaProvidersConfig, httpC
 		tmdbBaseURL:      strings.TrimRight(tmdbBaseURL, "/"),
 		tmdbAPIKey:       strings.TrimSpace(cfg.TMDBAPIKey),
 		cinemetaBaseURL:  strings.TrimRight(cinemetaBaseURL, "/"),
+		wikidataBaseURL:  strings.TrimRight(wikidataBaseURL, "/"),
 		imdbBaseURL:      strings.TrimRight(imdbBaseURL, "/"),
 		itunesBaseURL:    strings.TrimRight(itunesBaseURL, "/"),
 		tvmazeBaseURL:    strings.TrimRight(tvmazeBaseURL, "/"),
 		httpClient:       httpClient,
 		cache:            make(map[string]cachedMediaSearchEntry),
 		metaCache:        make(map[string]cachedMovieMeta),
+		wikidataCache:    make(map[string]wikidataTitleEntry),
 		providerCooldown: make(map[string]time.Time),
 		inFlight:         make(map[string]*mediaCatalogFlight),
 		providerSlots:    make(chan struct{}, mediaProviderConcurrency),
@@ -345,10 +358,16 @@ func (c *ExternalMediaClient) discoverMovies(ctx context.Context, limit int) ([]
 			return c.fetchTMDBMovies(ctx, "/trending/movie/week", url.Values{"language": {"pt-BR"}}, limit)
 		})
 	}
+	if c.cinemetaBaseURL != "" {
+		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			items, err := c.fetchCinemetaCatalog(ctx, "/catalog/movie/top.json", MediaTypeMovie, limit)
+			if err != nil {
+				return nil, err
+			}
+			return c.localizeIMDbSuggestionsPTBR(ctx, items, ""), nil
+		})
+	}
 	return lookupMediaProviders(ctx, append(providers,
-		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-			return c.fetchCinemetaCatalog(ctx, "/catalog/movie/top.json", MediaTypeMovie, limit)
-		},
 		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
 			return c.fetchITunes(ctx, "movie", "movie", "BR", "a", limit, normalizeITunesMovie)
 		},
@@ -365,16 +384,41 @@ func (c *ExternalMediaClient) searchMovies(ctx context.Context, query string, li
 			return c.fetchTMDBMovies(ctx, "/search/movie", tmdbSearchParams(query), limit)
 		})
 	}
-	return lookupMediaProviders(ctx, append(providers,
-		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+	if c.cinemetaBaseURL != "" {
+		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
 			items, err := c.fetchCinemetaCatalog(ctx, "/catalog/movie/top/search="+url.PathEscape(query)+".json", MediaTypeMovie, limit)
 			if err != nil {
 				return nil, err
 			}
-			return c.enrichCinemetaMovies(ctx, items), nil
-		},
+			var enriched []MediaSearchSuggestion
+			var localized []MediaSearchSuggestion
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				enriched = c.enrichCinemetaMovies(ctx, items)
+			}()
+			go func() {
+				defer wg.Done()
+				localized = c.localizeIMDbSuggestionsPTBR(ctx, items, query)
+			}()
+			wg.Wait()
+			for i := range enriched {
+				if i < len(localized) && localized[i].OriginalTitle != nil {
+					enriched[i].Title = localized[i].Title
+					enriched[i].OriginalTitle = localized[i].OriginalTitle
+				}
+			}
+			return enriched, nil
+		})
+	}
+	return lookupMediaProviders(ctx, append(providers,
 		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-			return c.fetchIMDbMovieSuggestions(ctx, query, limit)
+			items, err := c.fetchIMDbMovieSuggestions(ctx, query, limit)
+			if err != nil {
+				return nil, err
+			}
+			return c.localizeIMDbSuggestionsPTBR(ctx, items, query), nil
 		},
 		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
 			return c.fetchITunes(ctx, "movie", "movie", "BR", query, limit, normalizeITunesMovie)
@@ -390,24 +434,45 @@ func tmdbSearchParams(query string) url.Values {
 }
 
 func (c *ExternalMediaClient) discoverSeries(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
-	return c.lookupSeries(ctx, "/trending/tv/week", url.Values{"language": {"pt-BR"}}, limit, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+	var providers []mediaCatalogLookup
+	if c.tmdbAPIKey != "" {
+		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.fetchTMDBSeries(ctx, "/trending/tv/week", url.Values{"language": {"pt-BR"}}, limit)
+		})
+	}
+	if c.cinemetaBaseURL != "" {
+		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			items, err := c.fetchCinemetaCatalog(ctx, "/catalog/series/top.json", MediaTypeSeries, limit)
+			if err != nil {
+				return nil, err
+			}
+			return c.localizeIMDbSuggestionsPTBR(ctx, items, ""), nil
+		})
+	}
+	return lookupMediaProviders(ctx, append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
 		return c.discoverTVMaze(ctx, limit)
-	})
+	})...)
 }
 
 func (c *ExternalMediaClient) searchSeries(ctx context.Context, query string, limit int) ([]MediaSearchSuggestion, error) {
-	return c.lookupSeries(ctx, "/search/tv", tmdbSearchParams(query), limit, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-		return c.searchTVMaze(ctx, query, limit)
-	})
-}
-
-func (c *ExternalMediaClient) lookupSeries(ctx context.Context, tmdbPath string, tmdbParams url.Values, limit int, tvmaze mediaCatalogLookup) ([]MediaSearchSuggestion, error) {
-	if c.tmdbAPIKey == "" {
-		return tvmaze(ctx)
+	var providers []mediaCatalogLookup
+	if c.tmdbAPIKey != "" {
+		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			return c.fetchTMDBSeries(ctx, "/search/tv", tmdbSearchParams(query), limit)
+		})
 	}
-	return lookupMediaProviders(ctx, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-		return c.fetchTMDBSeries(ctx, tmdbPath, tmdbParams, limit)
-	}, tvmaze)
+	if c.cinemetaBaseURL != "" {
+		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+			items, err := c.fetchCinemetaCatalog(ctx, "/catalog/series/top/search="+url.PathEscape(query)+".json", MediaTypeSeries, limit)
+			if err != nil {
+				return nil, err
+			}
+			return c.localizeIMDbSuggestionsPTBR(ctx, items, query), nil
+		})
+	}
+	return lookupMediaProviders(ctx, append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
+		return c.searchTVMaze(ctx, query, limit)
+	})...)
 }
 
 func (c *ExternalMediaClient) discoverTVMaze(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
@@ -651,12 +716,17 @@ func (c *ExternalMediaClient) fetchTMDBMovies(ctx context.Context, path string, 
 
 	items := make([]MediaSearchSuggestion, 0, min(limit, len(payload.Results)))
 	for _, raw := range payload.Results {
+		origTitle := strings.TrimSpace(raw.OriginalTitle)
 		title := strings.TrimSpace(raw.Title)
 		if title == "" {
-			title = strings.TrimSpace(raw.OriginalTitle)
+			title = origTitle
 		}
 		if title == "" {
 			continue
+		}
+		var originalTitlePtr *string
+		if origTitle != "" && !strings.EqualFold(origTitle, title) {
+			originalTitlePtr = &origTitle
 		}
 
 		items = append(items, MediaSearchSuggestion{
@@ -665,6 +735,7 @@ func (c *ExternalMediaClient) fetchTMDBMovies(ctx context.Context, path string, 
 			Kind:           "movie",
 			Source:         "tmdb",
 			Title:          title,
+			OriginalTitle:  originalTitlePtr,
 			Creator:        nil,
 			ReleaseYear:    extractReleaseYear(raw.ReleaseDate),
 			RuntimeMinutes: nil,
@@ -689,12 +760,17 @@ func (c *ExternalMediaClient) fetchTMDBSeries(ctx context.Context, path string, 
 
 	items := make([]MediaSearchSuggestion, 0, min(limit, len(payload.Results)))
 	for _, raw := range payload.Results {
+		origName := strings.TrimSpace(raw.OriginalName)
 		title := strings.TrimSpace(raw.Name)
 		if title == "" {
-			title = strings.TrimSpace(raw.OriginalName)
+			title = origName
 		}
 		if title == "" {
 			continue
+		}
+		var originalTitlePtr *string
+		if origName != "" && !strings.EqualFold(origName, title) {
+			originalTitlePtr = &origName
 		}
 
 		items = append(items, MediaSearchSuggestion{
@@ -703,6 +779,7 @@ func (c *ExternalMediaClient) fetchTMDBSeries(ctx context.Context, path string, 
 			Kind:           "series",
 			Source:         "tmdb",
 			Title:          title,
+			OriginalTitle:  originalTitlePtr,
 			Creator:        nil,
 			ReleaseYear:    extractReleaseYear(raw.FirstAirDate),
 			RuntimeMinutes: nil,
@@ -1089,7 +1166,7 @@ func normalizeITunesMovie(raw itunesSearchResult, idx int) (MediaSearchSuggestio
 	}
 
 	genres := []string{}
-	if g := strings.TrimSpace(raw.PrimaryGenreName); g != "" {
+	if g := translateGenreToPT(raw.PrimaryGenreName); g != "" {
 		genres = []string{g}
 	}
 
@@ -1253,7 +1330,7 @@ func normalizeGenres(raw []string) []string {
 	seen := make(map[string]struct{}, len(raw))
 	out := make([]string, 0, min(len(raw), 4))
 	for _, g := range raw {
-		trimmed := strings.TrimSpace(g)
+		trimmed := translateGenreToPT(g)
 		if trimmed == "" {
 			continue
 		}
@@ -1281,6 +1358,7 @@ func cloneMediaSuggestions(items []MediaSearchSuggestion) []MediaSearchSuggestio
 	cloned := make([]MediaSearchSuggestion, len(items))
 	for i, item := range items {
 		cloned[i] = item
+		cloned[i].OriginalTitle = cloneStringPtr(item.OriginalTitle)
 		cloned[i].Genres = append([]string{}, item.Genres...)
 	}
 	return cloned

@@ -51,6 +51,7 @@ type searchMediaResponse struct {
 type createMediaRequest struct {
 	ExternalSource *ExternalMediaSource `json:"externalSource"`
 	Title          string               `json:"title"`
+	OriginalTitle  *string              `json:"originalTitle"`
 	Type           MediaType            `json:"type"`
 	CoverURL       *string              `json:"coverUrl"`
 	Status         MediaStatus          `json:"status"`
@@ -66,6 +67,7 @@ type createMediaRequest struct {
 type updateMediaRequest struct {
 	SeriesProgress httpapi.Optional[SeriesProgress] `json:"seriesProgress"`
 	Title          httpapi.Optional[string]         `json:"title"`
+	OriginalTitle  httpapi.Optional[string]         `json:"originalTitle"`
 	CoverURL       httpapi.Optional[string]         `json:"coverUrl"`
 	Status         httpapi.Optional[MediaStatus]    `json:"status"`
 	Rating         httpapi.Optional[int]            `json:"rating"`
@@ -213,6 +215,18 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 		req.CoverURL = &trimmed
 	}
+	if req.OriginalTitle != nil {
+		trimmed := strings.TrimSpace(*req.OriginalTitle)
+		if trimmed == "" {
+			req.OriginalTitle = nil
+		} else {
+			if utf8.RuneCountInString(trimmed) > 200 {
+				httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "originalTitle cannot exceed 200 characters")
+				return
+			}
+			req.OriginalTitle = &trimmed
+		}
+	}
 	if req.Creator != nil {
 		trimmed := strings.TrimSpace(*req.Creator)
 		if trimmed == "" {
@@ -259,6 +273,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	item, err := h.repo.Create(r.Context(), uid, CreateMediaInput{
 		ExternalSource: req.ExternalSource,
 		Title:          req.Title,
+		OriginalTitle:  req.OriginalTitle,
 		Type:           req.Type,
 		CoverURL:       req.CoverURL,
 		Status:         status,
@@ -375,6 +390,22 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			input.TotalEpisodes = httpapi.Some(totalEpisodes)
+		}
+	}
+	if req.OriginalTitle.Set {
+		if req.OriginalTitle.Value == nil {
+			input.OriginalTitle = httpapi.Null[string]()
+		} else {
+			trimmed := strings.TrimSpace(*req.OriginalTitle.Value)
+			if trimmed == "" {
+				input.OriginalTitle = httpapi.Null[string]()
+			} else {
+				if utf8.RuneCountInString(trimmed) > 200 {
+					httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "originalTitle cannot exceed 200 characters")
+					return
+				}
+				input.OriginalTitle = httpapi.Some(trimmed)
+			}
 		}
 	}
 	if req.Creator.Set {

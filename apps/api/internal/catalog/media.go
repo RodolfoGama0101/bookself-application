@@ -97,6 +97,7 @@ func cloneSeriesProgress(progress *SeriesProgress) *SeriesProgress {
 
 type MediaDetails struct {
 	SeriesProgress *SeriesProgress `json:"seriesProgress,omitempty"`
+	OriginalTitle  *string         `json:"originalTitle,omitempty"`
 	Creator        *string         `json:"creator"`
 	ReleaseYear    *int            `json:"releaseYear"`
 	RuntimeMinutes *int            `json:"runtimeMinutes"`

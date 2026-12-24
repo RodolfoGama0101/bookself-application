@@ -42,6 +42,7 @@ type ListResult struct {
 type CreateMediaInput struct {
 	ExternalSource *ExternalMediaSource
 	Title          string
+	OriginalTitle  *string
 	Type           MediaType
 	CoverURL       *string
 	Status         MediaStatus
@@ -57,6 +58,7 @@ type CreateMediaInput struct {
 type UpdateMediaInput struct {
 	SeriesProgress httpapi.Optional[SeriesProgress]
 	Title          *string
+	OriginalTitle  httpapi.Optional[string]
 	CoverURL       httpapi.Optional[string]
 	Status         *MediaStatus
 	Rating         httpapi.Optional[int]
@@ -238,6 +240,7 @@ func (r *MemoryRepository) List(_ context.Context, uid string, params ListParams
 		if len(qTokens) > 0 && !pagination.MatchesQuery(
 			qTokens,
 			item.Title,
+			creatorOrEmpty(item.Details.OriginalTitle),
 			creatorOrEmpty(item.Details.Creator),
 		) {
 			continue
@@ -358,6 +361,7 @@ func (r *MemoryRepository) Create(ctx context.Context, uid string, input CreateM
 		CollectionIDs:  []string{},
 		Notes:          input.Notes,
 		Details: MediaDetails{
+			OriginalTitle:  normalizeOptionalString(input.OriginalTitle),
 			Creator:        normalizeOptionalString(input.Creator),
 			ReleaseYear:    cloneIntPtr(input.ReleaseYear),
 			RuntimeMinutes: cloneIntPtr(input.RuntimeMinutes),
@@ -422,6 +426,9 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, itemID string, input
 
 	if input.Title != nil {
 		item.Title = *input.Title
+	}
+	if input.OriginalTitle.Set {
+		item.Details.OriginalTitle = normalizeOptionalString(input.OriginalTitle.Value)
 	}
 	if input.CoverURL.Set {
 		item.CoverURL = normalizeOptionalString(input.CoverURL.Value)
@@ -680,6 +687,7 @@ func cloneMediaItem(item MediaItem) MediaItem {
 	item.Rating = cloneIntPtr(item.Rating)
 	item.Tags = slices.Clone(item.Tags)
 	item.CollectionIDs = slices.Clone(item.CollectionIDs)
+	item.Details.OriginalTitle = cloneStringPtr(item.Details.OriginalTitle)
 	item.Details.Creator = cloneStringPtr(item.Details.Creator)
 	item.Details.ReleaseYear = cloneIntPtr(item.Details.ReleaseYear)
 	item.Details.RuntimeMinutes = cloneIntPtr(item.Details.RuntimeMinutes)
