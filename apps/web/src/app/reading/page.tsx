@@ -600,7 +600,7 @@ function ReadingWorkspace({
           }
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>Registrar sessão de leitura</DialogTitle>
             <DialogDescription>

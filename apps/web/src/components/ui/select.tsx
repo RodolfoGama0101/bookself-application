@@ -84,7 +84,7 @@ export function SelectContent({
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
           className={cn(
-            'p-1.5',
+            'scrollbar-thin overscroll-contain p-1.5',
             position === 'popper' && 'w-full min-w-[var(--radix-select-trigger-width)]',
           )}
         >

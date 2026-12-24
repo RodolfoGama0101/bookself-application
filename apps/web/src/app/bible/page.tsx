@@ -1498,7 +1498,7 @@ function BibleReader({
                   </DialogDescription>
                 </DialogHeader>
 
-                <div className="scrollbar-thin flex-1 space-y-5 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
+                <div className="scrollbar-thin flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5">
                   {guidance.upcomingDays.length > 0 ? (
                     <div className="space-y-2.5">
                       <p className="text-xs font-semibold text-foreground">
@@ -2118,7 +2118,7 @@ function BibleReader({
                         </DialogDescription>
                       </DialogHeader>
 
-                      <div className="scrollbar-thin flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
+                      <div className="scrollbar-thin flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <Select
                             value={String(noteChapterFilter)}
@@ -2338,7 +2338,7 @@ function BibleReader({
                       <form
                         id="bible-note-form"
                         onSubmit={handleCreateNote}
-                        className="scrollbar-thin flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5"
+                        className="scrollbar-thin flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5"
                       >
                         <div className="grid gap-3 sm:grid-cols-2">
                           <Field>
@@ -2572,7 +2572,7 @@ function BibleReader({
                           </div>
                         </div>
 
-                        <div className="scrollbar-thin max-h-64 space-y-2 overflow-y-auto pr-1">
+                        <div className="scrollbar-thin max-h-64 space-y-2 overflow-y-auto overscroll-contain pr-1">
                           {sortedDays.map(([day, count]) => {
                             const widthPct = Math.max(8, Math.round((count / maxChapters) * 100));
                             return (

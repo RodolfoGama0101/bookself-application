@@ -158,7 +158,9 @@ export function AddBookDialog({
       if (err instanceof DOMException && err.name === 'AbortError') return;
       setGbError(err instanceof Error ? err.message : 'Erro ao buscar no Google Livros.');
     } finally {
-      setGbLoading(false);
+      if (!controller.signal.aborted) {
+        setGbLoading(false);
+      }
     }
   }
 
@@ -373,9 +375,9 @@ export function AddBookDialog({
         </DialogHeader>
 
         {mode === 'search' ? (
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <div className="flex flex-col gap-2 sm:flex-row">
-              <div className="relative flex-1">
+              <div className="relative min-w-0 flex-1">
                 <Search
                   aria-hidden="true"
                   className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
@@ -430,7 +432,7 @@ export function AddBookDialog({
             ) : null}
 
             {!gbLoading && gbSuggestions.length > 0 ? (
-              <div className="max-h-[300px] space-y-2 overflow-y-auto pr-1">
+              <div className="scrollbar-thin max-h-[300px] min-w-0 space-y-2 overflow-x-hidden overflow-y-auto overscroll-contain pr-1">
                 {gbSuggestions.map((item) => (
                   <Button
                     variant="ghost"
@@ -438,7 +440,7 @@ export function AddBookDialog({
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectSuggestion(item)}
-                    className="flex w-full min-w-0 items-center justify-start gap-3 rounded-xl border border-border bg-card p-2.5 text-left text-card-foreground transition-colors hover:border-foreground/30 hover:bg-surface-subtle"
+                    className="flex w-full min-w-0 max-w-full items-center justify-start gap-3 overflow-hidden rounded-xl border border-border bg-card p-2.5 text-left text-card-foreground transition-colors hover:border-foreground/30 hover:bg-surface-subtle"
                   >
                     <BookCover
                       title={item.title}
@@ -476,7 +478,7 @@ export function AddBookDialog({
               </div>
             ) : null}
 
-            <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
               <Button
                 type="button"
                 variant="ghost"
@@ -487,15 +489,21 @@ export function AddBookDialog({
                 <PenLine aria-hidden="true" className="h-3.5 w-3.5" />
                 Não encontrou? Adicionar manualmente
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onOpenChange(false)}
+                className="ml-auto"
+              >
                 Cancelar
               </Button>
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
             {mode === 'confirm' && selectedBook ? (
-              <div className="flex items-center gap-3.5 rounded-xl border border-border bg-surface-subtle p-3">
+              <div className="flex min-w-0 items-center gap-3.5 overflow-hidden rounded-xl border border-border bg-surface-subtle p-3">
                 <BookCover
                   title={title || selectedBook.title}
                   author={author || selectedBook.author}
@@ -635,7 +643,7 @@ export function AddBookDialog({
 
             {formError ? <Alert tone="error">{formError}</Alert> : null}
 
-            <DialogFooter className="flex-row items-center justify-between gap-2 pt-2 sm:justify-between">
+            <DialogFooter className="flex-row flex-wrap items-center justify-between gap-2 pt-2 sm:justify-between">
               <Button
                 type="button"
                 variant="ghost"

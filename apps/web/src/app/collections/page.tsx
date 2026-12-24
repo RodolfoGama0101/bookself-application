@@ -1128,8 +1128,8 @@ export default function CollectionsPage() {
                     </DialogDescription>
                   </DialogHeader>
 
-                  <div className="space-y-3">
-                    <div className="relative">
+                  <div className="min-w-0 space-y-3">
+                    <div className="relative min-w-0">
                       <Search
                         aria-hidden="true"
                         className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
@@ -1149,14 +1149,14 @@ export default function CollectionsPage() {
                         Nenhum item compatível encontrado na sua biblioteca.
                       </p>
                     ) : (
-                      <div className="scrollbar-thin max-h-[50vh] space-y-2 overflow-y-auto pr-1">
+                      <div className="scrollbar-thin max-h-[50vh] min-w-0 space-y-2 overflow-x-hidden overflow-y-auto overscroll-contain pr-1">
                         {candidateLibraryItems.map((candidate) => {
                           const alreadyIn = candidate.collectionIds.includes(activeCollection.id);
                           const busy = membershipBusyId === candidate.id;
                           return (
                             <div
                               key={candidate.id}
-                              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-2.5"
+                              className="flex min-w-0 items-center justify-between gap-2.5 overflow-hidden rounded-xl border border-border bg-card p-2.5 sm:gap-3"
                             >
                               <div className="flex min-w-0 flex-1 items-center gap-2.5">
                                 {candidate.type === 'book' ? (
@@ -1175,20 +1175,23 @@ export default function CollectionsPage() {
                                     size="xs"
                                   />
                                 )}
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex min-w-0 items-center gap-2">
-                                    <Badge variant="muted" className="shrink-0">
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground sm:truncate">
+                                    {candidate.title}
+                                  </p>
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    <Badge
+                                      variant="muted"
+                                      className="shrink-0 px-1.5 py-0 text-[10px]"
+                                    >
                                       {MEDIA_TYPE_SINGULAR[candidate.type]}
                                     </Badge>
-                                    <span className="truncate text-sm font-semibold text-foreground">
-                                      {candidate.title}
-                                    </span>
+                                    {candidate.subtitle ? (
+                                      <p className="truncate text-xs text-muted-foreground">
+                                        {candidate.subtitle}
+                                      </p>
+                                    ) : null}
                                   </div>
-                                  {candidate.subtitle ? (
-                                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                                      {candidate.subtitle}
-                                    </p>
-                                  ) : null}
                                 </div>
                               </div>
 
