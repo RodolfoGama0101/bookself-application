@@ -4,6 +4,11 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import bookselfIcon from '@/app/icon.png';
 import { AppShell } from '@/components/app-shell';
+import {
+  AppShellSkeleton,
+  PageSkeleton,
+  resolvePageSkeletonVariant,
+} from '@/components/ui/page-skeleton';
 import { AccountProfileProvider } from '@/lib/account-profile-provider';
 import { useAuth } from '@/lib/auth-provider';
 import { normalizeWebPathname, resolveWebAuthRouteDecision } from '@/lib/auth-routing';
@@ -37,25 +42,45 @@ export function WebAuthGate({ children }: Readonly<{ children: React.ReactNode }
           ? 'Redirecionando para o login…'
           : 'Abrindo sua biblioteca…';
 
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 text-foreground">
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex flex-col items-center gap-3 text-center"
-        >
-          <img src={bookselfIcon.src} alt="" width={40} height={40} className="rounded-lg" />
-          <p className="text-base font-semibold tracking-tight">Bookself</p>
-          <div
-            aria-hidden="true"
-            className="h-1 w-32 overflow-hidden rounded-full bg-surface-subtle"
-          >
-            <div className="animate-indeterminate-bar h-full w-1/3 rounded-full bg-primary" />
-          </div>
-          <p className="text-sm text-muted-foreground">{statusLabel}</p>
+    if (decision === 'redirect_to_login') {
+      return <PageSkeleton variant="login" label={statusLabel} />;
+    }
+
+    if (decision === 'redirect_to_home') {
+      return <AppShellSkeleton variant="shell" label={statusLabel} />;
+    }
+
+    const currentVariant = resolvePageSkeletonVariant(pathname);
+
+    if (currentVariant === 'login') {
+      return <PageSkeleton variant="login" label={statusLabel} />;
+    }
+
+    if (currentVariant === 'vitrine' || currentVariant === 'document') {
+      return (
+        <div className="min-h-screen bg-background text-foreground">
+          <header aria-hidden="true" className="border-b border-border bg-background">
+            <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-4 sm:px-6">
+              <div className="flex items-center gap-2">
+                <img
+                  src={bookselfIcon.src}
+                  alt=""
+                  width={28}
+                  height={28}
+                  className="rounded-lg border border-border/60"
+                />
+                <span className="text-base font-semibold tracking-tight">Bookself</span>
+              </div>
+            </div>
+          </header>
+          <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
+            <PageSkeleton variant={currentVariant} label={statusLabel} />
+          </main>
         </div>
-      </div>
-    );
+      );
+    }
+
+    return <AppShellSkeleton variant={currentVariant} label={statusLabel} />;
   }
 
   if (!isAuthenticated) {

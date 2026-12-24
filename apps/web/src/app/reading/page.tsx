@@ -64,7 +64,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
-import { PageSkeleton } from '@/components/ui/page-skeleton';
+import { PageSkeleton, ReadingSessionsSkeleton } from '@/components/ui/page-skeleton';
 import { Progress } from '@/components/ui/progress';
 import {
   Select,
@@ -73,7 +73,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { type ReadingSession, useBookself } from '@/lib/bookself-provider';
@@ -1221,13 +1220,11 @@ function ReadingWorkspace({
 
           <CardContent className="space-y-3">
             {readingSessionsLoading && readingSessions.length === 0 ? (
-              <div className="space-y-3">
-                {Array.from({ length: 3 }).map((_, idx) => (
-                  <div key={idx} className="rounded-xl border border-border p-4">
-                    <Skeleton className="h-5 w-48" />
-                    <Skeleton className="mt-2 h-4 w-72" />
-                  </div>
-                ))}
+              <div aria-busy="true">
+                <p role="status" aria-live="polite" className="sr-only">
+                  Carregando sessões de leitura…
+                </p>
+                <ReadingSessionsSkeleton count={3} />
               </div>
             ) : readingSessions.length === 0 ? (
               <EmptyState

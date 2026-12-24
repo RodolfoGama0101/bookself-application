@@ -66,7 +66,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
-import { PageSkeleton } from '@/components/ui/page-skeleton';
+import { MediaCardSkeleton, PageSkeleton } from '@/components/ui/page-skeleton';
 import { Progress } from '@/components/ui/progress';
 import {
   Select,
@@ -75,7 +75,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 import { type MediaItem, useBookself } from '@/lib/bookself-provider';
 import { readResumeMedia, useResumeTarget } from '@/lib/use-resume-target';
@@ -206,21 +205,7 @@ function MediaGridSkeleton({ label }: { label: string; type?: ExploreTypeFilter 
         {label}
       </p>
       {[0, 1, 2, 3].map((slot) => (
-        <Card key={slot} aria-hidden="true">
-          <CardHeader className="pb-3 sm:pb-4">
-            <div className="flex items-start gap-3.5">
-              <Skeleton className="h-[120px] w-[80px] shrink-0 rounded-lg" />
-              <div className="flex-1 space-y-2 pt-1">
-                <Skeleton className="h-5 w-3/4" />
-                <Skeleton className="h-3.5 w-2/5" />
-                <Skeleton className="h-5 w-24 rounded-full" />
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="px-4 pb-4 sm:px-6 sm:pb-6">
-            <Skeleton className="h-9 w-1/2" />
-          </CardContent>
-        </Card>
+        <MediaCardSkeleton key={slot} />
       ))}
     </>
   );
@@ -1325,17 +1310,20 @@ function MediaLibrary({
                 );
               })}
               {currentResult.pendingTypes.length > 0 ? (
-                <p
-                  role="status"
-                  aria-live="polite"
-                  className="text-xs text-muted-foreground md:col-span-2"
-                >
-                  Carregando{' '}
-                  {currentResult.pendingTypes
-                    .map((t) => (t === 'movie' ? 'filmes' : t === 'series' ? 'séries' : 'músicas'))
-                    .join(', ')}
-                  …
-                </p>
+                <>
+                  <p role="status" aria-live="polite" className="sr-only">
+                    Carregando{' '}
+                    {currentResult.pendingTypes
+                      .map((t) =>
+                        t === 'movie' ? 'filmes' : t === 'series' ? 'séries' : 'músicas',
+                      )
+                      .join(', ')}
+                    …
+                  </p>
+                  {currentResult.pendingTypes.map((pendingType) => (
+                    <MediaCardSkeleton key={`pending-${pendingType}`} />
+                  ))}
+                </>
               ) : null}
             </div>
           )}

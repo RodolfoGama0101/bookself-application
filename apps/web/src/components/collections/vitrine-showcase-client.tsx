@@ -19,8 +19,8 @@ import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { PageSkeleton } from '@/components/ui/page-skeleton';
 import { Progress } from '@/components/ui/progress';
-import { Skeleton } from '@/components/ui/skeleton';
 import { createWebApiClient } from '@/lib/api';
 import type { SharedCollectionShowcase } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
@@ -138,17 +138,7 @@ export function VitrineShowcaseClient() {
   }
 
   if (loading) {
-    return (
-      <div className="space-y-6">
-        <Skeleton className="h-52 w-full rounded-xl" />
-        <div className="grid gap-3 md:grid-cols-2">
-          <Skeleton className="h-28 w-full rounded-xl" />
-          <Skeleton className="h-28 w-full rounded-xl" />
-          <Skeleton className="h-28 w-full rounded-xl" />
-          <Skeleton className="h-28 w-full rounded-xl" />
-        </div>
-      </div>
-    );
+    return <PageSkeleton variant="vitrine" label="Carregando vitrine…" />;
   }
 
   if (notFound) {

@@ -23,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
+import { AccountProfileFormSkeleton } from '@/components/ui/page-skeleton';
 
 export interface AccountProfileTabProps {
   loading: boolean;
@@ -79,10 +79,11 @@ export function AccountProfileTab({
 
   if (loading && !hasProfile) {
     return (
-      <div className="space-y-4 py-2">
-        <Skeleton className="h-12 w-full rounded-lg" />
-        <Skeleton className="h-12 w-full rounded-lg" />
-        <Skeleton className="h-12 w-full rounded-lg" />
+      <div aria-busy="true" className="py-1">
+        <p role="status" aria-live="polite" className="sr-only">
+          Carregando perfil da conta…
+        </p>
+        <AccountProfileFormSkeleton />
       </div>
     );
   }

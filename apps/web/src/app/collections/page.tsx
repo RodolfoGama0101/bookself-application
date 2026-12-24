@@ -55,6 +55,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
+import { CollectionsSplitSkeleton } from '@/components/ui/page-skeleton';
 import { Progress } from '@/components/ui/progress';
 import {
   Select,
@@ -693,12 +694,11 @@ export default function CollectionsPage() {
       </Dialog>
 
       {collectionsLoading && collections.length === 0 ? (
-        <div className="grid gap-5 lg:grid-cols-[310px_1fr]">
-          <div className="space-y-3">
-            <Skeleton className="h-28 w-full rounded-xl" />
-            <Skeleton className="h-28 w-full rounded-xl" />
-          </div>
-          <Skeleton className="h-80 w-full rounded-xl" />
+        <div aria-busy="true">
+          <p role="status" aria-live="polite" className="sr-only">
+            Carregando coleções…
+          </p>
+          <CollectionsSplitSkeleton />
         </div>
       ) : collectionsError && collections.length === 0 ? (
         <EmptyState
@@ -1433,9 +1433,24 @@ export default function CollectionsPage() {
                   ) : null}
 
                   {memberLoading ? (
-                    <div className="space-y-3">
-                      <Skeleton className="h-24 w-full rounded-xl" />
-                      <Skeleton className="h-24 w-full rounded-xl" />
+                    <div className="space-y-3" aria-busy="true">
+                      <p role="status" aria-live="polite" className="sr-only">
+                        Carregando itens da coleção…
+                      </p>
+                      {Array.from({ length: 2 }, (_, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center gap-3.5 rounded-xl border border-border/70 p-3.5"
+                          aria-hidden="true"
+                        >
+                          <Skeleton className="h-16 w-11 shrink-0 rounded-md" />
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <Skeleton className="h-4 w-2/3 rounded-md" />
+                            <Skeleton className="h-3 w-1/3 rounded-md" />
+                          </div>
+                          <Skeleton className="h-8 w-16 shrink-0 rounded-lg" />
+                        </div>
+                      ))}
                     </div>
                   ) : memberItems.length === 0 ? (
                     <EmptyState

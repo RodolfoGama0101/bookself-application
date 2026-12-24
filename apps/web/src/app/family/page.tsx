@@ -57,7 +57,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
+import {
+  FamilyInvitesSkeleton,
+  FamilyMemberListSkeleton,
+  PageSkeleton,
+} from '@/components/ui/page-skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { createWebApiClient } from '@/lib/api';
@@ -470,9 +474,11 @@ function FamilyPageContent() {
 
           <TabsContent value="members" className="mt-4">
             {loading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-24 rounded-xl" />
-                <Skeleton className="h-24 rounded-xl" />
+              <div aria-busy="true">
+                <p role="status" aria-live="polite" className="sr-only">
+                  Carregando membros da família…
+                </p>
+                <FamilyMemberListSkeleton count={2} />
               </div>
             ) : members.length === 0 ? (
               <EmptyState
@@ -563,8 +569,11 @@ function FamilyPageContent() {
 
           <TabsContent value="invites" className="mt-4">
             {loading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-20 rounded-xl" />
+              <div aria-busy="true">
+                <p role="status" aria-live="polite" className="sr-only">
+                  Carregando convites…
+                </p>
+                <FamilyInvitesSkeleton />
               </div>
             ) : invites.length === 0 ? (
               <EmptyState
@@ -1054,14 +1063,7 @@ function FamilyPageContent() {
 
 export default function FamilyPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="space-y-4">
-          <Skeleton className="h-16 rounded-xl" />
-          <Skeleton className="h-32 rounded-xl" />
-        </div>
-      }
-    >
+    <Suspense fallback={<PageSkeleton variant="family" label="Carregando família…" />}>
       <FamilyPageContent />
     </Suspense>
   );
