@@ -112,7 +112,7 @@ export function TabsTrigger({ value, className, onClick, children, ...props }: T
       className={cn(
         'relative inline-flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap px-3.5 py-2.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50',
         isSelected
-          ? 'font-semibold text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
+          ? 'tab-indicator-active font-semibold text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
           : 'font-medium text-muted-foreground hover:text-foreground',
         className,
       )}
@@ -138,7 +138,7 @@ export function TabsContent({ value, className, children, ...props }: TabsConten
       role="tabpanel"
       aria-labelledby={`${baseId}-tab-${value}`}
       tabIndex={0}
-      className={cn('focus-visible:outline-none', className)}
+      className={cn('animate-tab-panel focus-visible:outline-none', className)}
       {...props}
     >
       {children}

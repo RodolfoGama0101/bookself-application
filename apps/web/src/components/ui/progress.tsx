@@ -55,7 +55,8 @@ export function Progress({
       <ProgressPrimitive.Indicator
         data-slot="progress-indicator"
         className={cn(
-          'h-full w-full rounded-full transition-transform duration-300 ease-out',
+          'h-full w-full rounded-full transition-transform duration-500 [transition-timing-function:var(--ease-editorial)]',
+          clamped > 0 && clamped < 100 && 'progress-sheen',
           TONE_CLASS[tone],
         )}
         style={{ transform: `translateX(-${100 - clamped}%)` }}

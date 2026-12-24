@@ -28,7 +28,7 @@ export function PopoverContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
-          'pointer-events-auto z-50 max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[var(--radix-popover-content-available-width)] overflow-auto rounded-xl border border-border bg-card p-4 text-card-foreground shadow-lg sm:p-5',
+          'animate-popover-surface pointer-events-auto z-50 max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[var(--radix-popover-content-available-width)] overflow-auto rounded-xl border border-border bg-card p-4 text-card-foreground shadow-lg sm:p-5',
           className,
         )}
         {...props}

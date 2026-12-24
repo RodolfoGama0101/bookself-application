@@ -74,7 +74,7 @@ export function SelectContent({
         position={position}
         sideOffset={6}
         className={cn(
-          'pointer-events-auto relative z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-lg',
+          'animate-popover-surface pointer-events-auto relative z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-lg',
           position === 'popper' &&
             'w-full min-w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-2rem)]',
           className,

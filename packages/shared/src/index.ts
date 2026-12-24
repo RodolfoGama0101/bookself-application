@@ -192,8 +192,15 @@ export {
   TOTAL_OLD_TESTAMENT_CHAPTERS,
 } from './dashboard.ts';
 export {
+  COLOR_THEME_IDS,
+  COLOR_THEMES,
+  type ColorThemeId,
+  type ColorThemeMeta,
+  DEFAULT_COLOR_THEME,
   DESIGN_TOKENS,
   getStatusTone,
+  isColorThemeId,
+  normalizeColorThemeId,
   type ResolvedTheme,
   resolveThemeColors,
   type SemanticColorPalette,

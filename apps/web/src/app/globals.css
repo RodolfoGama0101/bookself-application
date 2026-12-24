@@ -5,6 +5,9 @@
 @layer base {
   :root {
     color-scheme: light;
+    --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-tactile: cubic-bezier(0.2, 0, 0, 1);
+    --ease-spring-soft: cubic-bezier(0.34, 1.4, 0.64, 1);
   }
 
   .dark {
@@ -18,6 +21,32 @@
   body {
     @apply bg-background text-foreground antialiased selection:bg-primary/20 selection:text-foreground;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    background-image: radial-gradient(
+      900px 420px at 50% -120px,
+      var(--ambient-glow, transparent) 0%,
+      transparent 72%
+    );
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+  }
+
+  html.theme-transitioning,
+  html.theme-transitioning body,
+  html.theme-transitioning [data-slot='card'],
+  html.theme-transitioning [data-slot='button'],
+  html.theme-transitioning [data-slot='badge'],
+  html.theme-transitioning [data-slot='alert'],
+  html.theme-transitioning aside,
+  html.theme-transitioning header,
+  html.theme-transitioning nav,
+  html.theme-transitioning main,
+  html.theme-transitioning footer,
+  html.theme-transitioning a,
+  html.theme-transitioning input,
+  html.theme-transitioning textarea {
+    transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
+    transition-duration: 300ms !important;
+    transition-timing-function: var(--ease-editorial) !important;
   }
 
   html.comfortable-reading {
@@ -89,7 +118,95 @@
   }
 
   .animate-content-enter {
-    animation: content-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: content-enter 220ms var(--ease-editorial) both;
+  }
+
+  .animate-page-enter {
+    animation: page-enter 280ms var(--ease-editorial) both;
+  }
+
+  .animate-stagger-item {
+    animation: stagger-enter 340ms var(--ease-editorial) both;
+    animation-delay: calc(var(--stagger-index, 0) * 45ms);
+  }
+
+  .animate-tab-panel {
+    animation: tab-panel-enter 210ms var(--ease-editorial) both;
+  }
+
+  .animate-banner-enter {
+    animation: banner-enter 230ms var(--ease-editorial) both;
+  }
+
+  .animate-check-pop {
+    animation: check-pop 200ms var(--ease-spring-soft) both;
+  }
+
+  .animate-overlay-fade[data-state='open'] {
+    animation: overlay-in 190ms var(--ease-tactile) both;
+  }
+
+  .animate-overlay-fade[data-state='closed'] {
+    animation: overlay-out 140ms var(--ease-tactile) both;
+  }
+
+  .animate-dialog-surface[data-state='open'] {
+    animation: dialog-in 240ms var(--ease-editorial) both;
+  }
+
+  .animate-dialog-surface[data-state='closed'] {
+    animation: dialog-out 150ms var(--ease-tactile) both;
+  }
+
+  .animate-sheet-surface[data-state='open'] {
+    animation: sheet-up-in 280ms var(--ease-editorial) both;
+  }
+
+  .animate-sheet-surface[data-state='closed'] {
+    animation: sheet-up-out 180ms var(--ease-tactile) both;
+  }
+
+  @media (min-width: 640px) {
+    .animate-sheet-surface[data-state='open'] {
+      animation: dialog-in 240ms var(--ease-editorial) both;
+    }
+
+    .animate-sheet-surface[data-state='closed'] {
+      animation: dialog-out 150ms var(--ease-tactile) both;
+    }
+  }
+
+  .animate-popover-surface[data-state='open'] {
+    animation: popover-in 170ms var(--ease-editorial) both;
+  }
+
+  .animate-popover-surface[data-state='closed'] {
+    animation: popover-out 120ms var(--ease-tactile) both;
+  }
+
+  .progress-sheen {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .progress-sheen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.28) 50%,
+      transparent 100%
+    );
+    transform: translateX(-100%);
+    animation: progress-sheen 3.6s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  .tab-indicator-active::after {
+    transform-origin: center;
+    animation: tab-indicator-in 220ms var(--ease-editorial) both;
   }
 }
 
@@ -122,9 +239,180 @@
   }
 }
 
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes stagger-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tab-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes banner-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes check-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 10px)) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes dialog-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 6px)) scale(0.98);
+  }
+}
+
+@keyframes sheet-up-in {
+  from {
+    opacity: 0.4;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sheet-up-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+}
+
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes popover-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97) translateY(-2px);
+  }
+}
+
+@keyframes progress-sheen {
+  0%,
+  40% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes tab-indicator-in {
+  from {
+    opacity: 0.4;
+    transform: scaleX(0.35);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .skeleton-shimmer {
+  .skeleton-shimmer,
+  .progress-sheen::after {
     background-image: none;
+    animation: none;
+  }
+
+  .animate-page-enter,
+  .animate-stagger-item,
+  .animate-tab-panel,
+  .animate-banner-enter,
+  .animate-content-enter,
+  .animate-check-pop {
+    animation: none !important;
   }
 
   *,

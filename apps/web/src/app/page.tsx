@@ -9,7 +9,7 @@ import {
   SyncMutationError,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
-import { Check, Loader2, Plus } from 'lucide-react';
+import { BookOpen, Check, Clapperboard, Flame, Library, Loader2, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
@@ -237,19 +237,21 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Sua biblioteca"
-        description={headerDateLabel || undefined}
-        className="border-0 pb-0"
-        actions={
-          <Button asChild size="sm">
-            <Link href="/books?new=1">
-              <Plus aria-hidden="true" className="h-4 w-4" />
-              Novo livro
-            </Link>
-          </Button>
-        }
-      />
+      <div className="animate-stagger-item" style={{ '--stagger-index': 0 } as React.CSSProperties}>
+        <PageHeader
+          title="Sua biblioteca"
+          description={headerDateLabel || undefined}
+          className="border-0 pb-0"
+          actions={
+            <Button asChild size="sm">
+              <Link href="/books?new=1">
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                Novo livro
+              </Link>
+            </Button>
+          }
+        />
+      </div>
 
       {feedback ? (
         <ActionFeedbackBanner
@@ -279,7 +281,11 @@ export default function DashboardPage() {
         </Alert>
       ) : null}
 
-      <section aria-label="Resumo da biblioteca">
+      <section
+        aria-label="Resumo da biblioteca"
+        className="animate-stagger-item"
+        style={{ '--stagger-index': 1 } as React.CSSProperties}
+      >
         <Card className="overflow-hidden">
           {summaryLoading ? (
             <div
@@ -314,9 +320,15 @@ export default function DashboardPage() {
             >
               <Link
                 href="/books"
-                className="flex flex-col gap-0.5 p-4 transition-colors hover:bg-surface-subtle/60"
+                className="group flex flex-col gap-1 p-4 transition-colors duration-150 hover:bg-surface-subtle/75"
               >
-                <span className="text-xs text-muted-foreground">Livros</span>
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground transition-colors group-hover:text-foreground">
+                  <Library
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 text-primary transition-transform duration-200 group-hover:scale-110"
+                  />
+                  Livros
+                </span>
                 <span className="font-metric text-xl font-semibold text-foreground sm:text-2xl">
                   {booksStats.completed}/{booksStats.total}
                 </span>
@@ -327,9 +339,15 @@ export default function DashboardPage() {
 
               <Link
                 href="/bible"
-                className="flex flex-col gap-0.5 border-l border-border p-4 transition-colors hover:bg-surface-subtle/60"
+                className="group flex flex-col gap-1 border-l border-border p-4 transition-colors duration-150 hover:bg-surface-subtle/75"
               >
-                <span className="text-xs text-muted-foreground">Bíblia</span>
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground transition-colors group-hover:text-foreground">
+                  <BookOpen
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 text-success transition-transform duration-200 group-hover:scale-110"
+                  />
+                  Bíblia
+                </span>
                 <span
                   className={cn(
                     'font-metric text-xl font-semibold sm:text-2xl',
@@ -345,9 +363,15 @@ export default function DashboardPage() {
 
               <Link
                 href="/media"
-                className="flex flex-col gap-0.5 border-t border-border p-4 transition-colors hover:bg-surface-subtle/60 sm:border-l sm:border-t-0"
+                className="group flex flex-col gap-1 border-t border-border p-4 transition-colors duration-150 hover:bg-surface-subtle/75 sm:border-l sm:border-t-0"
               >
-                <span className="text-xs text-muted-foreground">Mídias</span>
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground transition-colors group-hover:text-foreground">
+                  <Clapperboard
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 text-info transition-transform duration-200 group-hover:scale-110"
+                  />
+                  Mídias
+                </span>
                 <span className="font-metric text-xl font-semibold text-foreground sm:text-2xl">
                   {mediaStats.total}
                 </span>
@@ -359,9 +383,15 @@ export default function DashboardPage() {
               {showHomeStreak ? (
                 <Link
                   href="/reading"
-                  className="flex flex-col gap-0.5 border-l border-t border-border p-4 transition-colors hover:bg-surface-subtle/60 sm:border-t-0"
+                  className="group flex flex-col gap-1 border-l border-t border-border p-4 transition-colors duration-150 hover:bg-surface-subtle/75 sm:border-t-0"
                 >
-                  <span className="text-xs text-muted-foreground">Sequência</span>
+                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground transition-colors group-hover:text-foreground">
+                    <Flame
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 text-warning transition-transform duration-200 group-hover:scale-110"
+                    />
+                    Sequência
+                  </span>
                   <span className="font-metric text-xl font-semibold text-foreground sm:text-2xl">
                     {combinedStreak.currentStreakDays}{' '}
                     {combinedStreak.currentStreakDays === 1 ? 'dia' : 'dias'}
@@ -376,15 +406,23 @@ export default function DashboardPage() {
         </Card>
       </section>
 
-      <Card>
+      <Card
+        className="animate-stagger-item"
+        style={{ '--stagger-index': 2 } as React.CSSProperties}
+      >
         <CardHeader className="flex-row items-center justify-between gap-3 pb-3">
-          <CardTitle className="text-base font-semibold">Leitura bíblica de hoje</CardTitle>
-          <Link
-            href="/bible"
-            className="shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Abrir plano
-          </Link>
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <BookOpen aria-hidden="true" className="h-4 w-4 text-success" />
+            <span>Leitura bíblica de hoje</span>
+          </CardTitle>
+          {activePlan ? (
+            <Link
+              href="/bible"
+              className="shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-primary"
+            >
+              Abrir plano
+            </Link>
+          ) : null}
         </CardHeader>
 
         <CardContent>
@@ -502,15 +540,23 @@ export default function DashboardPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card
+        className="animate-stagger-item"
+        style={{ '--stagger-index': 3 } as React.CSSProperties}
+      >
         <CardHeader className="flex-row items-center justify-between gap-3 pb-3">
-          <CardTitle className="text-base font-semibold">Lendo agora</CardTitle>
-          <Link
-            href="/books"
-            className="shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Ver todos
-          </Link>
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <Library aria-hidden="true" className="h-4 w-4 text-primary" />
+            <span>Lendo agora</span>
+          </CardTitle>
+          {readingNowBooks.length > 0 ? (
+            <Link
+              href="/books"
+              className="shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-primary"
+            >
+              Ver todos
+            </Link>
+          ) : null}
         </CardHeader>
 
         <CardContent>

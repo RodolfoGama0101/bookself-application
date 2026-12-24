@@ -20,7 +20,10 @@ export function Checkbox({
       )}
       {...props}
     >
-      <CheckboxPrimitive.Indicator data-slot="checkbox-indicator" className="group">
+      <CheckboxPrimitive.Indicator
+        data-slot="checkbox-indicator"
+        className="group animate-check-pop"
+      >
         <Check aria-hidden="true" className="size-3.5 group-data-[state=indeterminate]:hidden" />
         <Minus
           aria-hidden="true"

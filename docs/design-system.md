@@ -65,6 +65,27 @@ Uma única família tipográfica limpa em toda a aplicação, reduzindo ruído v
 3. **Acessibilidade garantida por teste:** contraste WCAG 2.2 AA (`>= 4,5:1` para texto e `>= 3:1` para foco e bordas de campos) nos temas Claro e Escuro, validado em [accessibility.test.ts](../packages/shared/src/accessibility.test.ts).
 4. **Validação por tela no navegador:** toda tela reconstruída é verificada em Desktop (`1440×900`) e Mobile (`390×844`), nos temas Claro e Escuro, sem overflow horizontal.
 
+## Paletas curadas (Claro e Escuro)
+
+Além do tema clássico **Papel Neutro** (`papel`), o Bookself oferece 4 paletas opcionais em `COLOR_THEMES` (`packages/shared/src/design-tokens.ts`), todas com versões Clara e Escura validadas automaticamente em **WCAG 2.2 AA** (`>= 4,5:1` texto, `>= 3:1` foco/campos):
+
+| ID       | Nome                | Primária (Claro / Escuro) | Fundo (Claro / Escuro) | Atmosfera                                    |
+| :------- | :------------------ | :------------------------ | :--------------------- | :------------------------------------------- |
+| `papel`  | **Papel Neutro**    | `#18181B` / `#FAFAFA`     | `#FAFAFA` / `#09090B`  | Clássico monocromático com verde-musgo       |
+| `indigo` | **Tinta & Cobalto** | `#1D4ED8` / `#60A5FA`     | `#F8FAFC` / `#080E1A`  | Editorial luminoso alinhado à marca Bookself |
+| `sage`   | **Sálvia Botânica** | `#1B5E42` / `#6EE7B7`     | `#F6F9F7` / `#0A120E`  | Orgânico e sereno para leitura prolongada    |
+| `amber`  | **Âmbar & Linho**   | `#8C431B` / `#F5B762`     | `#FAF7F2` / `#110D0A`  | Livraria acolhedora com luz suave            |
+| `plum`   | **Ameixa Nocturna** | `#6336B0` / `#C4B5FD`     | `#F9F8FC` / `#0E0A14`  | Crepuscular para literatura, séries e cinema |
+
+## Linguagem de movimento
+
+As animações em `apps/web/src/app/globals.css` usam a curva editorial `cubic-bezier(0.22, 1, 0.36, 1)` e respeitam `prefers-reduced-motion: reduce`:
+
+- **Troca de tema/paleta:** crossfade suave temporário (`.theme-transitioning`).
+- **Transição de rotas e abas:** `.animate-page-enter`, `.animate-tab-panel` e indicador de aba animado (`.tab-indicator-active`).
+- **Modais, sheets e popovers:** `.animate-overlay-fade`, `.animate-dialog-surface`, `.animate-sheet-surface` e `.animate-popover-surface`.
+- **Controles e feedback:** pop suave em `Checkbox`, spring leve em `Switch`, `.animate-banner-enter` em avisos, micro-escala em capas e brilho discreto (`.progress-sheen`) em barras de progresso ativas (`0 < % < 100`).
+
 ### Carregamento de capas
 
 As capas reservam suas dimensões desde a primeira renderização. Na Web, as imagens são solicitadas quando chegam a 160 px da área visível e o navegador escolhe a variante para a densidade da tela. No Mobile, as listas montam os itens próximos à área visível, e o Expo Image guarda as imagens em memória e em disco.

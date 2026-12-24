@@ -47,7 +47,7 @@ export function MediaCover({
     <div
       aria-hidden="true"
       className={cn(
-        'relative shrink-0 overflow-hidden border border-border/80 bg-surface-subtle',
+        'relative shrink-0 overflow-hidden border border-border/80 bg-surface-subtle transition-transform duration-200 [transition-timing-function:var(--ease-editorial)] group-hover:-translate-y-0.5 group-hover:scale-[1.03]',
         radius,
         className,
       )}

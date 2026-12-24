@@ -11,7 +11,8 @@ export function Card({ className, interactive = false, ...props }: CardProps) {
       data-slot="card"
       className={cn(
         'rounded-xl border border-border bg-card text-card-foreground',
-        interactive && 'transition-colors duration-150 hover:border-foreground/25',
+        interactive &&
+          'transition-[border-color,transform,background-color] duration-200 [transition-timing-function:var(--ease-editorial)] hover:-translate-y-px hover:border-primary/35',
         className,
       )}
       {...props}

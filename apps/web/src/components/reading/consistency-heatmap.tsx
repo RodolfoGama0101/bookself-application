@@ -14,10 +14,10 @@ import { cn } from '@/lib/utils';
 
 const LEVEL_CLASSES: Record<ReadingHeatmapLevel, string> = {
   0: 'bg-muted/80',
-  1: 'bg-[#BBF7D0] dark:bg-[#14532D]',
-  2: 'bg-[#86EFAC] dark:bg-[#166534]',
-  3: 'bg-[#22C55E] dark:bg-[#15803D]',
-  4: 'bg-[#15803D] dark:bg-[#4ADE80]',
+  1: 'bg-success/25',
+  2: 'bg-success/45',
+  3: 'bg-success/75',
+  4: 'bg-success',
 };
 
 const WEEKDAY_LABELS = ['Seg', '', 'Qua', '', 'Sex', '', ''] as const;

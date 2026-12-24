@@ -8,6 +8,9 @@ import {
   buildLibraryExportCsv,
   buildLibraryExportCsvFilename,
   COMMON_TIMEZONES,
+  COLOR_THEME_IDS,
+  COLOR_THEMES,
+  type ColorThemeId,
   type CreateBookInput,
   createBookSchema,
   DEFAULT_DAILY_REMINDER_TIME,
@@ -68,8 +71,8 @@ import { useMobileTheme } from '../../src/lib/theme-provider';
 type AccountExport = components['schemas']['AccountExport'];
 
 const THEME_CARDS: ReadonlyArray<{ value: ThemeMode; label: string; subtitle: string }> = [
-  { value: 'light', label: 'Claro', subtitle: 'Papel azul' },
-  { value: 'dark', label: 'Escuro', subtitle: 'Tinta azul' },
+  { value: 'light', label: 'Claro', subtitle: 'Luminoso' },
+  { value: 'dark', label: 'Escuro', subtitle: 'Noturno' },
   { value: 'system', label: 'Sistema', subtitle: 'Automático' },
 ];
 
@@ -127,7 +130,16 @@ function parseMobileCsvBooks(rawText: string): ParsedMobileCsvRow[] {
   });
 }
 
-function ThemeMiniPreview({ mode }: { mode: ThemeMode }) {
+function ThemeMiniPreview({
+  mode,
+  colorTheme = 'papel',
+}: {
+  mode: ThemeMode;
+  colorTheme?: ColorThemeId;
+}) {
+  const light = COLOR_THEMES[colorTheme].colors.light;
+  const dark = COLOR_THEMES[colorTheme].colors.dark;
+
   if (mode === 'light') {
     return (
       <View
@@ -135,18 +147,18 @@ function ThemeMiniPreview({ mode }: { mode: ThemeMode }) {
           height: 44,
           borderRadius: 8,
           borderWidth: 1,
-          borderColor: '#E4E4E7',
-          backgroundColor: '#FAFAFA',
+          borderColor: light.border,
+          backgroundColor: light.background,
           padding: 6,
           justifyContent: 'space-between',
         }}
       >
-        <View style={{ height: 10, borderRadius: 4, backgroundColor: '#15803D' }} />
+        <View style={{ height: 10, borderRadius: 4, backgroundColor: light.success }} />
         <View
           style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
         >
-          <View style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: '#FFFFFF' }} />
-          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: '#18181B' }} />
+          <View style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: light.card }} />
+          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: light.primary }} />
         </View>
       </View>
     );
@@ -158,18 +170,18 @@ function ThemeMiniPreview({ mode }: { mode: ThemeMode }) {
           height: 44,
           borderRadius: 8,
           borderWidth: 1,
-          borderColor: '#27272A',
-          backgroundColor: '#09090B',
+          borderColor: dark.border,
+          backgroundColor: dark.background,
           padding: 6,
           justifyContent: 'space-between',
         }}
       >
-        <View style={{ height: 10, borderRadius: 4, backgroundColor: '#4ADE80' }} />
+        <View style={{ height: 10, borderRadius: 4, backgroundColor: dark.success }} />
         <View
           style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
         >
-          <View style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: '#111113' }} />
-          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: '#FAFAFA' }} />
+          <View style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: dark.card }} />
+          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: dark.primary }} />
         </View>
       </View>
     );
@@ -180,22 +192,32 @@ function ThemeMiniPreview({ mode }: { mode: ThemeMode }) {
         height: 44,
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: '#E4E4E7',
+        borderColor: light.border,
         overflow: 'hidden',
         flexDirection: 'row',
       }}
     >
       <View
-        style={{ flex: 1, backgroundColor: '#FAFAFA', padding: 5, justifyContent: 'space-between' }}
+        style={{
+          flex: 1,
+          backgroundColor: light.background,
+          padding: 5,
+          justifyContent: 'space-between',
+        }}
       >
-        <View style={{ height: 9, borderRadius: 3, backgroundColor: '#15803D' }} />
-        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: '#18181B' }} />
+        <View style={{ height: 9, borderRadius: 3, backgroundColor: light.success }} />
+        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: light.primary }} />
       </View>
       <View
-        style={{ flex: 1, backgroundColor: '#09090B', padding: 5, justifyContent: 'space-between' }}
+        style={{
+          flex: 1,
+          backgroundColor: dark.background,
+          padding: 5,
+          justifyContent: 'space-between',
+        }}
       >
-        <View style={{ height: 9, borderRadius: 3, backgroundColor: '#4ADE80' }} />
-        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: '#FAFAFA' }} />
+        <View style={{ height: 9, borderRadius: 3, backgroundColor: dark.success }} />
+        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: dark.primary }} />
       </View>
     </View>
   );
@@ -229,6 +251,9 @@ export default function AccountTabScreen() {
   } = useBookselfMobile();
   const {
     mode,
+    resolvedTheme,
+    colorTheme,
+    setColorTheme,
     setMode,
     colors,
     comfortableReading,
@@ -1032,7 +1057,89 @@ export default function AccountTabScreen() {
 
           {activeTab === 'aparencia' ? (
             <View style={{ gap: 14 }}>
-              <SettingsSection description="As preferências de tema, leitura confortável e sequência sincronizam entre dispositivos.">
+              <SettingsSection description="Escolha a paleta de cores local e sincronize modo claro/escuro, leitura confortável e sequência.">
+                <View
+                  style={{
+                    padding: DESIGN_TOKENS.spacing.lg,
+                    gap: 10,
+                    borderBottomWidth: 1,
+                    borderBottomColor: colors.border,
+                  }}
+                >
+                  <Text
+                    style={{ fontSize: scaleFont(13), fontWeight: '700', color: colors.foreground }}
+                  >
+                    Paleta de cores
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {COLOR_THEME_IDS.map((id) => {
+                      const meta = COLOR_THEMES[id];
+                      const active = colorTheme === id;
+                      const [bgSwatch, primarySwatch, highlightSwatch] =
+                        meta.swatches[resolvedTheme];
+                      return (
+                        <Pressable
+                          key={id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Paleta ${meta.label}: ${meta.description}`}
+                          accessibilityState={{ selected: active }}
+                          onPress={() => setColorTheme(id)}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 8,
+                            minHeight: 44,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            borderRadius: DESIGN_TOKENS.radius.md,
+                            borderWidth: active ? 2 : 1,
+                            borderColor: active ? colors.primary : colors.border,
+                            backgroundColor: active ? colors.accent : colors.surfaceSubtle,
+                          }}
+                        >
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                            <View
+                              style={{
+                                width: 12,
+                                height: 12,
+                                borderRadius: 9999,
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                backgroundColor: bgSwatch,
+                              }}
+                            />
+                            <View
+                              style={{
+                                width: 12,
+                                height: 12,
+                                borderRadius: 9999,
+                                backgroundColor: primarySwatch,
+                              }}
+                            />
+                            <View
+                              style={{
+                                width: 10,
+                                height: 10,
+                                borderRadius: 9999,
+                                backgroundColor: highlightSwatch,
+                              }}
+                            />
+                          </View>
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: active ? '700' : '600',
+                              color: active ? colors.accentForeground : colors.foreground,
+                            }}
+                          >
+                            {meta.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
                 <View
                   style={{
                     padding: DESIGN_TOKENS.spacing.lg,
@@ -1068,7 +1175,7 @@ export default function AccountTabScreen() {
                             gap: 8,
                           }}
                         >
-                          <ThemeMiniPreview mode={opt.value} />
+                          <ThemeMiniPreview mode={opt.value} colorTheme={colorTheme} />
                           <View
                             style={{
                               flexDirection: 'row',
@@ -1608,7 +1715,7 @@ export default function AccountTabScreen() {
                       gap: 8,
                     }}
                   >
-                    <ThemeMiniPreview mode={opt.value} />
+                    <ThemeMiniPreview mode={opt.value} colorTheme={colorTheme} />
                     <Text
                       numberOfLines={1}
                       style={{

@@ -1,5 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  type ColorThemeId,
+  DEFAULT_COLOR_THEME,
+  isColorThemeId,
   type ResolvedTheme,
   resolveThemeColors,
   type SemanticColorPalette,
@@ -10,12 +13,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useColorScheme as useRNColorScheme } from 'react-native';
 
 export const MOBILE_THEME_STORAGE_KEY = 'bookself.mobile.theme.v1';
+export const MOBILE_PALETTE_STORAGE_KEY = 'bookself.mobile.palette.v1';
 export const MOBILE_COMFORTABLE_READING_STORAGE_KEY = 'bookself.mobile.comfortable-reading.v1';
 export const MOBILE_SHOW_HOME_STREAK_STORAGE_KEY = 'bookself.mobile.show-home-streak.v1';
 
 interface MobileThemeContextValue {
   mode: ThemeMode;
   resolvedTheme: ResolvedTheme;
+  colorTheme: ColorThemeId;
+  setColorTheme: (palette: ColorThemeId) => void;
   colors: SemanticColorPalette;
   setMode: (next: ThemeMode) => void;
   toggleTheme: () => void;
@@ -76,6 +82,14 @@ function readInitialMode(): ThemeMode {
   return 'system';
 }
 
+function readInitialPalette(): ColorThemeId {
+  const raw = readSyncLocalStorage(MOBILE_PALETTE_STORAGE_KEY);
+  if (isColorThemeId(raw)) {
+    return raw;
+  }
+  return DEFAULT_COLOR_THEME;
+}
+
 function readInitialBool(key: string, fallback: boolean): boolean {
   const raw = readSyncLocalStorage(key);
   if (raw === 'true') return true;
@@ -87,6 +101,7 @@ export function MobileThemeProvider({ children }: Readonly<{ children: React.Rea
   const systemScheme = useRNColorScheme();
   const { setColorScheme } = useNativeWindColorScheme();
   const [mode, setModeState] = useState<ThemeMode>(() => readInitialMode());
+  const [colorTheme, setColorThemeState] = useState<ColorThemeId>(() => readInitialPalette());
   const [comfortableReading, setComfortableReadingState] = useState<boolean>(() =>
     readInitialBool(MOBILE_COMFORTABLE_READING_STORAGE_KEY, false),
   );
@@ -97,14 +112,18 @@ export function MobileThemeProvider({ children }: Readonly<{ children: React.Rea
   useEffect(() => {
     let active = true;
     void (async () => {
-      const [storedMode, storedComfort, storedStreak] = await Promise.all([
+      const [storedMode, storedPalette, storedComfort, storedStreak] = await Promise.all([
         readStorageValue(MOBILE_THEME_STORAGE_KEY),
+        readStorageValue(MOBILE_PALETTE_STORAGE_KEY),
         readStorageValue(MOBILE_COMFORTABLE_READING_STORAGE_KEY),
         readStorageValue(MOBILE_SHOW_HOME_STREAK_STORAGE_KEY),
       ]);
       if (!active) return;
       if (storedMode === 'light' || storedMode === 'dark' || storedMode === 'system') {
         setModeState(storedMode);
+      }
+      if (isColorThemeId(storedPalette)) {
+        setColorThemeState(storedPalette);
       }
       if (storedComfort === 'true' || storedComfort === 'false') {
         setComfortableReadingState(storedComfort === 'true');
@@ -128,6 +147,11 @@ export function MobileThemeProvider({ children }: Readonly<{ children: React.Rea
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
     void writeStorageValue(MOBILE_THEME_STORAGE_KEY, next);
+  }, []);
+
+  const setColorTheme = useCallback((next: ColorThemeId) => {
+    setColorThemeState(next);
+    void writeStorageValue(MOBILE_PALETTE_STORAGE_KEY, next);
   }, []);
 
   const setComfortableReading = useCallback((enabled: boolean) => {
@@ -156,12 +180,17 @@ export function MobileThemeProvider({ children }: Readonly<{ children: React.Rea
     [comfortableReading],
   );
 
-  const colors = useMemo(() => resolveThemeColors(resolvedTheme), [resolvedTheme]);
+  const colors = useMemo(
+    () => resolveThemeColors(resolvedTheme, colorTheme),
+    [colorTheme, resolvedTheme],
+  );
 
   const value = useMemo<MobileThemeContextValue>(
     () => ({
       mode,
       resolvedTheme,
+      colorTheme,
+      setColorTheme,
       colors,
       setMode,
       toggleTheme,
@@ -174,12 +203,14 @@ export function MobileThemeProvider({ children }: Readonly<{ children: React.Rea
       scaleLineHeight,
     }),
     [
+      colorTheme,
       colors,
       comfortableReading,
       mode,
       resolvedTheme,
       scaleFont,
       scaleLineHeight,
+      setColorTheme,
       setComfortableReading,
       setMode,
       setShowHomeStreak,
