@@ -2,7 +2,8 @@ import '../global.css';
 import { type Href, Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { View } from 'react-native';
+import { SkeletonBox } from '../src/components/ui';
 import { MobileAccountProfileProvider } from '../src/lib/account-profile-context';
 import { MobileAuthProvider, useMobileAuth } from '../src/lib/auth-context';
 import { resolveMobileAuthRouteDecision } from '../src/lib/auth-helpers';
@@ -38,21 +39,95 @@ function AuthNavigationGate() {
         accessibilityLabel="Verificando sessão salva"
         style={{
           flex: 1,
-          alignItems: 'center',
-          justifyContent: 'center',
           backgroundColor: colors.background,
-          padding: 24,
-          gap: 12,
+          justifyContent: 'space-between',
         }}
       >
         <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={{ fontSize: 15, fontWeight: '600', color: colors.foreground }}>
-          Verificando sessão salva…
-        </Text>
-        <Text style={{ fontSize: 12, textAlign: 'center', color: colors.mutedForeground }}>
-          Restaurando sua conta e preferências no aparelho.
-        </Text>
+        <View style={{ paddingHorizontal: 16, paddingTop: 56, gap: 20 }}>
+          <View style={{ gap: 8 }}>
+            <SkeletonBox width={140} height={26} borderRadius={8} />
+            <SkeletonBox width={220} height={14} borderRadius={6} />
+          </View>
+
+          <View
+            style={{
+              flexDirection: 'row',
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.card,
+              padding: 16,
+              gap: 12,
+            }}
+          >
+            {[0, 1, 2].map((idx) => (
+              <View key={idx} style={{ flex: 1, gap: 8 }}>
+                <SkeletonBox width="60%" height={12} borderRadius={6} />
+                <SkeletonBox width="75%" height={24} borderRadius={6} />
+                <SkeletonBox width="85%" height={10} borderRadius={6} />
+              </View>
+            ))}
+          </View>
+
+          <View
+            style={{
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.card,
+              padding: 16,
+              gap: 12,
+            }}
+          >
+            <SkeletonBox width={160} height={18} borderRadius={6} />
+            <SkeletonBox width="100%" height={8} borderRadius={999} />
+            <SkeletonBox width={132} height={36} borderRadius={8} />
+          </View>
+
+          <View
+            style={{
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.card,
+              padding: 16,
+              gap: 14,
+            }}
+          >
+            <SkeletonBox width={140} height={18} borderRadius={6} />
+            {[0, 1].map((idx) => (
+              <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <SkeletonBox width={52} height={76} borderRadius={8} />
+                <View style={{ flex: 1, gap: 8 }}>
+                  <SkeletonBox width="78%" height={14} borderRadius={6} />
+                  <SkeletonBox width="48%" height={12} borderRadius={6} />
+                  <SkeletonBox width="90%" height={6} borderRadius={999} />
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
+            backgroundColor: colors.tabBar,
+            paddingTop: 10,
+            paddingBottom: 22,
+            paddingHorizontal: 8,
+            justifyContent: 'space-around',
+          }}
+        >
+          {[0, 1, 2, 3, 4].map((idx) => (
+            <View key={idx} style={{ alignItems: 'center', gap: 6 }}>
+              <SkeletonBox width={20} height={20} borderRadius={6} />
+              <SkeletonBox width={36} height={8} borderRadius={4} />
+            </View>
+          ))}
+        </View>
       </View>
     );
   }

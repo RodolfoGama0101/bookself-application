@@ -75,7 +75,7 @@ export function CollectionMosaic({
       <div
         aria-hidden="true"
         className={cn(
-          'relative shrink-0 overflow-hidden border border-border bg-[#18181B] text-white select-none',
+          'relative shrink-0 overflow-hidden border border-border bg-feature text-feature-foreground select-none',
           frameClass,
           radiusClass,
           className,
@@ -83,12 +83,15 @@ export function CollectionMosaic({
       >
         <div className="relative flex h-full w-full flex-col justify-between p-2">
           <span
-            className={cn('font-semibold tracking-tight leading-none text-white', monogramClass)}
+            className={cn(
+              'font-semibold tracking-tight leading-none text-feature-foreground',
+              monogramClass,
+            )}
           >
             {monogram}
           </span>
           <div className="flex items-center justify-end">
-            <Layers className="h-3.5 w-3.5 text-white/75" aria-hidden="true" />
+            <Layers className="h-3.5 w-3.5 text-feature-muted" aria-hidden="true" />
           </div>
         </div>
       </div>

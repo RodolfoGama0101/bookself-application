@@ -54,6 +54,7 @@ import {
   SettingsRow,
   SettingsSection,
   Sheet,
+  SkeletonBox,
   SwitchField,
 } from '../../src/components/ui';
 import { useMobileAccountProfile } from '../../src/lib/account-profile-context';
@@ -963,9 +964,19 @@ export default function AccountTabScreen() {
           {activeTab === 'perfil' ? (
             <View style={{ gap: 14 }}>
               {profileLoading && !profile ? (
-                <Text style={{ fontSize: 13, color: colors.mutedForeground }}>
-                  Carregando perfil da conta...
-                </Text>
+                <View
+                  accessible
+                  accessibilityRole="progressbar"
+                  accessibilityLabel="Carregando perfil da conta"
+                  style={{ gap: 14, paddingVertical: 4 }}
+                >
+                  {[0, 1, 2].map((idx) => (
+                    <View key={idx} style={{ gap: 6 }}>
+                      <SkeletonBox width={120} height={12} borderRadius={6} />
+                      <SkeletonBox height={44} borderRadius={10} />
+                    </View>
+                  ))}
+                </View>
               ) : (
                 <>
                   <InputField

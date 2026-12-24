@@ -35,7 +35,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
-import { Skeleton } from '@/components/ui/skeleton';
+import { PageSkeleton } from '@/components/ui/page-skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAccountProfile } from '@/lib/account-profile-provider';
 import { useAuth } from '@/lib/auth-provider';
@@ -506,16 +506,7 @@ function AccountPageContent() {
 
 export default function AccountPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="space-y-6">
-          <Skeleton className="h-10 w-56 rounded-lg" />
-          <Skeleton className="h-16 w-full rounded-xl" />
-          <Skeleton className="h-11 w-full rounded-lg" />
-          <Skeleton className="h-48 w-full rounded-xl" />
-        </div>
-      }
-    >
+    <Suspense fallback={<PageSkeleton variant="account" label="Carregando conta…" />}>
       <AccountPageContent />
     </Suspense>
   );

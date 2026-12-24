@@ -61,7 +61,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
-import { PageSkeleton } from '@/components/ui/page-skeleton';
+import { BookCardSkeleton, PageSkeleton } from '@/components/ui/page-skeleton';
 import { Progress } from '@/components/ui/progress';
 import {
   Select,
@@ -617,9 +617,12 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
       {showCsvImport ? <BookCsvImport defaultOpen /> : null}
 
       {targetId && resume.target === undefined && !openedResumeRef.current ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          Carregando livro…
-        </p>
+        <div aria-busy="true">
+          <p role="status" aria-live="polite" className="sr-only">
+            Carregando livro…
+          </p>
+          <BookCardSkeleton compact />
+        </div>
       ) : null}
       {targetId && resume.target === null && !openedResumeRef.current ? (
         <Alert tone="error">
@@ -1116,28 +1119,8 @@ function BooksShelf({ targetId, create }: { targetId: string | null; create: boo
       >
         {booksLoading && sortedBooks.length === 0 ? (
           <>
-            <Card className="space-y-4 p-5" aria-busy="true">
-              <div className="flex gap-4">
-                <Skeleton className="h-[114px] w-[76px] shrink-0 rounded-lg" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-5 w-3/4" />
-                  <Skeleton className="h-4 w-1/2" />
-                  <Skeleton className="h-3 w-full" />
-                </div>
-              </div>
-              <Skeleton className="h-8 w-full" />
-            </Card>
-            <Card className="space-y-4 p-5" aria-busy="true">
-              <div className="flex gap-4">
-                <Skeleton className="h-[114px] w-[76px] shrink-0 rounded-lg" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-5 w-3/4" />
-                  <Skeleton className="h-4 w-1/2" />
-                  <Skeleton className="h-3 w-full" />
-                </div>
-              </div>
-              <Skeleton className="h-8 w-full" />
-            </Card>
+            <BookCardSkeleton />
+            <BookCardSkeleton />
           </>
         ) : booksError && sortedBooks.length === 0 ? (
           <div className="md:col-span-2">

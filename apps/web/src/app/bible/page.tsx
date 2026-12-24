@@ -71,7 +71,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
-import { PageSkeleton } from '@/components/ui/page-skeleton';
+import { BibleSplitSkeleton, PageSkeleton } from '@/components/ui/page-skeleton';
 import { Progress } from '@/components/ui/progress';
 import {
   Select,
@@ -1141,13 +1141,12 @@ function BibleReader({
       ) : null}
 
       {plans.length === 0 && queries.plans.status === 'loading' ? (
-        <Card className="space-y-4 p-6" aria-busy="true" aria-label="Carregando planos bíblicos">
-          <Skeleton className="h-28 w-full rounded-xl" />
-          <div className="grid gap-6 lg:grid-cols-12">
-            <Skeleton className="h-72 w-full rounded-xl lg:col-span-4" />
-            <Skeleton className="h-72 w-full rounded-xl lg:col-span-8" />
-          </div>
-        </Card>
+        <div aria-busy="true">
+          <p role="status" aria-live="polite" className="sr-only">
+            Carregando planos bíblicos…
+          </p>
+          <BibleSplitSkeleton />
+        </div>
       ) : plans.length === 0 && queries.plans.status === 'error' ? (
         <EmptyState
           icon={BookOpen}

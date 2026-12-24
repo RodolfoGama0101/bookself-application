@@ -85,6 +85,7 @@ import {
   type UpdateMediaItemInput,
   type UpsertReadingGoalInput,
 } from '@bookself/shared';
+import { usePathname } from 'next/navigation';
 import {
   createContext,
   useCallback,
@@ -95,7 +96,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { PageSkeleton } from '@/components/ui/page-skeleton';
+import { AppShellSkeleton, resolvePageSkeletonVariant } from '@/components/ui/page-skeleton';
 import { createWebApiClient } from '@/lib/api';
 import { useAuth } from '@/lib/auth-provider';
 import { searchGoogleBooks } from '@/lib/google-books';
@@ -684,13 +685,13 @@ export function BookselfProvider({ children }: Readonly<{ children: React.ReactN
 }
 
 function LibraryLoading({ children }: Readonly<{ children: React.ReactNode }>) {
+  const pathname = usePathname();
+  const variant = resolvePageSkeletonVariant(pathname);
   return (
-    <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-      <PageSkeleton
-        variant="shell"
-        label={typeof children === 'string' ? children : 'Carregando a biblioteca…'}
-      />
-    </main>
+    <AppShellSkeleton
+      variant={variant}
+      label={typeof children === 'string' ? children : 'Carregando a biblioteca…'}
+    />
   );
 }
 

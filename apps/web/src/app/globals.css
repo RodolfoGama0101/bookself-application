@@ -95,21 +95,21 @@
   .skeleton-shimmer {
     background-color: rgb(var(--surface-subtle));
     background-image: linear-gradient(
-      90deg,
-      rgb(var(--surface-subtle)) 0%,
-      rgb(var(--muted)) 45%,
-      rgb(var(--surface-subtle)) 90%
+      100deg,
+      transparent 18%,
+      rgb(var(--card) / 0.72) 48%,
+      transparent 78%
     );
     background-size: 220% 100%;
-    animation: shimmer-wave 1.6s ease-in-out infinite;
+    animation: shimmer-wave 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
 
   .dark .skeleton-shimmer {
     background-image: linear-gradient(
-      90deg,
-      rgb(var(--surface-subtle)) 0%,
-      rgb(var(--border) / 0.72) 45%,
-      rgb(var(--surface-subtle)) 90%
+      100deg,
+      transparent 18%,
+      rgb(var(--foreground) / 0.065) 48%,
+      transparent 78%
     );
   }
 
