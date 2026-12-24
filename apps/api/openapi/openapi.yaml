@@ -4072,6 +4072,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        originalTitle:
+          type:
+            - string
+            - 'null'
         creator:
           type:
             - string
@@ -4214,6 +4218,10 @@ components:
           $ref: '#/components/schemas/MediaSearchSource'
         title:
           type: string
+        originalTitle:
+          type:
+            - string
+            - 'null'
         creator:
           type:
             - string
@@ -4270,6 +4278,11 @@ components:
         title:
           type: string
           minLength: 1
+          maxLength: 200
+        originalTitle:
+          type:
+            - string
+            - 'null'
           maxLength: 200
         type:
           $ref: '#/components/schemas/CatalogMediaType'
@@ -4335,6 +4348,11 @@ components:
         title:
           type: string
           minLength: 1
+          maxLength: 200
+        originalTitle:
+          type:
+            - string
+            - 'null'
           maxLength: 200
         coverUrl:
           type:

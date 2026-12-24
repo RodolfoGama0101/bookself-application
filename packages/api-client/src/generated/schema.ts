@@ -1274,6 +1274,7 @@ export interface components {
             episode: number;
         };
         MediaDetails: {
+            originalTitle?: string | null;
             creator?: string | null;
             releaseYear?: number | null;
             runtimeMinutes?: number | null;
@@ -1313,6 +1314,7 @@ export interface components {
             kind: components["schemas"]["MediaSuggestionKind"];
             source: components["schemas"]["MediaSearchSource"];
             title: string;
+            originalTitle?: string | null;
             creator: string | null;
             releaseYear: number | null;
             runtimeMinutes: number | null;
@@ -1328,6 +1330,7 @@ export interface components {
         CreateMediaItemRequest: {
             externalSource?: components["schemas"]["ExternalMediaSource"];
             title: string;
+            originalTitle?: string | null;
             type: components["schemas"]["CatalogMediaType"];
             /** Format: uri */
             coverUrl?: string | null;
@@ -1343,6 +1346,7 @@ export interface components {
         /** @description Atualização parcial (tri-state): campos omitidos preservam o valor atual; valores definidos atualizam o campo; `null` limpa explicitamente os campos anuláveis (`coverUrl`, `rating`, `creator`, `releaseYear`, `runtimeMinutes`, `totalEpisodes`, `currentEpisode`). Enviar `null` em campos não anuláveis ou enviar propriedades desconhecidas retorna `400 validation_error`. */
         UpdateMediaItemRequest: {
             title?: string;
+            originalTitle?: string | null;
             /** Format: uri */
             coverUrl?: string | null;
             status?: components["schemas"]["MediaStatus"];

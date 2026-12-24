@@ -307,4 +307,37 @@ describe('buildCreateMediaInputFromSuggestion', () => {
       assert.equal(series.data.runtimeMinutes, null);
     }
   });
+
+  it('preserves originalTitle when different from localized title', () => {
+    const localized = buildCreateMediaInputFromSuggestion(
+      baseSuggestion({
+        title: 'Vingadores: Ultimato',
+        originalTitle: 'Avengers: Endgame',
+        source: 'cinemeta',
+        id: 'cinemeta-tt4154796',
+      }),
+      'planned',
+    );
+    assert.equal(localized.success, true);
+    if (localized.success) {
+      assert.equal(localized.data.title, 'Vingadores: Ultimato');
+      assert.equal(localized.data.originalTitle, 'Avengers: Endgame');
+    }
+
+    const same = buildCreateMediaInputFromSuggestion(
+      baseSuggestion({
+        title: 'Breaking Bad',
+        originalTitle: 'breaking bad',
+        type: 'series',
+        kind: 'series',
+        source: 'cinemeta',
+        id: 'cinemeta-tt0903747',
+      }),
+      'planned',
+    );
+    assert.equal(same.success, true);
+    if (same.success) {
+      assert.equal(same.data.originalTitle, undefined);
+    }
+  });
 });

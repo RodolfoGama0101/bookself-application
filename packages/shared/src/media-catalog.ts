@@ -311,8 +311,12 @@ export function buildCreateMediaInputFromSuggestion(
   suggestion: MediaSearchSuggestion,
   status: MediaStatus = 'planned',
 ) {
+  const originalTitle = suggestion.originalTitle?.trim() || null;
   return createMediaItemSchema.safeParse({
     title: suggestion.title,
+    ...(originalTitle && originalTitle.toLowerCase() !== suggestion.title.trim().toLowerCase()
+      ? { originalTitle }
+      : {}),
     type: suggestion.type,
     externalSource: { provider: suggestion.source, id: suggestion.id },
     coverUrl: suggestion.coverUrl,

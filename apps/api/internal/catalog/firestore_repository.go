@@ -56,6 +56,7 @@ func (r *FirestoreRepository) effectiveMaxScan(limit int) int {
 
 type fsMediaDetails struct {
 	SeriesProgress *SeriesProgress `firestore:"seriesProgress,omitempty"`
+	OriginalTitle  *string         `firestore:"originalTitle,omitempty"`
 	Creator        *string         `firestore:"creator"`
 	ReleaseYear    *int            `firestore:"releaseYear"`
 	RuntimeMinutes *int            `firestore:"runtimeMinutes"`
@@ -114,6 +115,7 @@ func docToMediaItem(id string, d fsMediaDoc) MediaItem {
 		CollectionIDs:  colIDs,
 		Notes:          d.Notes,
 		Details: MediaDetails{
+			OriginalTitle:  normalizeOptionalString(d.Details.OriginalTitle),
 			Creator:        normalizeOptionalString(d.Details.Creator),
 			ReleaseYear:    cloneIntPtr(d.Details.ReleaseYear),
 			RuntimeMinutes: cloneIntPtr(d.Details.RuntimeMinutes),
@@ -245,6 +247,7 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 		if needsPostFilter && !pagination.MatchesQuery(
 			qTokens,
 			item.Title,
+			creatorOrEmpty(item.Details.OriginalTitle),
 			creatorOrEmpty(item.Details.Creator),
 		) {
 			continue
@@ -292,7 +295,7 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		Type:           string(input.Type),
 		Title:          input.Title,
 		TitleLower:     strings.ToLower(input.Title),
-		SearchTokens:   pagination.BuildSearchTokens(input.Title, creatorOrEmpty(input.Creator)),
+		SearchTokens:   pagination.BuildSearchTokens(input.Title, creatorOrEmpty(input.OriginalTitle), creatorOrEmpty(input.Creator)),
 		CoverURL:       normalizeOptionalString(input.CoverURL),
 		Status:         string(input.Status),
 		Rating:         nil,
@@ -300,6 +303,7 @@ func (r *FirestoreRepository) Create(ctx context.Context, uid string, input Crea
 		CollectionIDs:  []string{},
 		Notes:          input.Notes,
 		Details: fsMediaDetails{
+			OriginalTitle:  normalizeOptionalString(input.OriginalTitle),
 			Creator:        normalizeOptionalString(input.Creator),
 			ReleaseYear:    cloneIntPtr(input.ReleaseYear),
 			RuntimeMinutes: cloneIntPtr(input.RuntimeMinutes),
@@ -455,6 +459,9 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 			d.Title = *input.Title
 			d.TitleLower = strings.ToLower(*input.Title)
 		}
+		if input.OriginalTitle.Set {
+			d.Details.OriginalTitle = normalizeOptionalString(input.OriginalTitle.Value)
+		}
 		if input.CoverURL.Set {
 			d.CoverURL = normalizeOptionalString(input.CoverURL.Value)
 		}
@@ -498,7 +505,7 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 		}
 
 		now := time.Now().UTC().Truncate(time.Microsecond)
-		d.SearchTokens = pagination.BuildSearchTokens(d.Title, creatorOrEmpty(d.Details.Creator))
+		d.SearchTokens = pagination.BuildSearchTokens(d.Title, creatorOrEmpty(d.Details.OriginalTitle), creatorOrEmpty(d.Details.Creator))
 		d.UpdatedAt = now
 
 		delta := deltaForUpdate(oldStatus, MediaStatus(d.Status))

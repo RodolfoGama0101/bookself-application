@@ -5,7 +5,6 @@ import {
   type CatalogMediaType,
   computeMediaTypeCounts,
   computeNextEpisodeUpdate,
-  createMediaItemSchema,
   DESIGN_TOKENS,
   extractApiErrorMessage,
   formatSeriesPosition,
@@ -20,7 +19,8 @@ import {
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
+import { MobileAddMediaSheet } from '../../src/components/mobile-add-media-sheet';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemCollections } from '../../src/components/mobile-item-collections';
 import { MobileMediaDetailSheet } from '../../src/components/mobile-media-detail-sheet';
@@ -41,7 +41,6 @@ import {
   Screen,
   ScreenList,
   SegmentedControl,
-  Sheet,
   showAlertDialog,
   SkeletonBox,
 } from '../../src/components/ui';
@@ -67,11 +66,6 @@ const STATUS_LABELS: Record<MediaStatus, string> = {
   completed: 'Concluído',
   paused: 'Pausado',
   dropped: 'Abandonado',
-};
-
-const TYPE_ICON: Record<CatalogMediaType, ComponentProps<typeof Ionicons>['name']> = {
-  movie: 'film-outline',
-  series: 'tv-outline',
 };
 
 const EXPLORE_CHIPS: ReadonlyArray<{
@@ -127,13 +121,7 @@ export default function MediaTabScreen() {
   const [detailState, setDetailState] = useState<
     { kind: 'saved'; itemId: string } | { kind: 'catalog'; item: MediaSearchSuggestion } | null
   >(null);
-  const [showManualSheet, setShowManualSheet] = useState(false);
-  const [manualTitle, setManualTitle] = useState('');
-  const [manualType, setManualType] = useState<CatalogMediaType>('movie');
-  const [manualCreator, setManualCreator] = useState('');
-  const [manualTotalEpisodes, setManualTotalEpisodes] = useState('');
-  const [manualError, setManualError] = useState<string | null>(null);
-  const [manualSaving, setManualSaving] = useState(false);
+  const [showAddSheet, setShowAddSheet] = useState(false);
 
   const [exploreType, setExploreType] = useState<ExploreTypeFilter>('all');
   const [exploreQuery, setExploreQuery] = useState('');
@@ -514,6 +502,13 @@ export default function MediaTabScreen() {
                 {item.title}
               </Text>
 
+              {item.originalTitle &&
+              item.originalTitle.toLowerCase() !== item.title.toLowerCase() ? (
+                <Text numberOfLines={1} style={{ fontSize: 11, color: colors.mutedForeground }}>
+                  {item.originalTitle}
+                </Text>
+              ) : null}
+
               <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
                 {item.creator ?? TYPE_LABELS[item.type]}
               </Text>
@@ -677,6 +672,13 @@ export default function MediaTabScreen() {
               >
                 {item.title}
               </Text>
+
+              {item.details.originalTitle &&
+              item.details.originalTitle.toLowerCase() !== item.title.toLowerCase() ? (
+                <Text numberOfLines={1} style={{ fontSize: 11, color: colors.mutedForeground }}>
+                  {item.details.originalTitle}
+                </Text>
+              ) : null}
 
               <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
                 {TYPE_LABELS[item.type]}
@@ -846,7 +848,7 @@ export default function MediaTabScreen() {
             icon="add"
             testID="media-new"
             accessibilityLabel="Adicionar mídia"
-            onPress={() => setShowManualSheet(true)}
+            onPress={() => setShowAddSheet(true)}
           />
         }
       />
@@ -1196,123 +1198,14 @@ export default function MediaTabScreen() {
         onBanner={setActionBanner}
       />
 
-      <Sheet
-        open={showManualSheet}
-        onClose={() => {
-          setManualError(null);
-          setShowManualSheet(false);
-        }}
-      >
-        <View style={{ gap: 12, maxHeight: '100%' }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 18,
-                fontWeight: '600',
-                color: colors.foreground,
-              }}
-            >
-              Adicionar mídia
-            </Text>
-            <Button
-              size="icon"
-              variant="ghost"
-              icon="close"
-              accessibilityLabel="Fechar formulário de mídia"
-              onPress={() => {
-                setManualError(null);
-                setShowManualSheet(false);
-              }}
-            />
-          </View>
-
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-            <View style={{ gap: 12, paddingBottom: 16 }}>
-              <InputField
-                label="Título da mídia"
-                placeholder="Ex: Duna: Parte Dois"
-                value={manualTitle}
-                onChangeText={setManualTitle}
-                maxLength={200}
-              />
-
-              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                {(['movie', 'series'] as const).map((type) => (
-                  <FilterChip
-                    key={type}
-                    label={TYPE_LABELS[type]}
-                    icon={TYPE_ICON[type]}
-                    active={manualType === type}
-                    onPress={() => setManualType(type)}
-                  />
-                ))}
-              </View>
-
-              <InputField
-                label="Diretor / Criador"
-                placeholder="Ex: Denis Villeneuve"
-                value={manualCreator}
-                onChangeText={setManualCreator}
-                maxLength={200}
-              />
-
-              {manualType === 'series' ? (
-                <InputField
-                  label="Total de episódios (opcional)"
-                  placeholder="Ex: 12"
-                  value={manualTotalEpisodes}
-                  onChangeText={setManualTotalEpisodes}
-                  keyboardType="number-pad"
-                />
-              ) : null}
-
-              {manualError ? <AlertBanner tone="error" message={manualError} /> : null}
-
-              <Button
-                label={manualSaving ? 'Salvando...' : 'Adicionar mídia'}
-                disabled={manualSaving || manualTitle.trim() === ''}
-                onPress={async () => {
-                  const totalEp =
-                    manualType === 'series' && manualTotalEpisodes.trim() !== ''
-                      ? Number(manualTotalEpisodes.trim())
-                      : null;
-                  const input = createMediaItemSchema.safeParse({
-                    title: manualTitle,
-                    type: manualType,
-                    creator: manualCreator.trim() || null,
-                    totalEpisodes: totalEp,
-                    currentEpisode: manualType === 'series' && totalEp ? 0 : null,
-                  });
-                  if (!input.success) {
-                    setManualError(
-                      input.error.issues[0]?.message ?? 'Confira os dados informados.',
-                    );
-                    return;
-                  }
-                  setManualError(null);
-                  setManualSaving(true);
-                  await runMediaAction(input.data.title, async () => {
-                    const result = await addMediaItem(input.data);
-                    setManualTitle('');
-                    setManualCreator('');
-                    setManualTotalEpisodes('');
-                    setShowManualSheet(false);
-                    return result;
-                  });
-                  setManualSaving(false);
-                }}
-              />
-            </View>
-          </ScrollView>
-        </View>
-      </Sheet>
+      <MobileAddMediaSheet
+        open={showAddSheet}
+        defaultType={viewMode === 'explore' ? exploreType : mediaFilter.type}
+        onClose={() => setShowAddSheet(false)}
+        onSearchMedia={searchExternalMedia}
+        onCreateMedia={addMediaItem}
+        onBanner={setActionBanner}
+      />
     </Screen>
   );
 }

@@ -7,7 +7,6 @@ import {
   type CatalogMediaType,
   computeMediaTypeCounts,
   computeNextEpisodeUpdate,
-  createMediaItemSchema,
   extractApiErrorMessage,
   formatSeriesPosition,
   getExternalMediaKey,
@@ -51,6 +50,7 @@ import {
 } from 'react';
 import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
+import { AddMediaDialog } from '@/components/media/add-media-dialog';
 import { MediaDetailSheet } from '@/components/media/media-detail-sheet';
 import { RecommendedDiscoveriesStrip } from '@/components/media/recommended-discoveries-strip';
 import { WatchingNowHero } from '@/components/media/watching-now-hero';
@@ -61,14 +61,6 @@ import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -148,12 +140,17 @@ function TypeIcon({ type, className }: { type: ExploreTypeFilter; className?: st
 
 function MediaCardHeader({
   children,
+  originalTitle,
   onOpen,
   ...cover
 }: Pick<MediaCoverProps, 'type' | 'title' | 'creator' | 'coverUrl' | 'priority'> & {
+  originalTitle?: string | null;
   children: ReactNode;
   onOpen?: (triggerEl: HTMLElement) => void;
 }) {
+  const showOriginalTitle =
+    Boolean(originalTitle) &&
+    originalTitle!.trim().toLowerCase() !== cover.title.trim().toLowerCase();
   const inner = (
     <div className="flex w-full items-start gap-3.5 text-left">
       <MediaCover
@@ -172,6 +169,9 @@ function MediaCardHeader({
         >
           {cover.title}
         </CardTitle>
+        {showOriginalTitle ? (
+          <p className="truncate text-[11px] text-muted-foreground">{originalTitle}</p>
+        ) : null}
         {cover.creator ? (
           <CardDescription className="truncate break-words">{cover.creator}</CardDescription>
         ) : null}
@@ -319,13 +319,7 @@ function MediaLibrary({
   const savedButtonRef = useRef<HTMLButtonElement>(null);
   const unifiedSearchRef = useRef<HTMLInputElement>(null);
 
-  const [showManualForm, setShowManualForm] = useState(false);
-  const [manualTitle, setManualTitle] = useState('');
-  const [manualType, setManualType] = useState<CatalogMediaType>('movie');
-  const [manualCreator, setManualCreator] = useState('');
-  const [manualYear, setManualYear] = useState('');
-  const [manualTotalEpisodes, setManualTotalEpisodes] = useState('');
-  const [manualPending, setManualPending] = useState(false);
+  const [showAddDialog, setShowAddDialog] = useState(false);
 
   const [advancingId, setAdvancingId] = useState<string | null>(null);
   const [savingLiveId, setSavingLiveId] = useState<string | null>(null);
@@ -798,57 +792,6 @@ function MediaLibrary({
     }
   }
 
-  async function handleCreateManualMedia(event: React.FormEvent) {
-    event.preventDefault();
-    const yearValue = manualYear.trim() ? Number(manualYear.trim()) : null;
-    const totalEpisodesValue =
-      manualType === 'series' && manualTotalEpisodes.trim()
-        ? Number(manualTotalEpisodes.trim())
-        : null;
-
-    const parsed = createMediaItemSchema.safeParse({
-      title: manualTitle,
-      type: manualType,
-      creator: manualCreator.trim() || null,
-      releaseYear: yearValue,
-      totalEpisodes: totalEpisodesValue,
-      currentEpisode: manualType === 'series' && totalEpisodesValue ? 0 : null,
-      status: 'planned',
-    });
-
-    if (!parsed.success) {
-      setFeedback({
-        tone: 'error',
-        message: parsed.error.issues[0]?.message ?? 'Confira os dados da mídia.',
-      });
-      return;
-    }
-
-    setManualPending(true);
-    try {
-      const saved = await addMediaItem(parsed.data);
-      setManualTitle('');
-      setManualCreator('');
-      setManualYear('');
-      setManualTotalEpisodes('');
-      setShowManualForm(false);
-      setFeedback({
-        tone: saved.status === 'queued' ? 'warning' : 'success',
-        message:
-          saved.status === 'queued'
-            ? `"${parsed.data.title}" salvo na fila de sincronização.`
-            : `"${parsed.data.title}" adicionado à sua lista.`,
-      });
-    } catch (error) {
-      setFeedback({
-        tone: 'error',
-        message: extractApiErrorMessage(error, 'Não foi possível adicionar a mídia.'),
-      });
-    } finally {
-      setManualPending(false);
-    }
-  }
-
   const activeDetailSaved = useMemo(() => {
     if (!detailState) return null;
     if (detailState.kind === 'saved') {
@@ -925,16 +868,7 @@ function MediaLibrary({
             </div>
 
             {!focusedItem ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  if (viewMode !== 'saved') {
-                    switchView('saved');
-                  }
-                  setShowManualForm(true);
-                }}
-              >
+              <Button type="button" size="sm" onClick={() => setShowAddDialog(true)}>
                 <Plus aria-hidden="true" className="h-4 w-4" />
                 Adicionar
               </Button>
@@ -995,112 +929,14 @@ function MediaLibrary({
         onFeedback={setFeedback}
       />
 
-      <Dialog
-        open={showManualForm}
-        onOpenChange={(next) => {
-          if (manualPending && !next) return;
-          setShowManualForm(next);
-        }}
-      >
-        <DialogContent
-          className="max-w-lg"
-          closeDisabled={manualPending}
-          onInteractOutside={(event) => {
-            if (manualPending) event.preventDefault();
-          }}
-          onEscapeKeyDown={(event) => {
-            if (manualPending) event.preventDefault();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Adicionar mídia</DialogTitle>
-            <DialogDescription>
-              Cadastre um filme, série ou álbum manualmente na sua lista pessoal.
-            </DialogDescription>
-          </DialogHeader>
-          <form className="grid gap-4 sm:grid-cols-2" onSubmit={handleCreateManualMedia}>
-            <Field>
-              <Label htmlFor="new-media-title">Título</Label>
-              <Input
-                id="new-media-title"
-                name="title"
-                placeholder="Ex: Duna: Parte Dois"
-                value={manualTitle}
-                onChange={(e) => setManualTitle(e.target.value)}
-                required
-                maxLength={200}
-              />
-            </Field>
-            <Field>
-              <Label htmlFor="new-media-type">Tipo</Label>
-              <Select
-                name="type"
-                value={manualType}
-                onValueChange={(value) => setManualType(value as CatalogMediaType)}
-              >
-                <SelectTrigger id="new-media-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="movie">Filme</SelectItem>
-                  <SelectItem value="series">Série</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field>
-              <Label htmlFor="new-media-creator">Diretor / Criador</Label>
-              <Input
-                id="new-media-creator"
-                placeholder="Ex: Denis Villeneuve"
-                value={manualCreator}
-                onChange={(e) => setManualCreator(e.target.value)}
-                maxLength={200}
-              />
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field>
-                <Label htmlFor="new-media-year">Ano</Label>
-                <Input
-                  id="new-media-year"
-                  type="number"
-                  min={1000}
-                  max={2100}
-                  placeholder="2024"
-                  value={manualYear}
-                  onChange={(e) => setManualYear(e.target.value)}
-                />
-              </Field>
-              {manualType === 'series' ? (
-                <Field>
-                  <Label htmlFor="new-media-total-episodes">Episódios</Label>
-                  <Input
-                    id="new-media-total-episodes"
-                    type="number"
-                    min={1}
-                    max={5000}
-                    placeholder="10"
-                    value={manualTotalEpisodes}
-                    onChange={(e) => setManualTotalEpisodes(e.target.value)}
-                  />
-                </Field>
-              ) : null}
-            </div>
-            <DialogFooter className="sm:col-span-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={manualPending}
-                onClick={() => setShowManualForm(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={manualPending}>
-                {manualPending ? 'Salvando…' : 'Adicionar mídia'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <AddMediaDialog
+        open={showAddDialog}
+        onOpenChange={setShowAddDialog}
+        defaultType={viewMode === 'explore' ? exploreType : mediaFilter.type}
+        onSearchMedia={searchExternalMedia}
+        onCreateMedia={addMediaItem}
+        onCreated={(message, tone) => setFeedback({ tone, message })}
+      />
 
       {!focusedItem ? (
         <div className="space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
@@ -1344,6 +1180,7 @@ function MediaLibrary({
                     <MediaCardHeader
                       type={item.type}
                       title={item.title}
+                      originalTitle={item.originalTitle}
                       creator={item.creator}
                       coverUrl={item.coverUrl}
                       priority={index < 4}
@@ -1659,6 +1496,7 @@ function MediaLibrary({
                     <MediaCardHeader
                       type={item.type}
                       title={item.title}
+                      originalTitle={item.details.originalTitle}
                       creator={item.details.creator}
                       coverUrl={item.coverUrl}
                       priority={index < 4}
