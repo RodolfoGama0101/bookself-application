@@ -499,7 +499,7 @@ export function AddMediaDialog({
         {mode === 'search' ? (
           <div className="min-w-0 space-y-3.5">
             <div className="flex flex-col gap-2 sm:flex-row">
-              <div className="relative flex-1">
+              <div className="relative min-w-0 flex-1">
                 <Search
                   aria-hidden="true"
                   className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
@@ -586,7 +586,7 @@ export function AddMediaDialog({
             ) : null}
 
             {!loading && suggestions.length > 0 ? (
-              <div className="max-h-[300px] min-w-0 space-y-2 overflow-x-hidden overflow-y-auto pr-1">
+              <div className="scrollbar-thin max-h-[300px] min-w-0 space-y-2 overflow-x-hidden overflow-y-auto overscroll-contain pr-1">
                 {suggestions.map((item) => (
                   <Button
                     variant="ghost"
@@ -655,7 +655,13 @@ export function AddMediaDialog({
                 <PenLine aria-hidden="true" className="h-3.5 w-3.5" />
                 Não encontrou? Adicionar manualmente
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onOpenChange(false)}
+                className="ml-auto"
+              >
                 Cancelar
               </Button>
             </div>
@@ -663,7 +669,7 @@ export function AddMediaDialog({
         ) : (
           <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
             {mode === 'confirm' && selectedItem ? (
-              <div className="flex items-center gap-3.5 rounded-xl border border-border bg-surface-subtle p-3">
+              <div className="flex min-w-0 items-center gap-3.5 overflow-hidden rounded-xl border border-border bg-surface-subtle p-3">
                 <MediaCover
                   type={selectedItem.type}
                   title={title || selectedItem.title}

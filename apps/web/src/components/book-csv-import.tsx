@@ -196,7 +196,7 @@ export function BookCsvImport({ defaultOpen = false }: { defaultOpen?: boolean }
                 </Field>
               ))}
             </div>
-            <ul className="max-h-80 divide-y overflow-auto rounded-md border">
+            <ul className="scrollbar-thin max-h-80 divide-y overflow-auto overscroll-contain rounded-md border">
               {rows.map((row, index) => (
                 <li className="p-3 text-sm" key={index}>
                   <strong>Linha {index + 2}</strong>
