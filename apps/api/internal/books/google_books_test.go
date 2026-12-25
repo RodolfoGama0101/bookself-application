@@ -17,13 +17,15 @@ func TestGoogleBooksSearchHandlerAndClient(t *testing.T) {
 	var upstreamCalls atomic.Int32
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls := upstreamCalls.Add(1)
-		_ = calls
+		upstreamCalls.Add(1)
 
 		q := r.URL.Query().Get("q")
 		if q == "upstream-fail" {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
+		}
+		if r.URL.Query().Get("langRestrict") != "pt" {
+			t.Errorf("expected langRestrict=pt on initial text search, got %q", r.URL.Query().Get("langRestrict"))
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -152,9 +154,8 @@ func TestGoogleBooksClientRedactsAPIKeyOnTransportError(t *testing.T) {
 	}
 }
 
-func TestGoogleBooksFallsBackToOpenLibraryOnRateLimitAndEmptyResults(t *testing.T) {
+func TestGoogleBooksRateLimitCooldownAndMessage(t *testing.T) {
 	var googleCalls atomic.Int32
-	var openLibCalls atomic.Int32
 
 	googleServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		googleCalls.Add(1)
@@ -162,103 +163,254 @@ func TestGoogleBooksFallsBackToOpenLibraryOnRateLimitAndEmptyResults(t *testing.
 	}))
 	defer googleServer.Close()
 
-	openLibServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		openLibCalls.Add(1)
-		q := r.URL.Query().Get("q")
-		if q == "both-fail" {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if q == "isbn:9788577807000" {
-			_, _ = w.Write([]byte(`{
-				"docs": [{
-					"key": "/works/OL34945508W",
-					"title": "O Programador Pragmático",
-					"author_name": ["Andrew Hunt", "David Thomas"],
-					"publisher": ["Bookman"],
-					"first_publish_year": 2010,
-					"number_of_pages_median": 352,
-					"isbn": ["020161622X", "9788577807000"],
-					"cover_i": 13770015,
-					"subject": ["Software engineering"],
-					"language": ["por"],
-					"first_sentence": "Um clássico da engenharia de software."
-				}]
-			}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{
-			"docs": [{
-				"key": "/works/OL123W",
-				"title": "O Programador Pragmático",
-				"author_name": ["Andrew Hunt"],
-				"cover_i": 13770015
-			}]
-		}`))
-	}))
-	defer openLibServer.Close()
-
-	client := NewGoogleBooksClientWithProviders(googleServer.URL, openLibServer.URL, "", googleServer.Client())
+	client := NewGoogleBooksClientWithConfig(googleServer.URL, "test-key", googleServer.Client())
 	handler := NewHandlerWithSearcher(NewMemoryRepository(), client)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/books/search", handler.Search)
 	authRouter := httpapi.Auth(httpapi.DevTokenVerifier{AllowDevTokens: true})(mux)
 
-	t.Run("falls back to Open Library when Google Books returns 429", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/v1/books/search?q=O+Programador+Pragmatico&limit=5", nil)
-		req.Header.Set("Authorization", "Bearer dev:user-1")
-		rec := httptest.NewRecorder()
-		authRouter.ServeHTTP(rec, req)
-
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusOK, rec.Body.String())
-		}
-		var payload searchBooksResponse
-		if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
-			t.Fatalf("decode response: %v", err)
-		}
-		if len(payload.Items) != 1 || payload.Items[0].Title != "O Programador Pragmático" {
-			t.Fatalf("unexpected items: %+v", payload.Items)
-		}
-		if payload.Items[0].CoverURL == nil || !strings.Contains(*payload.Items[0].CoverURL, "covers.openlibrary.org/b/id/13770015-L.jpg") {
-			t.Fatalf("unexpected coverUrl: %v", payload.Items[0].CoverURL)
-		}
-	})
-
-	t.Run("skips rate-limited Google Books during cooldown and preserves ISBN match from Open Library", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/v1/books/search?q=9788577807000", nil)
-		req.Header.Set("Authorization", "Bearer dev:user-1")
-		rec := httptest.NewRecorder()
-		authRouter.ServeHTTP(rec, req)
-
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want %d (%s)", rec.Code, http.StatusOK, rec.Body.String())
-		}
-		if googleCalls.Load() != 1 {
-			t.Fatalf("googleCalls = %d, want 1 (cooldown should bypass Google Books)", googleCalls.Load())
-		}
-		var payload searchBooksResponse
-		if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
-			t.Fatalf("decode response: %v", err)
-		}
-		if len(payload.Items) != 1 || payload.Items[0].ISBN == nil || *payload.Items[0].ISBN != "9788577807000" {
-			t.Fatalf("expected matching ISBN 9788577807000, got %+v", payload.Items)
-		}
-	})
-
-	t.Run("returns 502 when both Google Books and Open Library fail", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/v1/books/search?q=both-fail", nil)
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/v1/books/search?q=Dom+Casmurro", nil)
 		req.Header.Set("Authorization", "Bearer dev:user-1")
 		rec := httptest.NewRecorder()
 		authRouter.ServeHTTP(rec, req)
 
 		if rec.Code != http.StatusBadGateway {
-			t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadGateway)
+			t.Fatalf("attempt %d status = %d, want %d", i, rec.Code, http.StatusBadGateway)
 		}
-		if openLibCalls.Load() != 3 {
-			t.Fatalf("openLibCalls = %d, want 3", openLibCalls.Load())
+		if !strings.Contains(rec.Body.String(), "Limite de consultas atingido no Google Books") {
+			t.Fatalf("attempt %d expected Portuguese rate-limit message, got %s", i, rec.Body.String())
+		}
+	}
+
+	if googleCalls.Load() != 1 {
+		t.Fatalf("googleCalls = %d, want 1 (cooldown should bypass repeated calls)", googleCalls.Load())
+	}
+}
+
+func TestGoogleBooksSubtitleRetryUnrestrictedFallbackAndISBNFiltering(t *testing.T) {
+	var queries []string
+	var langs []string
+	var mu sync.Mutex
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("q")
+		lang := r.URL.Query().Get("langRestrict")
+		mu.Lock()
+		queries = append(queries, q)
+		langs = append(langs, lang)
+		mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case q == "Quarto de Despejo: Diário de uma Favelada" && lang == "pt":
+			_, _ = w.Write([]byte(`{
+				"items": [
+					{
+						"id": "empty-pt",
+						"volumeInfo": {
+							"title": "Quarto de despejo",
+							"authors": ["Carolina Maria de Jesus"],
+							"publishedDate": "2021",
+							"language": "pt-BR",
+							"industryIdentifiers": [{"type": "OTHER", "identifier": "OCLC:601421541"}]
+						}
+					},
+					{
+						"id": "swiss-noise",
+						"volumeInfo": {
+							"title": "Bericht des Bürgerrates",
+							"publishedDate": "1955",
+							"language": "de"
+						}
+					}
+				]
+			}`))
+		case q == "Quarto de Despejo" && lang == "pt":
+			_, _ = w.Write([]byte(`{
+				"items": [
+					{
+						"id": "atica-br",
+						"volumeInfo": {
+							"title": "Quarto de despejo",
+							"subtitle": "Diário de uma favelada",
+							"authors": ["Carolina Maria de Jesus"],
+							"publisher": "Ática",
+							"publishedDate": "2014",
+							"pageCount": 200,
+							"language": "pt-BR",
+							"industryIdentifiers": [{"type": "ISBN_13", "identifier": "9788508171279"}],
+							"imageLinks": {"thumbnail": "http://books.google.com/books/content?id=atica&zoom=1"}
+						}
+					}
+				]
+			}`))
+		case q == "Clean Code" && lang == "pt":
+			_, _ = w.Write([]byte(`{"items": []}`))
+		case q == "Clean Code" && lang == "":
+			_, _ = w.Write([]byte(`{
+				"items": [
+					{
+						"id": "cc-en",
+						"volumeInfo": {
+							"title": "Clean Code",
+							"authors": ["Robert C. Martin"],
+							"publisher": "Prentice Hall",
+							"publishedDate": "2008",
+							"pageCount": 464,
+							"language": "en",
+							"industryIdentifiers": [{"type": "ISBN_13", "identifier": "9780132350884"}],
+							"imageLinks": {"thumbnail": "https://books.google.com/books/content?id=cc&zoom=1"}
+						}
+					}
+				]
+			}`))
+		case q == "isbn:9788508171279" && lang == "":
+			_, _ = w.Write([]byte(`{
+				"items": [
+					{
+						"id": "atica-br",
+						"volumeInfo": {
+							"title": "Quarto de despejo",
+							"authors": ["Carolina Maria de Jesus"],
+							"industryIdentifiers": [{"type": "ISBN_13", "identifier": "9788508171279"}]
+						}
+					}
+				]
+			}`))
+		default:
+			_, _ = w.Write([]byte(`{"items": []}`))
+		}
+	}))
+	defer upstream.Close()
+
+	client := NewGoogleBooksClientWithConfig(upstream.URL, "test-key", upstream.Client())
+
+	t.Run("retries main title without subtitle when initial match is incomplete and drops noise", func(t *testing.T) {
+		items, err := client.Search(t.Context(), "Quarto de Despejo: Diário de uma Favelada", 5)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(items) != 2 {
+			t.Fatalf("len(items) = %d, want 2 (noise should be dropped), got %+v", len(items), items)
+		}
+		if items[0].ID != "atica-br" {
+			t.Fatalf("first item = %s, want atica-br", items[0].ID)
+		}
+		if items[0].ISBN == nil || *items[0].ISBN != "9788508171279" {
+			t.Fatalf("unexpected first ISBN: %v", items[0].ISBN)
+		}
+		if items[1].ISBN != nil {
+			t.Fatalf("expected OCLC library identifier to be discarded as nil ISBN, got %v", *items[1].ISBN)
+		}
+	})
+
+	t.Run("falls back to unrestricted query when Portuguese search returns zero results", func(t *testing.T) {
+		items, err := client.Search(t.Context(), "Clean Code", 5)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(items) != 1 || items[0].ID != "cc-en" {
+			t.Fatalf("unexpected items: %+v", items)
+		}
+	})
+
+	t.Run("skips langRestrict for direct ISBN lookups", func(t *testing.T) {
+		items, err := client.Search(t.Context(), "isbn:9788508171279", 5)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(items) != 1 || items[0].ID != "atica-br" {
+			t.Fatalf("unexpected items: %+v", items)
+		}
+	})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queries) != 5 {
+		t.Fatalf("queries = %v, langs = %v (want 5 calls)", queries, langs)
+	}
+}
+
+func TestRankAndDedupeBooks(t *testing.T) {
+	str := func(s string) *string { return &s }
+	num := func(n int) *int { return &n }
+
+	t.Run("prefers exact title match over partial series match", func(t *testing.T) {
+		items := []GoogleBookSuggestion{
+			{
+				ID:          "assistente",
+				Title:       "Assistente do Vilão (Sucesso no TikTok)",
+				Author:      "Hannah Nicole Maehrer",
+				Language:    str("pt"),
+				ISBN:        str("9786585348249"),
+				PublishYear: num(2023),
+			},
+			{
+				ID:          "aprendiz",
+				Title:       "Aprendiz do Vilão",
+				Author:      "Hannah Nicole Maehrer",
+				Publisher:   str("Alt"),
+				Language:    str("pt-BR"),
+				TotalPages:  num(471),
+				ISBN:        str("9786585348935"),
+				CoverURL:    str("https://example.com/aprendiz.jpg"),
+				PublishYear: num(2024),
+			},
+			{
+				ID:          "kit",
+				Title:       "Kit Vilão",
+				Author:      "V. E. Schwab",
+				Publisher:   str("Galera"),
+				Language:    str("pt"),
+				TotalPages:  num(971),
+				CoverURL:    str("https://example.com/kit.jpg"),
+				PublishYear: num(2023),
+			},
+		}
+
+		ranked := rankAndDedupeBooks(items, "Aprendiz do Vilão", "", 8, false)
+		if len(ranked) < 2 || ranked[0].ID != "aprendiz" {
+			t.Fatalf("want aprendiz first, got %+v", ranked)
+		}
+	})
+
+	t.Run("prefers complete modern edition over empty or 1899 scanned edition", func(t *testing.T) {
+		items := []GoogleBookSuggestion{
+			{
+				ID:          "scan-1899",
+				Title:       "Memorias de Marta",
+				Author:      "Júlia Lopes de Almeida",
+				Language:    str("pt-BR"),
+				TotalPages:  num(166),
+				CoverURL:    str("https://example.com/1899.jpg"),
+				PublishYear: num(1899),
+			},
+			{
+				ID:          "empty-2020",
+				Title:       "Memórias de Martha",
+				Author:      "Júlia Lopes de Almeida",
+				Language:    str("pt-BR"),
+				ISBN:        str("9786555650006"),
+				PublishYear: num(2020),
+			},
+			{
+				ID:          "modern-2024",
+				Title:       "Memórias de Martha",
+				Author:      "Júlia Lopes de Almeida",
+				Publisher:   str("Lebooks Editora"),
+				Language:    str("pt-BR"),
+				TotalPages:  num(135),
+				ISBN:        str("9786558946397"),
+				CoverURL:    str("https://example.com/2024.jpg"),
+				PublishYear: num(2024),
+			},
+		}
+
+		ranked := rankAndDedupeBooks(items, "Memórias de Martha", "", 8, false)
+		if len(ranked) != 3 || ranked[0].ID != "modern-2024" {
+			t.Fatalf("want modern-2024 first, got %+v", ranked)
 		}
 	})
 }
