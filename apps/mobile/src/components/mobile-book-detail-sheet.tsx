@@ -814,8 +814,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   closeButton: {
-    width: 40,
-    height: 40,
+    width: DESIGN_TOKENS.layout.minTouchTarget,
+    height: DESIGN_TOKENS.layout.minTouchTarget,
     borderRadius: 9999,
     borderWidth: 1,
     alignItems: 'center',
@@ -831,8 +831,8 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   starButton: {
-    minWidth: 42,
-    minHeight: 44,
+    minWidth: DESIGN_TOKENS.layout.minTouchTarget,
+    minHeight: DESIGN_TOKENS.layout.minTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -843,7 +843,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   quickPill: {
-    minHeight: 40,
+    minHeight: DESIGN_TOKENS.layout.minTouchTarget,
     minWidth: 52,
     paddingHorizontal: 14,
     borderRadius: DESIGN_TOKENS.radius.md,

@@ -240,33 +240,41 @@ export const rankingNoteSchema = z
   .trim()
   .max(RANKING_NOTE_MAX_LENGTH, `A nota deve ter no máximo ${RANKING_NOTE_MAX_LENGTH} caracteres`);
 
-export const createRankingEntrySchema = z.object({
-  mediaItemId: z.string().trim().min(1, 'Selecione um item da biblioteca'),
-  position: z.number().int().min(1).optional(),
-  note: rankingNoteSchema.optional(),
-  sourceYear: z.number().int().min(RANKING_MIN_YEAR).max(RANKING_MAX_YEAR).nullable().optional(),
-});
+export const createRankingEntrySchema = z
+  .object({
+    mediaItemId: z.string().trim().min(1, 'Selecione um item da biblioteca'),
+    position: z.number().int().min(1).optional(),
+    note: rankingNoteSchema.optional(),
+    sourceYear: z.number().int().min(RANKING_MIN_YEAR).max(RANKING_MAX_YEAR).nullable().optional(),
+  })
+  .strict();
 
 export type CreateRankingEntryInput = z.infer<typeof createRankingEntrySchema>;
 
-export const updateRankingEntrySchema = z.object({
-  position: z.number().int().min(1).optional(),
-  note: rankingNoteSchema.nullable().optional(),
-});
+export const updateRankingEntrySchema = z
+  .object({
+    position: z.number().int().min(1).optional(),
+    note: rankingNoteSchema.nullable().optional(),
+  })
+  .strict();
 
 export type UpdateRankingEntryInput = z.infer<typeof updateRankingEntrySchema>;
 
-export const reorderRankingSchema = z.object({
-  orderedMediaItemIds: z.array(z.string().trim().min(1)).max(1000),
-});
+export const reorderRankingSchema = z
+  .object({
+    orderedMediaItemIds: z.array(z.string().trim().min(1)).max(100),
+  })
+  .strict();
 
 export type ReorderRankingInput = z.infer<typeof reorderRankingSchema>;
 
-export const promoteRankingEntrySchema = z.object({
-  mediaItemId: z.string().trim().min(1, 'Selecione um item da biblioteca'),
-  sourceYear: z.number().int().min(RANKING_MIN_YEAR).max(RANKING_MAX_YEAR),
-  position: z.number().int().min(1).optional(),
-  note: rankingNoteSchema.optional(),
-});
+export const promoteRankingEntrySchema = z
+  .object({
+    mediaItemId: z.string().trim().min(1, 'Selecione um item da biblioteca'),
+    sourceYear: z.number().int().min(RANKING_MIN_YEAR).max(RANKING_MAX_YEAR),
+    position: z.number().int().min(1).optional(),
+    note: rankingNoteSchema.nullable().optional(),
+  })
+  .strict();
 
 export type PromoteRankingEntryInput = z.infer<typeof promoteRankingEntrySchema>;

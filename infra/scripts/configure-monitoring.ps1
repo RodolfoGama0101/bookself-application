@@ -11,6 +11,8 @@ param(
     [ValidatePattern('^[a-z][a-z0-9-]*$')]
     [string]$Service = 'bookself-api',
 
+    [string]$UptimeHost,
+
     [ValidatePattern('^[A-Fa-f0-9]{6}(?:-[A-Fa-f0-9]{6}){2}$')]
     [string]$BillingAccount,
 
@@ -68,7 +70,11 @@ function New-BookselfPolicy {
 $policies = @(
     New-BookselfPolicy 'Cloud Run 5xx' ('metric.type="run.googleapis.com/request_count" AND metric.labels.response_code_class="5xx" AND ' + $serviceFilter) 5 'ALIGN_SUM' '300s' '0s' 'REDUCE_SUM'
     New-BookselfPolicy 'Cloud Run p95' ('metric.type="run.googleapis.com/request_latencies" AND ' + $serviceFilter) 1000 'ALIGN_PERCENTILE_95' '60s' '300s' 'REDUCE_MAX'
-    foreach ($quota in @(@{Name = 'reads'; Metric = 'read_count'; Limit = 50000}, @{Name = 'writes'; Metric = 'write_count'; Limit = 20000})) {
+    foreach ($quota in @(
+        @{Name = 'reads'; Metric = 'read_count'; Limit = 50000},
+        @{Name = 'writes'; Metric = 'write_count'; Limit = 20000},
+        @{Name = 'deletes'; Metric = 'delete_count'; Limit = 20000}
+    )) {
         $filter = 'metric.type="firestore.googleapis.com/document/' + $quota.Metric + '" AND ' + $firestoreFilter
         foreach ($percentage in @(80, 100)) {
             $threshold = [int]($quota.Limit * $percentage / 100) - 1
@@ -119,8 +125,24 @@ if ($BillingAccount) {
     $budgets = Invoke-Gcloud @('billing','budgets','list',"--billing-account=$BillingAccount",'--format=json') | ConvertFrom-Json
     if (!($budgets | Where-Object { $_.displayName -eq $name })) {
         Invoke-Gcloud @('billing','budgets','create',"--billing-account=$BillingAccount","--display-name=$name",
-            "--budget-amount=$BudgetAmount","--filter-projects=$ProjectId",
+            "--budget-amount=$BudgetAmount","--filter-projects=projects/$ProjectId",
             "--notifications-rule-monitoring-notification-channels=$NotificationChannel",
             '--threshold-rule=percent=0.50','--threshold-rule=percent=0.80','--threshold-rule=percent=1.00')
+    }
+}
+
+if ($UptimeHost) {
+    $uptimeName = "Bookself - $Service /ready"
+    $checks = Invoke-Gcloud @('monitoring','uptime','list-configs',"--project=$ProjectId",'--format=json') | ConvertFrom-Json
+    if (!($checks | Where-Object { $_.displayName -eq $uptimeName })) {
+        Invoke-Gcloud @('monitoring','uptime','create',$uptimeName,
+            "--project=$ProjectId",
+            "--resource-type=uptime-url",
+            "--resource-labels=host=$UptimeHost,project_id=$ProjectId",
+            "--path=/ready",
+            "--protocol=https",
+            "--port=443",
+            "--period=5",
+            "--timeout=10")
     }
 }

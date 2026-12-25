@@ -1,4 +1,4 @@
-import type { BookselfClient } from './client.ts';
+import { BookselfApiError, type BookselfClient, toBookselfApiError } from './client.ts';
 import type { components } from './generated/schema.ts';
 
 type CatalogMediaType = components['schemas']['CatalogMediaType'];
@@ -278,8 +278,18 @@ export async function discoverMediaCatalog(
           params: { query: { type, limit } },
           signal: flightSignal,
         })
-        .then(({ data }) => {
-          if (!data) throw new Error(MEDIA_CATALOG_UNAVAILABLE);
+        .then(async ({ data, error, response }) => {
+          if (!data) {
+            const apiErr = await toBookselfApiError(response, error, MEDIA_CATALOG_UNAVAILABLE);
+            if (response.status >= 500) {
+              throw new BookselfApiError(MEDIA_CATALOG_UNAVAILABLE, {
+                status: apiErr.status,
+                code: apiErr.code,
+                ...(apiErr.requestId ? { requestId: apiErr.requestId } : {}),
+              });
+            }
+            throw apiErr;
+          }
           if (!bypassCache) {
             cache.discover.set(type, {
               items: data.items,
@@ -346,8 +356,18 @@ export async function searchMediaCatalog(
         params: { query: { type, q, limit } },
         signal: flightSignal,
       })
-      .then(({ data }) => {
-        if (!data) throw new Error(MEDIA_CATALOG_UNAVAILABLE);
+      .then(async ({ data, error, response }) => {
+        if (!data) {
+          const apiErr = await toBookselfApiError(response, error, MEDIA_CATALOG_UNAVAILABLE);
+          if (response.status >= 500) {
+            throw new BookselfApiError(MEDIA_CATALOG_UNAVAILABLE, {
+              status: apiErr.status,
+              code: apiErr.code,
+              ...(apiErr.requestId ? { requestId: apiErr.requestId } : {}),
+            });
+          }
+          throw apiErr;
+        }
         setBoundedEntry(cache.search, key, {
           items: data.items,
           fetchedLimit: limit,

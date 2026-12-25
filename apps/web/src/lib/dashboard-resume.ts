@@ -8,6 +8,7 @@ import {
   findNextUnreadChapterForPlan,
   formatRemainingReadingTime,
   sortLibraryItemsDesc,
+  toCivilDateIso,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import type { BiblePlan, BookItem, MediaItem } from './bookself-provider';
@@ -38,7 +39,7 @@ export function getDashboardResume(
   books: BookItem[],
   plan: BiblePlan | null,
   series: MediaItem | null,
-  todayIso = new Date().toISOString().slice(0, 10),
+  todayIso = toCivilDateIso(),
 ) {
   const activities: ResumeActivity[] = books
     .filter((book) => book.status === 'in_progress')

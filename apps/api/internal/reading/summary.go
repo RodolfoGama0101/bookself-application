@@ -257,3 +257,120 @@ func DecodeFirestoreSummary(snap *firestore.DocumentSnapshot, now time.Time) (Da
 	}
 	return raw.Reading.toDashboardSummary(today), true, nil
 }
+
+// RecomputeSummary builds a fresh fsReadingSummary from a list of sessions ordered arbitrarily.
+func RecomputeSummary(sessions []Session, today time.Time) fsReadingSummary {
+	out := fsReadingSummary{
+		RecentDays:     map[string]int{},
+		RecentActivity: []ActivityItem{},
+	}
+	if len(sessions) == 0 {
+		return out
+	}
+
+	readingDates := make(map[string]int)
+	cutoff := today.AddDate(0, 0, -recentDaysRetainWindow).Format(civilDateLayout)
+
+	// Sort chronologically descending for RecentActivity and FeaturedQuote, and collect reading dates.
+	sorted := make([]Session, len(sessions))
+	copy(sorted, sessions)
+	for i := 1; i < len(sorted); i++ {
+		for j := i; j > 0; j-- {
+			a, b := sorted[j-1], sorted[j]
+			if a.CreatedAt.Before(b.CreatedAt) || (a.CreatedAt.Equal(b.CreatedAt) && a.LoggedDate < b.LoggedDate) {
+				sorted[j-1], sorted[j] = sorted[j], sorted[j-1]
+			} else {
+				break
+			}
+		}
+	}
+
+	for _, s := range sorted {
+		if len(out.RecentActivity) < maxRecentActivityItems {
+			occurredAt := s.CreatedAt.UTC()
+			if occurredAt.IsZero() {
+				occurredAt = today
+			}
+			out.RecentActivity = append(out.RecentActivity, ActivityItem{
+				ID:         s.ID,
+				Kind:       "book_session",
+				Title:      strings.TrimSpace(s.BookTitle),
+				Detail:     formatSessionActivityDetail(s),
+				OccurredAt: occurredAt,
+			})
+		}
+		if out.FeaturedQuote == nil {
+			if note := strings.TrimSpace(s.Note); note != "" {
+				out.FeaturedQuote = &FeaturedQuote{
+					Text:         note,
+					SourceTitle:  strings.TrimSpace(s.BookTitle),
+					SourceAuthor: strings.TrimSpace(s.BookAuthor),
+				}
+			}
+		}
+		if (s.Kind == KindReading || s.Kind == KindReread) && (s.Amount > 0 || s.CompletedBook) {
+			d := strings.TrimSpace(s.LoggedDate)
+			if d != "" {
+				pagesToAdd := s.Amount
+				if pagesToAdd <= 0 {
+					pagesToAdd = 1
+				}
+				readingDates[d] += pagesToAdd
+				if d >= cutoff {
+					out.RecentDays[d] += pagesToAdd
+				}
+			}
+		}
+	}
+
+	if len(readingDates) == 0 {
+		return out
+	}
+
+	uniqueDates := make([]string, 0, len(readingDates))
+	for d := range readingDates {
+		uniqueDates = append(uniqueDates, d)
+	}
+	for i := 1; i < len(uniqueDates); i++ {
+		for j := i; j > 0 && uniqueDates[j-1] > uniqueDates[j]; j-- {
+			uniqueDates[j-1], uniqueDates[j] = uniqueDates[j], uniqueDates[j-1]
+		}
+	}
+
+	lastDate := uniqueDates[len(uniqueDates)-1]
+	out.LastReadDate = &lastDate
+
+	longest := 0
+	run := 0
+	var prev time.Time
+	for i, ds := range uniqueDates {
+		dt, err := ParseCivilDate(ds)
+		if err != nil {
+			continue
+		}
+		if i > 0 && !prev.IsZero() && dt.Equal(prev.AddDate(0, 0, 1)) {
+			run++
+		} else {
+			run = 1
+		}
+		if run > longest {
+			longest = run
+		}
+		prev = dt
+	}
+	out.LongestStreakDays = longest
+
+	// Current streak counts consecutive days ending at lastDate.
+	curStreak := 1
+	lastDT, err := ParseCivilDate(lastDate)
+	if err == nil {
+		cursor := lastDT.AddDate(0, 0, -1)
+		for readingDates[cursor.Format(civilDateLayout)] > 0 {
+			curStreak++
+			cursor = cursor.AddDate(0, 0, -1)
+		}
+	}
+	out.CurrentStreakDays = curStreak
+
+	return out
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -67,11 +68,17 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
-// ValidateResourceID verifies a path identifier is non-empty, bounded, and free
-// of control characters or path separators.
+// ValidateResourceID verifies a path identifier is non-empty, bounded, free
+// of control characters or path separators, and not a reserved Firestore ID.
 func ValidateResourceID(id string, maxLen int) bool {
 	trimmed := strings.TrimSpace(id)
 	if trimmed == "" || utf8.RuneCountInString(trimmed) > maxLen {
+		return false
+	}
+	if trimmed == "." || trimmed == ".." {
+		return false
+	}
+	if len(trimmed) >= 4 && strings.HasPrefix(trimmed, "__") && strings.HasSuffix(trimmed, "__") {
 		return false
 	}
 	for _, r := range trimmed {
@@ -82,7 +89,8 @@ func ValidateResourceID(id string, maxLen int) bool {
 	return true
 }
 
-// ValidateHTTPURL verifies raw is an http or https URL within maxLen runes.
+// ValidateHTTPURL verifies raw is a public https URL without userinfo,
+// loopback, localhost, or private/link-local IP hosts within maxLen runes.
 func ValidateHTTPURL(raw string, maxLen int) bool {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || utf8.RuneCountInString(trimmed) > maxLen {
@@ -94,11 +102,22 @@ func ValidateHTTPURL(raw string, maxLen int) bool {
 		}
 	}
 	parsed, err := url.Parse(trimmed)
-	if err != nil || parsed.Host == "" {
+	if err != nil || parsed.Host == "" || parsed.User != nil {
 		return false
 	}
-	scheme := strings.ToLower(parsed.Scheme)
-	return scheme == "http" || scheme == "https"
+	if strings.ToLower(parsed.Scheme) != "https" {
+		return false
+	}
+	hostname := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if hostname == "" || hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") {
+		return false
+	}
+	if addr, err := netip.ParseAddr(hostname); err == nil {
+		if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsUnspecified() || addr.IsMulticast() {
+			return false
+		}
+	}
+	return true
 }
 
 // ValidateTags validates tag slice count and per-tag rune length, returning

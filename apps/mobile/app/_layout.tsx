@@ -1,8 +1,9 @@
 import '../global.css';
-import { type Href, Stack, useRouter, useSegments } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import { type Href, Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { Platform, View } from 'react-native';
 import { SkeletonBox } from '../src/components/ui';
 import { MobileAccountProfileProvider } from '../src/lib/account-profile-context';
 import { MobileAuthProvider, useMobileAuth } from '../src/lib/auth-context';
@@ -10,11 +11,27 @@ import { resolveMobileAuthRouteDecision } from '../src/lib/auth-helpers';
 import { BookselfProvider } from '../src/lib/bookself-context';
 import { MobileThemeProvider, useMobileTheme } from '../src/lib/theme-provider';
 
+const ALLOWED_NOTIFICATION_ROUTES = new Set(['/(tabs)/bible', '/reading']);
+
+function extractNotificationRoute(
+  response: Notifications.NotificationResponse | null,
+): string | null {
+  const data = response?.notification.request.content.data;
+  if (!data || typeof data !== 'object') return null;
+  const route = (data as Record<string, unknown>).route;
+  if (typeof route === 'string' && ALLOWED_NOTIFICATION_ROUTES.has(route)) {
+    return route;
+  }
+  return null;
+}
+
 function AuthNavigationGate() {
   const { authReady, user } = useMobileAuth();
   const { resolvedTheme, colors } = useMobileTheme();
   const segments = useSegments();
+  const pathname = usePathname();
   const router = useRouter();
+  const pendingDeepLinkRef = useRef<string | null>(null);
 
   const currentSegment = segments[0];
   const decision = resolveMobileAuthRouteDecision({
@@ -25,11 +42,40 @@ function AuthNavigationGate() {
 
   useEffect(() => {
     if (decision === 'redirect_to_auth') {
+      if (pathname && pathname !== '/auth' && pathname !== '/') {
+        pendingDeepLinkRef.current = pathname;
+      }
       router.replace('/auth' as unknown as Href);
     } else if (decision === 'redirect_to_tabs') {
-      router.replace('/(tabs)' as unknown as Href);
+      const pending = pendingDeepLinkRef.current;
+      pendingDeepLinkRef.current = null;
+      if (pending) {
+        router.replace(pending as unknown as Href);
+      } else {
+        router.replace('/(tabs)' as unknown as Href);
+      }
     }
-  }, [decision, router]);
+  }, [decision, pathname, router]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !authReady || !user?.uid) return;
+
+    const handleRoute = (route: string | null) => {
+      if (!route) return;
+      router.navigate(route as unknown as Href);
+    };
+
+    void Notifications.getLastNotificationResponseAsync()
+      .then((res) => handleRoute(extractNotificationRoute(res)))
+      .catch(() => {});
+
+    const sub = Notifications.addNotificationResponseReceivedListener((res) => {
+      handleRoute(extractNotificationRoute(res));
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [authReady, router, user?.uid]);
 
   if (decision === 'loading') {
     return (

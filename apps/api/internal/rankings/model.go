@@ -22,7 +22,7 @@ const (
 	MinYear         = 1900
 	MaxYear         = 2100
 	MaxNoteLength   = 280
-	MaxRankingItems = 400
+	MaxRankingItems = 100
 	TopEntriesLimit = 3
 )
 

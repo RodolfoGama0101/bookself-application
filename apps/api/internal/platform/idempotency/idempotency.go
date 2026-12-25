@@ -59,6 +59,9 @@ func CheckSnapshot(snap *firestore.DocumentSnapshot, requestHash string) (*Recor
 	if rec.RequestHash != requestHash {
 		return nil, false, ErrConflict
 	}
+	if !rec.ExpiresAt.IsZero() && time.Now().UTC().After(rec.ExpiresAt) {
+		return nil, false, nil
+	}
 	return &rec, true, nil
 }
 
@@ -135,8 +138,13 @@ func (s *MemoryStore) Get(uid, operation, idempotencyKey, requestHash string) (*
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	rec, ok := s.records[s.key(uid, operation, idempotencyKey)]
+	mapKey := s.key(uid, operation, idempotencyKey)
+	rec, ok := s.records[mapKey]
 	if !ok {
+		return nil, false, nil
+	}
+	if !rec.ExpiresAt.IsZero() && time.Now().UTC().After(rec.ExpiresAt) {
+		delete(s.records, mapKey)
 		return nil, false, nil
 	}
 	if rec.RequestHash != requestHash {

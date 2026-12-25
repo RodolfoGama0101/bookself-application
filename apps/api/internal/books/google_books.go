@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -166,7 +167,7 @@ func (c *GoogleBooksClient) Search(ctx context.Context, query string, limit int)
 			c.mu.Unlock()
 			return nil, errors.New("book catalog concurrency limit reached")
 		}
-		lookupCtx, cancel := context.WithTimeout(context.Background(), bookLookupTimeout)
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bookLookupTimeout)
 		flight = &bookSearchFlight{done: make(chan struct{}), cancel: cancel}
 		c.inFlight[cacheKey] = flight
 		go c.completeSearch(lookupCtx, cacheKey, trimmed, limit, flight)
@@ -347,7 +348,7 @@ func (c *GoogleBooksClient) fetchGoogleBooks(ctx context.Context, trimmed string
 	}
 
 	var payload googleBooksAPIResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&payload); err != nil {
 		return nil, fmt.Errorf("decode google books response: %w", err)
 	}
 

@@ -9,14 +9,18 @@ import (
 	"unicode/utf8"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/bible"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/books"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/collections"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/family"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/rankings"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/reading"
 )
 
 const (
-	AccountExportSchemaVersion    = "1.0.0"
+	AccountExportSchemaVersion    = "1.1.0"
+	DefaultColorTheme             = "papel"
 	AccountDeleteConfirmation     = "EXCLUIR"
 	DefaultReauthMaxAge           = 5 * time.Minute
 	maxDisplayNameRunes           = 80
@@ -35,6 +39,7 @@ var (
 
 type UserPreferences struct {
 	Theme                     string `json:"theme" firestore:"theme"`
+	ColorTheme                string `json:"colorTheme,omitempty" firestore:"colorTheme,omitempty"`
 	Locale                    string `json:"locale" firestore:"locale"`
 	BibleTranslation          string `json:"bibleTranslation" firestore:"bibleTranslation"`
 	ComfortableReading        bool   `json:"comfortableReading" firestore:"comfortableReading"`
@@ -49,6 +54,7 @@ type UserPreferences struct {
 func DefaultPreferences() UserPreferences {
 	return UserPreferences{
 		Theme:                     "system",
+		ColorTheme:                DefaultColorTheme,
 		Locale:                    "pt-BR",
 		BibleTranslation:          bible.TranslationCode,
 		ComfortableReading:        false,
@@ -65,6 +71,9 @@ func normalizePreferences(p UserPreferences) UserPreferences {
 	def := DefaultPreferences()
 	if !isValidTheme(p.Theme) {
 		p.Theme = def.Theme
+	}
+	if !isValidColorTheme(p.ColorTheme) {
+		p.ColorTheme = def.ColorTheme
 	}
 	if !isValidLocale(p.Locale) {
 		p.Locale = def.Locale
@@ -86,6 +95,10 @@ func normalizePreferences(p UserPreferences) UserPreferences {
 
 func isValidTheme(v string) bool {
 	return v == "system" || v == "light" || v == "dark"
+}
+
+func isValidColorTheme(v string) bool {
+	return v == "papel" || v == "indigo" || v == "sage" || v == "amber" || v == "plum"
 }
 
 func isValidLocale(v string) bool {
@@ -141,6 +154,7 @@ type UserProfile struct {
 
 type UpdatePreferencesInput struct {
 	Theme                     *string `json:"theme"`
+	ColorTheme                *string `json:"colorTheme"`
 	Locale                    *string `json:"locale"`
 	BibleTranslation          *string `json:"bibleTranslation"`
 	ComfortableReading        *bool   `json:"comfortableReading"`
@@ -157,6 +171,7 @@ func (u *UpdatePreferencesInput) HasChanges() bool {
 		return false
 	}
 	return u.Theme != nil ||
+		u.ColorTheme != nil ||
 		u.Locale != nil ||
 		u.BibleTranslation != nil ||
 		u.ComfortableReading != nil ||
@@ -197,6 +212,9 @@ func ValidateUpdateProfileInput(input UpdateProfileInput) error {
 		if input.Preferences.Theme != nil && !isValidTheme(strings.TrimSpace(*input.Preferences.Theme)) {
 			return fmt.Errorf("%w: theme must be system, light, or dark", ErrInvalidPreference)
 		}
+		if input.Preferences.ColorTheme != nil && !isValidColorTheme(strings.TrimSpace(*input.Preferences.ColorTheme)) {
+			return fmt.Errorf("%w: colorTheme must be papel, indigo, sage, amber, or plum", ErrInvalidPreference)
+		}
 		if input.Preferences.Locale != nil && !isValidLocale(strings.TrimSpace(*input.Preferences.Locale)) {
 			return fmt.Errorf("%w: locale must be pt-BR or en-US", ErrInvalidPreference)
 		}
@@ -232,11 +250,16 @@ type AccountExportProfile struct {
 
 type AccountExportCounts struct {
 	Books               int `json:"books"`
+	BookQuotes          int `json:"bookQuotes"`
 	MediaItems          int `json:"mediaItems"`
 	Collections         int `json:"collections"`
 	ReadingSessions     int `json:"readingSessions"`
 	BiblePlans          int `json:"biblePlans"`
 	BibleActivityMonths int `json:"bibleActivityMonths"`
+	BibleNotes          int `json:"bibleNotes"`
+	Rankings            int `json:"rankings"`
+	FamilyMembers       int `json:"familyMembers"`
+	FamilyInvites       int `json:"familyInvites"`
 }
 
 type AccountExport struct {
@@ -245,11 +268,16 @@ type AccountExport struct {
 	Account         AccountExportProfile     `json:"account"`
 	Summary         DashboardSummary         `json:"summary"`
 	Books           []catalog.BookItem       `json:"books"`
+	BookQuotes      []books.BookQuote        `json:"bookQuotes"`
 	MediaItems      []catalog.MediaItem      `json:"mediaItems"`
 	Collections     []collections.Collection `json:"collections"`
 	ReadingSessions []reading.Session        `json:"readingSessions"`
 	BiblePlans      []bible.Plan             `json:"biblePlans"`
 	BibleActivity   []bible.ActivityMonth    `json:"bibleActivity"`
+	BibleNotes      []bible.Note             `json:"bibleNotes"`
+	Rankings        []rankings.Ranking       `json:"rankings"`
+	FamilyMembers   []family.Member          `json:"familyMembers"`
+	FamilyInvites   []family.Invite          `json:"familyInvites"`
 	Counts          AccountExportCounts      `json:"counts"`
 }
 
@@ -257,10 +285,15 @@ type AccountDeletionCounts struct {
 	Profile         int `json:"profile"`
 	Stats           int `json:"stats"`
 	MediaItems      int `json:"mediaItems"`
+	BookQuotes      int `json:"bookQuotes"`
 	Collections     int `json:"collections"`
 	ConsumptionLogs int `json:"consumptionLogs"`
 	BiblePlans      int `json:"biblePlans"`
 	BibleActivity   int `json:"bibleActivity"`
+	BibleNotes      int `json:"bibleNotes"`
+	Rankings        int `json:"rankings"`
+	FamilyMembers   int `json:"familyMembers"`
+	FamilyInvites   int `json:"familyInvites"`
 	IdempotencyKeys int `json:"idempotencyKeys"`
 }
 
@@ -308,6 +341,9 @@ func applyPreferencePatch(base UserPreferences, patch *UpdatePreferencesInput) U
 	}
 	if patch.Theme != nil {
 		out.Theme = strings.TrimSpace(*patch.Theme)
+	}
+	if patch.ColorTheme != nil {
+		out.ColorTheme = strings.TrimSpace(*patch.ColorTheme)
 	}
 	if patch.Locale != nil {
 		out.Locale = strings.TrimSpace(*patch.Locale)

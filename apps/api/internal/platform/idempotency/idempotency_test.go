@@ -33,7 +33,7 @@ func TestDocIDAndHashPayload(t *testing.T) {
 
 func TestMemoryStoreHitMissAndConflict(t *testing.T) {
 	store := NewMemoryStore()
-	now := time.Date(2026, 12, 4, 18, 0, 0, 0, time.UTC)
+	now := time.Now().UTC()
 
 	rec, hit, err := store.Get("u1", "books.create", "k1", "hash-1")
 	if err != nil || hit || rec != nil {
@@ -62,5 +62,32 @@ func TestMemoryStoreHitMissAndConflict(t *testing.T) {
 
 	if _, _, err := store.Get("u1", "books.create", "k1", "hash-other"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("expected ErrConflict, got %v", err)
+	}
+}
+
+func TestMemoryStoreExpiresAfterTTLAndPurgeUser(t *testing.T) {
+	store := NewMemoryStore()
+	expiredAt := time.Now().UTC().Add(-DefaultTTL - time.Minute)
+	if err := store.Save("u1", "books.create", "expired-key", "h1", "b1", map[string]string{"id": "b1"}, expiredAt); err != nil {
+		t.Fatalf("Save expired failed: %v", err)
+	}
+
+	rec, hit, err := store.Get("u1", "books.create", "expired-key", "h1")
+	if err != nil || hit || rec != nil {
+		t.Fatalf("expected expired record to miss, got rec=%v hit=%v err=%v", rec, hit, err)
+	}
+
+	now := time.Now().UTC()
+	if err := store.Save("u1", "books.create", "live-1", "h1", "b1", map[string]string{"id": "b1"}, now); err != nil {
+		t.Fatalf("Save live-1 failed: %v", err)
+	}
+	if err := store.Save("u2", "books.create", "live-2", "h2", "b2", map[string]string{"id": "b2"}, now); err != nil {
+		t.Fatalf("Save live-2 failed: %v", err)
+	}
+	if purged := store.PurgeUser("u1"); purged != 1 {
+		t.Fatalf("expected 1 purged record for u1, got %d", purged)
+	}
+	if _, hit, _ := store.Get("u2", "books.create", "live-2", "h2"); !hit {
+		t.Fatalf("expected u2 record to remain after purging u1")
 	}
 }

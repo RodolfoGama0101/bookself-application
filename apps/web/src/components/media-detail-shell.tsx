@@ -4,7 +4,7 @@ import { getCoverImageUrl } from '@bookself/shared';
 import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogOverlay, DialogPortal } from '@/components/ui/dialog';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 
 export interface DetailSheetFrameProps {
@@ -44,66 +44,51 @@ export function DetailSheetFrame({
         onOpenChange(next);
       }}
     >
-      <DialogPortal>
-        <DialogOverlay />
-        <DialogContent
-          showCloseButton={false}
-          onCloseAutoFocus={onCloseAutoFocus}
-          onInteractOutside={(event) => {
-            if (closeDisabled) event.preventDefault();
-          }}
-          onEscapeKeyDown={(event) => {
-            if (closeDisabled) event.preventDefault();
-          }}
-          className={cn(
-            'animate-sheet-surface bottom-0 left-0 right-0 top-auto flex max-h-[92dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-b-none rounded-t-3xl border-b-0 bg-card p-0 pb-0 shadow-2xl sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-1/2 sm:max-h-[88dvh] sm:w-[calc(100%-2rem)] sm:max-w-2xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border-b sm:p-0',
-            className,
-          )}
-        >
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
-            <div className="relative overflow-hidden border-b border-border/60 bg-surface-subtle/50">
-              {ambientUrl ? (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 overflow-hidden"
-                >
-                  <img
-                    src={ambientUrl}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    decoding="async"
-                    className="h-full w-full scale-125 object-cover opacity-20 blur-2xl saturate-125 dark:opacity-25"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-b from-card/35 via-card/75 to-card" />
-                </div>
-              ) : (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface-subtle to-card"
+      <DialogContent
+        showCloseButton={false}
+        onCloseAutoFocus={onCloseAutoFocus}
+        onInteractOutside={(event) => {
+          if (closeDisabled) event.preventDefault();
+        }}
+        onEscapeKeyDown={(event) => {
+          if (closeDisabled) event.preventDefault();
+        }}
+        className={cn(
+          'animate-sheet-surface bottom-0 left-0 right-0 top-auto flex max-h-[92dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-b-none rounded-t-3xl border-b-0 bg-card p-0 pb-0 shadow-2xl sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-1/2 sm:max-h-[88dvh] sm:w-[calc(100%-2rem)] sm:max-w-2xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border-b sm:p-0',
+          className,
+        )}
+      >
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
+          <div className="relative overflow-hidden border-b border-border/60 bg-surface-subtle/50">
+            {ambientUrl ? (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 overflow-hidden"
+              >
+                <img
+                  src={ambientUrl}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  decoding="async"
+                  className="h-full w-full scale-125 object-cover opacity-20 blur-2xl saturate-125 dark:opacity-25"
                 />
-              )}
+                <div className="absolute inset-0 bg-gradient-to-b from-card/35 via-card/75 to-card" />
+              </div>
+            ) : (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface-subtle to-card"
+              />
+            )}
 
-              <div className="relative">
-                <div aria-hidden="true" className="flex justify-center pt-2 sm:hidden">
-                  <span className="h-1 w-10 rounded-full bg-foreground/20" />
-                </div>
+            <div className="relative">
+              <div aria-hidden="true" className="flex justify-center pt-2 sm:hidden">
+                <span className="h-1 w-10 rounded-full bg-foreground/20" />
+              </div>
 
-                {headerLeft ? (
-                  <div className="flex items-center justify-between gap-2 px-4 pt-2 sm:px-6 sm:pt-4">
-                    <div className="min-w-0 flex-1">{headerLeft}</div>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="outline"
-                      disabled={closeDisabled}
-                      aria-label={closeLabel}
-                      onClick={() => onOpenChange(false)}
-                      className="h-9 w-9 shrink-0 rounded-full border-border/80 bg-card/85 text-foreground backdrop-blur-md hover:bg-card"
-                    >
-                      <X aria-hidden="true" className="h-4 w-4" />
-                    </Button>
-                  </div>
-                ) : (
+              {headerLeft ? (
+                <div className="flex items-center justify-between gap-2 px-4 pt-2 sm:px-6 sm:pt-4">
+                  <div className="min-w-0 flex-1">{headerLeft}</div>
                   <Button
                     type="button"
                     size="icon"
@@ -111,35 +96,47 @@ export function DetailSheetFrame({
                     disabled={closeDisabled}
                     aria-label={closeLabel}
                     onClick={() => onOpenChange(false)}
-                    className="absolute right-4 top-3 z-10 h-9 w-9 shrink-0 rounded-full border-border/80 bg-card/85 text-foreground backdrop-blur-md hover:bg-card sm:right-5 sm:top-5"
+                    className="h-9 w-9 shrink-0 rounded-full border-border/80 bg-card/85 text-foreground backdrop-blur-md hover:bg-card"
                   >
                     <X aria-hidden="true" className="h-4 w-4" />
                   </Button>
-                )}
-
-                <div
-                  className={cn(
-                    'px-5 pb-5 sm:px-7 sm:pb-6',
-                    headerLeft ? 'pt-2 sm:pt-3' : 'pt-4 sm:pr-16 sm:pt-7',
-                  )}
-                >
-                  {hero}
                 </div>
+              ) : (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  disabled={closeDisabled}
+                  aria-label={closeLabel}
+                  onClick={() => onOpenChange(false)}
+                  className="absolute right-4 top-3 z-10 h-9 w-9 shrink-0 rounded-full border-border/80 bg-card/85 text-foreground backdrop-blur-md hover:bg-card sm:right-5 sm:top-5"
+                >
+                  <X aria-hidden="true" className="h-4 w-4" />
+                </Button>
+              )}
+
+              <div
+                className={cn(
+                  'px-5 pb-5 sm:px-7 sm:pb-6',
+                  headerLeft ? 'pt-2 sm:pt-3' : 'pt-4 sm:pr-16 sm:pt-7',
+                )}
+              >
+                {hero}
               </div>
             </div>
-
-            <div className="space-y-6 px-5 py-5 sm:px-7 sm:py-6">{children}</div>
           </div>
 
-          {footer ? (
-            <div className="shrink-0 border-t border-border bg-card/95 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:px-7 sm:py-4">
-              {footer}
-            </div>
-          ) : (
-            <div aria-hidden="true" className="h-[env(safe-area-inset-bottom)] shrink-0" />
-          )}
-        </DialogContent>
-      </DialogPortal>
+          <div className="space-y-6 px-5 py-5 sm:px-7 sm:py-6">{children}</div>
+        </div>
+
+        {footer ? (
+          <div className="shrink-0 border-t border-border bg-card/95 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:px-7 sm:py-4">
+            {footer}
+          </div>
+        ) : (
+          <div aria-hidden="true" className="h-[env(safe-area-inset-bottom)] shrink-0" />
+        )}
+      </DialogContent>
     </Dialog>
   );
 }

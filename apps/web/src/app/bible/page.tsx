@@ -27,6 +27,7 @@ import {
   shouldConfirmClearBibleBook,
   SyncMutationError,
   type Testament,
+  toCivilDateIso,
   TOTAL_BIBLE_BOOKS,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
@@ -250,7 +251,7 @@ function BibleReader({
   const [viewingPlanId, setViewingPlanId] = useState<string | null>(planId);
   const [showPlanForm, setShowPlanForm] = useState(create);
   const defaultTodayIso = useMemo(
-    () => bibleSummary?.today || new Date().toISOString().slice(0, 10),
+    () => bibleSummary?.today || toCivilDateIso(),
     [bibleSummary?.today],
   );
   const [scheduleDraft, setScheduleDraft] = useState<{

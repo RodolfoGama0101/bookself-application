@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -61,7 +62,7 @@ func (c *ExternalMediaClient) lookup(ctx context.Context, key, operation string,
 		if staleTTL > 0 && started.Before(entry.staleUntil) {
 			staleItems := cloneMediaSuggestions(entry.items)
 			if _, busy := c.inFlight[key]; !busy && len(c.inFlight) < mediaCatalogMaxInFlight {
-				bgCtx, cancel := context.WithTimeout(context.Background(), mediaCatalogTimeout)
+				bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mediaCatalogTimeout)
 				flight := &mediaCatalogFlight{done: make(chan struct{}), cancel: cancel}
 				c.inFlight[key] = flight
 				go c.completeLookup(bgCtx, key, flight, ttl, staleTTL, fetch)
@@ -80,7 +81,7 @@ func (c *ExternalMediaClient) lookup(ctx context.Context, key, operation string,
 			return nil, errors.New("media catalog concurrency limit reached")
 		}
 		// Cancel the shared request when its last caller leaves, regardless of who started it.
-		lookupCtx, cancel := context.WithTimeout(context.Background(), mediaCatalogTimeout)
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mediaCatalogTimeout)
 		flight = &mediaCatalogFlight{done: make(chan struct{}), cancel: cancel}
 		c.inFlight[key] = flight
 		go c.completeLookup(lookupCtx, key, flight, ttl, staleTTL, fetch)
@@ -204,7 +205,7 @@ func (c *ExternalMediaClient) fetchProviderJSON(ctx context.Context, provider, r
 	if status < 200 || status >= 300 {
 		return fmt.Errorf("%s returned status %d", provider, status)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(payload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(payload); err != nil {
 		return fmt.Errorf("decode %s response: %w", provider, err)
 	}
 	if envelope, ok := payload.(interface{ hasProviderError() bool }); ok && envelope.hasProviderError() {

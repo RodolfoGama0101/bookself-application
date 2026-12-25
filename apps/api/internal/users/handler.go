@@ -14,8 +14,10 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/books"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/collections"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/family"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/rankings"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/reading"
 )
 
@@ -25,6 +27,8 @@ type HandlerDeps struct {
 	CatalogRepo     catalog.Repository
 	CollectionsRepo collections.Repository
 	ReadingRepo     reading.Repository
+	RankingsRepo    rankings.Repository
+	FamilyRepo      family.Repository
 	SummaryReader   SummaryReader
 	AccountStore    AccountStore
 	AuthAdmin       AuthAccountAdmin
@@ -38,6 +42,8 @@ type Handler struct {
 	catalogRepo     catalog.Repository
 	collectionsRepo collections.Repository
 	readingRepo     reading.Repository
+	rankingsRepo    rankings.Repository
+	familyRepo      family.Repository
 	summaryReader   SummaryReader
 	accountStore    AccountStore
 	authAdmin       AuthAccountAdmin
@@ -120,6 +126,8 @@ func NewHandlerWithDependencies(deps HandlerDeps) *Handler {
 		catalogRepo:     deps.CatalogRepo,
 		collectionsRepo: deps.CollectionsRepo,
 		readingRepo:     deps.ReadingRepo,
+		rankingsRepo:    deps.RankingsRepo,
+		familyRepo:      deps.FamilyRepo,
 		summaryReader:   summaryReader,
 		accountStore:    accountStore,
 		authAdmin:       deps.AuthAdmin,
@@ -224,12 +232,17 @@ func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
 		profile         UserProfile
 		summary         DashboardSummary
 		booksList       []catalog.BookItem
+		bookQuotesList  = []books.BookQuote{}
 		mediaList       []catalog.MediaItem
 		collectionsList []collections.Collection
 		sessionsList    []reading.Session
 		readingGoal     *reading.Goal
 		biblePlans      = []bible.Plan{}
 		bibleActivity   = []bible.ActivityMonth{}
+		bibleNotesList  = []bible.Note{}
+		rankingsList    = []rankings.Ranking{}
+		familyMembers   = []family.Member{}
+		familyInvites   = []family.Invite{}
 		activePlanID    *string
 
 		errMu     sync.Mutex
@@ -247,7 +260,7 @@ func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
 		errMu.Unlock()
 	}
 
-	wg.Add(8)
+	wg.Add(10)
 	go func() {
 		defer wg.Done()
 		var err error
@@ -270,7 +283,14 @@ func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
 		booksList, err = h.exportAllBooks(ctx, uid)
 		if err != nil {
 			recordErr("failed to load books for export", err)
+			return
 		}
+		quotes, qErr := h.exportAllBookQuotes(ctx, uid, booksList)
+		if qErr != nil {
+			recordErr("failed to load book quotes for export", qErr)
+			return
+		}
+		bookQuotesList = quotes
 	}()
 	go func() {
 		defer wg.Done()
@@ -336,6 +356,47 @@ func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
 		if activity != nil {
 			bibleActivity = activity
 		}
+
+		notes, notesErr := h.exportAllBibleNotes(ctx, uid)
+		if notesErr != nil {
+			recordErr("failed to load bible notes for export", notesErr)
+			return
+		}
+		bibleNotesList = notes
+	}()
+	go func() {
+		defer wg.Done()
+		if h.rankingsRepo == nil {
+			return
+		}
+		all, err := h.exportAllRankings(ctx, uid)
+		if err != nil {
+			recordErr("failed to load rankings for export", err)
+			return
+		}
+		rankingsList = all
+	}()
+	go func() {
+		defer wg.Done()
+		if h.familyRepo == nil {
+			return
+		}
+		members, mErr := h.familyRepo.ListMembers(ctx, uid)
+		if mErr != nil {
+			recordErr("failed to load family members for export", mErr)
+			return
+		}
+		if members != nil {
+			familyMembers = members
+		}
+		invites, iErr := h.familyRepo.ListInvites(ctx, uid)
+		if iErr != nil {
+			recordErr("failed to load family invites for export", iErr)
+			return
+		}
+		if invites != nil {
+			familyInvites = invites
+		}
 	}()
 	wg.Wait()
 
@@ -362,18 +423,28 @@ func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
 		},
 		Summary:         summary,
 		Books:           booksList,
+		BookQuotes:      bookQuotesList,
 		MediaItems:      mediaList,
 		Collections:     collectionsList,
 		ReadingSessions: sessionsList,
 		BiblePlans:      biblePlans,
 		BibleActivity:   bibleActivity,
+		BibleNotes:      bibleNotesList,
+		Rankings:        rankingsList,
+		FamilyMembers:   familyMembers,
+		FamilyInvites:   familyInvites,
 		Counts: AccountExportCounts{
 			Books:               len(booksList),
+			BookQuotes:          len(bookQuotesList),
 			MediaItems:          len(mediaList),
 			Collections:         len(collectionsList),
 			ReadingSessions:     len(sessionsList),
 			BiblePlans:          len(biblePlans),
 			BibleActivityMonths: len(bibleActivity),
+			BibleNotes:          len(bibleNotesList),
+			Rankings:            len(rankingsList),
+			FamilyMembers:       len(familyMembers),
+			FamilyInvites:       len(familyInvites),
 		},
 	}
 
@@ -459,6 +530,78 @@ func (h *Handler) exportAllReadingSessions(ctx context.Context, uid string) ([]r
 			break
 		}
 		cursor = *res.NextCursor
+	}
+	return out, nil
+}
+
+func (h *Handler) exportAllBookQuotes(ctx context.Context, uid string, booksList []catalog.BookItem) ([]books.BookQuote, error) {
+	if h.booksRepo == nil || len(booksList) == 0 {
+		return []books.BookQuote{}, nil
+	}
+	out := make([]books.BookQuote, 0)
+	for _, b := range booksList {
+		if b.QuotesCount <= 0 {
+			continue
+		}
+		cursor := ""
+		for {
+			res, err := h.booksRepo.ListQuotes(ctx, uid, b.ID, books.ListQuotesParams{Limit: 50, Cursor: cursor})
+			if err != nil {
+				if errors.Is(err, books.ErrBookNotFound) {
+					break
+				}
+				return nil, err
+			}
+			out = append(out, res.Items...)
+			if res.NextCursor == nil || *res.NextCursor == "" {
+				break
+			}
+			cursor = *res.NextCursor
+		}
+	}
+	return out, nil
+}
+
+func (h *Handler) exportAllBibleNotes(ctx context.Context, uid string) ([]bible.Note, error) {
+	if h.bibleRepo == nil {
+		return []bible.Note{}, nil
+	}
+	out := make([]bible.Note, 0)
+	cursor := ""
+	for {
+		res, err := h.bibleRepo.ListNotes(ctx, uid, bible.ListNotesParams{Limit: 50, Cursor: cursor})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, res.Items...)
+		if res.NextCursor == nil || *res.NextCursor == "" {
+			break
+		}
+		cursor = *res.NextCursor
+	}
+	return out, nil
+}
+
+func (h *Handler) exportAllRankings(ctx context.Context, uid string) ([]rankings.Ranking, error) {
+	if h.rankingsRepo == nil {
+		return []rankings.Ranking{}, nil
+	}
+	out := make([]rankings.Ranking, 0)
+	for _, mt := range []catalog.MediaType{catalog.MediaTypeBook, catalog.MediaTypeMovie} {
+		summaries, err := h.rankingsRepo.List(ctx, uid, mt)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range summaries {
+			if s.EntryCount <= 0 {
+				continue
+			}
+			rk, rkErr := h.rankingsRepo.Get(ctx, uid, s.ID)
+			if rkErr != nil {
+				return nil, rkErr
+			}
+			out = append(out, rk)
+		}
 	}
 	return out, nil
 }

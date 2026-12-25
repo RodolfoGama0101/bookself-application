@@ -40,6 +40,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   Dialog,
   DialogContent,
@@ -115,6 +116,8 @@ export function RankingView({
   const [editNote, setEditNote] = useState('');
   const [editPosition, setEditPosition] = useState('1');
   const [editError, setEditError] = useState<string | null>(null);
+  const [removingEntry, setRemovingEntry] = useState<RankingEntry | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -226,6 +229,8 @@ export function RankingView({
         return false;
       }
       await syncAfterMutation(data);
+      setRemovingEntry(null);
+      setRemoveError(null);
       setFeedback({
         tone: 'success',
         message:
@@ -300,13 +305,17 @@ export function RankingView({
         },
       );
       if (apiErr || !data) {
+        const msg = extractApiErrorMessage(apiErr, 'Não foi possível remover do ranking.');
+        setRemoveError(msg);
         setFeedback({
           tone: 'error',
-          message: extractApiErrorMessage(apiErr, 'Não foi possível remover do ranking.'),
+          message: msg,
         });
         return;
       }
       await syncAfterMutation(data);
+      setRemovingEntry(null);
+      setRemoveError(null);
       setFeedback({
         tone: 'info',
         message:
@@ -858,7 +867,7 @@ export function RankingView({
                             />
                           ) : (
                             <MediaCover
-                              type="movie"
+                              type={mediaType}
                               title={entry.title}
                               creator={entry.creator}
                               coverUrl={entry.coverUrl}
@@ -948,7 +957,7 @@ export function RankingView({
                           aria-label={`Mover ${entry.title} para cima`}
                           disabled={mutating || index === 0}
                           onClick={() => handleMove(index, index - 1)}
-                          className="h-8 w-8"
+                          className="min-h-10 min-w-10 sm:h-9 sm:w-9"
                         >
                           <ArrowUp aria-hidden="true" className="h-4 w-4" />
                         </Button>
@@ -959,7 +968,7 @@ export function RankingView({
                           aria-label={`Mover ${entry.title} para baixo`}
                           disabled={mutating || index === entries.length - 1}
                           onClick={() => handleMove(index, index + 1)}
-                          className="h-8 w-8"
+                          className="min-h-10 min-w-10 sm:h-9 sm:w-9"
                         >
                           <ArrowDown aria-hidden="true" className="h-4 w-4" />
                         </Button>
@@ -970,7 +979,7 @@ export function RankingView({
                           aria-label={`Editar nota ou posição de ${entry.title}`}
                           disabled={mutating}
                           onClick={() => openEditDialog(entry)}
-                          className="h-8 w-8"
+                          className="min-h-10 min-w-10 sm:h-9 sm:w-9"
                         >
                           <MessageSquareText aria-hidden="true" className="h-4 w-4" />
                         </Button>
@@ -980,8 +989,11 @@ export function RankingView({
                           variant="ghost"
                           aria-label={`Remover ${entry.title} do ranking`}
                           disabled={mutating}
-                          onClick={() => void handleRemoveEntry(entry)}
-                          className="h-8 w-8 text-muted-foreground hover:text-destructive-foreground"
+                          onClick={() => {
+                            setRemoveError(null);
+                            setRemovingEntry(entry);
+                          }}
+                          className="min-h-10 min-w-10 text-muted-foreground hover:text-destructive-foreground sm:h-9 sm:w-9"
                         >
                           <Trash2 aria-hidden="true" className="h-4 w-4" />
                         </Button>
@@ -1106,6 +1118,34 @@ export function RankingView({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={removingEntry !== null}
+        copy={
+          removingEntry
+            ? {
+                title: 'Remover do ranking',
+                targetName: removingEntry.title,
+                description: `Deseja remover "${removingEntry.title}" deste ranking?`,
+                details: removingEntry.note
+                  ? ['A nota escrita para este período também será removida.']
+                  : [],
+                confirmLabel: 'Remover',
+                pendingLabel: 'Removendo...',
+                cancelLabel: 'Cancelar',
+                tone: 'destructive',
+              }
+            : null
+        }
+        pending={mutating}
+        error={removeError}
+        onCancel={() => {
+          setRemovingEntry(null);
+          setRemoveError(null);
+        }}
+        onConfirm={() => {
+          if (removingEntry) return handleRemoveEntry(removingEntry);
+        }}
+      />
     </div>
   );
 }

@@ -455,6 +455,7 @@ function FamilyPageContent() {
 
       {selectedMember ? (
         <MemberDetailView
+          key={selectedMember.memberUid}
           member={selectedMember}
           getToken={getToken}
           onBack={() => {

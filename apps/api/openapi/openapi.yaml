@@ -108,8 +108,6 @@ paths:
         - users
       security:
         - FirebaseBearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -129,8 +127,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
@@ -1958,6 +1954,8 @@ paths:
       responses:
         '204':
           description: Vínculo removido
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -1988,6 +1986,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FamilyMemberOverview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -2124,6 +2124,8 @@ paths:
       responses:
         '204':
           description: Convite revogado
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -2156,6 +2158,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FamilyInvitePreview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -2606,6 +2610,14 @@ components:
             - system
             - light
             - dark
+        colorTheme:
+          type: string
+          enum:
+            - papel
+            - indigo
+            - sage
+            - amber
+            - plum
         locale:
           type: string
           enum:
@@ -2691,6 +2703,14 @@ components:
             - system
             - light
             - dark
+        colorTheme:
+          type: string
+          enum:
+            - papel
+            - indigo
+            - sage
+            - amber
+            - plum
         locale:
           type: string
           enum:
@@ -2756,10 +2776,15 @@ components:
         - profile
         - stats
         - mediaItems
+        - bookQuotes
         - collections
         - consumptionLogs
         - biblePlans
         - bibleActivity
+        - bibleNotes
+        - rankings
+        - familyMembers
+        - familyInvites
         - idempotencyKeys
       properties:
         profile:
@@ -2768,6 +2793,8 @@ components:
           type: integer
         mediaItems:
           type: integer
+        bookQuotes:
+          type: integer
         collections:
           type: integer
         consumptionLogs:
@@ -2775,6 +2802,14 @@ components:
         biblePlans:
           type: integer
         bibleActivity:
+          type: integer
+        bibleNotes:
+          type: integer
+        rankings:
+          type: integer
+        familyMembers:
+          type: integer
+        familyInvites:
           type: integer
         idempotencyKeys:
           type: integer
@@ -2883,13 +2918,20 @@ components:
       additionalProperties: false
       required:
         - books
+        - bookQuotes
         - mediaItems
         - collections
         - readingSessions
         - biblePlans
         - bibleActivityMonths
+        - bibleNotes
+        - rankings
+        - familyMembers
+        - familyInvites
       properties:
         books:
+          type: integer
+        bookQuotes:
           type: integer
         mediaItems:
           type: integer
@@ -2901,6 +2943,14 @@ components:
           type: integer
         bibleActivityMonths:
           type: integer
+        bibleNotes:
+          type: integer
+        rankings:
+          type: integer
+        familyMembers:
+          type: integer
+        familyInvites:
+          type: integer
 
     AccountExport:
       type: object
@@ -2911,17 +2961,22 @@ components:
         - account
         - summary
         - books
+        - bookQuotes
         - mediaItems
         - collections
         - readingSessions
         - biblePlans
         - bibleActivity
+        - bibleNotes
+        - rankings
+        - familyMembers
+        - familyInvites
         - counts
       properties:
         schemaVersion:
           type: string
           enum:
-            - '1.0.0'
+            - '1.1.0'
         exportedAt:
           type: string
           format: date-time
@@ -2933,6 +2988,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BookItem'
+        bookQuotes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookQuote'
         mediaItems:
           type: array
           items:
@@ -2953,6 +3012,22 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BibleActivityMonthExport'
+        bibleNotes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BibleNote'
+        rankings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ranking'
+        familyMembers:
+          type: array
+          items:
+            $ref: '#/components/schemas/FamilyMember'
+        familyInvites:
+          type: array
+          items:
+            $ref: '#/components/schemas/FamilyInvite'
         counts:
           $ref: '#/components/schemas/AccountExportCounts'
 
@@ -4380,7 +4455,6 @@ components:
         - tags
         - collectionIds
         - notes
-        - quotesCount
         - details
         - createdAt
         - updatedAt
@@ -5719,7 +5793,7 @@ components:
       properties:
         orderedMediaItemIds:
           type: array
-          maxItems: 1000
+          maxItems: 100
           items:
             type: string
             minLength: 1
@@ -5742,5 +5816,7 @@ components:
           type: integer
           minimum: 1
         note:
-          type: string
+          type:
+            - string
+            - 'null'
           maxLength: 280

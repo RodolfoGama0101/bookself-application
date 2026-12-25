@@ -76,6 +76,10 @@ func (h *Handler) AddEntry(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.DecodeJSON(w, r, &req) {
 		return
 	}
+	if !httpapi.ValidateResourceID(req.MediaItemID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "mediaItemId inválido.")
+		return
+	}
 	rk, err := h.repo.AddEntry(r.Context(), uid, rankingID, AddEntryInput{
 		MediaItemID: req.MediaItemID,
 		Position:    req.Position,
@@ -102,6 +106,10 @@ func (h *Handler) UpdateEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	rankingID := strings.TrimSpace(r.PathValue("rankingId"))
 	mediaItemID := strings.TrimSpace(r.PathValue("mediaItemId"))
+	if !httpapi.ValidateResourceID(mediaItemID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "mediaItemId inválido.")
+		return
+	}
 	var req updateEntryRequest
 	if !httpapi.DecodeJSON(w, r, &req) {
 		return
@@ -126,6 +134,10 @@ func (h *Handler) RemoveEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	rankingID := strings.TrimSpace(r.PathValue("rankingId"))
 	mediaItemID := strings.TrimSpace(r.PathValue("mediaItemId"))
+	if !httpapi.ValidateResourceID(mediaItemID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "mediaItemId inválido.")
+		return
+	}
 	rk, err := h.repo.RemoveEntry(r.Context(), uid, rankingID, mediaItemID)
 	if err != nil {
 		writeDomainError(w, err)
@@ -175,6 +187,10 @@ func (h *Handler) PromoteToAllTime(w http.ResponseWriter, r *http.Request) {
 	mediaType := catalog.MediaType(strings.TrimSpace(r.PathValue("mediaType")))
 	var req promoteRequest
 	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	if !httpapi.ValidateResourceID(req.MediaItemID, 128) {
+		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "mediaItemId inválido.")
 		return
 	}
 	input := PromoteInput{

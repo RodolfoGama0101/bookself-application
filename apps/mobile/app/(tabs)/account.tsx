@@ -21,7 +21,6 @@ import {
   extractApiErrorMessage,
   formatReminderSummary,
   formatUserInitials,
-  generateIdempotencyKey,
   isValidDeleteConfirmation,
   isValidReminderTime,
   normalizeUserPreferences,
@@ -829,9 +828,6 @@ export default function AccountTabScreen() {
 
       const client = createMobileApiClient(() => getAuthToken(true));
       const res = await client.DELETE('/v1/me', {
-        params: {
-          header: { 'Idempotency-Key': generateIdempotencyKey() },
-        },
         body: {
           confirmation: ACCOUNT_DELETE_CONFIRMATION,
         },
@@ -859,7 +855,7 @@ export default function AccountTabScreen() {
   }
 
   return (
-    <ScreenScrollView>
+    <ScreenScrollView avoidKeyboard>
       <PageHeader title="Conta e preferências" />
 
       {authMode === 'firebase' && user ? (

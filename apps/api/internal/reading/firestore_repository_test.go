@@ -408,3 +408,113 @@ func TestFirestoreReadingPreservesRankSummary(t *testing.T) {
 	}
 	assertRawRankSummary("after DeleteSession")
 }
+
+func TestFirestoreDeleteSessionReconcilesReadingSummaryAndDisjointGoalWindow(t *testing.T) {
+	if os.Getenv("FIRESTORE_EMULATOR_HOST") == "" {
+		t.Skip("FIRESTORE_EMULATOR_HOST not set")
+	}
+	projectID := os.Getenv("GCP_PROJECT_ID")
+	if projectID == "" {
+		projectID = "bookself-local"
+	}
+	ctx := context.Background()
+	client, err := firestore.NewClient(ctx, projectID)
+	if err != nil {
+		t.Fatalf("create firestore client: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+
+	uid := fmt.Sprintf("read-reconcile-%d", time.Now().UnixNano())
+	booksRepo := books.NewFirestoreRepository(client)
+	repo := reading.NewFirestoreRepository(client)
+
+	book, err := booksRepo.Create(ctx, uid, books.CreateInput{
+		Title:       "O Hobbit",
+		Author:      "Tolkien",
+		TotalPages:  300,
+		CurrentPage: 0,
+		Status:      catalog.StatusPlanned,
+		Format:      catalog.FormatPhysical,
+	})
+	if err != nil {
+		t.Fatalf("create book: %v", err)
+	}
+	if _, err := repo.UpsertGoal(ctx, uid, reading.UpsertGoalInput{
+		Metric: reading.MetricPages,
+		Period: reading.PeriodMonthly,
+		Target: 300,
+		Active: true,
+	}); err != nil {
+		t.Fatalf("upsert goal: %v", err)
+	}
+
+	today := time.Now().UTC().Format("2006-01-02")
+	delta := 40
+	created, err := repo.CreateSession(ctx, uid, reading.CreateSessionInput{
+		BookID:     book.ID,
+		Kind:       reading.KindReading,
+		Source:     reading.SourceManual,
+		PagesDelta: &delta,
+		LoggedDate: &today,
+	})
+	if err != nil {
+		t.Fatalf("create today session: %v", err)
+	}
+
+	// Seed an old session from 2021 and a filler session in 2023.
+	oldDelta := 15
+	oldDate := "2021-06-15"
+	if _, err := repo.CreateSession(ctx, uid, reading.CreateSessionInput{
+		BookID:     book.ID,
+		Kind:       reading.KindReading,
+		Source:     reading.SourceManual,
+		PagesDelta: &oldDelta,
+		LoggedDate: &oldDate,
+	}); err != nil {
+		t.Fatalf("create 2021 session: %v", err)
+	}
+	midDelta := 25
+	midDate := "2023-04-10"
+	if _, err := repo.CreateSession(ctx, uid, reading.CreateSessionInput{
+		BookID:     book.ID,
+		Kind:       reading.KindReading,
+		Source:     reading.SourceManual,
+		PagesDelta: &midDelta,
+		LoggedDate: &midDate,
+	}); err != nil {
+		t.Fatalf("create 2023 session: %v", err)
+	}
+
+	repo.ResetReadCount()
+	sumResp, err := repo.GetSummary(ctx, uid, reading.SummaryParams{
+		From:   "2021-06-10",
+		To:     "2021-06-20",
+		BookID: book.ID,
+	})
+	if err != nil {
+		t.Fatalf("GetSummary disjoint failed: %v", err)
+	}
+	if sumResp.Period.PagesRead != 15 {
+		t.Fatalf("expected 2021 Period.PagesRead=15, got %d", sumResp.Period.PagesRead)
+	}
+	// Must NOT read the 2023 intermediate session: userDoc(1) + 2021(1) + goalWindow(1) = 3 reads.
+	if reads := repo.ReadCount(); reads > 3 {
+		t.Fatalf("expected <= 3 reads with disjoint goal window (skipping 2023), got %d", reads)
+	}
+
+	// Deleting today's session must reconcile stats/summary.reading.
+	if err := repo.DeleteSession(ctx, uid, created.Session.ID, false); err != nil {
+		t.Fatalf("DeleteSession failed: %v", err)
+	}
+	snap, err := client.Collection("users").Doc(uid).Collection("stats").Doc("summary").Get(ctx)
+	if err != nil {
+		t.Fatalf("read summary after DeleteSession: %v", err)
+	}
+	dash, _, err := reading.DecodeFirestoreSummary(snap, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("DecodeFirestoreSummary failed: %v", err)
+	}
+	if dash.RecentDays[today] != 0 {
+		t.Fatalf("expected today recentDays=0 after deleting today's session, got %d", dash.RecentDays[today])
+	}
+}

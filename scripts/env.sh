@@ -93,7 +93,14 @@ check_endpoint() {
   url="$2"
   if command -v curl >/dev/null 2>&1; then
     if code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$url")"; then
-      printf "  [ONLINE]  %-20s %s (HTTP %s)\n" "$label" "$url" "$code"
+      case "$code" in
+        2*|3*)
+          printf "  [ONLINE]  %-20s %s (HTTP %s)\n" "$label" "$url" "$code"
+          ;;
+        *)
+          printf "  [OFFLINE] %-20s %s (HTTP %s)\n" "$label" "$url" "$code"
+          ;;
+      esac
     else
       printf "  [OFFLINE] %-20s %s\n" "$label" "$url"
     fi

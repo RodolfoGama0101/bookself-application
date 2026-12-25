@@ -367,7 +367,7 @@ export const createCollectionSchema = z
   .object({
     name: z.string().trim().min(1, 'Nome da estante é obrigatório').max(80),
     description: z.string().trim().max(300).optional().default(''),
-    allowedTypes: z.array(mediaTypeSchema).max(4).optional().default([]),
+    allowedTypes: z.array(mediaTypeSchema).optional().default([]),
   })
   .strict();
 
@@ -376,7 +376,7 @@ export const updateCollectionSchema = z
     name: z.string().trim().min(1, 'Nome da estante é obrigatório').max(80).optional(),
     description: z.string().trim().max(300).optional(),
     status: collectionStatusSchema.optional(),
-    allowedTypes: z.array(mediaTypeSchema).max(4).optional(),
+    allowedTypes: z.array(mediaTypeSchema).optional(),
   })
   .strict()
   .refine(
@@ -437,7 +437,8 @@ export const createReadingSessionSchema = z
     }
 
     const hasToPage = data.toPage !== undefined && data.toPage !== null;
-    const hasDelta = data.pagesDelta !== undefined && data.pagesDelta !== null;
+    const pagesDelta = data.pagesDelta;
+    const hasDelta = pagesDelta !== undefined && pagesDelta !== null;
     if (!hasToPage && !hasDelta) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -447,7 +448,7 @@ export const createReadingSessionSchema = z
       return;
     }
 
-    if ((data.kind === 'reading' || data.kind === 'reread') && hasDelta && data.pagesDelta! <= 0) {
+    if ((data.kind === 'reading' || data.kind === 'reread') && hasDelta && pagesDelta <= 0) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['pagesDelta'],
@@ -455,7 +456,7 @@ export const createReadingSessionSchema = z
       });
     }
 
-    if (data.kind === 'correction' && hasDelta && data.pagesDelta === 0) {
+    if (data.kind === 'correction' && hasDelta && pagesDelta === 0) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['pagesDelta'],

@@ -4,6 +4,7 @@ import {
   calculateBibleProgress,
   TOTAL_BIBLE_CHAPTERS,
 } from './bible-books.ts';
+import { formatUtcCivilDateIso, toCivilDateIso } from './civil-date.ts';
 import type { BookFormat, MediaStatus } from './media.ts';
 import type { QueryDomain } from './sync.ts';
 
@@ -246,16 +247,13 @@ export function combineDashboardStreaks(
   fallbackToday?: string,
 ): CombinedDashboardStreak {
   const todayStr =
-    readingSummary?.today ||
-    bibleSummary?.today ||
-    fallbackToday ||
-    new Date().toISOString().slice(0, 10);
+    readingSummary?.today || bibleSummary?.today || fallbackToday || toCivilDateIso();
   const todayDate = new Date(`${todayStr}T00:00:00Z`);
 
   const weekDays: DashboardWeekDay[] = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(todayDate);
     date.setUTCDate(todayDate.getUTCDate() - (6 - index));
-    const iso = date.toISOString().slice(0, 10);
+    const iso = formatUtcCivilDateIso(date);
     const count = (readingSummary?.recentDays?.[iso] ?? 0) + (bibleSummary?.recentDays?.[iso] ?? 0);
     return {
       iso,

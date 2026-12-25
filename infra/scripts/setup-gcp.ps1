@@ -20,6 +20,18 @@ gcloud services enable `
     firestore.googleapis.com `
     iamcredentials.googleapis.com `
     identitytoolkit.googleapis.com `
+    monitoring.googleapis.com `
+    billingbudgets.googleapis.com `
+    firebasehosting.googleapis.com `
+    firebase.googleapis.com `
+    secretmanager.googleapis.com `
+    --project=$ProjectId `
+    --quiet
+
+# 1b. Enable Firestore TTL policy for idempotencyKeys.expiresAt
+gcloud firestore fields ttls update expiresAt `
+    --collection-group=idempotencyKeys `
+    --enable-ttl `
     --project=$ProjectId `
     --quiet
 

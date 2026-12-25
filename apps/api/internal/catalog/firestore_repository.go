@@ -418,8 +418,10 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 	op := "media.update:" + itemID
 
 	var updated MediaItem
+	var oldWasCompleted bool
 	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		updated = MediaItem{}
+		oldWasCompleted = false
 
 		var idempRef *firestore.DocumentRef
 		var idempKey string
@@ -466,6 +468,7 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 		}
 
 		oldStatus := MediaStatus(d.Status)
+		oldWasCompleted = oldStatus == StatusCompleted
 
 		if input.Title != nil {
 			d.Title = *input.Title
@@ -558,7 +561,10 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 		return MediaItem{}, err
 	}
 
-	if r.onRankingSync != nil && updated.RankSummary != nil {
+	if r.onRankingDelete != nil && oldWasCompleted && updated.Status != StatusCompleted && updated.RankSummary != nil {
+		r.onRankingDelete(ctx, uid, updated.ID, updated.Type, updated.RankSummary)
+		updated.RankSummary = nil
+	} else if r.onRankingSync != nil && updated.RankSummary != nil {
 		r.onRankingSync(ctx, uid, updated)
 	}
 	return updated, nil

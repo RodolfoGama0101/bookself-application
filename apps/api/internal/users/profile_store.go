@@ -41,18 +41,19 @@ type Snapshot struct {
 }
 
 type MemoryAccountStore struct {
-	mu           sync.RWMutex
-	profiles     map[string]storedUserProfile
-	bibleRepo    bible.Repository
-	booksPurger  UserPurger
-	mediaPurger  UserPurger
-	colPurger    UserPurger
-	readPurger   UserPurger
-	biblePurger  BibleUserPurger
-	familyPurger UserPurger
-	idemp        *idempotency.MemoryStore
-	onChange     func()
-	now          func() time.Time
+	mu             sync.RWMutex
+	profiles       map[string]storedUserProfile
+	bibleRepo      bible.Repository
+	booksPurger    UserPurger
+	mediaPurger    UserPurger
+	colPurger      UserPurger
+	readPurger     UserPurger
+	biblePurger    BibleUserPurger
+	familyPurger   UserPurger
+	rankingsPurger UserPurger
+	idemp          *idempotency.MemoryStore
+	onChange       func()
+	now            func() time.Time
 }
 
 func NewMemoryAccountStore(
@@ -79,6 +80,12 @@ func NewMemoryAccountStore(
 func (s *MemoryAccountStore) SetFamilyPurger(p UserPurger) {
 	s.mu.Lock()
 	s.familyPurger = p
+	s.mu.Unlock()
+}
+
+func (s *MemoryAccountStore) SetRankingsPurger(p UserPurger) {
+	s.mu.Lock()
+	s.rankingsPurger = p
 	s.mu.Unlock()
 }
 
@@ -313,6 +320,9 @@ func (s *MemoryAccountStore) DeleteAccountData(_ context.Context, uid string) (A
 	if s.familyPurger != nil {
 		s.familyPurger.PurgeUser(uid)
 	}
+	if s.rankingsPurger != nil {
+		counts.Rankings = s.rankingsPurger.PurgeUser(uid)
+	}
 	if s.idemp != nil {
 		counts.IdempotencyKeys = s.idemp.PurgeUser(uid)
 	}
@@ -327,6 +337,7 @@ func (s *MemoryAccountStore) DeleteAccountData(_ context.Context, uid string) (A
 
 type fsUserPreferences struct {
 	Theme                     string `firestore:"theme"`
+	ColorTheme                string `firestore:"colorTheme,omitempty"`
 	Locale                    string `firestore:"locale"`
 	BibleTranslation          string `firestore:"bibleTranslation"`
 	ComfortableReading        *bool  `firestore:"comfortableReading,omitempty"`
@@ -345,6 +356,9 @@ func decodeFirestorePreferences(raw *fsUserPreferences) UserPreferences {
 	}
 	if strings.TrimSpace(raw.Theme) != "" {
 		prefs.Theme = strings.TrimSpace(raw.Theme)
+	}
+	if strings.TrimSpace(raw.ColorTheme) != "" {
+		prefs.ColorTheme = strings.TrimSpace(raw.ColorTheme)
 	}
 	if strings.TrimSpace(raw.Locale) != "" {
 		prefs.Locale = strings.TrimSpace(raw.Locale)
@@ -614,7 +628,33 @@ func (s *FirestoreAccountStore) UpdateProfile(
 		return UserProfile{}, err
 	}
 
+	if input.DisplayName.Set {
+		s.propagateDisplayNameToFamily(ctx, identity.UID, out.DisplayName)
+	}
+
 	return out, nil
+}
+
+func (s *FirestoreAccountStore) propagateDisplayNameToFamily(ctx context.Context, uid, displayName string) {
+	memberDocs, err := s.userDoc(uid).Collection("familyMembers").Select().Limit(30).Documents(ctx).GetAll()
+	if err != nil || len(memberDocs) == 0 {
+		return
+	}
+	batch := s.client.Batch()
+	now := s.now()
+	updates := []firestore.Update{
+		{Path: "displayName", Value: displayName},
+		{Path: "updatedAt", Value: now},
+	}
+	for _, doc := range memberDocs {
+		peerUID := strings.TrimSpace(doc.Ref.ID)
+		if peerUID == "" || peerUID == uid {
+			continue
+		}
+		peerMemberRef := s.userDoc(peerUID).Collection("familyMembers").Doc(uid)
+		batch.Update(peerMemberRef, updates)
+	}
+	_, _ = batch.Commit(ctx)
 }
 
 var knownUserSubcollections = []string{
@@ -625,6 +665,7 @@ var knownUserSubcollections = []string{
 	"biblePlans",
 	"bibleActivity",
 	"bibleNotes",
+	"rankings",
 	"familyMembers",
 	"familyInvites",
 	"stats",
@@ -777,6 +818,8 @@ func addDeletionCount(counts *AccountDeletionCounts, colName string, deleted int
 		counts.Stats += deleted
 	case "mediaItems":
 		counts.MediaItems += deleted
+	case "bookQuotes":
+		counts.BookQuotes += deleted
 	case "collections":
 		counts.Collections += deleted
 	case "consumptionLogs":
@@ -785,6 +828,14 @@ func addDeletionCount(counts *AccountDeletionCounts, colName string, deleted int
 		counts.BiblePlans += deleted
 	case "bibleActivity":
 		counts.BibleActivity += deleted
+	case "bibleNotes":
+		counts.BibleNotes += deleted
+	case "rankings":
+		counts.Rankings += deleted
+	case "familyMembers":
+		counts.FamilyMembers += deleted
+	case "familyInvites":
+		counts.FamilyInvites += deleted
 	case "idempotencyKeys":
 		counts.IdempotencyKeys += deleted
 	}

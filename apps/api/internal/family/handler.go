@@ -91,7 +91,7 @@ func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	memberUID := strings.TrimSpace(r.PathValue("memberUid"))
-	if memberUID == "" || len(memberUID) > 128 {
+	if !httpapi.ValidateResourceID(memberUID, 128) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid memberUid")
 		return
 	}
@@ -149,7 +149,7 @@ func (h *Handler) RemoveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	memberUID := strings.TrimSpace(r.PathValue("memberUid"))
-	if memberUID == "" || len(memberUID) > 128 {
+	if !httpapi.ValidateResourceID(memberUID, 128) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid memberUid")
 		return
 	}
@@ -172,7 +172,7 @@ func (h *Handler) GetMemberOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	memberUID := strings.TrimSpace(r.PathValue("memberUid"))
-	if memberUID == "" || len(memberUID) > 128 {
+	if !httpapi.ValidateResourceID(memberUID, 128) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid memberUid")
 		return
 	}
@@ -207,7 +207,7 @@ func (h *Handler) ListMemberItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	memberUID := strings.TrimSpace(r.PathValue("memberUid"))
-	if memberUID == "" || len(memberUID) > 128 {
+	if !httpapi.ValidateResourceID(memberUID, 128) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid memberUid")
 		return
 	}
@@ -364,7 +364,7 @@ func (h *Handler) RevokeInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := strings.TrimSpace(r.PathValue("code"))
-	if code == "" || len(code) > 64 {
+	if !httpapi.ValidateResourceID(code, 64) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid invite code")
 		return
 	}
@@ -389,7 +389,7 @@ func (h *Handler) PreviewInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := strings.TrimSpace(r.PathValue("code"))
-	if code == "" || len(code) > 64 {
+	if !httpapi.ValidateResourceID(code, 64) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid invite code")
 		return
 	}
@@ -416,7 +416,7 @@ func (h *Handler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := strings.TrimSpace(r.PathValue("code"))
-	if code == "" || len(code) > 64 {
+	if !httpapi.ValidateResourceID(code, 64) {
 		httpapi.WriteError(w, http.StatusBadRequest, "validation_error", "invalid invite code")
 		return
 	}

@@ -150,6 +150,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		memFamily := family.NewMemoryRepository()
 		memUsers := users.NewMemoryAccountStore(memBible, memBooks, memCatalog, memCollections, memReading, memBible)
 		memUsers.SetFamilyPurger(memFamily)
+		memUsers.SetRankingsPurger(memRankings)
 
 		memCollections.SetMemberStore(newMemoryMemberStore(memBooks, memCatalog))
 		memRankings.SetItemStore(newMemoryRankingsItemStore(memBooks, memCatalog))
@@ -249,6 +250,8 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		CatalogRepo:     catalogRepo,
 		CollectionsRepo: collectionsRepo,
 		ReadingRepo:     readingRepo,
+		RankingsRepo:    rankingsRepo,
+		FamilyRepo:      familyRepo,
 		SummaryReader:   summaryReader,
 		AccountStore:    accountStore,
 		AuthAdmin:       authAdmin,
@@ -371,6 +374,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 
 	var handler http.Handler = publicMux
 	handler = httpapi.Gzip()(handler)
+	handler = httpapi.SecurityHeaders()(handler)
 	handler = httpapi.CORS(cfg.CORSAllowedOrigins)(handler)
 	handler = httpapi.Logging(logger, protectedMux, publicMux)(handler)
 	handler = httpapi.Recover(logger)(handler)
@@ -437,9 +441,10 @@ func runReconcileSummaries(ctx context.Context, logger *slog.Logger, cfg config.
 	booksRepo := books.NewFirestoreRepository(clients.Firestore)
 	bibleRepo := bible.NewFirestoreRepository(clients.Firestore)
 	catalogRepo := catalog.NewFirestoreRepository(clients.Firestore)
+	readingRepo := reading.NewFirestoreRepository(clients.Firestore)
 
 	if uid != "" {
-		res, err := users.ReconcileUserSummary(ctx, uid, booksRepo, bibleRepo, catalogRepo)
+		res, err := users.ReconcileUserSummaryWithReading(ctx, uid, booksRepo, bibleRepo, catalogRepo, readingRepo)
 		if err != nil {
 			logger.Error("reconcile user summary failed", "uid", uid, "error", err)
 			return 1
@@ -450,11 +455,12 @@ func runReconcileSummaries(ctx context.Context, logger *slog.Logger, cfg config.
 			"books_total", res.Books.Total,
 			"media_total", res.Media.Total,
 			"bible_chapters_read", res.Bible.ChaptersRead,
+			"reading_streak_days", res.Reading.CurrentStreakDays,
 		)
 		return 0
 	}
 
-	results, err := users.ReconcileAllUserSummaries(ctx, clients.Firestore, booksRepo, bibleRepo, catalogRepo)
+	results, err := users.ReconcileAllUserSummariesWithReading(ctx, clients.Firestore, booksRepo, bibleRepo, catalogRepo, readingRepo)
 	if err != nil {
 		logger.Error("reconcile all summaries failed", "error", err)
 		return 1
@@ -466,6 +472,7 @@ func runReconcileSummaries(ctx context.Context, logger *slog.Logger, cfg config.
 			"books_total", res.Books.Total,
 			"media_total", res.Media.Total,
 			"bible_chapters_read", res.Bible.ChaptersRead,
+			"reading_streak_days", res.Reading.CurrentStreakDays,
 		)
 	}
 	logger.Info("reconciled all user summaries", "users_count", len(results))

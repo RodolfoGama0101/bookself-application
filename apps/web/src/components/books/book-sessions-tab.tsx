@@ -6,6 +6,7 @@ import {
   READING_SESSION_KIND_LABELS,
   READING_SESSION_SOURCE_LABELS,
   type ReadingSessionKind,
+  toCivilDateIso,
 } from '@bookself/shared';
 import { CalendarRange, Clock, Plus, Timer, Trash2 } from 'lucide-react';
 import Link from 'next/link';
@@ -41,7 +42,7 @@ const KIND_BADGE_VARIANT: Record<ReadingSessionKind, BadgeProps['variant']> = {
 };
 
 function todayCivilIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return toCivilDateIso();
 }
 
 function formatTotalDuration(minutes: number): string {

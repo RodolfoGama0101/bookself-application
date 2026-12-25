@@ -74,6 +74,13 @@ export {
   validateAuthForm,
 } from './auth.ts';
 export {
+  formatCivilDateLongPt,
+  formatCivilDateNumericPt,
+  formatUtcCivilDateIso,
+  parseCivilDateLocal,
+  toCivilDateIso,
+} from './civil-date.ts';
+export {
   BIBLE_BOOKS,
   BIBLE_DIVISIONS_BY_TESTAMENT,
   BIBLE_TRANSLATION,

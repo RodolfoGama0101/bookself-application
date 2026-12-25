@@ -23,6 +23,8 @@ import {
   computeNextEpisodeUpdate,
   type ConnectivityState,
   countPendingChapters,
+  formatUtcCivilDateIso,
+  toCivilDateIso,
   type CreateBibleNoteInput,
   type CreateBiblePlanInput,
   type CreateBookInput,
@@ -129,14 +131,14 @@ export interface MobileReadingFilter {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return toCivilDateIso();
 }
 
 function shiftCivilDateIso(baseIso: string, deltaDays: number): string {
   const parts = baseIso.split('-').map(Number);
   const dt = new Date(Date.UTC(parts[0] ?? 2026, (parts[1] ?? 1) - 1, parts[2] ?? 1));
   dt.setUTCDate(dt.getUTCDate() + deltaDays);
-  return dt.toISOString().slice(0, 10);
+  return formatUtcCivilDateIso(dt);
 }
 
 function getDefaultMobileReadingFilter(): MobileReadingFilter {
@@ -5313,7 +5315,7 @@ function SessionBookselfProvider({
     return buildReadingSummaryFromSessions({
       sessions: state.readingSessions,
       goal: state.readingGoal,
-      today: new Date().toISOString().slice(0, 10),
+      today: toCivilDateIso(),
       from: readingFilter.from,
       to: readingFilter.to,
       bookId: readingFilter.bookId || null,
@@ -5392,7 +5394,7 @@ function SessionBookselfProvider({
           else nt += readCount;
         }
       }
-      const today = state.activity?.today ?? new Date().toISOString().slice(0, 10);
+      const today = state.activity?.today ?? toCivilDateIso();
       return {
         activePlanId: activePlan?.id ?? null,
         activePlanName: activePlan?.name ?? null,

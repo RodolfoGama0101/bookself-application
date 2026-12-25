@@ -274,6 +274,15 @@ func TestAccountLifecycleFirebaseEmulator(t *testing.T) {
 	if rec := apiCall(http.MethodPut, "/v1/bible/plans/"+planA.ID+"/chapters", sessionA.IDToken, `{"bookCode":"GEN","chapters":[1,2],"completed":true}`); rec.Code != http.StatusOK {
 		t.Fatalf("toggle chapters A failed (%d): %s", rec.Code, rec.Body.String())
 	}
+	if rec := apiCall(http.MethodPost, "/v1/books/"+bookA.ID+"/quotes", sessionA.IDToken, `{"text":"Citação de teste LGPD"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("create book quote A failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	if rec := apiCall(http.MethodPost, "/v1/bible/notes", sessionA.IDToken, `{"bookCode":"GEN","chapter":1,"note":"Nota de teste LGPD"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("create bible note A failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	if rec := apiCall(http.MethodPost, "/v1/family/invites", sessionA.IDToken, `{"relationship":"friend","visibility":{"shareBooks":true,"shareMovies":false,"shareSeries":false,"shareBible":false,"shareReadingActivity":false}}`); rec.Code != http.StatusCreated {
+		t.Fatalf("create family invite A failed (%d): %s", rec.Code, rec.Body.String())
+	}
 
 	// Seed User B and verify cross-user HTTP isolation against User A's resources
 	if rec := apiCall(http.MethodPost, "/v1/books", sessionB.IDToken, `{"title":"Livro Preservado B","author":"Autor B","totalPages":180,"status":"planned","format":"ebook"}`); rec.Code != http.StatusCreated {
@@ -311,9 +320,11 @@ func TestAccountLifecycleFirebaseEmulator(t *testing.T) {
 		exported.Account.Preferences.DailyBibleReminderTime != "07:15" ||
 		!exported.Account.Preferences.WeeklyGoalsSummaryEnabled ||
 		exported.Account.Preferences.WeeklyGoalsSummaryTime != "18:30" ||
-		exported.Counts.Books != 1 || exported.Counts.MediaItems != 1 ||
-		exported.Counts.Collections != 1 || exported.Counts.ReadingSessions != 1 ||
-		exported.Counts.BiblePlans != 1 || exported.Counts.BibleActivityMonths == 0 {
+		exported.Counts.Books != 1 || exported.Counts.BookQuotes != 1 ||
+		exported.Counts.MediaItems != 1 || exported.Counts.Collections != 1 ||
+		exported.Counts.ReadingSessions != 1 || exported.Counts.BiblePlans != 1 ||
+		exported.Counts.BibleActivityMonths == 0 || exported.Counts.BibleNotes != 1 ||
+		exported.Counts.FamilyInvites != 1 {
 		t.Fatalf("unexpected export contents: %+v / %+v", exported.Account, exported.Counts)
 	}
 

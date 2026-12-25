@@ -532,7 +532,7 @@ export default function CollectionDetailScreen() {
   const hasMemberFilters = itemsTypeFilter !== 'all' || itemsStatusFilter !== 'all';
 
   return (
-    <ScreenScrollView pushed>
+    <ScreenScrollView pushed avoidKeyboard>
       <Stack.Screen options={{ title: collection?.name || 'Coleção' }} />
 
       {!collection && (collectionsLoading || memberLoading) ? (

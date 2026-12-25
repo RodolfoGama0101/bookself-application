@@ -28,6 +28,7 @@ import {
   shiftScheduleForResume,
   shouldConfirmClearBibleBook,
   type Testament,
+  toCivilDateIso,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
@@ -182,7 +183,7 @@ export default function BibleTabScreen() {
     if (activity?.planId === viewingPlan?.id && activity?.today) {
       return activity.today;
     }
-    return new Date().toISOString().slice(0, 10);
+    return toCivilDateIso();
   }, [activePlanId, activity, bibleSummary?.today, viewingPlan?.id]);
 
   const todayReadCount = useMemo(() => {

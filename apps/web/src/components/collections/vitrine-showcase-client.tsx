@@ -285,7 +285,11 @@ export function VitrineShowcaseClient() {
         <div className="flex flex-wrap gap-1.5">
           {([{ value: 'all', label: 'Todos' }, ...MEDIA_TYPE_OPTIONS] as const).map((option) => {
             const count =
-              option.value === 'all' ? showcase.items.length : showcase.typeCounts[option.value];
+              option.value === 'all'
+                ? showcase.items.length
+                : showcase.truncated
+                  ? showcase.items.filter((item) => item.type === option.value).length
+                  : showcase.typeCounts[option.value];
             const selected = typeFilter === option.value;
             return (
               <Button

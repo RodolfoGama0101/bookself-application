@@ -417,7 +417,11 @@ export default function HomeTabScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => router.navigate('/bible')}
-            style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}
+            style={{
+              minHeight: DESIGN_TOKENS.layout.minTouchTarget,
+              justifyContent: 'center',
+              paddingHorizontal: 4,
+            }}
           >
             <Text style={{ fontSize: 12, fontWeight: '500', color: colors.mutedForeground }}>
               Abrir plano
@@ -559,7 +563,11 @@ export default function HomeTabScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => router.navigate('/books')}
-            style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}
+            style={{
+              minHeight: DESIGN_TOKENS.layout.minTouchTarget,
+              justifyContent: 'center',
+              paddingHorizontal: 4,
+            }}
           >
             <Text style={{ fontSize: 12, fontWeight: '500', color: colors.mutedForeground }}>
               Ver todos
