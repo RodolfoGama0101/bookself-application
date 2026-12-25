@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { BiblePlan, BookItem, CreateReadingSessionResult } from '@/lib/bookself-provider';
+import { getFocusTimerStorageKey } from '@/lib/sync-storage';
 import { cn } from '@/lib/utils';
 
 type TimerMode = 'pomodoro' | 'livre';
@@ -38,7 +39,6 @@ interface PersistedFocusTimerState {
   startedAtMs: number | null;
 }
 
-const FOCUS_STORAGE_KEY = 'bookself.reading.focusTimer.v1';
 const POMODORO_SECONDS = 25 * 60;
 
 export interface FocusTimerCardProps {
@@ -46,6 +46,7 @@ export interface FocusTimerCardProps {
   activePlan: BiblePlan | null;
   todayStr: string;
   todayBibleReadCount: number;
+  storageScope?: string | null;
   initialBookId?: string;
   initialMode?: TimerMode;
   autoStart?: boolean;
@@ -78,10 +79,10 @@ function resolveDefaultTargetKey(
   return '';
 }
 
-function readPersistedTimer(): PersistedFocusTimerState | null {
+function readPersistedTimer(storageKey: string): PersistedFocusTimerState | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.sessionStorage.getItem(FOCUS_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(storageKey);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PersistedFocusTimerState>;
     if (
@@ -109,6 +110,7 @@ export function FocusTimerCard({
   activePlan,
   todayStr,
   todayBibleReadCount,
+  storageScope,
   initialBookId,
   initialMode,
   autoStart = false,
@@ -116,13 +118,14 @@ export function FocusTimerCard({
   onToggleBibleBatch,
   onFeedback,
 }: FocusTimerCardProps) {
+  const storageKey = getFocusTimerStorageKey(storageScope);
   const defaultTarget = useMemo(
     () => resolveDefaultTargetKey(books, activePlan, initialBookId),
     [activePlan, books, initialBookId],
   );
 
   const [timer, setTimer] = useState<PersistedFocusTimerState>(() => {
-    const saved = readPersistedTimer();
+    const saved = readPersistedTimer(storageKey);
     if (autoStart) {
       return {
         targetKey: defaultTarget,
@@ -169,11 +172,11 @@ export function FocusTimerCard({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      window.sessionStorage.setItem(FOCUS_STORAGE_KEY, JSON.stringify(timer));
+      window.sessionStorage.setItem(storageKey, JSON.stringify(timer));
     } catch {
       // Ignore storage quota errors cleanly.
     }
-  }, [timer]);
+  }, [storageKey, timer]);
 
   useEffect(() => {
     if (timer.status !== 'running') return;
