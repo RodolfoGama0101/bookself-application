@@ -845,6 +845,8 @@ export interface components {
             /** @enum {string} */
             theme: "system" | "light" | "dark";
             /** @enum {string} */
+            colorTheme?: "papel" | "indigo" | "sage" | "amber" | "plum";
+            /** @enum {string} */
             locale: "pt-BR" | "en-US";
             /** @enum {string} */
             bibleTranslation: "ARC" | "ARA" | "NVI" | "NTLH";
@@ -874,6 +876,8 @@ export interface components {
             /** @enum {string} */
             theme?: "system" | "light" | "dark";
             /** @enum {string} */
+            colorTheme?: "papel" | "indigo" | "sage" | "amber" | "plum";
+            /** @enum {string} */
             locale?: "pt-BR" | "en-US";
             /** @enum {string} */
             bibleTranslation?: "ARC" | "ARA" | "NVI" | "NTLH";
@@ -899,10 +903,15 @@ export interface components {
             profile: number;
             stats: number;
             mediaItems: number;
+            bookQuotes: number;
             collections: number;
             consumptionLogs: number;
             biblePlans: number;
             bibleActivity: number;
+            bibleNotes: number;
+            rankings: number;
+            familyMembers: number;
+            familyInvites: number;
             idempotencyKeys: number;
         };
         AccountDeletionResponse: {
@@ -940,25 +949,35 @@ export interface components {
         };
         AccountExportCounts: {
             books: number;
+            bookQuotes: number;
             mediaItems: number;
             collections: number;
             readingSessions: number;
             biblePlans: number;
             bibleActivityMonths: number;
+            bibleNotes: number;
+            rankings: number;
+            familyMembers: number;
+            familyInvites: number;
         };
         AccountExport: {
             /** @enum {string} */
-            schemaVersion: "1.0.0";
+            schemaVersion: "1.1.0";
             /** Format: date-time */
             exportedAt: string;
             account: components["schemas"]["AccountExportProfile"];
             summary: components["schemas"]["DashboardSummary"];
             books: components["schemas"]["BookItem"][];
+            bookQuotes: components["schemas"]["BookQuote"][];
             mediaItems: components["schemas"]["MediaItem"][];
             collections: components["schemas"]["Collection"][];
             readingSessions: components["schemas"]["ReadingSession"][];
             biblePlans: components["schemas"]["BiblePlan"][];
             bibleActivity: components["schemas"]["BibleActivityMonthExport"][];
+            bibleNotes: components["schemas"]["BibleNote"][];
+            rankings: components["schemas"]["Ranking"][];
+            familyMembers: components["schemas"]["FamilyMember"][];
+            familyInvites: components["schemas"]["FamilyInvite"][];
             counts: components["schemas"]["AccountExportCounts"];
         };
         DashboardBooksSummary: {
@@ -1397,7 +1416,7 @@ export interface components {
             tags: string[];
             collectionIds: string[];
             notes: string;
-            quotesCount: number;
+            quotesCount?: number;
             rankSummary?: components["schemas"]["ItemRankSummary"] | null;
             details: components["schemas"]["MediaDetails"];
             /** Format: date-time */
@@ -1774,7 +1793,7 @@ export interface components {
             mediaItemId: string;
             sourceYear: number;
             position?: number;
-            note?: string;
+            note?: string | null;
         };
     };
     responses: {
@@ -1937,10 +1956,7 @@ export interface operations {
     deleteMe: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1962,7 +1978,6 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
         };
@@ -3452,6 +3467,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
@@ -3508,6 +3524,7 @@ export interface operations {
                     "application/json": components["schemas"]["FamilyMemberOverview"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
@@ -3617,6 +3634,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
@@ -3643,6 +3661,7 @@ export interface operations {
                     "application/json": components["schemas"]["FamilyInvitePreview"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             /** @description Convite expirado, revogado ou já aceito */

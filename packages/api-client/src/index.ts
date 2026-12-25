@@ -1,7 +1,9 @@
 export {
+  BookselfApiError,
   type BookselfClient,
   createBookselfClient,
   type CreateBookselfClientOptions,
+  toBookselfApiError,
 } from './client.ts';
 export type { components, paths } from './generated/schema.ts';
 export {
