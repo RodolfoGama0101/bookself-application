@@ -30,7 +30,7 @@ func normalizeISBN(value string) (string, bool) {
 			return "", false
 		}
 		prefix := "978" + digits[:9]
-		return prefix + string('0'+byte(isbn13CheckDigit(prefix))), true
+		return prefix + string('0'+byte(isbn13CheckDigit(prefix))), true //nolint:gosec // check digit is in 0..9
 	case 13:
 		if !strings.HasPrefix(digits, "978") && !strings.HasPrefix(digits, "979") {
 			return "", false

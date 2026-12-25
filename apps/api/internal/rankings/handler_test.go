@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -58,11 +59,11 @@ func TestRankingsFullLifecycle(t *testing.T) {
 	ctx := context.Background()
 
 	// Reject non-completed book.
-	if _, err := repo.AddEntry(ctx, uid, "book_2026", AddEntryInput{MediaItemID: "b3"}); err != ErrItemNotCompleted {
+	if _, err := repo.AddEntry(ctx, uid, "book_2026", AddEntryInput{MediaItemID: "b3"}); !errors.Is(err, ErrItemNotCompleted) {
 		t.Fatalf("expected ErrItemNotCompleted, got %v", err)
 	}
 	// Reject movie inside book ranking.
-	if _, err := repo.AddEntry(ctx, uid, "book_2026", AddEntryInput{MediaItemID: "m1"}); err != ErrItemTypeMismatch {
+	if _, err := repo.AddEntry(ctx, uid, "book_2026", AddEntryInput{MediaItemID: "m1"}); !errors.Is(err, ErrItemTypeMismatch) {
 		t.Fatalf("expected ErrItemTypeMismatch, got %v", err)
 	}
 
@@ -132,7 +133,7 @@ func TestRankingsFullLifecycle(t *testing.T) {
 	}
 
 	// Reorder validation.
-	if _, err := repo.Reorder(ctx, uid, "book_2026", ReorderInput{OrderedMediaItemIDs: []string{"wrong"}}); err != ErrInvalidOrder {
+	if _, err := repo.Reorder(ctx, uid, "book_2026", ReorderInput{OrderedMediaItemIDs: []string{"wrong"}}); !errors.Is(err, ErrInvalidOrder) {
 		t.Fatalf("expected ErrInvalidOrder, got %v", err)
 	}
 

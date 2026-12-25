@@ -394,12 +394,18 @@ func handleHealth(logger *slog.Logger) http.HandlerFunc {
 }
 
 func runHealthcheck(port string) int {
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get("http://127.0.0.1:" + port + "/health")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+port+"/health", nil)
 	if err != nil {
 		return 1
 	}
-	defer resp.Body.Close()
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 1
+	}
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return 1
 	}
@@ -480,10 +486,14 @@ func runReconcileSummaries(ctx context.Context, logger *slog.Logger, cfg config.
 }
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	cfg := config.Load()
 
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		os.Exit(runHealthcheck(cfg.Port))
+		return runHealthcheck(cfg.Port)
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -493,13 +503,13 @@ func main() {
 	defer stop()
 
 	if len(os.Args) > 1 && os.Args[1] == "reconcile-summaries" {
-		os.Exit(runReconcileSummaries(ctx, logger, cfg, os.Args[2:]))
+		return runReconcileSummaries(ctx, logger, cfg, os.Args[2:])
 	}
 
 	handler, cleanup, err := buildApp(ctx, logger, cfg)
 	if err != nil {
 		logger.Error("failed to initialize application", "error", err)
-		os.Exit(1)
+		return 1
 	}
 	defer cleanup()
 
@@ -508,7 +518,7 @@ func main() {
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		WriteTimeout:      35 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
@@ -538,6 +548,7 @@ func main() {
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }

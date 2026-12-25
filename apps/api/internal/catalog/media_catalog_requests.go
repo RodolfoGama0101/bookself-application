@@ -191,7 +191,7 @@ func (c *ExternalMediaClient) fetchProviderJSON(ctx context.Context, provider, r
 		}
 		return fmt.Errorf("request %s: %w", provider, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	status = resp.StatusCode
 	if status == http.StatusTooManyRequests {
 		c.mu.Lock()

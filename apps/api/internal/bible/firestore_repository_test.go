@@ -352,7 +352,7 @@ func TestFirestoreBibleActivePlanLifecycleAndActivityCleanup(t *testing.T) {
 	actIter := repo.activityCollection(uid).Where("planId", "==", planB.ID).Documents(ctx)
 	_, nextErr := actIter.Next()
 	actIter.Stop()
-	if nextErr != iterator.Done {
+	if !errors.Is(nextErr, iterator.Done) {
 		t.Fatalf("expected all bibleActivity docs for deleted planB to be removed, got err=%v", nextErr)
 	}
 

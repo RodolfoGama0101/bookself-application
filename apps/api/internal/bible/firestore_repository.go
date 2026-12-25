@@ -2,6 +2,7 @@ package bible
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -192,7 +193,7 @@ func (r *FirestoreRepository) ListPlans(ctx context.Context, uid string) ([]Plan
 	plans := make([]Plan, 0)
 	for {
 		doc, err := iter.Next()
-		if err == iterator.Done {
+		if errors.Is(err, iterator.Done) {
 			break
 		}
 		if err != nil {
@@ -364,7 +365,7 @@ func (r *FirestoreRepository) GetActivePlanID(ctx context.Context, uid string) (
 		Bible *fsBibleSummary `firestore:"bible"`
 	}
 	if err := sumSnap.DataTo(&raw); err != nil || raw.Bible == nil || raw.Bible.ActivePlanID == nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr // treat unreadable/partial summary as no active plan
 	}
 	trimmed := strings.TrimSpace(*raw.Bible.ActivePlanID)
 	if trimmed == "" {
@@ -763,7 +764,7 @@ func (r *FirestoreRepository) DeletePlan(ctx context.Context, uid, planID string
 		var activityRefsToDelete []*firestore.DocumentRef
 		for {
 			actDoc, err := actIter.Next()
-			if err == iterator.Done {
+			if errors.Is(err, iterator.Done) {
 				break
 			}
 			if err != nil {
@@ -1369,7 +1370,7 @@ func (r *FirestoreRepository) loadPlansInTx(tx *firestore.Transaction, uid strin
 	plans := make([]Plan, 0)
 	for {
 		doc, err := iter.Next()
-		if err == iterator.Done {
+		if errors.Is(err, iterator.Done) {
 			break
 		}
 		if err != nil {
@@ -1526,7 +1527,7 @@ func (r *FirestoreRepository) loadActivityDaysInTx(tx *firestore.Transaction, ui
 	allDays := make(map[string]int)
 	for {
 		doc, err := iter.Next()
-		if err == iterator.Done {
+		if errors.Is(err, iterator.Done) {
 			break
 		}
 		if err != nil {

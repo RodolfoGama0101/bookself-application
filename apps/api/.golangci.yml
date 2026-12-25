@@ -2,12 +2,44 @@ version: "2"
 
 linters:
   enable:
+    - bodyclose
     - errcheck
+    - errorlint
+    - gosec
     - govet
     - ineffassign
+    - nilerr
+    - noctx
     - revive
     - staticcheck
     - unused
+  settings:
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+    staticcheck:
+      checks:
+        - all
+        - -SA1019
+        - -QF1002
+        - -S1016
+        - -S1011
+        - -S1033
+        - -ST1000
+    gosec:
+      excludes:
+        - G704
+  exclusions:
+    rules:
+      - path: _test\.go$
+        linters:
+          - bodyclose
+          - errcheck
+          - gosec
+          - noctx
 
 formatters:
   enable:
