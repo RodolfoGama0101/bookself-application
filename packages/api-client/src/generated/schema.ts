@@ -724,6 +724,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/rankings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lista os rankings (anual e da vida) por tipo de mídia */
+        get: operations["listRankings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rankings/{rankingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Carrega um ranking completo (1 read) */
+        get: operations["getRanking"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rankings/{rankingId}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adiciona um item concluído ao ranking anual ou da vida */
+        post: operations["addRankingEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rankings/{rankingId}/entries/{mediaItemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove um item do ranking sem afetar outros rankings */
+        delete: operations["removeRankingEntry"];
+        options?: never;
+        head?: never;
+        /** Move a posição e/ou edita a nota de uma entrada no ranking */
+        patch: operations["updateRankingEntry"];
+        trace?: never;
+    };
+    "/v1/rankings/{rankingId}/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reordena todas as entradas de um ranking atomicamente */
+        put: operations["reorderRanking"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rankings/{mediaType}/all-time/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Promove um item do ranking anual para o Ranking da Vida */
+        post: operations["promoteRankingEntryToAllTime"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1071,6 +1174,7 @@ export interface components {
             collectionIds: string[];
             notes: string;
             quotesCount: number;
+            rankSummary?: components["schemas"]["ItemRankSummary"] | null;
             details: components["schemas"]["BookDetails"];
             /** Format: date-time */
             startedAt?: string | null;
@@ -1294,6 +1398,7 @@ export interface components {
             collectionIds: string[];
             notes: string;
             quotesCount: number;
+            rankSummary?: components["schemas"]["ItemRankSummary"] | null;
             details: components["schemas"]["MediaDetails"];
             /** Format: date-time */
             createdAt: string;
@@ -1601,6 +1706,75 @@ export interface components {
         FamilyMemberItemsResponse: {
             items: components["schemas"]["SharedMediaItem"][];
             nextCursor: string | null;
+        };
+        /** @enum {string} */
+        RankingMediaType: "book" | "movie";
+        /** @enum {string} */
+        RankingScope: "year" | "all_time";
+        RankYearEntry: {
+            year: number;
+            position: number;
+        };
+        ItemRankSummary: {
+            allTimePosition: number | null;
+            years: components["schemas"]["RankYearEntry"][];
+        };
+        RankingEntry: {
+            mediaItemId: string;
+            position: number;
+            title: string;
+            creator: string | null;
+            coverUrl: string | null;
+            rating: number | null;
+            sourceYear: number | null;
+            note: string;
+            /** Format: date-time */
+            addedAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        Ranking: {
+            id: string;
+            mediaType: components["schemas"]["RankingMediaType"];
+            scope: components["schemas"]["RankingScope"];
+            year: number | null;
+            entries: components["schemas"]["RankingEntry"][];
+            /** Format: date-time */
+            createdAt: string | null;
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
+        RankingSummary: {
+            id: string;
+            mediaType: components["schemas"]["RankingMediaType"];
+            scope: components["schemas"]["RankingScope"];
+            year: number | null;
+            entryCount: number;
+            topEntries: components["schemas"]["RankingEntry"][];
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
+        RankingListResponse: {
+            items: components["schemas"]["RankingSummary"][];
+        };
+        CreateRankingEntryRequest: {
+            mediaItemId: string;
+            position?: number;
+            note?: string;
+            sourceYear?: number | null;
+        };
+        UpdateRankingEntryRequest: {
+            position?: number;
+            note?: string | null;
+        };
+        ReorderRankingRequest: {
+            orderedMediaItemIds: string[];
+        };
+        PromoteRankingEntryRequest: {
+            mediaItemId: string;
+            sourceYear: number;
+            position?: number;
+            note?: string;
         };
     };
     responses: {
@@ -3523,6 +3697,227 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listRankings: {
+        parameters: {
+            query: {
+                mediaType: components["schemas"]["RankingMediaType"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resumos dos rankings existentes (Ranking da Vida primeiro, depois anos em ordem decrescente) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RankingListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getRanking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rankingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ranking completo (retorna entries vazio quando ainda não criado) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ranking"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    addRankingEntry: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                rankingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRankingEntryRequest"];
+            };
+        };
+        responses: {
+            /** @description Ranking atualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ranking"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    removeRankingEntry: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                rankingId: string;
+                mediaItemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ranking atualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ranking"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    updateRankingEntry: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                rankingId: string;
+                mediaItemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRankingEntryRequest"];
+            };
+        };
+        responses: {
+            /** @description Ranking atualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ranking"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    reorderRanking: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                rankingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderRankingRequest"];
+            };
+        };
+        responses: {
+            /** @description Ranking reordenado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ranking"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    promoteRankingEntryToAllTime: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Chave opcional para deduplicação atômica de retentativas (1 a 128 caracteres imprimíveis) */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                mediaType: components["schemas"]["RankingMediaType"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromoteRankingEntryRequest"];
+            };
+        };
+        responses: {
+            /** @description Ranking da Vida atualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ranking"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
         };
