@@ -53,7 +53,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { StarRating } from '@/components/ui/star-rating';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { type BookItem, useBookself } from '@/lib/bookself-provider';
@@ -96,12 +95,9 @@ function parseDetailTabParam(raw: string | null): BookDetailTab {
   return 'overview';
 }
 
-const BookCsvImport = dynamic(
-  () => import('@/components/book-csv-import').then((mod) => mod.BookCsvImport),
-  {
-    ssr: false,
-    loading: () => <Skeleton className="h-28 w-full rounded-xl" />,
-  },
+const LibraryImportDialog = dynamic(
+  () => import('@/components/import/library-import-dialog').then((mod) => mod.LibraryImportDialog),
+  { ssr: false },
 );
 
 export default function BooksPage() {
@@ -173,7 +169,7 @@ function BooksShelf({
   const [section, setSection] = useState<'shelf' | 'ranking'>(initialSection);
   const [sortBy, setSortBy] = useState<BookShelfSort>('updated_desc');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [showCsvImport, setShowCsvImport] = useState(false);
+  const [showImportDialog, setShowImportDialog] = useState(false);
   const [showForm, setShowForm] = useState(create);
   const [detailBookId, setDetailBookId] = useState<string | null>(null);
   const [detailInitialTab, setDetailInitialTab] = useState<BookDetailTab>(initialTab);
@@ -477,12 +473,11 @@ function BooksShelf({
                 <Button
                   type="button"
                   size="sm"
-                  variant={showCsvImport ? 'secondary' : 'outline'}
-                  aria-expanded={showCsvImport}
-                  onClick={() => setShowCsvImport((prev) => !prev)}
+                  variant="outline"
+                  onClick={() => setShowImportDialog(true)}
                 >
                   <Upload aria-hidden="true" className="h-4 w-4" />
-                  Importar CSV
+                  Importar
                 </Button>
                 <Button type="button" size="sm" onClick={() => setShowForm(true)}>
                   <Plus aria-hidden="true" className="h-4 w-4" />
@@ -506,7 +501,16 @@ function BooksShelf({
         />
       ) : null}
 
-      {section === 'shelf' && showCsvImport ? <BookCsvImport defaultOpen /> : null}
+      <LibraryImportDialog
+        open={showImportDialog}
+        onOpenChange={setShowImportDialog}
+        defaultMode="book"
+        allowCsv
+        onImported={(message, tone) => {
+          setSection('shelf');
+          setFeedback({ tone, message });
+        }}
+      />
 
       {targetId && resume.target === undefined && !openedResumeRef.current ? (
         <div aria-busy="true">

@@ -18,8 +18,17 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { createWebApiClient } from '@/lib/api';
 import { cn } from '@/lib/utils';
+
+const LibraryJsonImport = dynamic(
+  () => import('@/components/import/library-json-import').then((mod) => mod.LibraryJsonImport),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-32 w-full rounded-xl" />,
+  },
+);
 
 const BookCsvImport = dynamic(
   () => import('@/components/book-csv-import').then((mod) => mod.BookCsvImport),
@@ -69,6 +78,7 @@ export function AccountDataTab({
   onReauthenticateExpiredSession,
 }: AccountDataTabProps) {
   const [busyOpId, setBusyOpId] = useState<string | null>(null);
+  const [importTab, setImportTab] = useState<'json' | 'csv'>('json');
   const [exportingJson, setExportingJson] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -375,14 +385,34 @@ export function AccountDataTab({
         ) : null}
       </section>
 
-      <section className="space-y-3 pt-6">
+      <section className="space-y-4 pt-6">
         <div className="space-y-0.5">
-          <h2 className="text-sm font-semibold text-foreground">Importar livros</h2>
+          <h2 className="text-sm font-semibold text-foreground">Importar biblioteca</h2>
           <p className="text-xs text-muted-foreground">
-            Adicione até 50 livros por vez a partir de uma planilha CSV com cabeçalho.
+            Cole uma lista em JSON para buscar livros, filmes e séries automaticamente no catálogo,
+            ou importe livros por planilha CSV.
           </p>
         </div>
-        <BookCsvImport />
+        <Tabs
+          value={importTab}
+          onValueChange={(next) => setImportTab(next as 'json' | 'csv')}
+          className="space-y-4"
+        >
+          <TabsList>
+            <TabsTrigger value="json">Colar JSON</TabsTrigger>
+            <TabsTrigger value="csv">Arquivo CSV (livros)</TabsTrigger>
+          </TabsList>
+          <TabsContent value="json">
+            <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+              <LibraryJsonImport defaultMode="auto" allowModeSwitch />
+            </div>
+          </TabsContent>
+          <TabsContent value="csv">
+            <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+              <BookCsvImport embedded />
+            </div>
+          </TabsContent>
+        </Tabs>
       </section>
     </div>
   );
