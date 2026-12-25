@@ -74,6 +74,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { useAuth } from '@/lib/auth-provider';
 import { type ReadingSession, useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
 
@@ -142,6 +143,7 @@ function ReadingWorkspace({
   autoStartFocus: boolean;
   initialTimerMode?: 'pomodoro' | 'livre';
 }) {
+  const { user, devUid } = useAuth();
   const {
     books,
     activePlan,
@@ -824,6 +826,7 @@ function ReadingWorkspace({
           activePlan={activePlan}
           todayStr={todayStr}
           todayBibleReadCount={todayBibleReadCount}
+          storageScope={user?.uid || devUid || null}
           initialBookId={initialBookId}
           initialMode={initialTimerMode}
           autoStart={autoStartFocus}

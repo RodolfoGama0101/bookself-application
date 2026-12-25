@@ -212,3 +212,33 @@ export function clearPersistedSession(
     // Ignore storage removal errors
   }
 }
+
+export const FOCUS_TIMER_STORAGE_PREFIX = 'bookself.reading.focusTimer.v1';
+
+export function getFocusTimerStorageKey(uid?: string | null): string {
+  const trimmed = typeof uid === 'string' ? uid.trim() : '';
+  return trimmed ? `${FOCUS_TIMER_STORAGE_PREFIX}:${trimmed}` : FOCUS_TIMER_STORAGE_PREFIX;
+}
+
+export function clearAllFocusTimerStorage(
+  storage: Pick<Storage, 'length' | 'key' | 'removeItem'> | null | undefined,
+): void {
+  if (!storage) return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (
+        key === FOCUS_TIMER_STORAGE_PREFIX ||
+        (key !== null && key.startsWith(`${FOCUS_TIMER_STORAGE_PREFIX}:`))
+      ) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      storage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage removal errors
+  }
+}

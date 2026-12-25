@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	defaultRateLimiterMaxEntries = 4096
-	defaultRateLimiterIdleTTL    = 15 * time.Minute
+	defaultRateLimiterMaxEntries  = 4096
+	defaultRateLimiterIdleTTL     = 15 * time.Minute
+	defaultRateLimiterEvictSample = 64
 )
 
 // RateLimitPolicy defines a per-identity token bucket budget for a route group.
@@ -29,23 +30,36 @@ type tokenBucket struct {
 }
 
 // IdentityRateLimiter enforces memory-bounded per-identity rate limits.
+// Authenticated UID buckets and unauthenticated IP buckets are isolated so IP
+// floods cannot evict active user buckets.
 type IdentityRateLimiter struct {
-	mu         sync.Mutex
-	buckets    map[string]*tokenBucket
-	now        func() time.Time
-	maxEntries int
-	idleTTL    time.Duration
+	mu               sync.Mutex
+	uidBuckets       map[string]*tokenBucket
+	ipBuckets        map[string]*tokenBucket
+	now              func() time.Time
+	trustedProxyHops int
+	maxEntries       int
+	idleTTL          time.Duration
 }
 
 // NewIdentityRateLimiter creates an IdentityRateLimiter with an optional clock
-// (defaults to time.Now when nil).
+// (defaults to time.Now when nil) and zero trusted proxy hops.
 func NewIdentityRateLimiter(now func() time.Time) *IdentityRateLimiter {
-	return newIdentityRateLimiterWithConfig(now, defaultRateLimiterMaxEntries, defaultRateLimiterIdleTTL)
+	return newIdentityRateLimiterWithConfig(now, 0, defaultRateLimiterMaxEntries, defaultRateLimiterIdleTTL)
 }
 
-func newIdentityRateLimiterWithConfig(now func() time.Time, maxEntries int, idleTTL time.Duration) *IdentityRateLimiter {
+// NewIdentityRateLimiterWithOptions creates an IdentityRateLimiter configured
+// with the number of trusted reverse proxy hops for X-Forwarded-For extraction.
+func NewIdentityRateLimiterWithOptions(now func() time.Time, trustedProxyHops int) *IdentityRateLimiter {
+	return newIdentityRateLimiterWithConfig(now, trustedProxyHops, defaultRateLimiterMaxEntries, defaultRateLimiterIdleTTL)
+}
+
+func newIdentityRateLimiterWithConfig(now func() time.Time, trustedProxyHops int, maxEntries int, idleTTL time.Duration) *IdentityRateLimiter {
 	if now == nil {
 		now = time.Now
+	}
+	if trustedProxyHops < 0 {
+		trustedProxyHops = 0
 	}
 	if maxEntries < 1 {
 		maxEntries = defaultRateLimiterMaxEntries
@@ -54,10 +68,12 @@ func newIdentityRateLimiterWithConfig(now func() time.Time, maxEntries int, idle
 		idleTTL = defaultRateLimiterIdleTTL
 	}
 	return &IdentityRateLimiter{
-		buckets:    make(map[string]*tokenBucket),
-		now:        now,
-		maxEntries: maxEntries,
-		idleTTL:    idleTTL,
+		uidBuckets:       make(map[string]*tokenBucket),
+		ipBuckets:        make(map[string]*tokenBucket),
+		now:              now,
+		trustedProxyHops: trustedProxyHops,
+		maxEntries:       maxEntries,
+		idleTTL:          idleTTL,
 	}
 }
 
@@ -73,8 +89,8 @@ func (l *IdentityRateLimiter) Middleware(policy RateLimitPolicy) func(http.Handl
 		ratePerSec := float64(policy.RequestsPerMinute) / 60.0
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			key := l.identityKey(policy.Name, r)
-			allowed, remaining, retryAfter := l.allow(key, burst, ratePerSec)
+			isUID, key := l.identityKey(policy.Name, r)
+			allowed, remaining, retryAfter := l.allow(isUID, key, burst, ratePerSec)
 
 			w.Header().Set("X-RateLimit-Limit", strconv.Itoa(policy.RequestsPerMinute))
 			w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(remaining))
@@ -90,30 +106,35 @@ func (l *IdentityRateLimiter) Middleware(policy RateLimitPolicy) func(http.Handl
 	}
 }
 
-func (l *IdentityRateLimiter) identityKey(policyName string, r *http.Request) string {
+func (l *IdentityRateLimiter) identityKey(policyName string, r *http.Request) (bool, string) {
 	if uid, ok := UserIDFromContext(r.Context()); ok {
-		return policyName + ":uid:" + uid
+		return true, policyName + ":uid:" + uid
 	}
-	return policyName + ":ip:" + clientIP(r)
+	return false, policyName + ":ip:" + clientIP(r, l.trustedProxyHops)
 }
 
-func (l *IdentityRateLimiter) allow(key string, burst int, ratePerSec float64) (allowed bool, remaining int, retryAfter int) {
+func (l *IdentityRateLimiter) allow(isUID bool, key string, burst int, ratePerSec float64) (allowed bool, remaining int, retryAfter int) {
 	now := l.now()
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	b, exists := l.buckets[key]
+	buckets := l.ipBuckets
+	if isUID {
+		buckets = l.uidBuckets
+	}
+
+	b, exists := buckets[key]
 	if !exists {
-		if len(l.buckets) >= l.maxEntries {
-			l.evictLocked(now)
+		if len(buckets) >= l.maxEntries {
+			l.evictLocked(buckets, now)
 		}
 		b = &tokenBucket{
 			tokens:     float64(burst),
 			lastRefill: now,
 			lastSeen:   now,
 		}
-		l.buckets[key] = b
+		buckets[key] = b
 	} else {
 		elapsed := now.Sub(b.lastRefill).Seconds()
 		if elapsed > 0 {
@@ -136,41 +157,48 @@ func (l *IdentityRateLimiter) allow(key string, burst int, ratePerSec float64) (
 	return false, 0, waitSec
 }
 
-func (l *IdentityRateLimiter) evictLocked(now time.Time) {
+func (l *IdentityRateLimiter) evictLocked(buckets map[string]*tokenBucket, now time.Time) {
 	cutoff := now.Add(-l.idleTTL)
-	for k, b := range l.buckets {
+	// Bounded O(1) sampling avoids O(N) scans under the mutex during IP floods.
+	sampled := 0
+	var oldestKey string
+	var oldestTime time.Time
+	hasOldest := false
+	for k, b := range buckets {
+		sampled++
 		if b.lastSeen.Before(cutoff) {
-			delete(l.buckets, k)
+			delete(buckets, k)
+		} else if !hasOldest || b.lastSeen.Before(oldestTime) {
+			oldestKey = k
+			oldestTime = b.lastSeen
+			hasOldest = true
 		}
-	}
-	if len(l.buckets) < l.maxEntries {
-		return
-	}
-
-	// Evict the oldest bucket(s) so memory remains strictly bounded.
-	for len(l.buckets) >= l.maxEntries {
-		var oldestKey string
-		var oldestTime time.Time
-		first := true
-		for k, b := range l.buckets {
-			if first || b.lastSeen.Before(oldestTime) {
-				oldestKey = k
-				oldestTime = b.lastSeen
-				first = false
-			}
-		}
-		if oldestKey == "" {
+		if sampled >= defaultRateLimiterEvictSample {
 			break
 		}
-		delete(l.buckets, oldestKey)
+	}
+	if len(buckets) >= l.maxEntries && hasOldest && oldestKey != "" {
+		delete(buckets, oldestKey)
 	}
 }
 
-func clientIP(r *http.Request) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		first, _, _ := strings.Cut(xff, ",")
-		if trimmed := strings.TrimSpace(first); trimmed != "" {
-			return trimmed
+func clientIP(r *http.Request, trustedProxyHops int) string {
+	if trustedProxyHops > 0 {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			rawParts := strings.Split(xff, ",")
+			parts := make([]string, 0, len(rawParts))
+			for _, part := range rawParts {
+				if trimmed := strings.TrimSpace(part); trimmed != "" {
+					parts = append(parts, trimmed)
+				}
+			}
+			if len(parts) > 0 {
+				idx := len(parts) - trustedProxyHops
+				if idx < 0 {
+					idx = 0
+				}
+				return parts[idx]
+			}
 		}
 	}
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))

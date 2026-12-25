@@ -18,7 +18,11 @@ import {
 } from 'firebase/auth';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { getFirebaseAuth, isEmulatorMode, isFirebaseAuthConfigured } from '@/lib/firebase';
-import { clearPersistedSession, getWebStorageKeys } from '@/lib/sync-storage';
+import {
+  clearAllFocusTimerStorage,
+  clearPersistedSession,
+  getWebStorageKeys,
+} from '@/lib/sync-storage';
 
 const DEV_UID_STORAGE_KEY = 'bookself.dev.uid';
 
@@ -274,12 +278,18 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
     }
   }, []);
 
+  const clearWebSessionData = useCallback((mode: 'firebase' | 'dev', uid: string) => {
+    if (typeof window === 'undefined') return;
+    if (uid) {
+      const { libraryKey, queueKey } = getWebStorageKeys(mode, uid);
+      clearPersistedSession(window.localStorage, libraryKey, queueKey);
+    }
+    clearAllFocusTimerStorage(window.sessionStorage);
+  }, []);
+
   const completeAccountDeletionCleanup = useCallback(
     async (uid: string) => {
-      if (typeof window !== 'undefined') {
-        const { libraryKey, queueKey } = getWebStorageKeys(user ? 'firebase' : 'dev', uid);
-        clearPersistedSession(window.localStorage, libraryKey, queueKey);
-      }
+      clearWebSessionData(user ? 'firebase' : 'dev', uid);
       const auth = getFirebaseAuth();
       if (auth?.currentUser) {
         await signOut(auth).catch(() => {
@@ -293,19 +303,25 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
         message: 'Sua conta e todos os dados associados foram excluídos permanentemente.',
       });
     },
-    [setDevUid, user],
+    [clearWebSessionData, setDevUid, user],
   );
 
   const logout = useCallback(async () => {
+    const activeUid = user?.uid || devUid;
+    const activeMode: 'firebase' | 'dev' = user ? 'firebase' : 'dev';
+    clearWebSessionData(activeMode, activeUid);
     const auth = getFirebaseAuth();
     if (auth && user) {
       await signOut(auth);
     }
     setDevUid('');
     setSessionNotice(null);
-  }, [setDevUid, user]);
+  }, [clearWebSessionData, devUid, setDevUid, user]);
 
   const reauthenticateExpiredSession = useCallback(async () => {
+    const activeUid = user?.uid || devUid;
+    const activeMode: 'firebase' | 'dev' = user ? 'firebase' : 'dev';
+    clearWebSessionData(activeMode, activeUid);
     const auth = getFirebaseAuth();
     if (auth && user) {
       await signOut(auth).catch(() => {
@@ -318,7 +334,7 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
       tone: 'warning',
       message: 'Sua sessão expirou. Entre novamente para continuar sincronizando sua estante.',
     });
-  }, [setDevUid, user]);
+  }, [clearWebSessionData, devUid, setDevUid, user]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

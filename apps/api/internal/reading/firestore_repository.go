@@ -65,22 +65,23 @@ type fsBookDetails struct {
 }
 
 type fsBookDoc struct {
-	Type          string        `firestore:"type"`
-	Title         string        `firestore:"title"`
-	TitleLower    string        `firestore:"titleLower"`
-	SearchTokens  []string      `firestore:"searchTokens,omitempty"`
-	CoverURL      *string       `firestore:"coverUrl"`
-	Status        string        `firestore:"status"`
-	Rating        *int          `firestore:"rating"`
-	Tags          []string      `firestore:"tags"`
-	CollectionIDs []string      `firestore:"collectionIds"`
-	Notes         string        `firestore:"notes"`
-	QuotesCount   int           `firestore:"quotesCount"`
-	Details       fsBookDetails `firestore:"details"`
-	StartedAt     *time.Time    `firestore:"startedAt"`
-	FinishedAt    *time.Time    `firestore:"finishedAt"`
-	CreatedAt     time.Time     `firestore:"createdAt"`
-	UpdatedAt     time.Time     `firestore:"updatedAt"`
+	Type          string                   `firestore:"type"`
+	Title         string                   `firestore:"title"`
+	TitleLower    string                   `firestore:"titleLower"`
+	SearchTokens  []string                 `firestore:"searchTokens,omitempty"`
+	CoverURL      *string                  `firestore:"coverUrl"`
+	Status        string                   `firestore:"status"`
+	Rating        *int                     `firestore:"rating"`
+	Tags          []string                 `firestore:"tags"`
+	CollectionIDs []string                 `firestore:"collectionIds"`
+	Notes         string                   `firestore:"notes"`
+	QuotesCount   int                      `firestore:"quotesCount"`
+	RankSummary   *catalog.ItemRankSummary `firestore:"rankSummary,omitempty"`
+	Details       fsBookDetails            `firestore:"details"`
+	StartedAt     *time.Time               `firestore:"startedAt"`
+	FinishedAt    *time.Time               `firestore:"finishedAt"`
+	CreatedAt     time.Time                `firestore:"createdAt"`
+	UpdatedAt     time.Time                `firestore:"updatedAt"`
 }
 
 type fsUserDoc struct {
@@ -178,6 +179,7 @@ func fsDocToBook(id string, d fsBookDoc) catalog.BookItem {
 		CollectionIDs: colIDs,
 		Notes:         d.Notes,
 		QuotesCount:   d.QuotesCount,
+		RankSummary:   catalog.CloneItemRankSummary(d.RankSummary),
 		Details: catalog.BookDetails{
 			Author:      d.Details.Author,
 			ISBN:        isbnPtr,
@@ -420,13 +422,14 @@ func (r *FirestoreRepository) CreateSession(ctx context.Context, uid string, inp
 		}
 
 		if bookUpdated {
-			bDoc.Status = string(nextBook.Status)
-			bDoc.Details.TotalPages = nextBook.Details.TotalPages
-			bDoc.Details.CurrentPage = nextBook.Details.CurrentPage
-			bDoc.StartedAt = nextBook.StartedAt
-			bDoc.FinishedAt = nextBook.FinishedAt
-			bDoc.UpdatedAt = nextBook.UpdatedAt
-			if err := tx.Set(bookRef, bDoc); err != nil {
+			if err := tx.Update(bookRef, []firestore.Update{
+				{Path: "status", Value: string(nextBook.Status)},
+				{Path: "details.totalPages", Value: nextBook.Details.TotalPages},
+				{Path: "details.currentPage", Value: nextBook.Details.CurrentPage},
+				{Path: "startedAt", Value: nextBook.StartedAt},
+				{Path: "finishedAt", Value: nextBook.FinishedAt},
+				{Path: "updatedAt", Value: nextBook.UpdatedAt},
+			}); err != nil {
 				return fmt.Errorf("sync book progress: %w", err)
 			}
 
@@ -540,12 +543,13 @@ func (r *FirestoreRepository) DeleteSession(ctx context.Context, uid, sessionID 
 			return fmt.Errorf("delete reading session %s: %w", sessionID, err)
 		}
 		if shouldUpdateBook && bookRef != nil {
-			bDoc.Status = string(nextBook.Status)
-			bDoc.Details.TotalPages = nextBook.Details.TotalPages
-			bDoc.Details.CurrentPage = nextBook.Details.CurrentPage
-			bDoc.FinishedAt = nextBook.FinishedAt
-			bDoc.UpdatedAt = nextBook.UpdatedAt
-			if err := tx.Set(bookRef, bDoc); err != nil {
+			if err := tx.Update(bookRef, []firestore.Update{
+				{Path: "status", Value: string(nextBook.Status)},
+				{Path: "details.totalPages", Value: nextBook.Details.TotalPages},
+				{Path: "details.currentPage", Value: nextBook.Details.CurrentPage},
+				{Path: "finishedAt", Value: nextBook.FinishedAt},
+				{Path: "updatedAt", Value: nextBook.UpdatedAt},
+			}); err != nil {
 				return fmt.Errorf("revert book progress %s: %w", session.BookID, err)
 			}
 			delta := books.DeltaForUpdate(curBook.Status, curBook.Details.CurrentPage, nextBook.Status, nextBook.Details.CurrentPage)

@@ -5,6 +5,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -31,6 +32,7 @@ import {
   isMobileEmulatorMode,
   isMobileFirebaseConfigured,
 } from './firebase';
+import { cancelAllBookselfReminders } from './reminders';
 import { getMobileStorageKeys } from './storage';
 
 export interface MobileSessionNotice {
@@ -56,6 +58,8 @@ interface MobileAuthContextValue {
   sendVerificationEmail: () => Promise<void>;
   refreshAuthUser: () => Promise<boolean>;
   reauthenticateWithPassword: (password: string) => Promise<void>;
+  reauthenticateWithGoogleCredential: (idToken: string) => Promise<void>;
+  reauthenticateWithGooglePopup: () => Promise<void>;
   completeAccountDeletionCleanup: (uid: string) => Promise<void>;
   signOutAccount: (options?: { notice?: MobileSessionNotice }) => Promise<void>;
   reauthenticateExpiredSession: () => Promise<void>;
@@ -282,7 +286,42 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
     }
   }, []);
 
+  const reauthenticateWithGoogleCredential = useCallback(async (idToken: string) => {
+    const auth = getMobileFirebaseAuth();
+    const current = auth?.currentUser;
+    if (!current) {
+      throw formatFirebaseAuthError({ code: 'auth/no-current-user' }, 'reauthenticate');
+    }
+    try {
+      const credential = GoogleAuthProvider.credential(idToken);
+      await reauthenticateWithCredential(current, credential);
+      await current.getIdToken(true);
+      setUserState((prev) => ({ user: auth.currentUser ?? current, rev: prev.rev + 1 }));
+    } catch (err) {
+      throw formatFirebaseAuthError(err, 'reauthenticate');
+    }
+  }, []);
+
+  const reauthenticateWithGooglePopup = useCallback(async () => {
+    const auth = getMobileFirebaseAuth();
+    const current = auth?.currentUser;
+    if (!current) {
+      throw formatFirebaseAuthError({ code: 'auth/no-current-user' }, 'reauthenticate');
+    }
+    try {
+      const provider = new GoogleAuthProvider();
+      await reauthenticateWithPopup(current, provider);
+      await current.getIdToken(true);
+      setUserState((prev) => ({ user: auth.currentUser ?? current, rev: prev.rev + 1 }));
+    } catch (err) {
+      throw formatFirebaseAuthError(err, 'reauthenticate');
+    }
+  }, []);
+
   const completeAccountDeletionCleanup = useCallback(async (uid: string) => {
+    await cancelAllBookselfReminders().catch(() => {
+      // Ignore reminder cancellation errors during account deletion cleanup
+    });
     if (uid) {
       const { libraryKey, queueKey } = getMobileStorageKeys('firebase', uid);
       await mobilePersistence.clearSession(libraryKey, queueKey);
@@ -304,6 +343,10 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
     async (options?: { notice?: MobileSessionNotice }) => {
       const auth = getMobileFirebaseAuth();
       const uid = auth?.currentUser?.uid ?? user?.uid ?? null;
+
+      await cancelAllBookselfReminders().catch(() => {
+        // Ignore reminder cancellation errors during sign-out
+      });
 
       try {
         if (auth && auth.currentUser) {
@@ -381,6 +424,8 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       sendVerificationEmail,
       refreshAuthUser,
       reauthenticateWithPassword,
+      reauthenticateWithGoogleCredential,
+      reauthenticateWithGooglePopup,
       completeAccountDeletionCleanup,
       signOutAccount,
       reauthenticateExpiredSession,
@@ -399,6 +444,8 @@ export function MobileAuthProvider({ children }: Readonly<{ children: React.Reac
       googleAuthConfigured,
       persistenceKind,
       reauthenticateExpiredSession,
+      reauthenticateWithGoogleCredential,
+      reauthenticateWithGooglePopup,
       reauthenticateWithPassword,
       refreshAuthUser,
       sendPasswordReset,

@@ -18,9 +18,10 @@ const (
 	DefaultRateLimitWritePerMin        = 60
 	DefaultRateLimitSearchPerMin       = 30
 
-	minBodyBytesLimit int64 = 1024
-	maxBodyBytesLimit int64 = 1048576
-	maxRateLimitPerMn       = 100000
+	minBodyBytesLimit   int64 = 1024
+	maxBodyBytesLimit   int64 = 1048576
+	maxRateLimitPerMn         = 100000
+	maxTrustedProxyHops       = 10
 )
 
 type Limits struct {
@@ -48,6 +49,7 @@ type Config struct {
 	RateLimitReadPerMinute   int
 	RateLimitWritePerMinute  int
 	RateLimitSearchPerMinute int
+	TrustedProxyHops         int
 	ParseErrors              []string
 }
 
@@ -78,6 +80,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Int("rate_limit_read_per_minute", c.EffectiveLimits().ReadPerMinute),
 		slog.Int("rate_limit_write_per_minute", c.EffectiveLimits().WritePerMinute),
 		slog.Int("rate_limit_search_per_minute", c.EffectiveLimits().SearchPerMinute),
+		slog.Int("trusted_proxy_hops", c.TrustedProxyHops),
 	)
 }
 
@@ -174,6 +177,11 @@ func Load() Config {
 	rateRead := parseEnvInt("RATE_LIMIT_READ_PER_MINUTE", DefaultRateLimitReadPerMin, 1, maxRateLimitPerMn, &parseErrors)
 	rateWrite := parseEnvInt("RATE_LIMIT_WRITE_PER_MINUTE", DefaultRateLimitWritePerMin, 1, maxRateLimitPerMn, &parseErrors)
 	rateSearch := parseEnvInt("RATE_LIMIT_SEARCH_PER_MINUTE", DefaultRateLimitSearchPerMin, 1, maxRateLimitPerMn, &parseErrors)
+	defaultTrustedProxyHops := 0
+	if appEnv == "production" || appEnv == "staging" {
+		defaultTrustedProxyHops = 1
+	}
+	trustedProxyHops := parseEnvInt("TRUSTED_PROXY_HOPS", defaultTrustedProxyHops, 0, maxTrustedProxyHops, &parseErrors)
 
 	return Config{
 		Port:                     port,
@@ -192,6 +200,7 @@ func Load() Config {
 		RateLimitReadPerMinute:   rateRead,
 		RateLimitWritePerMinute:  rateWrite,
 		RateLimitSearchPerMinute: rateSearch,
+		TrustedProxyHops:         trustedProxyHops,
 		ParseErrors:              parseErrors,
 	}
 }
@@ -312,6 +321,9 @@ func (c Config) Validate() error {
 	}
 	if c.RateLimitSearchPerMinute < 0 || c.RateLimitSearchPerMinute > maxRateLimitPerMn {
 		errs = append(errs, fmt.Errorf("RATE_LIMIT_SEARCH_PER_MINUTE must be between 1 and %d", maxRateLimitPerMn))
+	}
+	if c.TrustedProxyHops < 0 || c.TrustedProxyHops > maxTrustedProxyHops {
+		errs = append(errs, fmt.Errorf("TRUSTED_PROXY_HOPS must be between 0 and %d", maxTrustedProxyHops))
 	}
 
 	return errors.Join(errs...)

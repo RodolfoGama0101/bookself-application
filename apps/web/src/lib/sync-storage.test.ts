@@ -7,6 +7,10 @@ import {
   type OfflineQueueOperation,
 } from '@bookself/shared';
 import {
+  clearAllFocusTimerStorage,
+  clearPersistedSession,
+  FOCUS_TIMER_STORAGE_PREFIX,
+  getFocusTimerStorageKey,
   getWebStorageKeys,
   readPersistedLibrary,
   readPersistedQueue,
@@ -202,5 +206,46 @@ describe('Web sync storage', () => {
     assert.equal(loaded.recentBooks?.length, 1);
     assert.equal(loaded.readingSessions?.length, 1);
     assert.equal(loaded.readingGoal?.target, 100);
+  });
+
+  it('scopes focus timer keys by uid and clears persisted session and focus timer caches', () => {
+    const storage = createMemoryStorage();
+    const keys = getWebStorageKeys('firebase', 'user-logout');
+    storage.setItem(keys.libraryKey, '{"books":[]}');
+    storage.setItem(keys.queueKey, '[]');
+    storage.setItem('unrelated-key', 'keep-me');
+
+    clearPersistedSession(storage, keys.libraryKey, keys.queueKey);
+    assert.equal(storage.getItem(keys.libraryKey), null);
+    assert.equal(storage.getItem(keys.queueKey), null);
+    assert.equal(storage.getItem('unrelated-key'), 'keep-me');
+
+    assert.equal(getFocusTimerStorageKey(), FOCUS_TIMER_STORAGE_PREFIX);
+    assert.equal(getFocusTimerStorageKey('   '), FOCUS_TIMER_STORAGE_PREFIX);
+    assert.equal(getFocusTimerStorageKey(' user-1 '), `${FOCUS_TIMER_STORAGE_PREFIX}:user-1`);
+
+    const sessionMap = new Map<string, string>([
+      [FOCUS_TIMER_STORAGE_PREFIX, '{"status":"running"}'],
+      [`${FOCUS_TIMER_STORAGE_PREFIX}:user-1`, '{"status":"paused"}'],
+      [`${FOCUS_TIMER_STORAGE_PREFIX}:user-2`, '{"status":"idle"}'],
+      ['other.session.key', 'preserve'],
+    ]);
+    const sessionStorageMock = {
+      get length() {
+        return sessionMap.size;
+      },
+      key(index: number) {
+        return Array.from(sessionMap.keys())[index] ?? null;
+      },
+      removeItem(key: string) {
+        sessionMap.delete(key);
+      },
+    };
+
+    clearAllFocusTimerStorage(sessionStorageMock);
+    assert.equal(sessionMap.has(FOCUS_TIMER_STORAGE_PREFIX), false);
+    assert.equal(sessionMap.has(`${FOCUS_TIMER_STORAGE_PREFIX}:user-1`), false);
+    assert.equal(sessionMap.has(`${FOCUS_TIMER_STORAGE_PREFIX}:user-2`), false);
+    assert.equal(sessionMap.get('other.session.key'), 'preserve');
   });
 });
