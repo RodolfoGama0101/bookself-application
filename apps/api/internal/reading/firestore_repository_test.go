@@ -326,3 +326,85 @@ func TestFirestoreReadingConcurrentSessions(t *testing.T) {
 		t.Fatalf("unexpected books summary after concurrent sessions: %+v", sum)
 	}
 }
+
+func TestFirestoreReadingPreservesRankSummary(t *testing.T) {
+	client := newTestFirestoreClient(t)
+	repo := reading.NewFirestoreRepository(client)
+	booksRepo := books.NewFirestoreRepository(client)
+	ctx := context.Background()
+
+	uid := uniqueReadingUID("rank-summary")
+	book, err := booksRepo.Create(ctx, uid, books.CreateInput{
+		Title:       "O Senhor dos Anéis",
+		Author:      "J.R.R. Tolkien",
+		Status:      catalog.StatusInProgress,
+		TotalPages:  500,
+		CurrentPage: 100,
+		Format:      catalog.FormatPhysical,
+	})
+	if err != nil {
+		t.Fatalf("create book: %v", err)
+	}
+
+	bookRef := client.Collection("users").Doc(uid).Collection("mediaItems").Doc(book.ID)
+	wantRankSummary := map[string]any{
+		"allTimePosition": int64(1),
+		"years": []map[string]any{
+			{"year": int64(2026), "position": int64(2)},
+		},
+	}
+	if _, err := bookRef.Update(ctx, []firestore.Update{
+		{Path: "rankSummary", Value: wantRankSummary},
+	}); err != nil {
+		t.Fatalf("seed rankSummary: %v", err)
+	}
+
+	assertRawRankSummary := func(stage string) {
+		t.Helper()
+		snap, err := bookRef.Get(ctx)
+		if err != nil {
+			t.Fatalf("%s: read raw book doc: %v", stage, err)
+		}
+		raw, ok := snap.Data()["rankSummary"].(map[string]any)
+		if !ok || raw == nil {
+			t.Fatalf("%s: expected rankSummary map to remain intact, got %#v", stage, snap.Data()["rankSummary"])
+		}
+		if got, _ := raw["allTimePosition"].(int64); got != 1 {
+			t.Fatalf("%s: expected allTimePosition=1, got %#v", stage, raw["allTimePosition"])
+		}
+		years, _ := raw["years"].([]any)
+		if len(years) != 1 {
+			t.Fatalf("%s: expected 1 annual rank entry, got %#v", stage, raw["years"])
+		}
+		entry, _ := years[0].(map[string]any)
+		if year, _ := entry["year"].(int64); year != 2026 {
+			t.Fatalf("%s: expected years[0].year=2026, got %#v", stage, entry)
+		}
+		if pos, _ := entry["position"].(int64); pos != 2 {
+			t.Fatalf("%s: expected years[0].position=2, got %#v", stage, entry)
+		}
+	}
+
+	delta := 25
+	res, err := repo.CreateSession(ctx, uid, reading.CreateSessionInput{
+		BookID:     book.ID,
+		Kind:       reading.KindReading,
+		Source:     reading.SourceManual,
+		PagesDelta: &delta,
+	})
+	if err != nil {
+		t.Fatalf("CreateSession failed: %v", err)
+	}
+	if res.Book.RankSummary == nil || res.Book.RankSummary.AllTimePosition == nil || *res.Book.RankSummary.AllTimePosition != 1 {
+		t.Fatalf("expected CreateSession result book to preserve RankSummary, got %+v", res.Book.RankSummary)
+	}
+	if len(res.Book.RankSummary.Years) != 1 || res.Book.RankSummary.Years[0].Year != 2026 || res.Book.RankSummary.Years[0].Position != 2 {
+		t.Fatalf("expected CreateSession result book years=[{2026 2}], got %+v", res.Book.RankSummary.Years)
+	}
+	assertRawRankSummary("after CreateSession")
+
+	if err := repo.DeleteSession(ctx, uid, res.Session.ID, true); err != nil {
+		t.Fatalf("DeleteSession failed: %v", err)
+	}
+	assertRawRankSummary("after DeleteSession")
+}
