@@ -614,25 +614,33 @@ func (r *FirestoreRepository) PromoteToAllTime(ctx context.Context, uid string, 
 	if !IsValidYear(input.SourceYear) {
 		return Ranking{}, ErrInvalidYear
 	}
+	sourceYear := input.SourceYear
+	yearID, err := BuildRankingID(mediaType, ScopeYear, &sourceYear)
+	if err != nil {
+		return Ranking{}, err
+	}
+	yearRK, err := r.Get(ctx, uid, yearID)
+	if err != nil {
+		return Ranking{}, err
+	}
+	var sourceEntry *Entry
+	for i := range yearRK.Entries {
+		if yearRK.Entries[i].MediaItemID == input.MediaItemID {
+			sourceEntry = &yearRK.Entries[i]
+			break
+		}
+	}
+	if sourceEntry == nil {
+		return Ranking{}, ErrEntryNotFound
+	}
 	note := input.Note
 	if !input.NoteSet {
-		sourceYear := input.SourceYear
-		if yearID, err := BuildRankingID(mediaType, ScopeYear, &sourceYear); err == nil {
-			if yearRK, err := r.Get(ctx, uid, yearID); err == nil {
-				for _, e := range yearRK.Entries {
-					if e.MediaItemID == input.MediaItemID {
-						note = e.Note
-						break
-					}
-				}
-			}
-		}
+		note = sourceEntry.Note
 	}
 	allTimeID, err := BuildRankingID(mediaType, ScopeAllTime, nil)
 	if err != nil {
 		return Ranking{}, err
 	}
-	sourceYear := input.SourceYear
 	return r.AddEntry(ctx, uid, allTimeID, AddEntryInput{
 		MediaItemID: input.MediaItemID,
 		Position:    input.Position,

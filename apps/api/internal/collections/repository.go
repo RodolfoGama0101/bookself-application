@@ -181,6 +181,9 @@ func (r *MemoryRepository) PurgeUser(uid string) int {
 		}
 	}
 	delete(r.items, uid)
+	if r.idemp != nil {
+		r.idemp.PurgeUser(uid)
+	}
 	r.mu.Unlock()
 	r.notifyChange()
 	return deleted

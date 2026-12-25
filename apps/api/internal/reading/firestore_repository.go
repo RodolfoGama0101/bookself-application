@@ -467,7 +467,7 @@ func (r *FirestoreRepository) DeleteSession(ctx context.Context, uid, sessionID 
 	logRef := r.logsCollection(uid).Doc(sessionID)
 	summaryRef := r.summaryDoc(uid)
 
-	return r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		// 1. Reads first.
 		var idempRef *firestore.DocumentRef
 		var idempKey string
@@ -570,6 +570,101 @@ func (r *FirestoreRepository) DeleteSession(ctx context.Context, uid, sessionID 
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	_, _ = r.ReconcileSummary(ctx, uid)
+	return nil
+}
+
+const (
+	summaryMaxQueryDocs   = 2000
+	reconcileMaxQueryDocs = 500
+)
+
+func (r *FirestoreRepository) ReconcileSummary(ctx context.Context, uid string) (DashboardSummary, error) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	tzName := DefaultTimezone
+
+	r.readCount.Add(1)
+	userSnap, userErr := r.userDoc(uid).Get(ctx)
+	if userErr != nil && status.Code(userErr) != codes.NotFound {
+		return DashboardSummary{}, fmt.Errorf("read user profile for reading reconcile: %w", userErr)
+	}
+	if userErr == nil {
+		var u fsUserDoc
+		if err := userSnap.DataTo(&u); err == nil && strings.TrimSpace(u.Timezone) != "" {
+			tzName = accountLocation(u.Timezone).String()
+		}
+	}
+
+	today, tzName := accountToday(now, tzName)
+	iter := r.logsCollection(uid).
+		OrderBy("loggedDate", firestore.Desc).
+		OrderBy("createdAt", firestore.Desc).
+		Limit(reconcileMaxQueryDocs).
+		Documents(ctx)
+	defer iter.Stop()
+
+	sessions := make([]Session, 0)
+	for {
+		doc, iterErr := iter.Next()
+		if iterErr == iterator.Done {
+			break
+		}
+		if iterErr != nil {
+			return DashboardSummary{}, fmt.Errorf("query reading logs for reconcile: %w", iterErr)
+		}
+		r.readCount.Add(1)
+		var d fsSessionDoc
+		if err := doc.DataTo(&d); err != nil {
+			return DashboardSummary{}, fmt.Errorf("decode reading session %s: %w", doc.Ref.ID, err)
+		}
+		sessions = append(sessions, docToSession(doc.Ref.ID, d))
+	}
+
+	recomputed := RecomputeSummary(sessions, today)
+	if _, err := r.summaryDoc(uid).Set(ctx, map[string]any{
+		"reading":   recomputed,
+		"updatedAt": now,
+	}, firestore.MergeAll); err != nil {
+		return DashboardSummary{}, fmt.Errorf("write reconciled reading summary: %w", err)
+	}
+	return recomputed.toDashboardSummary(today), nil
+}
+
+func (r *FirestoreRepository) querySummarySessions(ctx context.Context, uid string, start, end time.Time, bookID string) ([]Session, error) {
+	q := r.logsCollection(uid).
+		Where("loggedDate", ">=", start.Format(civilDateLayout)).
+		Where("loggedDate", "<=", end.Format(civilDateLayout))
+	if trimmedBookID := strings.TrimSpace(bookID); trimmedBookID != "" {
+		q = q.Where("mediaItemId", "==", trimmedBookID)
+	}
+	q = q.OrderBy("loggedDate", firestore.Desc).
+		OrderBy("createdAt", firestore.Desc).
+		Limit(summaryMaxQueryDocs)
+
+	iter := q.Documents(ctx)
+	defer iter.Stop()
+
+	var sessions []Session
+	for {
+		doc, iterErr := iter.Next()
+		if iterErr == iterator.Done {
+			break
+		}
+		if iterErr != nil {
+			return nil, fmt.Errorf("query reading summary logs: %w", iterErr)
+		}
+		r.readCount.Add(1)
+
+		var d fsSessionDoc
+		if err := doc.DataTo(&d); err != nil {
+			return nil, fmt.Errorf("decode reading session %s: %w", doc.Ref.ID, err)
+		}
+		sessions = append(sessions, docToSession(doc.Ref.ID, d))
+	}
+	return sessions, nil
 }
 
 func (r *FirestoreRepository) GetSummary(ctx context.Context, uid string, params SummaryParams) (SummaryResponse, error) {
@@ -609,41 +704,46 @@ func (r *FirestoreRepository) GetSummary(ctx context.Context, uid string, params
 			minDate = prevFrom
 		}
 	}
+
+	var sessions []Session
+	var disjointGoal bool
+	var gStart, gEnd time.Time
 	if goalPtr != nil {
-		gStart, gEnd := goalWindow(goalPtr.Period, today)
-		if gStart.Before(minDate) {
-			minDate = gStart
-		}
-		if gEnd.After(maxDate) {
-			maxDate = gEnd
+		gStart, gEnd = goalWindow(goalPtr.Period, today)
+		// If the goal window does not overlap [minDate, maxDate], run two narrow queries
+		// instead of scanning years of intermediate history.
+		if gEnd.Before(minDate) || gStart.After(maxDate) {
+			disjointGoal = true
+		} else {
+			if gStart.Before(minDate) {
+				minDate = gStart
+			}
+			if gEnd.After(maxDate) {
+				maxDate = gEnd
+			}
 		}
 	}
 
-	q := r.logsCollection(uid).
-		Where("loggedDate", ">=", minDate.Format(civilDateLayout)).
-		Where("loggedDate", "<=", maxDate.Format(civilDateLayout)).
-		OrderBy("loggedDate", firestore.Desc).
-		OrderBy("createdAt", firestore.Desc)
+	periodSessions, qErr := r.querySummarySessions(ctx, uid, minDate, maxDate, params.BookID)
+	if qErr != nil {
+		return SummaryResponse{}, qErr
+	}
+	sessions = periodSessions
 
-	iter := q.Documents(ctx)
-	defer iter.Stop()
-
-	var sessions []Session
-	for {
-		doc, iterErr := iter.Next()
-		if iterErr == iterator.Done {
-			break
+	if disjointGoal {
+		goalSessions, gErr := r.querySummarySessions(ctx, uid, gStart, gEnd, "")
+		if gErr != nil {
+			return SummaryResponse{}, gErr
 		}
-		if iterErr != nil {
-			return SummaryResponse{}, fmt.Errorf("query reading summary logs: %w", iterErr)
+		seen := make(map[string]struct{}, len(sessions))
+		for _, s := range sessions {
+			seen[s.ID] = struct{}{}
 		}
-		r.readCount.Add(1)
-
-		var d fsSessionDoc
-		if err := doc.DataTo(&d); err != nil {
-			return SummaryResponse{}, fmt.Errorf("decode reading session %s: %w", doc.Ref.ID, err)
+		for _, s := range goalSessions {
+			if _, exists := seen[s.ID]; !exists {
+				sessions = append(sessions, s)
+			}
 		}
-		sessions = append(sessions, docToSession(doc.Ref.ID, d))
 	}
 
 	return ComputeSummary(sessions, goalPtr, tzName, now, params.From, params.To, params.BookID, params.Compare)

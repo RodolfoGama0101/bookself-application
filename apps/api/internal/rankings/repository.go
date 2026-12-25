@@ -90,16 +90,19 @@ func (r *MemoryRepository) Import(snap Snapshot) {
 	}
 }
 
-func (r *MemoryRepository) PurgeUser(ctx context.Context, uid string) (int, error) {
+func (r *MemoryRepository) PurgeUser(uid string) int {
 	r.mu.Lock()
 	deleted := len(r.rankings[uid])
 	delete(r.rankings, uid)
+	if r.idemp != nil {
+		r.idemp.PurgeUser(uid)
+	}
 	onChange := r.onChange
 	r.mu.Unlock()
 	if onChange != nil {
 		onChange()
 	}
-	return deleted, nil
+	return deleted
 }
 
 func (r *MemoryRepository) ensureUserLocked(uid string) map[string]Ranking {
@@ -499,30 +502,36 @@ func (r *MemoryRepository) PromoteToAllTime(ctx context.Context, uid string, med
 	if !IsValidYear(input.SourceYear) {
 		return Ranking{}, ErrInvalidYear
 	}
+	yearID, err := BuildRankingID(mediaType, ScopeYear, &input.SourceYear)
+	if err != nil {
+		return Ranking{}, err
+	}
+	r.mu.RLock()
+	var sourceEntry *Entry
+	if userRankings := r.rankings[uid]; userRankings != nil {
+		if yearRK, ok := userRankings[yearID]; ok {
+			for i := range yearRK.Entries {
+				if yearRK.Entries[i].MediaItemID == input.MediaItemID {
+					copied := yearRK.Entries[i]
+					sourceEntry = &copied
+					break
+				}
+			}
+		}
+	}
+	r.mu.RUnlock()
+	if sourceEntry == nil {
+		return Ranking{}, ErrEntryNotFound
+	}
+
 	note := ""
 	if input.NoteSet {
-		var err error
 		note, err = ValidateNote(input.Note)
 		if err != nil {
 			return Ranking{}, err
 		}
 	} else {
-		// Copy annual entry note if present
-		yearID, err := BuildRankingID(mediaType, ScopeYear, &input.SourceYear)
-		if err == nil {
-			r.mu.RLock()
-			if userRankings := r.rankings[uid]; userRankings != nil {
-				if yearRK, ok := userRankings[yearID]; ok {
-					for _, e := range yearRK.Entries {
-						if e.MediaItemID == input.MediaItemID {
-							note = e.Note
-							break
-						}
-					}
-				}
-			}
-			r.mu.RUnlock()
-		}
+		note = sourceEntry.Note
 	}
 
 	allTimeID, err := BuildRankingID(mediaType, ScopeAllTime, nil)

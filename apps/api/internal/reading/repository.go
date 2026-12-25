@@ -154,6 +154,9 @@ func (r *MemoryRepository) PurgeUser(uid string) int {
 	if _, hasGoal := r.goals[uid]; hasGoal {
 		delete(r.goals, uid)
 	}
+	if r.idemp != nil {
+		r.idemp.PurgeUser(uid)
+	}
 	r.mu.Unlock()
 	r.notifyChange()
 	return deleted
@@ -357,7 +360,7 @@ func (r *MemoryRepository) CreateSession(ctx context.Context, uid string, input 
 		Book:    resultBook,
 	}
 	if hasKey && r.idemp != nil {
-		if saveErr := r.idemp.Save(uid, "reading.session.create", key, reqHash, session.ID, res, now); saveErr != nil {
+		if saveErr := r.idemp.Save(uid, "reading.session.create", key, reqHash, session.ID, res, time.Now().UTC()); saveErr != nil {
 			r.mu.Unlock()
 			return CreateSessionResult{}, saveErr
 		}
@@ -412,7 +415,7 @@ func (r *MemoryRepository) DeleteSession(ctx context.Context, uid, sessionID str
 	delete(userSessions, sessionID)
 	now := r.currentTimeLocked()
 	if hasKey && r.idemp != nil {
-		if err := r.idemp.Save(uid, op, key, reqHash, sessionID, nil, now); err != nil {
+		if err := r.idemp.Save(uid, op, key, reqHash, sessionID, nil, time.Now().UTC()); err != nil {
 			r.mu.Unlock()
 			return err
 		}
@@ -544,7 +547,7 @@ func (r *MemoryRepository) UpsertGoal(ctx context.Context, uid string, input Ups
 	}
 	r.goals[uid] = goal
 	if hasKey && r.idemp != nil {
-		if err := r.idemp.Save(uid, "reading.goal.upsert", key, reqHash, "readingGoal", goal, now); err != nil {
+		if err := r.idemp.Save(uid, "reading.goal.upsert", key, reqHash, "readingGoal", goal, time.Now().UTC()); err != nil {
 			r.mu.Unlock()
 			return Goal{}, err
 		}

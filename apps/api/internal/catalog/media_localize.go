@@ -2,9 +2,7 @@ package catalog
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"regexp"
 	"sort"
@@ -391,25 +389,8 @@ func (c *ExternalMediaClient) fetchWikidataTitles(ctx context.Context, imdbIDs [
 	defer cancel()
 
 	reqURL := c.wikidataBaseURL + "/sparql?format=json&query=" + url.QueryEscape(sparql)
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil
-	}
-	req.Header.Set("User-Agent", wikidataUserAgent)
-	req.Header.Set("Accept", "application/sparql-results+json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil
-	}
-
 	var payload wikidataSPARQLResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	if err := c.fetchProviderJSON(reqCtx, "wikidata", reqURL, "", &payload); err != nil {
 		return nil
 	}
 

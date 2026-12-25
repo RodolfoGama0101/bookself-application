@@ -633,8 +633,19 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, collectionID stri
 			d.AllowedTypes = mediaTypesToStrings(*input.AllowedTypes.Value)
 		}
 		now := time.Now().UTC().Truncate(time.Microsecond)
+		var revokedShareID string
+		if d.Status == string(StatusArchived) && d.ShareID != nil && strings.TrimSpace(*d.ShareID) != "" {
+			revokedShareID = strings.TrimSpace(*d.ShareID)
+			d.ShareID = nil
+			d.SharedAt = nil
+		}
 		d.UpdatedAt = now
 
+		if revokedShareID != "" {
+			if err := tx.Delete(r.sharedCollectionsRef().Doc(revokedShareID)); err != nil {
+				return fmt.Errorf("revoke archived shared showcase %s: %w", revokedShareID, err)
+			}
+		}
 		if err := tx.Set(docRef, d); err != nil {
 			return fmt.Errorf("update collection %s: %w", collectionID, err)
 		}

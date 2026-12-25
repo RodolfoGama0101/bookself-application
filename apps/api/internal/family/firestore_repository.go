@@ -295,8 +295,12 @@ func (r *FirestoreRepository) CreateInvite(ctx context.Context, uid string, inpu
 		}
 
 		now := r.now()
-		// Check pending invites limit inside transaction via query.
-		docs, err := tx.Documents(r.userInvitesCol(uid).Limit(50)).GetAll()
+		// Check pending invites limit inside transaction via filtered query.
+		docs, err := tx.Documents(
+			r.userInvitesCol(uid).
+				Where("status", "==", string(InviteStatusPending)).
+				Limit(MaxPendingInvitesPerUser + 1),
+		).GetAll()
 		if err != nil {
 			return fmt.Errorf("count pending invites: %w", err)
 		}
@@ -370,11 +374,16 @@ func (r *FirestoreRepository) RevokeInvite(ctx context.Context, uid, code string
 			return ErrInviteAlreadyHandled
 		}
 
+		userInvSnap, userInvErr := tx.Get(userInvRef)
+		if userInvErr != nil && status.Code(userInvErr) != codes.NotFound {
+			return fmt.Errorf("load user family invite: %w", userInvErr)
+		}
+
 		if err := tx.Update(invRef, []firestore.Update{{Path: "status", Value: string(InviteStatusRevoked)}}); err != nil {
 			return fmt.Errorf("revoke family invite: %w", err)
 		}
-		if err := tx.Update(userInvRef, []firestore.Update{{Path: "status", Value: string(InviteStatusRevoked)}}); err != nil {
-			if status.Code(err) != codes.NotFound {
+		if userInvSnap != nil && userInvSnap.Exists() {
+			if err := tx.Update(userInvRef, []firestore.Update{{Path: "status", Value: string(InviteStatusRevoked)}}); err != nil {
 				return fmt.Errorf("revoke user family invite: %w", err)
 			}
 		}
@@ -473,19 +482,25 @@ func (r *FirestoreRepository) AcceptInvite(ctx context.Context, uid, code string
 			return ErrAlreadyConnected
 		}
 
-		myCountDocs, err := tx.Documents(r.userMembersCol(uid).Limit(MaxMembersPerUser + 1)).GetAll()
+		myCountDocs, err := tx.Documents(r.userMembersCol(uid).Select().Limit(MaxMembersPerUser + 1)).GetAll()
 		if err != nil {
 			return fmt.Errorf("count accepter members: %w", err)
 		}
 		if len(myCountDocs) >= MaxMembersPerUser {
 			return ErrMemberLimitReached
 		}
-		peerCountDocs, err := tx.Documents(r.userMembersCol(invData.InviterUID).Limit(MaxMembersPerUser + 1)).GetAll()
+		peerCountDocs, err := tx.Documents(r.userMembersCol(invData.InviterUID).Select().Limit(MaxMembersPerUser + 1)).GetAll()
 		if err != nil {
 			return fmt.Errorf("count inviter members: %w", err)
 		}
 		if len(peerCountDocs) >= MaxMembersPerUser {
 			return ErrMemberLimitReached
+		}
+
+		userInvRef := r.userInviteDoc(invData.InviterUID, code)
+		userInvSnap, userInvErr := tx.Get(userInvRef)
+		if userInvErr != nil && status.Code(userInvErr) != codes.NotFound {
+			return fmt.Errorf("load user family invite: %w", userInvErr)
 		}
 
 		accepterDoc := fsMemberDoc{
@@ -524,8 +539,8 @@ func (r *FirestoreRepository) AcceptInvite(ctx context.Context, uid, code string
 		if err := tx.Update(invRef, updates); err != nil {
 			return fmt.Errorf("update family invite status: %w", err)
 		}
-		if err := tx.Update(r.userInviteDoc(invData.InviterUID, code), updates); err != nil {
-			if status.Code(err) != codes.NotFound {
+		if userInvSnap != nil && userInvSnap.Exists() {
+			if err := tx.Update(userInvRef, updates); err != nil {
 				return fmt.Errorf("update user family invite status: %w", err)
 			}
 		}

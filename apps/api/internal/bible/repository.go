@@ -736,6 +736,9 @@ func (r *MemoryRepository) PurgeUser(uid string) (plansDeleted int, activityDele
 	delete(r.activity, uid)
 	delete(r.timezones, uid)
 	delete(r.notes, uid)
+	if r.idemp != nil {
+		r.idemp.PurgeUser(uid)
+	}
 	r.mu.Unlock()
 	r.notifyChange()
 	return plansDeleted, activityDeleted
