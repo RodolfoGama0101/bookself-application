@@ -95,12 +95,12 @@ type Snapshot struct {
 }
 
 type MemoryRepository struct {
-	mu            sync.RWMutex
-	seq           atomic.Uint64
-	books         map[string]map[string]catalog.BookItem
-	quotes        map[string]map[string]BookQuote
-	idemp         *idempotency.MemoryStore
-	onChange      func()
+	mu              sync.RWMutex
+	seq             atomic.Uint64
+	books           map[string]map[string]catalog.BookItem
+	quotes          map[string]map[string]BookQuote
+	idemp           *idempotency.MemoryStore
+	onChange        func()
 	onItemDeleted   func(uid string, collectionIDs []string)
 	onRankingSync   func(uid string, item catalog.BookItem)
 	onRankingDelete func(uid, bookID string)

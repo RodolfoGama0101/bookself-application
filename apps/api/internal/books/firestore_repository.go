@@ -75,23 +75,23 @@ type fsBookDetails struct {
 }
 
 type fsBookDoc struct {
-	Type          string        `firestore:"type"`
-	Title         string        `firestore:"title"`
-	TitleLower    string        `firestore:"titleLower"`
-	SearchTokens  []string      `firestore:"searchTokens,omitempty"`
-	CoverURL      *string       `firestore:"coverUrl"`
-	Status        string        `firestore:"status"`
-	Rating        *int          `firestore:"rating"`
-	Tags          []string      `firestore:"tags"`
-	CollectionIDs []string      `firestore:"collectionIds"`
-	Notes         string        `firestore:"notes"`
+	Type          string                   `firestore:"type"`
+	Title         string                   `firestore:"title"`
+	TitleLower    string                   `firestore:"titleLower"`
+	SearchTokens  []string                 `firestore:"searchTokens,omitempty"`
+	CoverURL      *string                  `firestore:"coverUrl"`
+	Status        string                   `firestore:"status"`
+	Rating        *int                     `firestore:"rating"`
+	Tags          []string                 `firestore:"tags"`
+	CollectionIDs []string                 `firestore:"collectionIds"`
+	Notes         string                   `firestore:"notes"`
 	QuotesCount   int                      `firestore:"quotesCount"`
 	RankSummary   *catalog.ItemRankSummary `firestore:"rankSummary,omitempty"`
 	Details       fsBookDetails            `firestore:"details"`
-	StartedAt     *time.Time    `firestore:"startedAt"`
-	FinishedAt    *time.Time    `firestore:"finishedAt"`
-	CreatedAt     time.Time     `firestore:"createdAt"`
-	UpdatedAt     time.Time     `firestore:"updatedAt"`
+	StartedAt     *time.Time               `firestore:"startedAt"`
+	FinishedAt    *time.Time               `firestore:"finishedAt"`
+	CreatedAt     time.Time                `firestore:"createdAt"`
+	UpdatedAt     time.Time                `firestore:"updatedAt"`
 }
 
 func (r *FirestoreRepository) mediaCollection(uid string) *firestore.CollectionRef {
