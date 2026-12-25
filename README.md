@@ -112,6 +112,7 @@ cd apps/api && go test -race ./...
 - [AGENTS.md](./AGENTS.md) — Padrões de projeto, regras de arquitetura, Conventional Commits e checklist de qualidade.
 - [Design System do Bookself](./docs/design-system.md) documenta a paleta azul, os temas e os componentes Web e Mobile.
 - [Plano de redesenho](./docs/redesign-plan.md) reúne o diagnóstico e a proposta por tela.
+- [docs/improvements-roadmap.md](./docs/improvements-roadmap.md) — Auditoria técnica do monorepo e especificação priorizada de melhorias propostas (`MEL-01` a `MEL-40`).
 - [docs/ci-and-security.md](./docs/ci-and-security.md) — Pipeline de CI, smoke tests com Firebase Emulators, proteção da `main` e triagem de dependências.
 - [docs/architecture.md](./docs/architecture.md) — Arquitetura do sistema, estratégia de Free Tier e evolução do sistema.
 - [docs/data-model.md](./docs/data-model.md) — Modelagem do Cloud Firestore e regras de acesso.
