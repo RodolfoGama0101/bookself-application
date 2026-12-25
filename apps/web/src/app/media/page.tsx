@@ -35,8 +35,10 @@ import {
   Trash2,
   Trophy,
   Tv,
+  Upload,
   X,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -85,6 +87,11 @@ import { cn } from '@/lib/utils';
 
 type ViewMode = 'saved' | 'explore' | 'ranking';
 type ExploreTypeFilter = 'all' | CatalogMediaType;
+
+const LibraryImportDialog = dynamic(
+  () => import('@/components/import/library-import-dialog').then((mod) => mod.LibraryImportDialog),
+  { ssr: false },
+);
 
 const TYPE_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filme',
@@ -311,6 +318,7 @@ function MediaLibrary({
   const unifiedSearchRef = useRef<HTMLInputElement>(null);
 
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [showImportDialog, setShowImportDialog] = useState(false);
 
   const [advancingId, setAdvancingId] = useState<string | null>(null);
   const [savingLiveId, setSavingLiveId] = useState<string | null>(null);
@@ -875,10 +883,21 @@ function MediaLibrary({
             </div>
 
             {!focusedItem && viewMode !== 'ranking' ? (
-              <Button type="button" size="sm" onClick={() => setShowAddDialog(true)}>
-                <Plus aria-hidden="true" className="h-4 w-4" />
-                Adicionar
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowImportDialog(true)}
+                >
+                  <Upload aria-hidden="true" className="h-4 w-4" />
+                  Importar
+                </Button>
+                <Button type="button" size="sm" onClick={() => setShowAddDialog(true)}>
+                  <Plus aria-hidden="true" className="h-4 w-4" />
+                  Adicionar
+                </Button>
+              </>
             ) : null}
           </div>
         }
@@ -1853,6 +1872,17 @@ function MediaLibrary({
           ) : null}
         </section>
       ) : null}
+
+      <LibraryImportDialog
+        open={showImportDialog}
+        onOpenChange={setShowImportDialog}
+        defaultMode="media"
+        allowModeSwitch
+        onImported={(message, tone) => {
+          switchView('saved');
+          setFeedback({ tone, message });
+        }}
+      />
 
       <ConfirmDialog
         open={deleteDialog.isOpen}

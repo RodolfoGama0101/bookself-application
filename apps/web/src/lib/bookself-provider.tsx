@@ -632,7 +632,11 @@ interface BookselfContextValue {
     query: string,
     options?: { limit?: number; signal?: AbortSignal },
   ) => Promise<MediaSearchSuggestion[]>;
-  addMediaItem: (input: CreateMediaItemInput) => Promise<MutationOutcome<MediaItem>>;
+  addMediaItem: (
+    input: CreateMediaItemInput,
+    importKey?: string,
+  ) => Promise<MutationOutcome<MediaItem>>;
+  readMediaForImport: () => Promise<{ items: MediaItem[]; signal: AbortSignal } | undefined>;
   updateMediaItem: (
     itemId: string,
     patch: UpdateMediaItemInput,
@@ -4466,8 +4470,32 @@ function SessionLibrary({
     [client],
   );
 
+  const readMediaForImport = useCallback(
+    () =>
+      requestForSession(async (signal) => {
+        const items: MediaItem[] = [];
+        let cursor: string | undefined;
+        do {
+          const response = await client.GET('/v1/media', {
+            params: { query: { limit: 50, ...(cursor ? { cursor } : {}) } },
+            signal,
+          });
+          if (!response.response.ok || !response.data) {
+            throw new Error('Não foi possível carregar a lista completa de mídias.');
+          }
+          items.push(...response.data.items);
+          cursor = response.data.nextCursor ?? undefined;
+        } while (cursor);
+        return { items, signal };
+      }),
+    [requestForSession],
+  );
+
   const addMediaItem = useCallback(
-    async (input: CreateMediaItemInput): Promise<MutationOutcome<MediaItem>> => {
+    async (
+      input: CreateMediaItemInput,
+      importKey?: string,
+    ): Promise<MutationOutcome<MediaItem>> => {
       const now = new Date().toISOString();
       if (authStateRef.current === 'expired') {
         throw new SyncMutationError('Sessão expirada. Entre novamente para salvar a mídia.', {
@@ -4477,7 +4505,7 @@ function SessionLibrary({
         });
       }
 
-      const idempotencyKey = generateIdempotencyKey('media-create');
+      const idempotencyKey = importKey ?? generateIdempotencyKey('media-create');
       const tempId = createPendingEntityId('media');
       const payload: OfflineOperationPayload = {
         type: 'media:create',
@@ -5832,6 +5860,7 @@ function SessionLibrary({
       discoverExternalMedia: discoverExternalMediaItems,
       searchExternalMedia: searchExternalMediaItems,
       addMediaItem,
+      readMediaForImport,
       updateMediaItem,
       deleteMediaItem,
       readingSessions: visibleReadingSessions,
@@ -5859,6 +5888,7 @@ function SessionLibrary({
       readBooksForImport,
       addItemToCollection,
       addMediaItem,
+      readMediaForImport,
       apiOnline,
       archivePlan,
       authState,

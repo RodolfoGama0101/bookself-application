@@ -41,6 +41,7 @@ import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { AccountTabs, type MobileAccountTabId } from '../../src/components/account/account-tabs';
+import { MobileJsonImportSheet } from '../../src/components/mobile-json-import-sheet';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   AlertBanner,
@@ -318,6 +319,8 @@ export default function AccountTabScreen() {
     mediaCount: number;
   } | null>(null);
 
+  const [jsonImportOpen, setJsonImportOpen] = useState(false);
+  const [jsonImportSummary, setJsonImportSummary] = useState<string | null>(null);
   const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [csvImportText, setCsvImportText] = useState('');
   const [csvParsedRows, setCsvParsedRows] = useState<ParsedMobileCsvRow[]>([]);
@@ -1464,6 +1467,15 @@ export default function AccountTabScreen() {
                   onPress={() => void handleExportCsv()}
                 />
                 <SettingsRow
+                  icon="sparkles-outline"
+                  title="Importar lista em JSON"
+                  subtitle="Cole livros, filmes ou séries e busque automaticamente no catálogo"
+                  onPress={() => {
+                    setJsonImportSummary(null);
+                    setJsonImportOpen(true);
+                  }}
+                />
+                <SettingsRow
                   icon="cloud-upload-outline"
                   title="Importar livros por CSV"
                   subtitle="Cole linhas CSV com título, autor, páginas e ISBN"
@@ -1492,6 +1504,13 @@ export default function AccountTabScreen() {
                 />
               ) : null}
 
+              {jsonImportSummary ? (
+                <AlertBanner
+                  tone="success"
+                  title="Importação JSON concluída"
+                  message={jsonImportSummary}
+                />
+              ) : null}
               {csvImportOpen ? (
                 <Card style={{ gap: 12 }}>
                   <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
@@ -1841,6 +1860,14 @@ export default function AccountTabScreen() {
           />
         </ScrollView>
       </Sheet>
+
+      <MobileJsonImportSheet
+        open={jsonImportOpen}
+        onClose={() => setJsonImportOpen(false)}
+        defaultMode="auto"
+        allowModeSwitch
+        onImported={(summary) => setJsonImportSummary(summary)}
+      />
     </ScreenScrollView>
   );
 }

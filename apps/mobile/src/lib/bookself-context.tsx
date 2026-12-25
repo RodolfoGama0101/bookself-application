@@ -567,7 +567,8 @@ interface BookselfContextValue {
   }>;
   createBibleNote: (input: CreateBibleNoteInput) => Promise<BibleNote | null>;
   deleteBibleNote: (noteId: string) => Promise<void>;
-  addBook: (input: CreateBookInput) => Promise<MutationOutcome<BookItem>>;
+  addBook: (input: CreateBookInput, importKey?: string) => Promise<MutationOutcome<BookItem>>;
+  readBooksForImport: () => Promise<BookItem[]>;
   updateBookPatch: (bookId: string, patch: UpdateBookInput) => Promise<MutationOutcome<BookItem>>;
   advancePages: (bookId: string, delta: number) => Promise<MutationOutcome<BookItem>>;
   markCompleted: (bookId: string) => Promise<MutationOutcome<BookItem>>;
@@ -578,7 +579,10 @@ interface BookselfContextValue {
   ) => Promise<{ items: BookQuote[]; nextCursor: string | null }>;
   createBookQuote: (bookId: string, input: CreateBookQuoteInput) => Promise<BookQuote | null>;
   deleteBookQuote: (bookId: string, quoteId: string) => Promise<void>;
-  searchExternalBooks: (query: string) => Promise<GoogleBookSuggestion[]>;
+  searchExternalBooks: (
+    query: string,
+    options?: { limit?: number; signal?: AbortSignal },
+  ) => Promise<GoogleBookSuggestion[]>;
   discoverExternalMedia: (
     type: CatalogMediaType,
     options?: MediaCatalogOptions,
@@ -588,7 +592,11 @@ interface BookselfContextValue {
     query: string,
     options?: MediaCatalogOptions,
   ) => Promise<MediaSearchSuggestion[]>;
-  addMediaItem: (input: CreateMediaItemInput) => Promise<MutationOutcome<MediaItem>>;
+  addMediaItem: (
+    input: CreateMediaItemInput,
+    importKey?: string,
+  ) => Promise<MutationOutcome<MediaItem>>;
+  readMediaForImport: () => Promise<MediaItem[]>;
   advanceEpisode: (itemId: string) => Promise<MutationOutcome<MediaItem>>;
   updateMediaPatch: (
     itemId: string,
@@ -3692,8 +3700,54 @@ function SessionBookselfProvider({
     [toggleChapters],
   );
 
+  const readBooksForImport = useCallback(async (): Promise<BookItem[]> => {
+    if (authMode !== 'firebase') {
+      throw new SyncMutationError('Entre na sua conta para conferir sua estante.', {
+        kind: 'auth',
+        status: 401,
+        recoverable: true,
+      });
+    }
+    const items: BookItem[] = [];
+    let cursor: string | undefined;
+    do {
+      const response = await client.GET('/v1/books', {
+        params: { query: { limit: 50, ...(cursor ? { cursor } : {}) } },
+      });
+      if (!response.response.ok || !response.data) {
+        throw new Error('Não foi possível carregar a estante completa.');
+      }
+      items.push(...response.data.items);
+      cursor = response.data.nextCursor ?? undefined;
+    } while (cursor);
+    return items;
+  }, [authMode, client]);
+
+  const readMediaForImport = useCallback(async (): Promise<MediaItem[]> => {
+    if (authMode !== 'firebase') {
+      throw new SyncMutationError('Entre na sua conta para conferir sua lista de mídias.', {
+        kind: 'auth',
+        status: 401,
+        recoverable: true,
+      });
+    }
+    const items: MediaItem[] = [];
+    let cursor: string | undefined;
+    do {
+      const response = await client.GET('/v1/media', {
+        params: { query: { limit: 50, ...(cursor ? { cursor } : {}) } },
+      });
+      if (!response.response.ok || !response.data) {
+        throw new Error('Não foi possível carregar a lista completa de mídias.');
+      }
+      items.push(...response.data.items);
+      cursor = response.data.nextCursor ?? undefined;
+    } while (cursor);
+    return items;
+  }, [authMode, client]);
+
   const addBook = useCallback(
-    async (input: CreateBookInput): Promise<MutationOutcome<BookItem>> => {
+    async (input: CreateBookInput, importKey?: string): Promise<MutationOutcome<BookItem>> => {
       if (authMode !== 'firebase') {
         throw new SyncMutationError('Entre na sua conta para realizar esta ação.', {
           kind: 'auth',
@@ -3711,7 +3765,7 @@ function SessionBookselfProvider({
         });
       }
 
-      const idempotencyKey = generateIdempotencyKey('book-create');
+      const idempotencyKey = importKey ?? generateIdempotencyKey('book-create');
       const tempId = createPendingEntityId('book');
       const payload: OfflineOperationPayload = {
         type: 'book:create',
@@ -4413,7 +4467,13 @@ function SessionBookselfProvider({
   );
 
   const searchExternalBooks = useCallback(
-    (query: string) => searchMobileGoogleBooks(query, { client, apiOnline }),
+    (query: string, options?: { limit?: number; signal?: AbortSignal }) =>
+      searchMobileGoogleBooks(query, {
+        client,
+        apiOnline,
+        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+        ...(options?.signal ? { signal: options.signal } : {}),
+      }),
     [apiOnline, client],
   );
 
@@ -4431,7 +4491,10 @@ function SessionBookselfProvider({
   );
 
   const addMediaItem = useCallback(
-    async (input: CreateMediaItemInput): Promise<MutationOutcome<MediaItem>> => {
+    async (
+      input: CreateMediaItemInput,
+      importKey?: string,
+    ): Promise<MutationOutcome<MediaItem>> => {
       if (authMode !== 'firebase') {
         throw new SyncMutationError('Entre na sua conta para realizar esta ação.', {
           kind: 'auth',
@@ -4449,7 +4512,7 @@ function SessionBookselfProvider({
         });
       }
 
-      const idempotencyKey = generateIdempotencyKey('media-create');
+      const idempotencyKey = importKey ?? generateIdempotencyKey('media-create');
       const tempId = createPendingEntityId('media');
       const payload: OfflineOperationPayload = {
         type: 'media:create',
@@ -5481,6 +5544,7 @@ function SessionBookselfProvider({
       createBibleNote,
       deleteBibleNote,
       addBook,
+      readBooksForImport,
       updateBookPatch,
       advancePages,
       markCompleted,
@@ -5492,6 +5556,7 @@ function SessionBookselfProvider({
       discoverExternalMedia,
       searchExternalMedia,
       addMediaItem,
+      readMediaForImport,
       advanceEpisode,
       updateMediaPatch,
       markMediaCompleted,
@@ -5587,6 +5652,8 @@ function SessionBookselfProvider({
       publishCollectionShare,
       queries,
       queue,
+      readBooksForImport,
+      readMediaForImport,
       readingFilter,
       readingHeatmapLoading,
       readingSessionsError,
