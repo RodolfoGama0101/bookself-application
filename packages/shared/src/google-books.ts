@@ -46,6 +46,7 @@ const googleBooksVolumeSchema = z.object({
           thumbnail: z.string().optional(),
           small: z.string().optional(),
           medium: z.string().optional(),
+          large: z.string().optional(),
         })
         .optional(),
     })
@@ -56,28 +57,55 @@ const googleBooksApiResponseSchema = z.object({
   items: z.array(googleBooksVolumeSchema).optional(),
 });
 
-const openLibraryDocSchema = z.object({
-  key: z.string().optional(),
-  title: z.string().optional(),
-  subtitle: z.string().optional(),
-  author_name: z.array(z.string()).optional(),
-  publisher: z.array(z.string()).optional(),
-  first_publish_year: z.number().int().positive().optional(),
-  publish_date: z.array(z.string()).optional(),
-  number_of_pages_median: z.number().int().positive().optional(),
-  isbn: z.array(z.string()).optional(),
-  cover_i: z.number().int().positive().optional(),
-  subject: z.array(z.string()).optional(),
-  language: z.array(z.string()).optional(),
-  first_sentence: z.union([z.string(), z.array(z.string())]).optional(),
-});
+const GOOGLE_BOOKS_MAX_FETCH_RESULTS = 40;
+const GOOGLE_BOOKS_COOLDOWN_MS = 60_000;
 
-const openLibraryApiResponseSchema = z.object({
-  docs: z.array(openLibraryDocSchema).optional(),
-});
+const PT_STOP_WORDS = new Set([
+  'o',
+  'a',
+  'os',
+  'as',
+  'de',
+  'do',
+  'da',
+  'dos',
+  'das',
+  'e',
+  'em',
+  'um',
+  'uma',
+  'uns',
+  'umas',
+  'para',
+  'por',
+  'com',
+  'sem',
+  'no',
+  'na',
+  'nos',
+  'nas',
+  'ao',
+  'aos',
+  'se',
+  'que',
+  'the',
+  'of',
+  'to',
+  'and',
+  'in',
+]);
 
-export const OPEN_LIBRARY_SEARCH_FIELDS =
-  'key,title,subtitle,author_name,publisher,first_publish_year,number_of_pages_median,isbn,cover_i,subject,language,first_sentence';
+const BUNDLE_OR_GUIDE_WORDS = ['kit', 'box', 'guia', 'resumo', 'estudo', 'analise', 'colecao'];
+
+const EDITION_SUFFIX_PHRASES = [
+  'edicao de luxo',
+  'edicao especial',
+  'edicao comemorativa',
+  'edicao de colecionador',
+  'sucesso no tiktok',
+  'capa dura',
+  'brindes',
+];
 
 function isbn13CheckDigit(prefix: string): number {
   let sum = 0;
@@ -146,30 +174,31 @@ export function normalizeGoogleBooksCoverUrl(rawUrl?: string | null): string | n
   }
 }
 
+/**
+ * Extracts only a valid ISBN-13 (preferred) or normalized ISBN-10,
+ * discarding internal library identifiers such as OCLC:, IND:, or VAND:.
+ */
 function extractPreferredIsbn(
   identifiers?: ReadonlyArray<{ type?: string; identifier?: string }>,
 ): string | null {
   if (!identifiers || identifiers.length === 0) return null;
 
   let isbn10: string | null = null;
-  let fallback: string | null = null;
 
   for (const entry of identifiers) {
     const value = entry.identifier?.trim();
     if (!value) continue;
 
     if (entry.type === 'ISBN_13') {
-      return value;
-    }
-    if (entry.type === 'ISBN_10' && !isbn10) {
-      isbn10 = value;
-    }
-    if (!fallback) {
-      fallback = value;
+      const normalized = normalizeBookIsbn(value);
+      if (normalized) return normalized;
+    } else if (entry.type === 'ISBN_10' && !isbn10) {
+      const normalized = normalizeBookIsbn(value);
+      if (normalized) isbn10 = normalized;
     }
   }
 
-  return isbn10 ?? fallback;
+  return isbn10;
 }
 
 function extractPublishYear(publishedDate?: string): number | null {
@@ -207,6 +236,279 @@ function normalizeCategories(categories?: readonly string[]): string[] {
   return Array.from(unique);
 }
 
+function normalizeForRanking(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function significantTokens(normText: string): string[] {
+  const parts = normText.split(/\s+/).filter(Boolean);
+  const unique = new Set<string>();
+  for (const part of parts) {
+    if (part.length < 2 || PT_STOP_WORDS.has(part)) continue;
+    unique.add(part);
+  }
+  if (unique.size === 0 && parts.length > 0) {
+    return parts;
+  }
+  return Array.from(unique);
+}
+
+function extractMainTitle(query: string): string {
+  for (const sep of [':', ' — ', ' – ', ' - ']) {
+    const idx = query.indexOf(sep);
+    if (idx <= 0) continue;
+    const head = query.slice(0, idx).trim();
+    if ([...head].length >= 4) {
+      return head;
+    }
+  }
+  return '';
+}
+
+function stripParenthetical(raw: string): string {
+  return raw.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+}
+
+function isCompleteBookEdition(item: GoogleBookSuggestion): boolean {
+  return Boolean(
+    item.coverUrl &&
+    item.totalPages &&
+    item.totalPages >= 40 &&
+    item.publisher &&
+    item.author !== 'Autor desconhecido' &&
+    item.isbn,
+  );
+}
+
+function hasStrongCompleteBookMatch(
+  items: readonly GoogleBookSuggestion[],
+  fullQuery: string,
+  mainTitle: string,
+): boolean {
+  const fullNorm = normalizeForRanking(fullQuery);
+  const mainNorm = normalizeForRanking(mainTitle);
+  for (const item of items) {
+    const titleNorm = normalizeForRanking(item.title);
+    const titleNoParen = normalizeForRanking(stripParenthetical(item.title));
+    const subNorm = item.subtitle ? normalizeForRanking(item.subtitle) : '';
+    const combined = subNorm ? `${titleNorm} ${subNorm}`.trim() : titleNorm;
+    const titleMatch =
+      combined === fullNorm ||
+      titleNorm === fullNorm ||
+      titleNoParen === fullNorm ||
+      (mainNorm !== '' && (titleNorm === mainNorm || titleNoParen === mainNorm));
+    if (titleMatch && isCompleteBookEdition(item)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function countTokenMatches(tokens: readonly string[], haystack: string): number {
+  if (tokens.length === 0 || !haystack) return 0;
+  const words = new Set(haystack.split(/\s+/).filter(Boolean));
+  let matched = 0;
+  for (const token of tokens) {
+    if (words.has(token)) matched += 1;
+  }
+  return matched;
+}
+
+function containsWord(normText: string, word: string): boolean {
+  return normText.split(/\s+/).includes(word);
+}
+
+function scoreBookSuggestion(
+  item: GoogleBookSuggestion,
+  fullNorm: string,
+  mainNorm: string,
+  queryTokens: readonly string[],
+  mainTokens: readonly string[],
+  queryHasBundle: boolean,
+  queryHasEdition: boolean,
+): { score: number; relevant: boolean } {
+  const titleNorm = normalizeForRanking(item.title);
+  const titleNoParen = normalizeForRanking(stripParenthetical(item.title));
+  const subtitleNorm = item.subtitle ? normalizeForRanking(item.subtitle) : '';
+  const combinedTitle = `${titleNorm} ${subtitleNorm}`.trim();
+  const authorNorm = normalizeForRanking(item.author);
+  const titleAndAuthor = `${combinedTitle} ${authorNorm}`.trim();
+
+  let score = 0;
+  let relevant = false;
+
+  if (subtitleNorm && combinedTitle === fullNorm) {
+    score += 135;
+    relevant = true;
+  } else if (titleNorm === fullNorm) {
+    score += 125;
+    relevant = true;
+  } else if (titleNoParen && titleNoParen === fullNorm) {
+    score += 110;
+    relevant = true;
+  } else if (mainNorm && titleNorm === mainNorm) {
+    score += 115;
+    relevant = true;
+  } else if (mainNorm && titleNoParen === mainNorm) {
+    score += 100;
+    relevant = true;
+  } else if (titleNorm.startsWith(`${fullNorm} `)) {
+    score += 85;
+    relevant = true;
+  } else if (mainNorm && titleNorm.startsWith(`${mainNorm} `)) {
+    score += 80;
+    relevant = true;
+  }
+
+  if (!relevant) {
+    const matchedTitle = countTokenMatches(queryTokens, combinedTitle);
+    const matchedMain = countTokenMatches(mainTokens, combinedTitle);
+    const matchedAll = countTokenMatches(queryTokens, titleAndAuthor);
+
+    if (mainTokens.length > 0 && matchedMain === mainTokens.length) {
+      score += 75;
+      relevant = true;
+    } else if (queryTokens.length > 0 && matchedTitle === queryTokens.length) {
+      score += 70;
+      relevant = true;
+    } else if (queryTokens.length > 0 && matchedAll === queryTokens.length) {
+      score += 65;
+      relevant = true;
+    } else if (matchedAll > 0) {
+      const ratio = matchedAll / Math.max(1, queryTokens.length);
+      score += Math.trunc(ratio * 40);
+      if (queryTokens.length === 1 || ratio >= 0.5) {
+        relevant = true;
+      }
+    }
+  }
+
+  if (item.language) {
+    const lang = item.language.trim().toLowerCase();
+    if (lang === 'pt-br') {
+      score += 25;
+    } else if (lang === 'pt' || lang.startsWith('pt-') || lang === 'por') {
+      score += 18;
+    }
+  }
+
+  if (item.isbn) {
+    if (item.isbn.startsWith('97865') || item.isbn.startsWith('97885')) {
+      score += 18;
+    } else if (item.isbn.startsWith('978989')) {
+      score += 6;
+    } else {
+      score += 8;
+    }
+  }
+
+  if (item.coverUrl) score += 32;
+  if (item.totalPages) score += item.totalPages >= 40 ? 20 : 2;
+  if (item.publisher) score += 12;
+  if (item.author !== 'Autor desconhecido') score += 10;
+  if (item.description) score += 6;
+
+  if (item.publishYear !== null) {
+    if (item.publishYear >= 2000) score += 8;
+    else if (item.publishYear >= 1970) score += 4;
+    else if (item.publishYear < 1930) score -= 15;
+  }
+
+  if (!queryHasBundle && BUNDLE_OR_GUIDE_WORDS.some((w) => containsWord(titleNorm, w))) {
+    score -= 22;
+  }
+
+  if (
+    !queryHasEdition &&
+    EDITION_SUFFIX_PHRASES.some((p) => titleNorm.includes(p) || subtitleNorm.includes(p))
+  ) {
+    score -= 6;
+  }
+
+  return { score, relevant };
+}
+
+/**
+ * Ranks and deduplicates Google Books results favoring exact Portuguese matches,
+ * Brazilian ISBNs, and editions with complete metadata (cover, pages, publisher).
+ */
+export function rankAndDedupeGoogleBooks(
+  items: readonly GoogleBookSuggestion[],
+  query: string,
+  limit: number,
+  options: { mainTitle?: string; isIsbnQuery?: boolean } = {},
+): GoogleBookSuggestion[] {
+  if (items.length === 0 || limit <= 0) return [];
+
+  const seenIds = new Set<string>();
+  const unique: GoogleBookSuggestion[] = [];
+  for (const item of items) {
+    if (item.id) {
+      if (seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+    }
+    unique.push(item);
+  }
+
+  if (options.isIsbnQuery) {
+    return unique.slice(0, limit);
+  }
+
+  const fullNorm = normalizeForRanking(query);
+  const mainTitle = options.mainTitle ?? extractMainTitle(query);
+  const mainNorm = normalizeForRanking(mainTitle);
+  const queryTokens = significantTokens(fullNorm);
+  const mainTokensRaw = significantTokens(mainNorm);
+  const mainTokens = mainTokensRaw.length > 0 ? mainTokensRaw : queryTokens;
+  const queryHasBundle = BUNDLE_OR_GUIDE_WORDS.some((w) => containsWord(fullNorm, w));
+  const queryHasEdition = EDITION_SUFFIX_PHRASES.some((p) => fullNorm.includes(p));
+
+  const scored = unique.map((item, origIdx) => {
+    const { score, relevant } = scoreBookSuggestion(
+      item,
+      fullNorm,
+      mainNorm,
+      queryTokens,
+      mainTokens,
+      queryHasBundle,
+      queryHasEdition,
+    );
+    return { item, score, origIdx, relevant };
+  });
+
+  const hasRelevant = scored.some((entry) => entry.relevant);
+
+  scored.sort((a, b) => {
+    if (hasRelevant && a.relevant !== b.relevant) {
+      return a.relevant ? -1 : 1;
+    }
+    if (a.score !== b.score) {
+      return b.score - a.score;
+    }
+    return a.origIdx - b.origIdx;
+  });
+
+  const result: GoogleBookSuggestion[] = [];
+  const seenIsbns = new Set<string>();
+  for (const entry of scored) {
+    if (hasRelevant && !entry.relevant) continue;
+    if (entry.item.isbn) {
+      if (seenIsbns.has(entry.item.isbn)) continue;
+      seenIsbns.add(entry.item.isbn);
+    }
+    result.push(entry.item);
+    if (result.length >= limit) break;
+  }
+
+  return result;
+}
+
 export function parseGoogleBooksResponse(payload: unknown): GoogleBookSuggestion[] {
   const parsed = googleBooksApiResponseSchema.safeParse(payload);
   if (!parsed.success || !parsed.data.items) {
@@ -224,6 +526,7 @@ export function parseGoogleBooksResponse(payload: unknown): GoogleBookSuggestion
     const author = authors.length > 0 ? authors.join(', ') : 'Autor desconhecido';
 
     const rawCover =
+      info?.imageLinks?.large ??
       info?.imageLinks?.medium ??
       info?.imageLinks?.small ??
       info?.imageLinks?.thumbnail ??
@@ -256,100 +559,6 @@ export function parseGoogleBooksResponse(payload: unknown): GoogleBookSuggestion
   return results;
 }
 
-function pickOpenLibraryIsbn(
-  candidates?: readonly string[],
-  preferredIsbn?: string | null,
-): string | null {
-  if (!candidates || candidates.length === 0) return null;
-
-  const targetIsbn = normalizeBookIsbn(preferredIsbn);
-  let firstIsbn13: string | null = null;
-  let firstIsbn10: string | null = null;
-  let fallback: string | null = null;
-
-  for (const raw of candidates) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-
-    const normalized = normalizeBookIsbn(trimmed);
-    if (targetIsbn && normalized === targetIsbn) {
-      return targetIsbn;
-    }
-
-    const compact = trimmed.replace(/[-\s]/g, '');
-    if (compact.length === 13 && !firstIsbn13) {
-      firstIsbn13 = compact;
-    } else if (compact.length === 10 && !firstIsbn10) {
-      firstIsbn10 = compact;
-    } else if (!fallback) {
-      fallback = trimmed;
-    }
-  }
-
-  return firstIsbn13 ?? firstIsbn10 ?? fallback;
-}
-
-/** Normalizes Open Library Search API payloads into `GoogleBookSuggestion` items. */
-export function parseOpenLibraryResponse(
-  payload: unknown,
-  options: { preferredIsbn?: string | null } = {},
-): GoogleBookSuggestion[] {
-  const parsed = openLibraryApiResponseSchema.safeParse(payload);
-  if (!parsed.success || !parsed.data.docs) {
-    return [];
-  }
-
-  const results: GoogleBookSuggestion[] = [];
-
-  for (let index = 0; index < parsed.data.docs.length; index += 1) {
-    const doc = parsed.data.docs[index];
-    if (!doc) continue;
-
-    const title = doc.title?.trim();
-    if (!title) continue;
-
-    const rawKey = doc.key?.trim();
-    const id = rawKey ? `ol:${rawKey.replace(/^\/works\//, '')}` : `ol-${index}-${title}`;
-
-    const authors = (doc.author_name ?? []).map((a) => a.trim()).filter(Boolean);
-    const author = authors.length > 0 ? authors.join(', ') : 'Autor desconhecido';
-
-    const publisher = (doc.publisher ?? []).map((p) => p.trim()).find(Boolean) ?? null;
-    const rawPublishDate = (doc.publish_date ?? []).map((d) => d.trim()).find(Boolean) ?? null;
-    const publishYear = doc.first_publish_year ?? extractPublishYear(rawPublishDate ?? undefined);
-    const publishedDate = rawPublishDate ?? (publishYear ? String(publishYear) : null);
-
-    const rawSentence = Array.isArray(doc.first_sentence)
-      ? doc.first_sentence.map((s) => s.trim()).find(Boolean)
-      : doc.first_sentence;
-
-    const language = (doc.language ?? []).map((l) => l.trim()).find(Boolean) ?? null;
-    const coverUrl = doc.cover_i
-      ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg?default=false`
-      : null;
-
-    results.push({
-      id,
-      title,
-      subtitle: doc.subtitle?.trim() || null,
-      author,
-      authors,
-      publisher,
-      publishedDate,
-      publishYear,
-      totalPages: doc.number_of_pages_median ?? null,
-      isbn: pickOpenLibraryIsbn(doc.isbn, options.preferredIsbn),
-      categories: normalizeCategories(doc.subject),
-      description: cleanDescription(rawSentence),
-      coverUrl,
-      language,
-    });
-  }
-
-  return results;
-}
-
-const GOOGLE_BOOKS_COOLDOWN_MS = 60_000;
 let googleBooksCooldownUntil = 0;
 
 export function resetGoogleBooksCooldownForTests(): void {
@@ -372,15 +581,48 @@ function isAbortError(err: unknown): boolean {
   );
 }
 
+async function fetchGoogleBooksRaw(
+  query: string,
+  maxResults: number,
+  langRestrict: string,
+  fetchImpl: typeof fetch,
+  signal: AbortSignal | undefined,
+  nowFn: () => number,
+): Promise<GoogleBookSuggestion[]> {
+  const params = new URLSearchParams({
+    q: query,
+    maxResults: String(maxResults),
+    printType: 'books',
+    orderBy: 'relevance',
+  });
+  if (langRestrict) {
+    params.set('langRestrict', langRestrict);
+  }
+
+  const response = await fetchImpl(
+    `https://www.googleapis.com/books/v1/volumes?${params.toString()}`,
+    signal ? { signal } : undefined,
+  );
+  if (response.status === 429) {
+    googleBooksCooldownUntil = nowFn() + GOOGLE_BOOKS_COOLDOWN_MS;
+    throw new Error('Limite de consultas atingido no Google Books. Tente novamente em instantes.');
+  }
+  if (!response.ok) {
+    throw new Error(`Erro ao consultar Google Books (${response.status})`);
+  }
+  const json: unknown = await response.json();
+  return parseGoogleBooksResponse(json);
+}
+
 /**
- * Queries public Google Books API directly and falls back to Open Library on rate-limits (429),
- * upstream errors, or empty results.
+ * Queries Google Books API directly with Portuguese-first ranking, subtitle retry,
+ * and unrestricted fallback when Portuguese search returns zero results.
  */
 export async function searchPublicBooksFallback(
   query: string,
   options: SearchPublicBooksOptions = {},
 ): Promise<GoogleBookSuggestion[]> {
-  const trimmed = query.trim();
+  const trimmed = query.trim().replace(/\s+/g, ' ');
   if (trimmed.length < 2) {
     return [];
   }
@@ -389,97 +631,70 @@ export async function searchPublicBooksFallback(
   const fetchImpl = options.fetchFn ?? fetch;
   const nowFn = options.now ?? Date.now;
   const preferredIsbn = extractQueryIsbn(trimmed);
-  const effectiveQuery = preferredIsbn ? `isbn:${preferredIsbn}` : trimmed;
 
-  const filterByIsbn = (items: GoogleBookSuggestion[]) =>
-    preferredIsbn ? items.filter((item) => normalizeBookIsbn(item.isbn) === preferredIsbn) : items;
-
-  let googleSucceededEmpty = false;
-  let googleStatus: number | null = null;
-  let googleError: Error | null = null;
-
-  if (nowFn() >= googleBooksCooldownUntil) {
-    const params = new URLSearchParams({
-      q: effectiveQuery,
-      maxResults: String(limit),
-      printType: 'books',
-    });
-
-    try {
-      const response = await fetchImpl(
-        `https://www.googleapis.com/books/v1/volumes?${params.toString()}`,
-        options.signal ? { signal: options.signal } : undefined,
-      );
-      if (response.ok) {
-        const json: unknown = await response.json();
-        const items = filterByIsbn(parseGoogleBooksResponse(json));
-        if (items.length > 0) {
-          return items;
-        }
-        googleSucceededEmpty = true;
-      } else {
-        googleStatus = response.status;
-        if (response.status === 429) {
-          googleBooksCooldownUntil = nowFn() + GOOGLE_BOOKS_COOLDOWN_MS;
-        }
-        googleError = new Error(`Erro ao consultar Google Books (${response.status})`);
-      }
-    } catch (err) {
-      if (isAbortError(err)) {
-        throw err;
-      }
-      googleError = err instanceof Error ? err : new Error('Erro ao consultar Google Books');
-    }
-  } else {
-    googleStatus = 429;
+  if (nowFn() < googleBooksCooldownUntil) {
+    throw new Error('Limite de consultas atingido no Google Books. Tente novamente em instantes.');
   }
 
-  const olParams = new URLSearchParams({
-    q: effectiveQuery,
-    limit: String(limit),
-    fields: OPEN_LIBRARY_SEARCH_FIELDS,
-  });
-
   try {
-    const olResponse = await fetchImpl(
-      `https://openlibrary.org/search.json?${olParams.toString()}`,
-      options.signal ? { signal: options.signal } : undefined,
+    if (preferredIsbn) {
+      const items = await fetchGoogleBooksRaw(
+        `isbn:${preferredIsbn}`,
+        limit,
+        '',
+        fetchImpl,
+        options.signal,
+        nowFn,
+      );
+      const matching = items.filter((item) => normalizeBookIsbn(item.isbn) === preferredIsbn);
+      return rankAndDedupeGoogleBooks(matching, `isbn:${preferredIsbn}`, limit, {
+        isIsbnQuery: true,
+      });
+    }
+
+    const fetchLimit = Math.min(GOOGLE_BOOKS_MAX_FETCH_RESULTS, Math.max(limit * 3, 20));
+    let candidates = await fetchGoogleBooksRaw(
+      trimmed,
+      fetchLimit,
+      'pt',
+      fetchImpl,
+      options.signal,
+      nowFn,
     );
-    if (olResponse.ok) {
-      const olJson: unknown = await olResponse.json();
-      return filterByIsbn(parseOpenLibraryResponse(olJson, { preferredIsbn }));
+
+    const mainTitle = extractMainTitle(trimmed);
+    if (mainTitle && !hasStrongCompleteBookMatch(candidates, trimmed, mainTitle)) {
+      try {
+        const extra = await fetchGoogleBooksRaw(
+          mainTitle,
+          fetchLimit,
+          'pt',
+          fetchImpl,
+          options.signal,
+          nowFn,
+        );
+        candidates = [...candidates, ...extra];
+      } catch (err) {
+        if (isAbortError(err)) throw err;
+      }
     }
-    if (googleSucceededEmpty) {
-      return [];
-    }
-    if (googleStatus === 429 || olResponse.status === 429) {
-      throw new Error(
-        'Limite de consultas atingido no catálogo de livros. Tente novamente em instantes.',
+
+    if (candidates.length === 0) {
+      candidates = await fetchGoogleBooksRaw(
+        trimmed,
+        fetchLimit,
+        '',
+        fetchImpl,
+        options.signal,
+        nowFn,
       );
     }
-    throw new Error(`Erro ao consultar catálogo de livros (${olResponse.status})`);
+
+    return rankAndDedupeGoogleBooks(candidates, trimmed, limit, { mainTitle });
   } catch (err) {
     if (isAbortError(err)) {
       throw err;
     }
-    if (googleSucceededEmpty) {
-      return [];
-    }
-    if (
-      err instanceof Error &&
-      (err.message.startsWith('Limite de consultas') ||
-        err.message.startsWith('Erro ao consultar catálogo'))
-    ) {
-      throw err;
-    }
-    if (googleStatus === 429) {
-      throw new Error(
-        'Limite de consultas atingido no catálogo de livros. Tente novamente em instantes.',
-      );
-    }
-    throw (
-      googleError ??
-      (err instanceof Error ? err : new Error('Erro ao consultar catálogo de livros.'))
-    );
+    throw err instanceof Error ? err : new Error('Erro ao consultar Google Books.');
   }
 }

@@ -13,29 +13,50 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
 	defaultGoogleBooksBaseURL    = "https://www.googleapis.com/books/v1"
-	defaultOpenLibraryBaseURL    = "https://openlibrary.org"
-	openLibrarySearchFields      = "key,title,subtitle,author_name,publisher,first_publish_year,number_of_pages_median,isbn,cover_i,subject,language,first_sentence"
 	googleBooksCacheTTL          = 10 * time.Minute
 	googleBooksMaxCacheItems     = 400
 	googleBooksRateLimitCooldown = 60 * time.Second
-	bookProviderTimeout          = 3 * time.Second
+	googleBooksMaxFetchResults   = 40
+	bookProviderTimeout          = 4 * time.Second
 	bookLookupTimeout            = 8 * time.Second
 	bookMaxInFlight              = 64
 )
 
-var errGoogleBooksRateLimited = errors.New("google books rate limited (429)")
+// ErrGoogleBooksRateLimited indicates Google Books returned HTTP 429 or is in cooldown.
+var ErrGoogleBooksRateLimited = errors.New("google books rate limited (429)")
 
 var (
-	blockHTMLTagRe  = regexp.MustCompile(`(?i)</?(?:p|br|div|li|h[1-6])\b[^>]*>`)
-	anyHTMLTagRe    = regexp.MustCompile(`<[^>]+>`)
-	whitespaceRunRe = regexp.MustCompile(`\s+`)
-	publishYearRe   = regexp.MustCompile(`^(\d{4})`)
+	blockHTMLTagRe     = regexp.MustCompile(`(?i)</?(?:p|br|div|li|h[1-6])\b[^>]*>`)
+	anyHTMLTagRe       = regexp.MustCompile(`<[^>]+>`)
+	whitespaceRunRe    = regexp.MustCompile(`\s+`)
+	publishYearRe      = regexp.MustCompile(`^(\d{4})`)
+	parentheticalRe    = regexp.MustCompile(`\s*\([^)]*\)\s*`)
+	editionSuffixWords = []string{
+		"edicao de luxo",
+		"edicao especial",
+		"edicao comemorativa",
+		"edicao de colecionador",
+		"sucesso no tiktok",
+		"capa dura",
+		"brindes",
+	}
+	bundleOrGuideWords = []string{"kit", "box", "guia", "resumo", "estudo", "analise", "colecao"}
+	ptStopWords        = map[string]struct{}{
+		"o": {}, "a": {}, "os": {}, "as": {},
+		"de": {}, "do": {}, "da": {}, "dos": {}, "das": {},
+		"e": {}, "em": {}, "um": {}, "uma": {}, "uns": {}, "umas": {},
+		"para": {}, "por": {}, "com": {}, "sem": {}, "no": {}, "na": {}, "nos": {}, "nas": {},
+		"ao": {}, "aos": {}, "se": {}, "que": {}, "the": {}, "of": {}, "to": {}, "and": {}, "in": {},
+	}
 )
 
 // GoogleBookSuggestion represents normalized book metadata returned by Google Books.
@@ -75,12 +96,12 @@ type bookSearchFlight struct {
 	err     error
 }
 
-// GoogleBooksClient queries Google Books Volumes API (falling back to Open Library) with an in-memory TTL cache.
+// GoogleBooksClient queries Google Books Volumes API with Portuguese-first ranking,
+// subtitle retry, strict ISBN normalization, and an in-memory TTL cache.
 type GoogleBooksClient struct {
-	baseURL            string
-	openLibraryBaseURL string
-	apiKey             string
-	httpClient         *http.Client
+	baseURL    string
+	apiKey     string
+	httpClient *http.Client
 
 	mu                  sync.RWMutex
 	cache               map[string]cachedSearchEntry
@@ -88,7 +109,7 @@ type GoogleBooksClient struct {
 	googleCooldownUntil time.Time
 }
 
-// NewGoogleBooksClient builds a GoogleBooksClient targeting public Google Books and Open Library APIs.
+// NewGoogleBooksClient builds a GoogleBooksClient targeting the public Google Books API.
 func NewGoogleBooksClient(apiKey string) *GoogleBooksClient {
 	return NewGoogleBooksClientWithConfig("", apiKey, &http.Client{
 		Timeout: 8 * time.Second,
@@ -96,18 +117,7 @@ func NewGoogleBooksClient(apiKey string) *GoogleBooksClient {
 }
 
 // NewGoogleBooksClientWithConfig allows injecting a custom baseURL and http.Client (primarily for tests).
-// When baseURL is empty, both Google Books and Open Library public endpoints are enabled.
 func NewGoogleBooksClientWithConfig(baseURL, apiKey string, httpClient *http.Client) *GoogleBooksClient {
-	openLibraryURL := ""
-	if strings.TrimSpace(baseURL) == "" {
-		baseURL = defaultGoogleBooksBaseURL
-		openLibraryURL = defaultOpenLibraryBaseURL
-	}
-	return NewGoogleBooksClientWithProviders(baseURL, openLibraryURL, apiKey, httpClient)
-}
-
-// NewGoogleBooksClientWithProviders allows injecting both Google Books and Open Library URLs (primarily for tests).
-func NewGoogleBooksClientWithProviders(baseURL, openLibraryBaseURL, apiKey string, httpClient *http.Client) *GoogleBooksClient {
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = defaultGoogleBooksBaseURL
 	}
@@ -115,12 +125,11 @@ func NewGoogleBooksClientWithProviders(baseURL, openLibraryBaseURL, apiKey strin
 		httpClient = &http.Client{Timeout: 8 * time.Second}
 	}
 	return &GoogleBooksClient{
-		baseURL:            strings.TrimRight(baseURL, "/"),
-		openLibraryBaseURL: strings.TrimRight(strings.TrimSpace(openLibraryBaseURL), "/"),
-		apiKey:             strings.TrimSpace(apiKey),
-		httpClient:         httpClient,
-		cache:              make(map[string]cachedSearchEntry),
-		inFlight:           make(map[string]*bookSearchFlight),
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		apiKey:     strings.TrimSpace(apiKey),
+		httpClient: httpClient,
+		cache:      make(map[string]cachedSearchEntry),
+		inFlight:   make(map[string]*bookSearchFlight),
 	}
 }
 
@@ -201,38 +210,66 @@ func (c *GoogleBooksClient) executeSearch(ctx context.Context, trimmed string, l
 	inCooldown := now.Before(c.googleCooldownUntil)
 	c.mu.RUnlock()
 
-	var googleItems []GoogleBookSuggestion
-	var googleErr error
-	if inCooldown && c.openLibraryBaseURL != "" {
-		googleErr = errGoogleBooksRateLimited
-	} else {
-		googleItems, googleErr = c.fetchGoogleBooks(ctx, trimmed, limit)
-		if errors.Is(googleErr, errGoogleBooksRateLimited) {
-			c.mu.Lock()
-			c.googleCooldownUntil = time.Now().Add(googleBooksRateLimitCooldown)
-			c.mu.Unlock()
+	if inCooldown {
+		return nil, false, ErrGoogleBooksRateLimited
+	}
+
+	isISBNQuery := strings.HasPrefix(strings.ToLower(trimmed), "isbn:")
+	fetchLimit := min(googleBooksMaxFetchResults, max(limit*3, 20))
+	if isISBNQuery {
+		items, err := c.fetchGoogleBooks(ctx, trimmed, limit, "")
+		if err != nil {
+			if errors.Is(err, ErrGoogleBooksRateLimited) {
+				c.markCooldown()
+			}
+			return nil, false, err
 		}
-		if googleErr == nil && len(googleItems) > 0 {
-			return googleItems, true, nil
+		ranked := rankAndDedupeBooks(items, trimmed, "", limit, true)
+		return ranked, true, nil
+	}
+
+	// Step 1: search with langRestrict=pt and a wider candidate pool so ranking can pick complete BR editions.
+	candidates, err := c.fetchGoogleBooks(ctx, trimmed, fetchLimit, "pt")
+	if err != nil {
+		if errors.Is(err, ErrGoogleBooksRateLimited) {
+			c.markCooldown()
+		}
+		return nil, false, err
+	}
+
+	mainTitle := extractMainTitle(trimmed)
+	// Step 2: if query includes a subtitle (e.g. "Quarto de Despejo: Diário de uma Favelada")
+	// and the first call lacked a strong complete match, retry with just the main title.
+	if mainTitle != "" && !hasStrongCompleteBookMatch(candidates, trimmed, mainTitle) {
+		extra, extraErr := c.fetchGoogleBooks(ctx, mainTitle, fetchLimit, "pt")
+		if extraErr == nil {
+			candidates = append(candidates, extra...)
+		} else if errors.Is(extraErr, ErrGoogleBooksRateLimited) {
+			c.markCooldown()
 		}
 	}
 
-	if c.openLibraryBaseURL != "" {
-		openLibItems, openLibErr := c.fetchOpenLibrary(ctx, trimmed, limit)
-		if openLibErr == nil {
-			shouldCache := len(openLibItems) > 0 || googleErr == nil
-			return openLibItems, shouldCache, nil
+	// Step 3: if Portuguese-restricted search returned zero candidates, fall back to unrestricted Google Books.
+	if len(candidates) == 0 {
+		fallbackQuery := trimmed
+		unrestricted, fallbackErr := c.fetchGoogleBooks(ctx, fallbackQuery, fetchLimit, "")
+		if fallbackErr != nil {
+			if errors.Is(fallbackErr, ErrGoogleBooksRateLimited) {
+				c.markCooldown()
+			}
+			return nil, false, fallbackErr
 		}
-		if googleErr == nil {
-			return googleItems, true, nil
-		}
-		return nil, false, fmt.Errorf("search books catalog: %w", errors.Join(googleErr, openLibErr))
+		candidates = unrestricted
 	}
 
-	if googleErr != nil {
-		return nil, false, googleErr
-	}
-	return googleItems, true, nil
+	ranked := rankAndDedupeBooks(candidates, trimmed, mainTitle, limit, false)
+	return ranked, true, nil
+}
+
+func (c *GoogleBooksClient) markCooldown() {
+	c.mu.Lock()
+	c.googleCooldownUntil = time.Now().Add(googleBooksRateLimitCooldown)
+	c.mu.Unlock()
 }
 
 // storeCacheLocked requires c.mu to be held.
@@ -268,14 +305,18 @@ func (c *GoogleBooksClient) storeCacheLocked(cacheKey string, items []GoogleBook
 	}
 }
 
-func (c *GoogleBooksClient) fetchGoogleBooks(ctx context.Context, trimmed string, limit int) ([]GoogleBookSuggestion, error) {
+func (c *GoogleBooksClient) fetchGoogleBooks(ctx context.Context, trimmed string, maxResults int, langRestrict string) ([]GoogleBookSuggestion, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, bookProviderTimeout)
 	defer cancel()
 
 	params := url.Values{}
 	params.Set("q", trimmed)
-	params.Set("maxResults", strconv.Itoa(limit))
+	params.Set("maxResults", strconv.Itoa(maxResults))
 	params.Set("printType", "books")
+	params.Set("orderBy", "relevance")
+	if langRestrict != "" {
+		params.Set("langRestrict", langRestrict)
+	}
 	params.Set(
 		"fields",
 		"items(id,volumeInfo(title,subtitle,authors,publisher,publishedDate,description,industryIdentifiers,pageCount,categories,imageLinks,language))",
@@ -299,7 +340,7 @@ func (c *GoogleBooksClient) fetchGoogleBooks(ctx context.Context, trimmed string
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return nil, errGoogleBooksRateLimited
+		return nil, ErrGoogleBooksRateLimited
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("google books returned status %d", resp.StatusCode)
@@ -311,44 +352,6 @@ func (c *GoogleBooksClient) fetchGoogleBooks(ctx context.Context, trimmed string
 	}
 
 	return normalizeGoogleBooksPayload(payload), nil
-}
-
-func (c *GoogleBooksClient) fetchOpenLibrary(ctx context.Context, trimmed string, limit int) ([]GoogleBookSuggestion, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, bookProviderTimeout)
-	defer cancel()
-
-	params := url.Values{}
-	params.Set("q", trimmed)
-	params.Set("limit", strconv.Itoa(limit))
-	params.Set("fields", openLibrarySearchFields)
-
-	reqURL := c.openLibraryBaseURL + "/search.json?" + params.Encode()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build open library request: %w", err)
-	}
-	req.Header.Set("User-Agent", "BookselfAPI/1.0")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request open library: %s", httpapi.SanitizeURLError(err))
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("open library returned status %d", resp.StatusCode)
-	}
-
-	var payload openLibraryAPIResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode open library response: %w", err)
-	}
-
-	isbnRaw, _ := strings.CutPrefix(strings.ToLower(trimmed), "isbn:")
-	preferredISBN, _ := normalizeISBN(isbnRaw)
-
-	return normalizeOpenLibraryPayload(payload, preferredISBN), nil
 }
 
 type googleBooksAPIResponse struct {
@@ -384,26 +387,7 @@ type googleBooksImageLinks struct {
 	Thumbnail      string `json:"thumbnail"`
 	Small          string `json:"small"`
 	Medium         string `json:"medium"`
-}
-
-type openLibraryAPIResponse struct {
-	Docs []openLibraryDoc `json:"docs"`
-}
-
-type openLibraryDoc struct {
-	Key                 string          `json:"key"`
-	Title               string          `json:"title"`
-	Subtitle            string          `json:"subtitle"`
-	AuthorName          []string        `json:"author_name"`
-	Publisher           []string        `json:"publisher"`
-	FirstPublishYear    int             `json:"first_publish_year"`
-	PublishDate         []string        `json:"publish_date"`
-	NumberOfPagesMedian int             `json:"number_of_pages_median"`
-	ISBN                []string        `json:"isbn"`
-	CoverI              int             `json:"cover_i"`
-	Subject             []string        `json:"subject"`
-	Language            []string        `json:"language"`
-	FirstSentence       json.RawMessage `json:"first_sentence"`
+	Large          string `json:"large"`
 }
 
 func normalizeAuthors(raw []string) (string, []string) {
@@ -461,131 +445,370 @@ func normalizeGoogleBooksPayload(payload googleBooksAPIResponse) []GoogleBookSug
 	return results
 }
 
-func normalizeOpenLibraryPayload(payload openLibraryAPIResponse, preferredISBN string) []GoogleBookSuggestion {
-	results := make([]GoogleBookSuggestion, 0, len(payload.Docs))
-
-	for i, doc := range payload.Docs {
-		title := strings.TrimSpace(doc.Title)
-		if title == "" {
+func extractMainTitle(query string) string {
+	for _, sep := range []string{":", " — ", " – ", " - "} {
+		idx := strings.Index(query, sep)
+		if idx <= 0 {
 			continue
 		}
-
-		id := fmt.Sprintf("ol-%d-%s", i, title)
-		if trimmedKey := strings.TrimSpace(doc.Key); trimmedKey != "" {
-			id = "ol:" + strings.TrimPrefix(trimmedKey, "/works/")
+		head := strings.TrimSpace(query[:idx])
+		if utf8.RuneCountInString(head) >= 4 {
+			return head
 		}
-
-		author, authors := normalizeAuthors(doc.AuthorName)
-
-		var totalPages *int
-		if doc.NumberOfPagesMedian > 0 {
-			pages := doc.NumberOfPagesMedian
-			totalPages = &pages
-		}
-
-		rawPublishDate := firstNonEmptyTrimmed(doc.PublishDate)
-		var publishYear *int
-		if doc.FirstPublishYear > 0 {
-			y := doc.FirstPublishYear
-			publishYear = &y
-		} else if rawPublishDate != nil {
-			publishYear = extractPublishYear(*rawPublishDate)
-		}
-
-		publishedDate := rawPublishDate
-		if publishedDate == nil && publishYear != nil {
-			formatted := strconv.Itoa(*publishYear)
-			publishedDate = &formatted
-		}
-
-		var coverURL *string
-		if doc.CoverI > 0 {
-			u := fmt.Sprintf("https://covers.openlibrary.org/b/id/%d-L.jpg?default=false", doc.CoverI)
-			coverURL = &u
-		}
-
-		results = append(results, GoogleBookSuggestion{
-			ID:            id,
-			Title:         title,
-			Subtitle:      trimmedStringPtr(doc.Subtitle),
-			Author:        author,
-			Authors:       authors,
-			Publisher:     firstNonEmptyTrimmed(doc.Publisher),
-			PublishedDate: publishedDate,
-			PublishYear:   publishYear,
-			TotalPages:    totalPages,
-			ISBN:          extractPreferredOpenLibraryISBN(doc.ISBN, preferredISBN),
-			Categories:    normalizeCategories(doc.Subject),
-			Description:   cleanBookDescription(extractOpenLibraryFirstSentence(doc.FirstSentence)),
-			CoverURL:      coverURL,
-			Language:      firstNonEmptyTrimmed(doc.Language),
-		})
-	}
-
-	return results
-}
-
-func firstNonEmptyTrimmed(items []string) *string {
-	for _, item := range items {
-		if trimmed := strings.TrimSpace(item); trimmed != "" {
-			return &trimmed
-		}
-	}
-	return nil
-}
-
-func extractOpenLibraryFirstSentence(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var single string
-	if err := json.Unmarshal(raw, &single); err == nil {
-		return single
-	}
-	var list []string
-	if err := json.Unmarshal(raw, &list); err == nil && len(list) > 0 {
-		return list[0]
 	}
 	return ""
 }
 
-func extractPreferredOpenLibraryISBN(candidates []string, preferredISBN string) *string {
-	var firstISBN13 string
-	var firstISBN10 string
-	var fallback string
-
-	for _, raw := range candidates {
-		val := strings.TrimSpace(raw)
-		if val == "" {
+func normalizeForRanking(raw string) string {
+	decomposed := norm.NFD.String(strings.ToLower(strings.TrimSpace(raw)))
+	var b strings.Builder
+	b.Grow(len(decomposed))
+	for _, r := range decomposed {
+		if unicode.Is(unicode.Mn, r) {
 			continue
 		}
-		if preferredISBN != "" {
-			if normalized, ok := normalizeISBN(val); ok && normalized == preferredISBN {
-				return &normalized
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte(' ')
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+func significantTokens(normText string) []string {
+	parts := strings.Fields(normText)
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, p := range parts {
+		if _, stop := ptStopWords[p]; stop {
+			continue
+		}
+		if len(p) < 2 {
+			continue
+		}
+		if _, exists := seen[p]; exists {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	if len(out) == 0 && len(parts) > 0 {
+		return parts
+	}
+	return out
+}
+
+func stripParenthetical(raw string) string {
+	return strings.TrimSpace(parentheticalRe.ReplaceAllString(raw, " "))
+}
+
+func bookMatchesTitleStrongly(item GoogleBookSuggestion, fullQueryNorm, mainTitleNorm string) bool {
+	titleNorm := normalizeForRanking(item.Title)
+	titleNoParen := normalizeForRanking(stripParenthetical(item.Title))
+	combined := titleNorm
+	if item.Subtitle != nil {
+		subNorm := normalizeForRanking(*item.Subtitle)
+		if subNorm != "" {
+			combined = strings.TrimSpace(titleNorm + " " + subNorm)
+		}
+	}
+	if combined == fullQueryNorm || titleNorm == fullQueryNorm || titleNoParen == fullQueryNorm {
+		return true
+	}
+	if mainTitleNorm != "" && (titleNorm == mainTitleNorm || titleNoParen == mainTitleNorm) {
+		return true
+	}
+	return false
+}
+
+func isCompleteBookEdition(item GoogleBookSuggestion) bool {
+	return item.CoverURL != nil &&
+		item.TotalPages != nil && *item.TotalPages >= 40 &&
+		item.Publisher != nil &&
+		item.Author != "Autor desconhecido" &&
+		item.ISBN != nil
+}
+
+func hasStrongCompleteBookMatch(items []GoogleBookSuggestion, fullQuery, mainTitle string) bool {
+	fullQueryNorm := normalizeForRanking(fullQuery)
+	mainTitleNorm := normalizeForRanking(mainTitle)
+	for _, item := range items {
+		if bookMatchesTitleStrongly(item, fullQueryNorm, mainTitleNorm) && isCompleteBookEdition(item) {
+			return true
+		}
+	}
+	return false
+}
+
+type scoredBook struct {
+	item        GoogleBookSuggestion
+	score       int
+	origIdx     int
+	hasRelevant bool
+}
+
+func scoreBookSuggestion(item GoogleBookSuggestion, fullQueryNorm, mainTitleNorm string, queryTokens, mainTokens []string, queryHasBundle, queryHasEdition bool) (int, bool) {
+	titleNorm := normalizeForRanking(item.Title)
+	titleNoParen := normalizeForRanking(stripParenthetical(item.Title))
+	subtitleNorm := ""
+	if item.Subtitle != nil {
+		subtitleNorm = normalizeForRanking(*item.Subtitle)
+	}
+	combinedTitle := strings.TrimSpace(titleNorm + " " + subtitleNorm)
+	authorNorm := normalizeForRanking(item.Author)
+	titleAndAuthor := strings.TrimSpace(combinedTitle + " " + authorNorm)
+
+	score := 0
+	relevant := false
+
+	// 1. Title & author relevance (dominant weight).
+	switch {
+	case combinedTitle == fullQueryNorm && subtitleNorm != "":
+		score += 135
+		relevant = true
+	case titleNorm == fullQueryNorm:
+		score += 125
+		relevant = true
+	case titleNoParen == fullQueryNorm && titleNoParen != "":
+		score += 110
+		relevant = true
+	case mainTitleNorm != "" && titleNorm == mainTitleNorm:
+		score += 115
+		relevant = true
+	case mainTitleNorm != "" && titleNoParen == mainTitleNorm:
+		score += 100
+		relevant = true
+	case strings.HasPrefix(titleNorm, fullQueryNorm+" "):
+		score += 85
+		relevant = true
+	case mainTitleNorm != "" && strings.HasPrefix(titleNorm, mainTitleNorm+" "):
+		score += 80
+		relevant = true
+	}
+
+	if !relevant {
+		matchedTitleTokens := countTokenMatches(queryTokens, combinedTitle)
+		matchedMainTokens := countTokenMatches(mainTokens, combinedTitle)
+		matchedAllTokens := countTokenMatches(queryTokens, titleAndAuthor)
+
+		switch {
+		case len(mainTokens) > 0 && matchedMainTokens == len(mainTokens):
+			score += 75
+			relevant = true
+		case len(queryTokens) > 0 && matchedTitleTokens == len(queryTokens):
+			score += 70
+			relevant = true
+		case len(queryTokens) > 0 && matchedAllTokens == len(queryTokens):
+			score += 65
+			relevant = true
+		case matchedAllTokens > 0:
+			ratio := float64(matchedAllTokens) / float64(max(1, len(queryTokens)))
+			score += int(ratio * 40)
+			if len(queryTokens) == 1 || ratio >= 0.5 {
+				relevant = true
 			}
 		}
+	}
 
-		compact := strings.NewReplacer("-", "", " ", "").Replace(val)
+	// 2. Language preference for Brazilian users.
+	if item.Language != nil {
+		lang := strings.ToLower(strings.TrimSpace(*item.Language))
 		switch {
-		case len(compact) == 13 && firstISBN13 == "":
-			firstISBN13 = compact
-		case len(compact) == 10 && firstISBN10 == "":
-			firstISBN10 = compact
-		case fallback == "":
-			fallback = val
+		case lang == "pt-br":
+			score += 25
+		case lang == "pt" || strings.HasPrefix(lang, "pt-") || lang == "por":
+			score += 18
 		}
 	}
 
-	if firstISBN13 != "" {
-		return &firstISBN13
+	// 3. Valid ISBN origin boost (Brazilian prefixes 97865 / 97885).
+	if item.ISBN != nil {
+		isbn := *item.ISBN
+		switch {
+		case strings.HasPrefix(isbn, "97865") || strings.HasPrefix(isbn, "97885"):
+			score += 18
+		case strings.HasPrefix(isbn, "978989"):
+			score += 6
+		default:
+			score += 8
+		}
 	}
-	if firstISBN10 != "" {
-		return &firstISBN10
+
+	// 4. Metadata completeness (surfaces editions with cover, pages, publisher, author).
+	if item.CoverURL != nil {
+		score += 32
 	}
-	if fallback != "" {
-		return &fallback
+	if item.TotalPages != nil {
+		if *item.TotalPages >= 40 {
+			score += 20
+		} else {
+			score += 2
+		}
 	}
-	return nil
+	if item.Publisher != nil {
+		score += 12
+	}
+	if item.Author != "Autor desconhecido" {
+		score += 10
+	}
+	if item.Description != nil {
+		score += 6
+	}
+
+	// 5. Edition age & noise penalties.
+	if item.PublishYear != nil {
+		y := *item.PublishYear
+		switch {
+		case y >= 2000:
+			score += 8
+		case y >= 1970:
+			score += 4
+		case y < 1930:
+			score -= 15
+		}
+	}
+
+	if !queryHasBundle {
+		for _, word := range bundleOrGuideWords {
+			if containsWord(titleNorm, word) {
+				score -= 22
+				break
+			}
+		}
+	}
+
+	if !queryHasEdition {
+		for _, phrase := range editionSuffixWords {
+			if strings.Contains(titleNorm, phrase) || strings.Contains(subtitleNorm, phrase) {
+				score -= 6
+				break
+			}
+		}
+	}
+
+	return score, relevant
+}
+
+func countTokenMatches(tokens []string, haystack string) int {
+	if len(tokens) == 0 || haystack == "" {
+		return 0
+	}
+	haystackSet := make(map[string]struct{})
+	for _, w := range strings.Fields(haystack) {
+		haystackSet[w] = struct{}{}
+	}
+	matched := 0
+	for _, tok := range tokens {
+		if _, ok := haystackSet[tok]; ok {
+			matched++
+		}
+	}
+	return matched
+}
+
+func containsWord(normText, word string) bool {
+	for _, w := range strings.Fields(normText) {
+		if w == word {
+			return true
+		}
+	}
+	return false
+}
+
+func containsAnyWord(normText string, words []string) bool {
+	for _, word := range words {
+		if containsWord(normText, word) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsAnyPhrase(normText string, phrases []string) bool {
+	for _, p := range phrases {
+		if strings.Contains(normText, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func rankAndDedupeBooks(items []GoogleBookSuggestion, fullQuery, mainTitle string, limit int, isISBNQuery bool) []GoogleBookSuggestion {
+	if len(items) == 0 || limit <= 0 {
+		return []GoogleBookSuggestion{}
+	}
+
+	// Deduplicate exact Google Books volume IDs first.
+	seenIDs := make(map[string]struct{}, len(items))
+	unique := make([]GoogleBookSuggestion, 0, len(items))
+	for _, item := range items {
+		if item.ID != "" {
+			if _, exists := seenIDs[item.ID]; exists {
+				continue
+			}
+			seenIDs[item.ID] = struct{}{}
+		}
+		unique = append(unique, item)
+	}
+
+	if isISBNQuery {
+		if len(unique) > limit {
+			return unique[:limit]
+		}
+		return unique
+	}
+
+	fullQueryNorm := normalizeForRanking(fullQuery)
+	mainTitleNorm := normalizeForRanking(mainTitle)
+	queryTokens := significantTokens(fullQueryNorm)
+	mainTokens := significantTokens(mainTitleNorm)
+	if len(mainTokens) == 0 {
+		mainTokens = queryTokens
+	}
+	queryHasBundle := containsAnyWord(fullQueryNorm, bundleOrGuideWords)
+	queryHasEdition := containsAnyPhrase(fullQueryNorm, editionSuffixWords)
+
+	scored := make([]scoredBook, len(unique))
+	relevantCount := 0
+	for i, item := range unique {
+		s, rel := scoreBookSuggestion(item, fullQueryNorm, mainTitleNorm, queryTokens, mainTokens, queryHasBundle, queryHasEdition)
+		scored[i] = scoredBook{item: item, score: s, origIdx: i, hasRelevant: rel}
+		if rel {
+			relevantCount++
+		}
+	}
+
+	sort.SliceStable(scored, func(i, j int) bool {
+		if relevantCount > 0 && scored[i].hasRelevant != scored[j].hasRelevant {
+			return scored[i].hasRelevant
+		}
+		if scored[i].score != scored[j].score {
+			return scored[i].score > scored[j].score
+		}
+		return scored[i].origIdx < scored[j].origIdx
+	})
+
+	// Drop unrelated noise when we already have relevant matches.
+	result := make([]GoogleBookSuggestion, 0, min(limit, len(scored)))
+	seenISBNs := make(map[string]struct{}, limit)
+	for _, entry := range scored {
+		if relevantCount > 0 && !entry.hasRelevant {
+			continue
+		}
+		if entry.item.ISBN != nil {
+			if _, exists := seenISBNs[*entry.item.ISBN]; exists {
+				continue
+			}
+			seenISBNs[*entry.item.ISBN] = struct{}{}
+		}
+		result = append(result, entry.item)
+		if len(result) >= limit {
+			break
+		}
+	}
+
+	return result
 }
 
 func pickBestGoogleBooksCover(links *googleBooksImageLinks) *string {
@@ -594,6 +817,7 @@ func pickBestGoogleBooksCover(links *googleBooksImageLinks) *string {
 	}
 
 	candidates := []string{
+		links.Large,
 		links.Medium,
 		links.Small,
 		links.Thumbnail,
@@ -634,9 +858,10 @@ func normalizeGoogleBooksCoverURL(raw string) *string {
 	return &out
 }
 
+// extractPreferredISBN returns only valid ISBN-13 (preferred) or normalized ISBN-10,
+// ignoring internal library identifiers such as OCLC:, IND:, or VAND:.
 func extractPreferredISBN(identifiers []googleBooksIndustryIdentifier) *string {
 	var isbn10 string
-	var fallback string
 
 	for _, id := range identifiers {
 		val := strings.TrimSpace(id.Identifier)
@@ -645,23 +870,20 @@ func extractPreferredISBN(identifiers []googleBooksIndustryIdentifier) *string {
 		}
 		switch id.Type {
 		case "ISBN_13":
-			return &val
+			if normalized, ok := normalizeISBN(val); ok {
+				return &normalized
+			}
 		case "ISBN_10":
 			if isbn10 == "" {
-				isbn10 = val
-			}
-		default:
-			if fallback == "" {
-				fallback = val
+				if normalized, ok := normalizeISBN(val); ok {
+					isbn10 = normalized
+				}
 			}
 		}
 	}
 
 	if isbn10 != "" {
 		return &isbn10
-	}
-	if fallback != "" {
-		return &fallback
 	}
 	return nil
 }

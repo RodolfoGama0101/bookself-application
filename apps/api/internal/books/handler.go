@@ -539,6 +539,10 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 
 	items, err := h.searcher.Search(r.Context(), query, limit)
 	if err != nil {
+		if errors.Is(err, ErrGoogleBooksRateLimited) {
+			httpapi.WriteError(w, http.StatusBadGateway, "upstream_error", "Limite de consultas atingido no Google Books. Tente novamente em instantes.")
+			return
+		}
 		httpapi.WriteError(w, http.StatusBadGateway, "upstream_error", "failed to search google books")
 		return
 	}

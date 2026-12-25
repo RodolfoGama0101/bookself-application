@@ -355,16 +355,21 @@ func (c *ExternalMediaClient) discoverMovies(ctx context.Context, limit int) ([]
 	var providers []mediaCatalogLookup
 	if c.tmdbAPIKey != "" {
 		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-			return c.fetchTMDBMovies(ctx, "/trending/movie/week", url.Values{"language": {"pt-BR"}}, limit)
+			items, meta, err := c.fetchTMDBMoviesWithMeta(ctx, "/trending/movie/week", url.Values{"language": {"pt-BR"}, "region": {"BR"}}, discoverFetchLimit)
+			if err != nil {
+				return nil, err
+			}
+			return rankDiscoverMedia(items, meta, time.Now().Year(), limit), nil
 		})
 	}
 	if c.cinemetaBaseURL != "" {
 		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-			items, err := c.fetchCinemetaCatalog(ctx, "/catalog/movie/top.json", MediaTypeMovie, limit)
+			items, err := c.fetchCinemetaCatalog(ctx, "/catalog/movie/top.json", MediaTypeMovie, discoverFetchLimit)
 			if err != nil {
 				return nil, err
 			}
-			return c.localizeIMDbSuggestionsPTBR(ctx, items, ""), nil
+			localized := c.localizeIMDbSuggestionsPTBR(ctx, items, "")
+			return rankDiscoverMedia(localized, nil, time.Now().Year(), limit), nil
 		})
 	}
 	return lookupMediaProviders(ctx, append(providers,
@@ -381,7 +386,11 @@ func (c *ExternalMediaClient) searchMovies(ctx context.Context, query string, li
 	var providers []mediaCatalogLookup
 	if c.tmdbAPIKey != "" {
 		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-			return c.fetchTMDBMovies(ctx, "/search/movie", tmdbSearchParams(query), limit)
+			items, meta, err := c.fetchTMDBMoviesWithMeta(ctx, "/search/movie", tmdbSearchParams(query), discoverFetchLimit)
+			if err != nil {
+				return nil, err
+			}
+			return rankAndFilterMediaSearch(items, meta, query, limit), nil
 		})
 	}
 	if c.cinemetaBaseURL != "" {
@@ -396,7 +405,7 @@ func (c *ExternalMediaClient) searchMovies(ctx context.Context, query string, li
 			wg.Add(2)
 			go func() {
 				defer wg.Done()
-				enriched = c.enrichCinemetaMovies(ctx, items)
+				enriched = c.enrichCinemetaItems(ctx, items, MediaTypeMovie)
 			}()
 			go func() {
 				defer wg.Done()
@@ -409,7 +418,7 @@ func (c *ExternalMediaClient) searchMovies(ctx context.Context, query string, li
 					enriched[i].OriginalTitle = localized[i].OriginalTitle
 				}
 			}
-			return enriched, nil
+			return rankAndFilterMediaSearch(enriched, nil, query, limit), nil
 		})
 	}
 	return lookupMediaProviders(ctx, append(providers,
@@ -418,7 +427,8 @@ func (c *ExternalMediaClient) searchMovies(ctx context.Context, query string, li
 			if err != nil {
 				return nil, err
 			}
-			return c.localizeIMDbSuggestionsPTBR(ctx, items, query), nil
+			localized := c.localizeIMDbSuggestionsPTBR(ctx, items, query)
+			return rankAndFilterMediaSearch(localized, nil, query, limit), nil
 		},
 		func(ctx context.Context) ([]MediaSearchSuggestion, error) {
 			return c.fetchITunes(ctx, "movie", "movie", "BR", query, limit, normalizeITunesMovie)
@@ -430,23 +440,28 @@ func (c *ExternalMediaClient) searchMovies(ctx context.Context, query string, li
 }
 
 func tmdbSearchParams(query string) url.Values {
-	return url.Values{"language": {"pt-BR"}, "include_adult": {"false"}, "query": {query}}
+	return url.Values{"language": {"pt-BR"}, "region": {"BR"}, "include_adult": {"false"}, "query": {query}}
 }
 
 func (c *ExternalMediaClient) discoverSeries(ctx context.Context, limit int) ([]MediaSearchSuggestion, error) {
 	var providers []mediaCatalogLookup
 	if c.tmdbAPIKey != "" {
 		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-			return c.fetchTMDBSeries(ctx, "/trending/tv/week", url.Values{"language": {"pt-BR"}}, limit)
+			items, meta, err := c.fetchTMDBSeriesWithMeta(ctx, "/trending/tv/week", url.Values{"language": {"pt-BR"}}, discoverFetchLimit)
+			if err != nil {
+				return nil, err
+			}
+			return rankDiscoverMedia(items, meta, time.Now().Year(), limit), nil
 		})
 	}
 	if c.cinemetaBaseURL != "" {
 		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-			items, err := c.fetchCinemetaCatalog(ctx, "/catalog/series/top.json", MediaTypeSeries, limit)
+			items, err := c.fetchCinemetaCatalog(ctx, "/catalog/series/top.json", MediaTypeSeries, discoverFetchLimit)
 			if err != nil {
 				return nil, err
 			}
-			return c.localizeIMDbSuggestionsPTBR(ctx, items, ""), nil
+			localized := c.localizeIMDbSuggestionsPTBR(ctx, items, "")
+			return rankDiscoverMedia(localized, nil, time.Now().Year(), limit), nil
 		})
 	}
 	return lookupMediaProviders(ctx, append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
@@ -458,7 +473,11 @@ func (c *ExternalMediaClient) searchSeries(ctx context.Context, query string, li
 	var providers []mediaCatalogLookup
 	if c.tmdbAPIKey != "" {
 		providers = append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
-			return c.fetchTMDBSeries(ctx, "/search/tv", tmdbSearchParams(query), limit)
+			items, meta, err := c.fetchTMDBSeriesWithMeta(ctx, "/search/tv", tmdbSearchParams(query), discoverFetchLimit)
+			if err != nil {
+				return nil, err
+			}
+			return rankAndFilterMediaSearch(items, meta, query, limit), nil
 		})
 	}
 	if c.cinemetaBaseURL != "" {
@@ -467,7 +486,26 @@ func (c *ExternalMediaClient) searchSeries(ctx context.Context, query string, li
 			if err != nil {
 				return nil, err
 			}
-			return c.localizeIMDbSuggestionsPTBR(ctx, items, query), nil
+			var enriched []MediaSearchSuggestion
+			var localized []MediaSearchSuggestion
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				enriched = c.enrichCinemetaItems(ctx, items, MediaTypeSeries)
+			}()
+			go func() {
+				defer wg.Done()
+				localized = c.localizeIMDbSuggestionsPTBR(ctx, items, query)
+			}()
+			wg.Wait()
+			for i := range enriched {
+				if i < len(localized) && localized[i].OriginalTitle != nil {
+					enriched[i].Title = localized[i].Title
+					enriched[i].OriginalTitle = localized[i].OriginalTitle
+				}
+			}
+			return rankAndFilterMediaSearch(enriched, nil, query, limit), nil
 		})
 	}
 	return lookupMediaProviders(ctx, append(providers, func(ctx context.Context) ([]MediaSearchSuggestion, error) {
@@ -585,13 +623,18 @@ func isCompleteMovieSuggestion(item MediaSearchSuggestion) bool {
 		item.CoverURL != nil
 }
 
-func (c *ExternalMediaClient) enrichCinemetaMovies(ctx context.Context, items []MediaSearchSuggestion) []MediaSearchSuggestion {
+func (c *ExternalMediaClient) enrichCinemetaItems(ctx context.Context, items []MediaSearchSuggestion, mediaType MediaType) []MediaSearchSuggestion {
 	if len(items) == 0 {
 		return items
 	}
 
 	enrichCtx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
 	defer cancel()
+
+	metaKind := "movie"
+	if mediaType == MediaTypeSeries {
+		metaKind = "series"
+	}
 
 	enriched := cloneMediaSuggestions(items)
 	now := time.Now()
@@ -603,7 +646,8 @@ func (c *ExternalMediaClient) enrichCinemetaMovies(ctx context.Context, items []
 		if !strings.HasPrefix(imdbID, "tt") {
 			continue
 		}
-		if cached, ok := c.getCachedMovieMeta(imdbID, now); ok {
+		cacheKey := metaKind + ":" + imdbID
+		if cached, ok := c.getCachedMovieMeta(cacheKey, now); ok {
 			applyCinemetaMeta(&enriched[i], cached)
 			continue
 		}
@@ -612,21 +656,21 @@ func (c *ExternalMediaClient) enrichCinemetaMovies(ctx context.Context, items []
 		}
 
 		wg.Add(1)
-		go func(idx int, id string) {
+		go func(idx int, id, key string) {
 			defer wg.Done()
-			reqURL := c.cinemetaBaseURL + "/meta/movie/" + url.PathEscape(id) + ".json"
+			reqURL := c.cinemetaBaseURL + "/meta/" + metaKind + "/" + url.PathEscape(id) + ".json"
 			var payload cinemetaMetaResponse
 			if err := c.fetchProviderJSON(enrichCtx, "cinemeta", reqURL, "", &payload); err != nil || payload.Meta == nil {
 				return
 			}
 
-			metaItem, ok := normalizeCinemetaItem(*payload.Meta, MediaTypeMovie)
+			metaItem, ok := normalizeCinemetaItem(*payload.Meta, mediaType)
 			if !ok {
 				return
 			}
-			c.setCachedMovieMeta(id, metaItem, time.Now())
+			c.setCachedMovieMeta(key, metaItem, time.Now())
 			applyCinemetaMeta(&enriched[idx], metaItem)
-		}(i, imdbID)
+		}(i, imdbID, cacheKey)
 	}
 
 	wg.Wait()
@@ -708,13 +752,14 @@ func (c *ExternalMediaClient) doTMDBRequest(ctx context.Context, path string, pa
 	return &payload, nil
 }
 
-func (c *ExternalMediaClient) fetchTMDBMovies(ctx context.Context, path string, params url.Values, limit int) ([]MediaSearchSuggestion, error) {
+func (c *ExternalMediaClient) fetchTMDBMoviesWithMeta(ctx context.Context, path string, params url.Values, limit int) ([]MediaSearchSuggestion, map[string]mediaRankMeta, error) {
 	payload, err := c.doTMDBRequest(ctx, path, params)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	items := make([]MediaSearchSuggestion, 0, min(limit, len(payload.Results)))
+	meta := make(map[string]mediaRankMeta, min(limit, len(payload.Results)))
 	for _, raw := range payload.Results {
 		origTitle := strings.TrimSpace(raw.OriginalTitle)
 		title := strings.TrimSpace(raw.Title)
@@ -729,8 +774,9 @@ func (c *ExternalMediaClient) fetchTMDBMovies(ctx context.Context, path string, 
 			originalTitlePtr = &origTitle
 		}
 
+		id := fmt.Sprintf("tmdb-movie-%d", raw.ID)
 		items = append(items, MediaSearchSuggestion{
-			ID:             fmt.Sprintf("tmdb-movie-%d", raw.ID),
+			ID:             id,
 			Type:           MediaTypeMovie,
 			Kind:           "movie",
 			Source:         "tmdb",
@@ -745,20 +791,22 @@ func (c *ExternalMediaClient) fetchTMDBMovies(ctx context.Context, path string, 
 			CoverURL:       buildTMDBPosterURL(raw.PosterPath),
 			ExternalRating: roundRating(raw.VoteAverage),
 		})
+		meta[id] = mediaRankMeta{popularity: raw.Popularity, voteCount: raw.VoteCount}
 		if len(items) >= limit {
 			break
 		}
 	}
-	return items, nil
+	return items, meta, nil
 }
 
-func (c *ExternalMediaClient) fetchTMDBSeries(ctx context.Context, path string, params url.Values, limit int) ([]MediaSearchSuggestion, error) {
+func (c *ExternalMediaClient) fetchTMDBSeriesWithMeta(ctx context.Context, path string, params url.Values, limit int) ([]MediaSearchSuggestion, map[string]mediaRankMeta, error) {
 	payload, err := c.doTMDBRequest(ctx, path, params)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	items := make([]MediaSearchSuggestion, 0, min(limit, len(payload.Results)))
+	meta := make(map[string]mediaRankMeta, min(limit, len(payload.Results)))
 	for _, raw := range payload.Results {
 		origName := strings.TrimSpace(raw.OriginalName)
 		title := strings.TrimSpace(raw.Name)
@@ -773,8 +821,9 @@ func (c *ExternalMediaClient) fetchTMDBSeries(ctx context.Context, path string, 
 			originalTitlePtr = &origName
 		}
 
+		id := fmt.Sprintf("tmdb-tv-%d", raw.ID)
 		items = append(items, MediaSearchSuggestion{
-			ID:             fmt.Sprintf("tmdb-tv-%d", raw.ID),
+			ID:             id,
 			Type:           MediaTypeSeries,
 			Kind:           "series",
 			Source:         "tmdb",
@@ -789,11 +838,12 @@ func (c *ExternalMediaClient) fetchTMDBSeries(ctx context.Context, path string, 
 			CoverURL:       buildTMDBPosterURL(raw.PosterPath),
 			ExternalRating: roundRating(raw.VoteAverage),
 		})
+		meta[id] = mediaRankMeta{popularity: raw.Popularity, voteCount: raw.VoteCount}
 		if len(items) >= limit {
 			break
 		}
 	}
-	return items, nil
+	return items, meta, nil
 }
 
 func (c *ExternalMediaClient) fetchITunes(
@@ -897,6 +947,8 @@ type tmdbMediaItem struct {
 	PosterPath    string  `json:"poster_path"`
 	GenreIDs      []int   `json:"genre_ids"`
 	VoteAverage   float64 `json:"vote_average"`
+	VoteCount     int     `json:"vote_count"`
+	Popularity    float64 `json:"popularity"`
 }
 
 type cinemetaCatalogResponse struct {

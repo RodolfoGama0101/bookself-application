@@ -5,7 +5,7 @@ import {
   normalizeBookIsbn,
   normalizeGoogleBooksCoverUrl,
   parseGoogleBooksResponse,
-  parseOpenLibraryResponse,
+  rankAndDedupeGoogleBooks,
   resetGoogleBooksCooldownForTests,
   searchPublicBooksFallback,
 } from './google-books.ts';
@@ -29,7 +29,7 @@ describe('normalizeGoogleBooksCoverUrl', () => {
 });
 
 describe('parseGoogleBooksResponse', () => {
-  it('normalizes complete Google Books items preferring ISBN_13 and medium/thumbnail covers', () => {
+  it('normalizes complete Google Books items preferring ISBN_13 and best cover', () => {
     const results = parseGoogleBooksResponse({
       items: [
         {
@@ -73,13 +73,17 @@ describe('parseGoogleBooksResponse', () => {
     assert.deepEqual(book.categories, ['Religion', 'Christian Theology']);
   });
 
-  it('handles incomplete items safely with sensible fallbacks', () => {
+  it('discards invalid library identifiers such as OCLC/IND/VAND and keeps null isbn', () => {
     const results = parseGoogleBooksResponse({
       items: [
         {
           id: 'vol-2',
           volumeInfo: {
-            title: 'Livro Sem Metadados',
+            title: 'Livro Sem ISBN',
+            industryIdentifiers: [
+              { type: 'OTHER', identifier: 'OCLC:71308668' },
+              { type: 'OTHER', identifier: 'IND:30000131728184' },
+            ],
           },
         },
         {
@@ -107,110 +111,115 @@ describe('normalizeBookIsbn & extractQueryIsbn', () => {
   });
 });
 
-describe('parseOpenLibraryResponse', () => {
-  it('normalizes Open Library search docs and prefers queried ISBN when available', () => {
-    const results = parseOpenLibraryResponse(
+describe('rankAndDedupeGoogleBooks', () => {
+  it('ranks exact complete Brazilian editions first and drops unrelated noise', () => {
+    const items = [
       {
-        docs: [
-          {
-            key: '/works/OL34945508W',
-            title: 'O Programador Pragmático',
-            subtitle: 'De aprendiz a mestre',
-            author_name: ['Andrew Hunt', 'David Thomas'],
-            publisher: ['Bookman'],
-            first_publish_year: 2010,
-            number_of_pages_median: 352,
-            isbn: ['020161622X', '9780201616224', '9788577807000'],
-            cover_i: 13770015,
-            subject: ['Computer science', 'Software engineering'],
-            language: ['por'],
-            first_sentence: ['Um guia prático para desenvolvimento de software.'],
-          },
-          {
-            key: '/works/OL999W',
-            title: '',
-          },
-        ],
+        id: 'noise',
+        title: 'Escalavra',
+        subtitle: null,
+        author: 'Marcelino Freire',
+        authors: ['Marcelino Freire'],
+        publisher: 'Amarcord',
+        publishedDate: '2024',
+        publishYear: 2024,
+        totalPages: 150,
+        isbn: '9786585854177',
+        categories: [],
+        description: null,
+        coverUrl: 'https://example.com/noise.jpg',
+        language: 'pt',
       },
-      { preferredIsbn: '9788577807000' },
-    );
+      {
+        id: 'empty-br',
+        title: 'O duque e eu',
+        subtitle: null,
+        author: 'Julia Quinn',
+        authors: ['Julia Quinn'],
+        publisher: null,
+        publishedDate: '2020',
+        publishYear: 2020,
+        totalPages: null,
+        isbn: '9786555650006',
+        categories: [],
+        description: null,
+        coverUrl: null,
+        language: 'pt-BR',
+      },
+      {
+        id: 'complete-br',
+        title: 'O duque e eu',
+        subtitle: null,
+        author: 'Julia Quinn',
+        authors: ['Julia Quinn'],
+        publisher: 'Editora Arqueiro',
+        publishedDate: '2013',
+        publishYear: 2013,
+        totalPages: 331,
+        isbn: '9788580411478',
+        categories: [],
+        description: 'Um clássico romance.',
+        coverUrl: 'https://example.com/duque.jpg',
+        language: 'pt-BR',
+      },
+    ];
 
-    assert.equal(results.length, 1);
-    const book = results[0];
-    assert.ok(book);
-    assert.equal(book.id, 'ol:OL34945508W');
-    assert.equal(book.title, 'O Programador Pragmático');
-    assert.equal(book.subtitle, 'De aprendiz a mestre');
-    assert.equal(book.author, 'Andrew Hunt, David Thomas');
-    assert.equal(book.publisher, 'Bookman');
-    assert.equal(book.publishYear, 2010);
-    assert.equal(book.publishedDate, '2010');
-    assert.equal(book.totalPages, 352);
-    assert.equal(book.isbn, '9788577807000');
-    assert.equal(book.coverUrl, 'https://covers.openlibrary.org/b/id/13770015-L.jpg?default=false');
-    assert.deepEqual(book.categories, ['Computer science', 'Software engineering']);
-    assert.equal(book.description, 'Um guia prático para desenvolvimento de software.');
-    assert.equal(book.language, 'por');
+    const ranked = rankAndDedupeGoogleBooks(items, 'O Duque e Eu', 8);
+    assert.equal(ranked.length, 2);
+    assert.equal(ranked[0]?.id, 'complete-br');
+    assert.equal(ranked[1]?.id, 'empty-br');
   });
 });
 
 describe('searchPublicBooksFallback', () => {
-  it('falls back to Open Library when Google Books returns 429 and skips Google Books during cooldown', async () => {
+  it('queries Google Books only with langRestrict=pt and falls back to unrestricted when empty', async () => {
     resetGoogleBooksCooldownForTests();
-    let now = 1_000_000;
     const requestedUrls: string[] = [];
 
     const mockFetch: typeof fetch = async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       requestedUrls.push(url);
+      assert.ok(url.startsWith('https://www.googleapis.com/books/v1/volumes'));
 
-      if (url.startsWith('https://www.googleapis.com/books/v1/volumes')) {
-        return new Response(JSON.stringify({ error: { code: 429 } }), { status: 429 });
+      if (url.includes('langRestrict=pt')) {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 });
       }
-      if (url.startsWith('https://openlibrary.org/search.json')) {
-        return new Response(
-          JSON.stringify({
-            docs: [
-              {
-                key: '/works/OL34945508W',
-                title: 'O Programador Pragmático',
-                author_name: ['Andrew Hunt'],
-                cover_i: 13770015,
-                isbn: ['9788577807000'],
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: 'cc-1',
+              volumeInfo: {
+                title: 'Clean Code',
+                authors: ['Robert C. Martin'],
+                language: 'en',
+                pageCount: 464,
               },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      throw new Error(`Unexpected URL: ${url}`);
+            },
+          ],
+        }),
+        { status: 200 },
+      );
     };
 
-    const first = await searchPublicBooksFallback('O Programador Pragmático', {
+    const items = await searchPublicBooksFallback('Clean Code', {
       fetchFn: mockFetch,
-      now: () => now,
+      now: () => 1_000_000,
     });
-    assert.equal(first.length, 1);
-    assert.equal(first[0]?.title, 'O Programador Pragmático');
+    assert.equal(items.length, 1);
+    assert.equal(items[0]?.id, 'cc-1');
     assert.equal(requestedUrls.length, 2);
-
-    now += 10_000;
-    const second = await searchPublicBooksFallback('9788577807000', {
-      fetchFn: mockFetch,
-      now: () => now,
-    });
-    assert.equal(second.length, 1);
-    assert.equal(second[0]?.isbn, '9788577807000');
-    assert.equal(requestedUrls.length, 3);
-    assert.ok(requestedUrls[2]?.startsWith('https://openlibrary.org/search.json'));
-
     resetGoogleBooksCooldownForTests();
   });
 
-  it('throws a friendly rate-limit message when both providers return 429', async () => {
+  it('throws a friendly rate-limit message on 429 and skips repeat calls during cooldown', async () => {
     resetGoogleBooksCooldownForTests();
+    let calls = 0;
 
-    const mockFetch: typeof fetch = async () => new Response(null, { status: 429 });
+    const mockFetch: typeof fetch = async () => {
+      calls += 1;
+      return new Response(null, { status: 429 });
+    };
 
     await assert.rejects(
       () =>
@@ -218,9 +227,17 @@ describe('searchPublicBooksFallback', () => {
           fetchFn: mockFetch,
           now: () => 2_000_000,
         }),
-      /Limite de consultas atingido/,
+      /Limite de consultas atingido no Google Books/,
     );
-
+    await assert.rejects(
+      () =>
+        searchPublicBooksFallback('Dom Casmurro', {
+          fetchFn: mockFetch,
+          now: () => 2_010_000,
+        }),
+      /Limite de consultas atingido no Google Books/,
+    );
+    assert.equal(calls, 1);
     resetGoogleBooksCooldownForTests();
   });
 });
