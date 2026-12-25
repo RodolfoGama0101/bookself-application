@@ -52,7 +52,9 @@ import {
   showAlertDialog,
   SkeletonBox,
 } from '../../src/components/ui';
+import { useMobileAccountProfile } from '../../src/lib/account-profile-context';
 import { type BibleNote, type BiblePlan, useBookselfMobile } from '../../src/lib/bookself-context';
+import { resolveBibleTranslationDisplay } from '../../src/lib/preferences-helpers';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
 type TestamentTab = Testament;
@@ -102,7 +104,12 @@ export default function BibleTabScreen() {
     void ensurePlansLoaded();
   }, [ensurePlansLoaded]);
 
+  const { profile } = useMobileAccountProfile();
   const { colors } = useMobileTheme();
+  const { code: translationCode, description: translationDescription } =
+    resolveBibleTranslationDisplay(
+      profile?.preferences?.bibleTranslation ?? BIBLE_TRANSLATION.code,
+    );
   const [showMonthlyHistory, setShowMonthlyHistory] = useState(false);
   const [showCalendarPanel, setShowCalendarPanel] = useState(false);
   const [showCycleActions, setShowCycleActions] = useState(false);
@@ -732,7 +739,7 @@ export default function BibleTabScreen() {
           <View style={{ gap: 14, marginBottom: 14 }}>
             <PageHeader
               title="Bíblia"
-              description={`${BIBLE_TRANSLATION.name} (${BIBLE_TRANSLATION.code})`}
+              description={translationDescription}
               action={
                 <Button
                   label={showPlanForm ? 'Fechar' : 'Novo ciclo'}
@@ -789,7 +796,7 @@ export default function BibleTabScreen() {
             {showPlanForm ? (
               <Card style={{ gap: 10 }}>
                 <Text style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}>
-                  Criar ciclo de leitura ({BIBLE_TRANSLATION.code})
+                  Criar ciclo de leitura ({translationCode})
                 </Text>
                 <InputField
                   placeholder="Nome do ciclo (ex: Leitura 2026)"

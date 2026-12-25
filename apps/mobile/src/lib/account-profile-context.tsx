@@ -16,8 +16,9 @@ import {
 } from 'react';
 import { createMobileApiClient } from './api';
 import { useMobileAuth } from './auth-context';
+import { shouldSyncRemoteTheme } from './preferences-helpers';
 import { syncMobileReminderNotifications } from './reminders';
-import { MOBILE_THEME_STORAGE_KEY, useMobileTheme } from './theme-provider';
+import { hasStoredThemePreference, useMobileTheme } from './theme-provider';
 
 type UserProfile = components['schemas']['UserProfile'];
 type UpdateUserProfileRequest = components['schemas']['UpdateUserProfileRequest'];
@@ -32,16 +33,6 @@ interface MobileAccountProfileContextValue {
 }
 
 const MobileAccountProfileContext = createContext<MobileAccountProfileContextValue | null>(null);
-
-function hasStoredThemeSync(): boolean {
-  try {
-    const storage = (globalThis as { localStorage?: Storage }).localStorage;
-    const raw = storage?.getItem(MOBILE_THEME_STORAGE_KEY);
-    return raw === 'light' || raw === 'dark' || raw === 'system';
-  } catch {
-    return false;
-  }
-}
 
 export function MobileAccountProfileProvider({
   children,
@@ -86,9 +77,11 @@ export function MobileAccountProfileProvider({
           extractApiErrorMessage(res.error, 'Não foi possível carregar os dados da conta.'),
         );
       }
+      const hasLocalTheme = await hasStoredThemePreference();
+      if (seq !== requestSeqRef.current) return null;
       setProfile(res.data);
       const normalized = applySyncedPreferences(res.data, {
-        syncTheme: Boolean(res.data.updatedAt) && !hasStoredThemeSync(),
+        syncTheme: shouldSyncRemoteTheme(hasLocalTheme, res.data.updatedAt),
       });
       void syncMobileReminderNotifications(normalized, { requestPermission: false });
       return res.data;

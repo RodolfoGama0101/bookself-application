@@ -37,9 +37,11 @@ import {
   type WeeklySummaryDay,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
+import * as Google from 'expo-auth-session/providers/google';
+import * as WebBrowser from 'expo-web-browser';
 import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { AccountTabs, type MobileAccountTabId } from '../../src/components/account/account-tabs';
 import { MobileJsonImportSheet } from '../../src/components/mobile-json-import-sheet';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
@@ -61,7 +63,11 @@ import {
 import { useMobileAccountProfile } from '../../src/lib/account-profile-context';
 import { createMobileApiClient, getMobileWebBaseUrl } from '../../src/lib/api';
 import { useMobileAuth } from '../../src/lib/auth-context';
-import { MobileAuthError } from '../../src/lib/auth-helpers';
+import {
+  MobileAuthError,
+  parseGoogleAuthSessionOutcome,
+  resolveMobileGoogleAuthConfig,
+} from '../../src/lib/auth-helpers';
 import { useBookselfMobile } from '../../src/lib/bookself-context';
 import {
   cancelAllBookselfReminders,
@@ -70,7 +76,64 @@ import {
 } from '../../src/lib/reminders';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
+WebBrowser.maybeCompleteAuthSession();
+
 type AccountExport = components['schemas']['AccountExport'];
+
+function NativeGoogleReauthDeleteButton({
+  disabled,
+  deleting,
+  onConfirmWithIdToken,
+  onError,
+}: {
+  disabled: boolean;
+  deleting: boolean;
+  onConfirmWithIdToken: (idToken: string) => void;
+  onError: (message: string) => void;
+}) {
+  const googleConfig = resolveMobileGoogleAuthConfig();
+  const [request, , promptAsync] = Google.useIdTokenAuthRequest({
+    ...(googleConfig.webClientId ? { webClientId: googleConfig.webClientId } : {}),
+    ...(googleConfig.iosClientId ? { iosClientId: googleConfig.iosClientId } : {}),
+    ...(googleConfig.androidClientId ? { androidClientId: googleConfig.androidClientId } : {}),
+  });
+  const [prompting, setPrompting] = useState(false);
+
+  async function handlePress() {
+    if (!request) return;
+    setPrompting(true);
+    try {
+      const result = await promptAsync();
+      const outcome = parseGoogleAuthSessionOutcome(result);
+      if (outcome.status === 'cancelled') {
+        return;
+      }
+      if (outcome.status === 'error') {
+        onError(outcome.message);
+        return;
+      }
+      onConfirmWithIdToken(outcome.idToken);
+    } catch (err) {
+      onError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível confirmar sua identidade com o Google.',
+      );
+    } finally {
+      setPrompting(false);
+    }
+  }
+
+  return (
+    <Button
+      label={deleting || prompting ? 'Confirmando...' : 'Confirmar com Google e excluir'}
+      variant="destructive"
+      icon="trash-outline"
+      disabled={disabled || deleting || prompting || !request}
+      onPress={() => void handlePress()}
+    />
+  );
+}
 
 const THEME_CARDS: ReadonlyArray<{ value: ThemeMode; label: string; subtitle: string }> = [
   { value: 'light', label: 'Claro', subtitle: 'Luminoso' },
@@ -230,12 +293,15 @@ export default function AccountTabScreen() {
   const {
     user,
     authMode,
+    googleAuthConfigured,
     emulatorMode,
     persistenceKind,
     getAuthToken,
     sendVerificationEmail,
     refreshAuthUser,
     reauthenticateWithPassword,
+    reauthenticateWithGoogleCredential,
+    reauthenticateWithGooglePopup,
     completeAccountDeletionCleanup,
     signOutAccount,
   } = useMobileAuth();
@@ -728,7 +794,7 @@ export default function AccountTabScreen() {
     }
   }
 
-  async function handleDeleteAccount() {
+  async function handleDeleteAccount(googleIdToken?: string) {
     if (!user) return;
     setDeleteError(null);
 
@@ -742,11 +808,23 @@ export default function AccountTabScreen() {
       setDeleteError('Informe sua senha atual para confirmar a exclusão permanente.');
       return;
     }
+    if (provider === 'google.com' && Platform.OS !== 'web' && !googleIdToken) {
+      setDeleteError(
+        'Para excluir esta conta Google neste build nativo, configure os Client IDs Google ou saia e entre novamente antes de excluir.',
+      );
+      return;
+    }
 
     setDeletingAccount(true);
     try {
       if (provider === 'password') {
         await reauthenticateWithPassword(deletePassword);
+      } else if (provider === 'google.com') {
+        if (Platform.OS === 'web') {
+          await reauthenticateWithGooglePopup();
+        } else if (googleIdToken) {
+          await reauthenticateWithGoogleCredential(googleIdToken);
+        }
       }
 
       const client = createMobileApiClient(() => getAuthToken(true));
@@ -1708,13 +1786,24 @@ export default function AccountTabScreen() {
                         setDeleteError(null);
                       }}
                     />
-                    <Button
-                      label={deletingAccount ? 'Excluindo...' : 'Excluir definitivamente'}
-                      variant="destructive"
-                      icon="trash-outline"
-                      disabled={deletingAccount || !isValidDeleteConfirmation(deleteConfirmation)}
-                      onPress={() => void handleDeleteAccount()}
-                    />
+                    {profile?.authProvider === 'google.com' &&
+                    Platform.OS !== 'web' &&
+                    googleAuthConfigured ? (
+                      <NativeGoogleReauthDeleteButton
+                        disabled={!isValidDeleteConfirmation(deleteConfirmation)}
+                        deleting={deletingAccount}
+                        onConfirmWithIdToken={(idToken) => void handleDeleteAccount(idToken)}
+                        onError={(message) => setDeleteError(message)}
+                      />
+                    ) : (
+                      <Button
+                        label={deletingAccount ? 'Excluindo...' : 'Excluir definitivamente'}
+                        variant="destructive"
+                        icon="trash-outline"
+                        disabled={deletingAccount || !isValidDeleteConfirmation(deleteConfirmation)}
+                        onPress={() => void handleDeleteAccount()}
+                      />
+                    )}
                   </View>
                 </Card>
               ) : null}

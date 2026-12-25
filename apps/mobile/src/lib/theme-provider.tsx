@@ -51,6 +51,11 @@ async function readStorageValue(key: string): Promise<string | null> {
   }
 }
 
+export async function hasStoredThemePreference(): Promise<boolean> {
+  const raw = await readStorageValue(MOBILE_THEME_STORAGE_KEY);
+  return raw === 'light' || raw === 'dark' || raw === 'system';
+}
+
 async function writeStorageValue(key: string, value: string): Promise<void> {
   try {
     await AsyncStorage.setItem(key, value);
