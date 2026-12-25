@@ -187,6 +187,7 @@
     }
   ],
   "fieldOverrides": [
-    { "collectionGroup": "biblePlans", "fieldPath": "readingHistory", "indexes": [] }
+    { "collectionGroup": "biblePlans", "fieldPath": "readingHistory", "indexes": [] },
+    { "collectionGroup": "idempotencyKeys", "fieldPath": "expiresAt", "ttl": true, "indexes": [] }
   ]
 }

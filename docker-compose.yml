@@ -31,6 +31,7 @@ services:
       FIRESTORE_EMULATOR_HOST: firebase-emulators:8081
       FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
       TMDB_API_KEY: ${TMDB_API_KEY:-}
+      GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}
     volumes:
       - api-data:/data
     depends_on:
