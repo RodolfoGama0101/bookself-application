@@ -23,6 +23,7 @@ import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 import { MobileAddMediaSheet } from '../../src/components/mobile-add-media-sheet';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemCollections } from '../../src/components/mobile-item-collections';
+import { MobileJsonImportSheet } from '../../src/components/mobile-json-import-sheet';
 import { MobileMediaDetailSheet } from '../../src/components/mobile-media-detail-sheet';
 import { MobileMediaDiscoveries } from '../../src/components/mobile-media-discoveries';
 import { MobileWatchingNowCard } from '../../src/components/mobile-watching-now-card';
@@ -122,6 +123,7 @@ export default function MediaTabScreen() {
     { kind: 'saved'; itemId: string } | { kind: 'catalog'; item: MediaSearchSuggestion } | null
   >(null);
   const [showAddSheet, setShowAddSheet] = useState(false);
+  const [showImportSheet, setShowImportSheet] = useState(false);
 
   const [exploreType, setExploreType] = useState<ExploreTypeFilter>('all');
   const [exploreQuery, setExploreQuery] = useState('');
@@ -843,13 +845,23 @@ export default function MediaTabScreen() {
         title="Mídias"
         description={`${totalCount} ${totalCount === 1 ? 'item' : 'itens'} · ${inProgressCount} em andamento · ${completedCount} concluídos`}
         action={
-          <Button
-            label="Nova mídia"
-            icon="add"
-            testID="media-new"
-            accessibilityLabel="Adicionar mídia"
-            onPress={() => setShowAddSheet(true)}
-          />
+          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+            <Button
+              label="Importar"
+              icon="cloud-upload-outline"
+              variant="outline"
+              testID="media-import"
+              accessibilityLabel="Importar filmes e séries"
+              onPress={() => setShowImportSheet(true)}
+            />
+            <Button
+              label="Nova mídia"
+              icon="add"
+              testID="media-new"
+              accessibilityLabel="Adicionar mídia"
+              onPress={() => setShowAddSheet(true)}
+            />
+          </View>
         }
       />
 
@@ -1205,6 +1217,16 @@ export default function MediaTabScreen() {
         onSearchMedia={searchExternalMedia}
         onCreateMedia={addMediaItem}
         onBanner={setActionBanner}
+      />
+
+      <MobileJsonImportSheet
+        open={showImportSheet}
+        onClose={() => setShowImportSheet(false)}
+        defaultMode="media"
+        allowModeSwitch
+        onImported={(summary) =>
+          setActionBanner({ tone: 'success', message: `Importação concluída: ${summary}` })
+        }
       />
     </Screen>
   );

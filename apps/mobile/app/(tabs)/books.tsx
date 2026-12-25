@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { MobileBookDetailSheet } from '../../src/components/mobile-book-detail-sheet';
 import { MobileBookQuotesModal } from '../../src/components/mobile-book-quotes-modal';
+import { MobileJsonImportSheet } from '../../src/components/mobile-json-import-sheet';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemCollections } from '../../src/components/mobile-item-collections';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
@@ -91,6 +92,7 @@ export default function BooksTabScreen() {
 
   const [searchInput, setSearchInput] = useState(booksFilter.query);
   const [showForm, setShowForm] = useState(false);
+  const [showImportSheet, setShowImportSheet] = useState(false);
   const [detailBookId, setDetailBookId] = useState<string | null>(null);
   const [quotesBookId, setQuotesBookId] = useState<string | null>(null);
   const openedParamRef = useRef<string | null>(null);
@@ -571,13 +573,22 @@ export default function BooksTabScreen() {
                 title="Livros"
                 description={`${totalBooksCount} ${totalBooksCount === 1 ? 'livro' : 'livros'} · ${readingBooksCount} lendo · ${completedBooksCount} concluídos`}
                 action={
-                  <Button
-                    label="Novo livro"
-                    testID="book-new"
-                    icon="add"
-                    variant="primary"
-                    onPress={() => setShowForm(true)}
-                  />
+                  <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                    <Button
+                      label="Importar"
+                      testID="book-import"
+                      icon="cloud-upload-outline"
+                      variant="outline"
+                      onPress={() => setShowImportSheet(true)}
+                    />
+                    <Button
+                      label="Novo livro"
+                      testID="book-new"
+                      icon="add"
+                      variant="primary"
+                      onPress={() => setShowForm(true)}
+                    />
+                  </View>
                 }
               />
 
@@ -971,6 +982,15 @@ export default function BooksTabScreen() {
         open={quotesBook !== null}
         onClose={() => setQuotesBookId(null)}
         onBanner={setActionBanner}
+      />
+
+      <MobileJsonImportSheet
+        open={showImportSheet}
+        onClose={() => setShowImportSheet(false)}
+        defaultMode="book"
+        onImported={(summary) =>
+          setActionBanner({ tone: 'success', message: `Importação concluída: ${summary}` })
+        }
       />
     </Screen>
   );
