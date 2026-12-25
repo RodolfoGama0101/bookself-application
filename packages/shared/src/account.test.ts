@@ -260,6 +260,53 @@ describe('account helpers & schemas', () => {
     assert.throws(() => parseLibraryCsvText('apenas_uma_coluna'), /cabeçalho/i);
   });
 
+  it('neutralizes CSV formula injection (CWE-1236) and preserves safe round-trip parsing', () => {
+    const csv = buildLibraryExportCsv({
+      books: [
+        {
+          title: '=HYPERLINK("https://evil.example","Clique")',
+          status: 'planned',
+          notes: '+1+1',
+          tags: ['@tag'],
+          details: { author: '-Autor', totalPages: 100, currentPage: 0 },
+        },
+        {
+          title: "\t=CMD|' /C calc'!A0",
+          status: 'planned',
+          notes: ' =SUM(1,1)',
+          details: { author: '\r=1+2', totalPages: 120, currentPage: 0 },
+        },
+        {
+          title: "'Salem's Lot",
+          status: 'completed',
+          notes: 'Texto comum',
+          details: { author: 'Stephen King', totalPages: 439, currentPage: 439 },
+        },
+      ],
+    });
+
+    const rawLines = csv.replace(/^\uFEFF/, '').split('\r\n');
+    assert.match(
+      rawLines[1] ?? '',
+      /^book,"'=HYPERLINK\(""https:\/\/evil\.example"",""Clique""\)",'-Autor,/,
+    );
+    assert.match(rawLines[1] ?? '', /,'@tag,'\+1\+1,/);
+    assert.match(rawLines[2] ?? '', /,'\t=CMD\|' \/C calc'!A0,/);
+    assert.match(rawLines[2] ?? '', /"'\r=1\+2"/);
+    assert.match(rawLines[2] ?? '', /,"' =SUM\(1,1\)",/);
+    assert.match(rawLines[3] ?? '', /^book,'Salem's Lot,Stephen King,/);
+
+    const parsed = parseLibraryCsvText(csv);
+    assert.equal(parsed[1]?.[1], '=HYPERLINK("https://evil.example","Clique")');
+    assert.equal(parsed[1]?.[2], '-Autor');
+    assert.equal(parsed[1]?.[10], '@tag');
+    assert.equal(parsed[1]?.[11], '+1+1');
+    assert.equal(parsed[2]?.[1], "\t=CMD|' /C calc'!A0");
+    assert.equal(parsed[2]?.[2], '\r=1+2');
+    assert.equal(parsed[2]?.[11], ' =SUM(1,1)');
+    assert.equal(parsed[3]?.[1], "'Salem's Lot");
+  });
+
   it('resolves auth provider labels and device timezone safely', () => {
     assert.equal(resolveAuthProviderLabel('password'), 'E-mail e senha');
     assert.equal(resolveAuthProviderLabel('google.com'), 'Google');

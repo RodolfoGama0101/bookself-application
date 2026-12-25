@@ -422,9 +422,20 @@ export interface LibraryExportMediaLike {
   };
 }
 
+const CSV_FORMULA_PREFIX_RE = /^[\t\r ]*[=+\-@]/;
+const CSV_SANITIZED_FORMULA_RE = /^'(?=[\t\r ]*[=+\-@])/;
+
 function escapeCsvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+  const safeValue = CSV_FORMULA_PREFIX_RE.test(value) ? `'${value}` : value;
+  if (/[",\r\n]/.test(safeValue)) {
+    return `"${safeValue.replace(/"/g, '""')}"`;
+  }
+  return safeValue;
+}
+
+function unsanitizeCsvFormulaCell(value: string): string {
+  if (CSV_SANITIZED_FORMULA_RE.test(value)) {
+    return value.slice(1);
   }
   return value;
 }
@@ -558,7 +569,7 @@ export function parseLibraryCsvText(text: string): string[][] {
   for (const delimiter of [',', ';', '\t']) {
     const parsed = parseDelimitedText(normalized, delimiter);
     if (parsed.length > 0 && (parsed[0]?.length ?? 0) > 1) {
-      return parsed;
+      return parsed.map((row) => row.map(unsanitizeCsvFormulaCell));
     }
   }
   throw new Error('Use um CSV com cabeçalho e colunas separadas por vírgula ou ponto e vírgula.');
