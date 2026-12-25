@@ -6,7 +6,7 @@ import {
   type ReadingHeatmapLevel,
 } from '@bookself/shared';
 import { Flame } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -31,6 +31,64 @@ export interface ConsistencyHeatmapProps {
 export function ConsistencyHeatmap({ daily, todayStr, loading = false }: ConsistencyHeatmapProps) {
   const heatmap = useMemo(() => buildReadingHeatmapWeeks(daily, todayStr, 52), [daily, todayStr]);
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
+  const cellRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+
+  const focusablePositions = useMemo(() => {
+    const list: Array<{ weekIndex: number; dayIndex: number; date: string }> = [];
+    for (const week of heatmap.weeks) {
+      week.days.forEach((cell, dayIndex) => {
+        if (cell.inRange) {
+          list.push({ weekIndex: week.weekIndex, dayIndex, date: cell.date });
+        }
+      });
+    }
+    return list;
+  }, [heatmap.weeks]);
+
+  const defaultFocusedDate = useMemo(() => {
+    const todayMatch = focusablePositions.find((p) => p.date === todayStr);
+    return todayMatch?.date ?? focusablePositions[focusablePositions.length - 1]?.date ?? null;
+  }, [focusablePositions, todayStr]);
+
+  const [focusedDate, setFocusedDate] = useState<string | null>(null);
+  const activeFocusDate =
+    focusedDate && focusablePositions.some((p) => p.date === focusedDate)
+      ? focusedDate
+      : defaultFocusedDate;
+
+  const moveFocus = useCallback(
+    (weekIndex: number, dayIndex: number, key: string) => {
+      if (focusablePositions.length === 0) return;
+      let target: { date: string } | undefined;
+      if (key === 'Home') {
+        target = focusablePositions[0];
+      } else if (key === 'End') {
+        target = focusablePositions[focusablePositions.length - 1];
+      } else if (key === 'ArrowLeft') {
+        target = focusablePositions.find(
+          (p) => p.weekIndex === weekIndex - 1 && p.dayIndex === dayIndex,
+        );
+      } else if (key === 'ArrowRight') {
+        target = focusablePositions.find(
+          (p) => p.weekIndex === weekIndex + 1 && p.dayIndex === dayIndex,
+        );
+      } else if (key === 'ArrowUp') {
+        const idx = focusablePositions.findIndex(
+          (p) => p.weekIndex === weekIndex && p.dayIndex === dayIndex,
+        );
+        if (idx > 0) target = focusablePositions[idx - 1];
+      } else if (key === 'ArrowDown') {
+        const idx = focusablePositions.findIndex(
+          (p) => p.weekIndex === weekIndex && p.dayIndex === dayIndex,
+        );
+        if (idx >= 0 && idx < focusablePositions.length - 1) target = focusablePositions[idx + 1];
+      }
+      if (!target) return;
+      setFocusedDate(target.date);
+      cellRefs.current.get(target.date)?.focus();
+    },
+    [focusablePositions],
+  );
 
   const monthByWeek = useMemo(() => {
     const map = new Map<number, string>();
@@ -115,12 +173,13 @@ export function ConsistencyHeatmap({ daily, todayStr, loading = false }: Consist
                   return (
                     <div
                       key={week.weekIndex}
+                      role="row"
                       className={cn(
                         'min-w-0 flex-1 flex-col gap-[2px] sm:flex sm:gap-[3px]',
                         hideOnMobile ? 'hidden' : 'flex',
                       )}
                     >
-                      <div className="relative h-4 shrink-0">
+                      <div className="relative h-4 shrink-0" role="presentation">
                         {showMonth ? (
                           <span className="absolute left-0 top-0.5 whitespace-nowrap font-metric text-[10px] leading-none text-muted-foreground">
                             {monthLabel}
@@ -128,28 +187,57 @@ export function ConsistencyHeatmap({ daily, todayStr, loading = false }: Consist
                         ) : null}
                       </div>
 
-                      {week.days.map((cell) =>
+                      {week.days.map((cell, dayIndex) =>
                         cell.inRange ? (
-                          <Button
-                            key={cell.date}
-                            type="button"
-                            variant="ghost"
-                            size="bare"
-                            title={cell.label}
-                            aria-label={cell.label}
-                            onClick={() => setSelectedLabel(cell.label)}
-                            onMouseEnter={() => setSelectedLabel(cell.label)}
-                            onFocus={() => setSelectedLabel(cell.label)}
-                            className={cn(
-                              'aspect-square h-auto w-full min-h-0 min-w-0 rounded-[2px] p-0 transition-transform hover:z-10 hover:scale-125 hover:opacity-90 focus-visible:z-10 focus-visible:scale-125 sm:rounded-[3px]',
-                              LEVEL_CLASSES[cell.level],
-                              cell.isToday &&
-                                'ring-1 ring-foreground ring-offset-1 ring-offset-card',
-                            )}
-                          />
+                          <div key={cell.date} role="gridcell" className="min-w-0">
+                            <Button
+                              ref={(el) => {
+                                if (el) {
+                                  cellRefs.current.set(cell.date, el);
+                                } else {
+                                  cellRefs.current.delete(cell.date);
+                                }
+                              }}
+                              type="button"
+                              variant="ghost"
+                              size="bare"
+                              tabIndex={cell.date === activeFocusDate ? 0 : -1}
+                              title={cell.label}
+                              aria-label={cell.label}
+                              onClick={() => {
+                                setFocusedDate(cell.date);
+                                setSelectedLabel(cell.label);
+                              }}
+                              onMouseEnter={() => setSelectedLabel(cell.label)}
+                              onFocus={() => {
+                                setFocusedDate(cell.date);
+                                setSelectedLabel(cell.label);
+                              }}
+                              onKeyDown={(event) => {
+                                if (
+                                  event.key === 'ArrowLeft' ||
+                                  event.key === 'ArrowRight' ||
+                                  event.key === 'ArrowUp' ||
+                                  event.key === 'ArrowDown' ||
+                                  event.key === 'Home' ||
+                                  event.key === 'End'
+                                ) {
+                                  event.preventDefault();
+                                  moveFocus(week.weekIndex, dayIndex, event.key);
+                                }
+                              }}
+                              className={cn(
+                                'aspect-square h-auto w-full min-h-0 min-w-0 rounded-[2px] p-0 transition-transform hover:z-10 hover:scale-125 hover:opacity-90 focus-visible:z-10 focus-visible:scale-125 sm:rounded-[3px]',
+                                LEVEL_CLASSES[cell.level],
+                                cell.isToday &&
+                                  'ring-1 ring-foreground ring-offset-1 ring-offset-card',
+                              )}
+                            />
+                          </div>
                         ) : (
                           <span
                             key={cell.date}
+                            role="gridcell"
                             className="aspect-square w-full"
                             aria-hidden="true"
                           />

@@ -116,6 +116,7 @@ export function ThemeProvider({ children }: Readonly<{ children: React.ReactNode
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>('light');
   const [comfortableReading, setComfortableReadingState] = useState(false);
   const [showHomeStreak, setShowHomeStreakState] = useState(true);
+  const mountedRef = useRef(false);
   const transitionTimerRef = useRef<number | null>(null);
 
   const pulseThemeTransition = useCallback(() => {
@@ -143,6 +144,7 @@ export function ThemeProvider({ children }: Readonly<{ children: React.ReactNode
     setSystemTheme(readSystemTheme());
     setComfortableReadingState(readStoredBoolean(WEB_COMFORTABLE_READING_STORAGE_KEY, false));
     setShowHomeStreakState(readStoredBoolean(WEB_SHOW_HOME_STREAK_STORAGE_KEY, true));
+    mountedRef.current = true;
 
     if (typeof window.matchMedia !== 'function') return;
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -161,14 +163,17 @@ export function ThemeProvider({ children }: Readonly<{ children: React.ReactNode
   const resolvedTheme: ResolvedTheme = theme === 'system' ? systemTheme : theme;
 
   useEffect(() => {
+    if (!mountedRef.current) return;
     applyRootTheme(resolvedTheme);
   }, [resolvedTheme]);
 
   useEffect(() => {
+    if (!mountedRef.current) return;
     applyRootPalette(colorTheme);
   }, [colorTheme]);
 
   useEffect(() => {
+    if (!mountedRef.current) return;
     applyRootComfortableReading(comfortableReading);
   }, [comfortableReading]);
 

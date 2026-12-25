@@ -324,6 +324,7 @@ function AccountPageContent() {
                 alt={heroName}
                 width={48}
                 height={48}
+                referrerPolicy="no-referrer"
                 onError={() => setAvatarLoadError(true)}
                 className="h-12 w-12 shrink-0 rounded-full border border-border object-cover"
               />

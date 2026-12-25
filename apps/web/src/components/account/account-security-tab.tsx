@@ -3,7 +3,6 @@
 import {
   ACCOUNT_DELETE_CONFIRMATION,
   extractApiErrorMessage,
-  generateIdempotencyKey,
   isValidDeleteConfirmation,
 } from '@bookself/shared';
 import {
@@ -121,9 +120,6 @@ export function AccountSecurityTab({
 
       const client = createWebApiClient(() => getToken(authMode === 'firebase'));
       const res = await client.DELETE('/v1/me', {
-        params: {
-          header: { 'Idempotency-Key': generateIdempotencyKey() },
-        },
         body: {
           confirmation: ACCOUNT_DELETE_CONFIRMATION,
         },

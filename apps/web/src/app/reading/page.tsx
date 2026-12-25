@@ -14,6 +14,7 @@ import {
   type ReadingMilestone,
   type ReadingPeriodPresetKey,
   type ReadingSessionKind,
+  toCivilDateIso,
 } from '@bookself/shared';
 import {
   Award,
@@ -188,7 +189,7 @@ function ReadingWorkspace({
     }
   }, [activePlan?.id, ensureActivityLoaded]);
 
-  const todayStr = readingSummary?.today ?? new Date().toISOString().slice(0, 10);
+  const todayStr = readingSummary?.today ?? toCivilDateIso();
 
   const [showSessionForm, setShowSessionForm] = useState(initialOpenForm);
   const [selectedBookId, setSelectedBookId] = useState(initialBookId);

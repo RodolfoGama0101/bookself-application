@@ -25,6 +25,8 @@ import {
   classifyThrownError,
   type ConnectivityState,
   countPendingChapters,
+  formatUtcCivilDateIso,
+  toCivilDateIso,
   type CreateBibleNoteInput,
   type CreateBiblePlanInput,
   type CreateBookInput,
@@ -255,14 +257,14 @@ const EMPTY_LIBRARY: PersistedState = {
 };
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return toCivilDateIso();
 }
 
 function shiftCivilDateIso(baseIso: string, deltaDays: number): string {
   const parts = baseIso.split('-').map(Number);
   const dt = new Date(Date.UTC(parts[0] ?? 2026, (parts[1] ?? 1) - 1, parts[2] ?? 1));
   dt.setUTCDate(dt.getUTCDate() + deltaDays);
-  return dt.toISOString().slice(0, 10);
+  return formatUtcCivilDateIso(dt);
 }
 
 function getDefaultReadingFilter(): ReadingFilter {
