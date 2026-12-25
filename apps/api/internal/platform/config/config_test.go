@@ -316,3 +316,35 @@ func TestConfigRedactsSecretsInLogsAndErrors(t *testing.T) {
 		t.Fatalf("secret leaked in validation error: %v", err)
 	}
 }
+
+func TestTrustedProxyHopsDefaultsAndBounds(t *testing.T) {
+	t.Setenv("TRUSTED_PROXY_HOPS", "")
+	t.Setenv("APP_ENV", "production")
+	if got := Load().TrustedProxyHops; got != 1 {
+		t.Fatalf("production default TRUSTED_PROXY_HOPS = %d, want 1", got)
+	}
+
+	t.Setenv("APP_ENV", "staging")
+	if got := Load().TrustedProxyHops; got != 1 {
+		t.Fatalf("staging default TRUSTED_PROXY_HOPS = %d, want 1", got)
+	}
+
+	t.Setenv("APP_ENV", "development")
+	if got := Load().TrustedProxyHops; got != 0 {
+		t.Fatalf("development default TRUSTED_PROXY_HOPS = %d, want 0", got)
+	}
+
+	for _, bad := range []int{-1, 11} {
+		cfg := validProductionConfig()
+		cfg.TrustedProxyHops = bad
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXY_HOPS") {
+			t.Fatalf("expected TRUSTED_PROXY_HOPS error for %d, got %v", bad, err)
+		}
+	}
+
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("TRUSTED_PROXY_HOPS", "12")
+	if err := Load().Validate(); err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXY_HOPS") {
+		t.Fatalf("expected parse error for TRUSTED_PROXY_HOPS=12, got %v", err)
+	}
+}

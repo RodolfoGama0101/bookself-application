@@ -261,7 +261,12 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	})
 
 	limits := cfg.EffectiveLimits()
-	limiter := httpapi.NewIdentityRateLimiter(nil)
+	limiter := httpapi.NewIdentityRateLimiterWithOptions(nil, cfg.TrustedProxyHops)
+	preAuthPolicy := httpapi.RateLimitPolicy{
+		Name:              "preauth",
+		RequestsPerMinute: max(limits.ReadPerMinute*2, 300),
+		Burst:             max(1, min(60, limits.ReadPerMinute)),
+	}
 	readPolicy := httpapi.RateLimitPolicy{
 		Name:              "read",
 		RequestsPerMinute: limits.ReadPerMinute,
@@ -362,7 +367,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.Handle("POST /v1/family/invites/{code}/accept", withPolicy(writePolicy, limits.SmallBodyBytes, familyHandler.AcceptInvite))
 
 	publicMux.Handle("GET /v1/shared/collections/{shareId}", withPolicy(readPolicy, 0, collectionsHandler.GetSharedShowcase))
-	publicMux.Handle("/v1/", httpapi.Auth(verifier)(httpapi.IdempotencyKey()(protectedMux)))
+	publicMux.Handle("/v1/", limiter.Middleware(preAuthPolicy)(httpapi.Auth(verifier)(httpapi.IdempotencyKey()(protectedMux))))
 
 	var handler http.Handler = publicMux
 	handler = httpapi.Gzip()(handler)
