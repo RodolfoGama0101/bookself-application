@@ -5,7 +5,7 @@ import { resetGoogleBooksCooldownForTests } from '@bookself/shared';
 import { searchGoogleBooks } from './google-books.ts';
 
 describe('searchGoogleBooks', () => {
-  it('falls back to Open Library when backend fails and Google Books returns 429', async () => {
+  it('retries directly against Google Books when the backend returns 502', async () => {
     resetGoogleBooksCooldownForTests();
 
     const mockClient = {
@@ -18,25 +18,23 @@ describe('searchGoogleBooks', () => {
 
     const mockFetch: typeof fetch = async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url.startsWith('https://www.googleapis.com/books/v1/volumes')) {
-        return new Response(null, { status: 429 });
-      }
-      if (url.startsWith('https://openlibrary.org/search.json')) {
-        return new Response(
-          JSON.stringify({
-            docs: [
-              {
-                key: '/works/OL34945508W',
+      assert.ok(url.startsWith('https://www.googleapis.com/books/v1/volumes'));
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: 'gb-prog',
+              volumeInfo: {
                 title: 'O Programador Pragmático',
-                author_name: ['Andrew Hunt'],
-                cover_i: 13770015,
+                authors: ['Andrew Hunt'],
+                language: 'pt-BR',
+                pageCount: 352,
               },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      throw new Error(`Unexpected URL: ${url}`);
+            },
+          ],
+        }),
+        { status: 200 },
+      );
     };
 
     const items = await searchGoogleBooks('O Programador Pragmático', {
