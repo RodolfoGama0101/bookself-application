@@ -19,10 +19,20 @@ import (
 )
 
 type FirestoreRepository struct {
-	client         *firestore.Client
-	beforeTxCommit func(op string) error
-	readCount      atomic.Int64
-	maxScan        int
+	client          *firestore.Client
+	beforeTxCommit  func(op string) error
+	readCount       atomic.Int64
+	maxScan         int
+	onRankingSync   func(ctx context.Context, uid string, item catalog.BookItem)
+	onRankingDelete func(ctx context.Context, uid, bookID string, summary *catalog.ItemRankSummary)
+}
+
+func (r *FirestoreRepository) SetRankingHooks(
+	onSync func(ctx context.Context, uid string, item catalog.BookItem),
+	onDelete func(ctx context.Context, uid, bookID string, summary *catalog.ItemRankSummary),
+) {
+	r.onRankingSync = onSync
+	r.onRankingDelete = onDelete
 }
 
 func NewFirestoreRepository(client *firestore.Client) *FirestoreRepository {
@@ -75,8 +85,9 @@ type fsBookDoc struct {
 	Tags          []string      `firestore:"tags"`
 	CollectionIDs []string      `firestore:"collectionIds"`
 	Notes         string        `firestore:"notes"`
-	QuotesCount   int           `firestore:"quotesCount"`
-	Details       fsBookDetails `firestore:"details"`
+	QuotesCount   int                      `firestore:"quotesCount"`
+	RankSummary   *catalog.ItemRankSummary `firestore:"rankSummary,omitempty"`
+	Details       fsBookDetails            `firestore:"details"`
 	StartedAt     *time.Time    `firestore:"startedAt"`
 	FinishedAt    *time.Time    `firestore:"finishedAt"`
 	CreatedAt     time.Time     `firestore:"createdAt"`
@@ -130,6 +141,7 @@ func docToBook(id string, d fsBookDoc) catalog.BookItem {
 		CollectionIDs: colIDs,
 		Notes:         d.Notes,
 		QuotesCount:   d.QuotesCount,
+		RankSummary:   catalog.CloneItemRankSummary(d.RankSummary),
 		Details: catalog.BookDetails{
 			Author:      d.Details.Author,
 			ISBN:        isbnPtr,
@@ -555,6 +567,9 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, bookID string, in
 		return catalog.BookItem{}, err
 	}
 
+	if r.onRankingSync != nil && updated.RankSummary != nil {
+		r.onRankingSync(ctx, uid, updated)
+	}
 	return updated, nil
 }
 
@@ -562,6 +577,7 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) er
 	docRef := r.mediaCollection(uid).Doc(bookID)
 	summaryRef := r.summaryDoc(uid)
 	op := "books.delete:" + bookID
+	var deletedRankSummary *catalog.ItemRankSummary
 
 	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		var idempRef *firestore.DocumentRef
@@ -602,6 +618,7 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) er
 		if d.Type != string(catalog.MediaTypeBook) {
 			return ErrBookNotFound
 		}
+		deletedRankSummary = catalog.CloneItemRankSummary(d.RankSummary)
 
 		baseSummary, _, sumErr := decodeSummarySnapshot(summarySnap)
 		if sumErr != nil {
@@ -713,6 +730,9 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, bookID string) er
 		return err
 	}
 
+	if r.onRankingDelete != nil && deletedRankSummary != nil {
+		r.onRankingDelete(ctx, uid, bookID, deletedRankSummary)
+	}
 	return r.deleteQuotesForBook(ctx, uid, bookID)
 }
 

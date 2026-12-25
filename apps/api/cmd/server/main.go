@@ -22,6 +22,7 @@ import (
 	fbplatform "github.com/rodolfo/bookself-aplication/apps/api/internal/platform/firebase"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/store"
+	"github.com/rodolfo/bookself-aplication/apps/api/internal/rankings"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/reading"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/users"
 )
@@ -36,6 +37,7 @@ type persistedState struct {
 	Books       books.Snapshot       `json:"books"`
 	Collections collections.Snapshot `json:"collections"`
 	Catalog     catalog.Snapshot     `json:"catalog"`
+	Rankings    rankings.Snapshot    `json:"rankings,omitempty"`
 	Reading     reading.Snapshot     `json:"reading"`
 	Family      family.Snapshot      `json:"family,omitempty"`
 	Users       users.Snapshot       `json:"users"`
@@ -96,16 +98,45 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		booksRepo       books.Repository
 		collectionsRepo collections.Repository
 		catalogRepo     catalog.Repository
+		rankingsRepo    rankings.Repository
 		readingRepo     reading.Repository
 		familyRepo      family.Repository
 		accountStore    users.AccountStore
 	)
 
 	if cfg.StorageBackend == "firestore" {
+		fsBooks := books.NewFirestoreRepository(fbClients.Firestore)
+		fsCatalog := catalog.NewFirestoreRepository(fbClients.Firestore)
+		fsRankings := rankings.NewFirestoreRepository(fbClients.Firestore)
+		fsBooks.SetRankingHooks(
+			func(hookCtx context.Context, uid string, item catalog.BookItem) {
+				if err := fsRankings.SyncItemMetadata(hookCtx, uid, bookToRankingSnapshot(item)); err != nil {
+					logger.Warn("failed to sync book metadata to rankings", "error", err)
+				}
+			},
+			func(hookCtx context.Context, uid, bookID string, summary *catalog.ItemRankSummary) {
+				if err := fsRankings.CleanupDeletedItem(hookCtx, uid, bookID, catalog.MediaTypeBook, summary); err != nil {
+					logger.Warn("failed to cleanup deleted book from rankings", "error", err)
+				}
+			},
+		)
+		fsCatalog.SetRankingHooks(
+			func(hookCtx context.Context, uid string, item catalog.MediaItem) {
+				if err := fsRankings.SyncItemMetadata(hookCtx, uid, mediaToRankingSnapshot(item)); err != nil {
+					logger.Warn("failed to sync media metadata to rankings", "error", err)
+				}
+			},
+			func(hookCtx context.Context, uid, itemID string, mediaType catalog.MediaType, summary *catalog.ItemRankSummary) {
+				if err := fsRankings.CleanupDeletedItem(hookCtx, uid, itemID, mediaType, summary); err != nil {
+					logger.Warn("failed to cleanup deleted media from rankings", "error", err)
+				}
+			},
+		)
 		bibleRepo = bible.NewFirestoreRepository(fbClients.Firestore)
-		booksRepo = books.NewFirestoreRepository(fbClients.Firestore)
+		booksRepo = fsBooks
 		collectionsRepo = collections.NewFirestoreRepository(fbClients.Firestore)
-		catalogRepo = catalog.NewFirestoreRepository(fbClients.Firestore)
+		catalogRepo = fsCatalog
+		rankingsRepo = fsRankings
 		readingRepo = reading.NewFirestoreRepository(fbClients.Firestore)
 		familyRepo = family.NewFirestoreRepository(fbClients.Firestore)
 		accountStore = users.NewFirestoreAccountStore(fbClients.Firestore)
@@ -114,14 +145,28 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		memBooks := books.NewMemoryRepository()
 		memCollections := collections.NewMemoryRepository()
 		memCatalog := catalog.NewMemoryRepository()
+		memRankings := rankings.NewMemoryRepository()
 		memReading := reading.NewMemoryRepository()
 		memFamily := family.NewMemoryRepository()
 		memUsers := users.NewMemoryAccountStore(memBible, memBooks, memCatalog, memCollections, memReading, memBible)
 		memUsers.SetFamilyPurger(memFamily)
 
 		memCollections.SetMemberStore(newMemoryMemberStore(memBooks, memCatalog))
+		memRankings.SetItemStore(newMemoryRankingsItemStore(memBooks, memCatalog))
 		memBooks.SetOnItemDeleted(memCollections.DecrementCounts)
+		memBooks.SetRankingHooks(
+			func(uid string, item catalog.BookItem) {
+				memRankings.SyncItemMetadata(uid, bookToRankingSnapshot(item))
+			},
+			memRankings.RemoveItemFromAllRankings,
+		)
 		memCatalog.SetOnItemDeleted(memCollections.DecrementCounts)
+		memCatalog.SetRankingHooks(
+			func(uid string, item catalog.MediaItem) {
+				memRankings.SyncItemMetadata(uid, mediaToRankingSnapshot(item))
+			},
+			memRankings.RemoveItemFromAllRankings,
+		)
 		memReading.SetBookStore(newMemoryReadingBookStore(memBooks))
 		memReading.SetTimezoneReader(memBible)
 
@@ -134,6 +179,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 				memBooks.Import(loaded.Books)
 				memCollections.Import(loaded.Collections)
 				memCatalog.Import(loaded.Catalog)
+				memRankings.Import(loaded.Rankings)
 				memReading.Import(loaded.Reading)
 				memFamily.Import(loaded.Family)
 				memUsers.Import(loaded.Users)
@@ -146,6 +192,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 					Books:       memBooks.Export(),
 					Collections: memCollections.Export(),
 					Catalog:     memCatalog.Export(),
+					Rankings:    memRankings.Export(),
 					Reading:     memReading.Export(),
 					Family:      memFamily.Export(),
 					Users:       memUsers.Export(),
@@ -159,6 +206,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 			memBooks.SetOnChange(persist)
 			memCollections.SetOnChange(persist)
 			memCatalog.SetOnChange(persist)
+			memRankings.SetOnChange(persist)
 			memReading.SetOnChange(persist)
 			memFamily.SetOnChange(persist)
 			memUsers.SetOnChange(persist)
@@ -168,6 +216,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		booksRepo = memBooks
 		collectionsRepo = memCollections
 		catalogRepo = memCatalog
+		rankingsRepo = memRankings
 		readingRepo = memReading
 		familyRepo = memFamily
 		accountStore = memUsers
@@ -178,6 +227,7 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	booksHandler := books.NewHandlerWithSearcher(booksRepo, books.NewGoogleBooksClientWithConfig("", cfg.GoogleBooksAPIKey, catalogHTTP))
 	collectionsHandler := collections.NewHandler(collectionsRepo)
 	catalogHandler := catalog.NewHandlerWithSearcher(catalogRepo, catalog.NewExternalMediaClientWithProviders(catalog.ExternalMediaProvidersConfig{TMDBAPIKey: cfg.TMDBAPIKey}, catalogHTTP))
+	rankingsHandler := rankings.NewHandler(rankingsRepo)
 	readingHandler := reading.NewHandler(readingRepo)
 	var summaryReader users.SummaryReader
 	if cfg.StorageBackend == "firestore" {
@@ -287,6 +337,13 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.Handle("GET /v1/media/{itemId}", withPolicy(readPolicy, 0, catalogHandler.GetByID))
 	protectedMux.Handle("PATCH /v1/media/{itemId}", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Update))
 	protectedMux.Handle("DELETE /v1/media/{itemId}", withPolicy(writePolicy, limits.MaxBodyBytes, catalogHandler.Delete))
+	protectedMux.Handle("GET /v1/rankings", withPolicy(readPolicy, 0, rankingsHandler.List))
+	protectedMux.Handle("GET /v1/rankings/{rankingId}", withPolicy(readPolicy, 0, rankingsHandler.Get))
+	protectedMux.Handle("POST /v1/rankings/{rankingId}/entries", withPolicy(writePolicy, limits.SmallBodyBytes, rankingsHandler.AddEntry))
+	protectedMux.Handle("PATCH /v1/rankings/{rankingId}/entries/{mediaItemId}", withPolicy(writePolicy, limits.SmallBodyBytes, rankingsHandler.UpdateEntry))
+	protectedMux.Handle("DELETE /v1/rankings/{rankingId}/entries/{mediaItemId}", withPolicy(writePolicy, limits.SmallBodyBytes, rankingsHandler.RemoveEntry))
+	protectedMux.Handle("PUT /v1/rankings/{rankingId}/order", withPolicy(writePolicy, limits.MaxBodyBytes, rankingsHandler.Reorder))
+	protectedMux.Handle("POST /v1/rankings/{mediaType}/all-time/promote", withPolicy(writePolicy, limits.SmallBodyBytes, rankingsHandler.PromoteToAllTime))
 	protectedMux.Handle("GET /v1/reading/sessions", withPolicy(readPolicy, 0, readingHandler.ListSessions))
 	protectedMux.Handle("POST /v1/reading/sessions", withPolicy(writePolicy, limits.SmallBodyBytes, readingHandler.CreateSession))
 	protectedMux.Handle("DELETE /v1/reading/sessions/{sessionId}", withPolicy(writePolicy, limits.SmallBodyBytes, readingHandler.DeleteSession))

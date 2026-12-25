@@ -64,22 +64,50 @@ type BookDetails struct {
 	Format      BookFormat `json:"format"`
 }
 
+type RankYearEntry struct {
+	Year     int `json:"year" firestore:"year"`
+	Position int `json:"position" firestore:"position"`
+}
+
+type ItemRankSummary struct {
+	AllTimePosition *int            `json:"allTimePosition" firestore:"allTimePosition"`
+	Years           []RankYearEntry `json:"years" firestore:"years"`
+}
+
+func CloneItemRankSummary(summary *ItemRankSummary) *ItemRankSummary {
+	if summary == nil {
+		return nil
+	}
+	var allTime *int
+	if summary.AllTimePosition != nil {
+		v := *summary.AllTimePosition
+		allTime = &v
+	}
+	years := make([]RankYearEntry, len(summary.Years))
+	copy(years, summary.Years)
+	return &ItemRankSummary{
+		AllTimePosition: allTime,
+		Years:           years,
+	}
+}
+
 type BookItem struct {
-	ID            string      `json:"id"`
-	Type          MediaType   `json:"type"`
-	Title         string      `json:"title"`
-	CoverURL      *string     `json:"coverUrl"`
-	Status        MediaStatus `json:"status"`
-	Rating        *int        `json:"rating"`
-	Tags          []string    `json:"tags"`
-	CollectionIDs []string    `json:"collectionIds"`
-	Notes         string      `json:"notes"`
-	QuotesCount   int         `json:"quotesCount"`
-	Details       BookDetails `json:"details"`
-	StartedAt     *time.Time  `json:"startedAt"`
-	FinishedAt    *time.Time  `json:"finishedAt"`
-	CreatedAt     time.Time   `json:"createdAt"`
-	UpdatedAt     time.Time   `json:"updatedAt"`
+	ID            string           `json:"id"`
+	Type          MediaType        `json:"type"`
+	Title         string           `json:"title"`
+	CoverURL      *string          `json:"coverUrl"`
+	Status        MediaStatus      `json:"status"`
+	Rating        *int             `json:"rating"`
+	Tags          []string         `json:"tags"`
+	CollectionIDs []string         `json:"collectionIds"`
+	Notes         string           `json:"notes"`
+	QuotesCount   int              `json:"quotesCount"`
+	RankSummary   *ItemRankSummary `json:"rankSummary,omitempty"`
+	Details       BookDetails      `json:"details"`
+	StartedAt     *time.Time       `json:"startedAt"`
+	FinishedAt    *time.Time       `json:"finishedAt"`
+	CreatedAt     time.Time        `json:"createdAt"`
+	UpdatedAt     time.Time        `json:"updatedAt"`
 }
 
 type SeriesProgress struct {
@@ -121,6 +149,7 @@ type MediaItem struct {
 	Tags           []string             `json:"tags"`
 	CollectionIDs  []string             `json:"collectionIds"`
 	Notes          string               `json:"notes"`
+	RankSummary    *ItemRankSummary     `json:"rankSummary,omitempty"`
 	Details        MediaDetails         `json:"details"`
 	CreatedAt      time.Time            `json:"createdAt"`
 	UpdatedAt      time.Time            `json:"updatedAt"`
