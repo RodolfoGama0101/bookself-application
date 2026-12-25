@@ -62,4 +62,19 @@ describe('mobile TSX accessibility audit', () => {
 
     assert.deepEqual(violations, []);
   });
+
+  it('ensures Sheet wraps content in KeyboardAvoidingView and allows backdrop close', () => {
+    const sheetSource = fs.readFileSync(
+      path.join(MOBILE_ROOT_DIR, 'src', 'components', 'ui', 'sheet.tsx'),
+      'utf8',
+    );
+    assert.ok(
+      sheetSource.includes('KeyboardAvoidingView'),
+      'Sheet must wrap modal content in KeyboardAvoidingView',
+    );
+    assert.ok(
+      sheetSource.includes('onPress={onClose}'),
+      'Sheet backdrop must support dismissing via onPress={onClose}',
+    );
+  });
 });

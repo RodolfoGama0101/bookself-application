@@ -96,6 +96,7 @@ export async function syncMobileReminderNotifications(
           title: plan.daily.title,
           body: plan.daily.body,
           sound: 'default',
+          data: { route: '/(tabs)/bible' },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DAILY,
@@ -113,6 +114,7 @@ export async function syncMobileReminderNotifications(
           title: plan.weekly.title,
           body: plan.weekly.body,
           sound: 'default',
+          data: { route: '/reading' },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.WEEKLY,

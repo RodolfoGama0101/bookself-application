@@ -483,7 +483,7 @@ export default function FamilyScreen() {
   const pendingCount = invites.filter((i) => i.status === 'pending').length;
 
   return (
-    <ScreenScrollView contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.lg }}>
+    <ScreenScrollView avoidKeyboard contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.lg }}>
       <PageHeader
         title="Família"
         description="Compartilhe leitura, Bíblia, filmes e séries apenas com quem você convidar."

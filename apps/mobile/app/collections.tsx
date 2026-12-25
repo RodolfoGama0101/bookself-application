@@ -217,7 +217,7 @@ export default function CollectionsScreen() {
   }
 
   return (
-    <ScreenScrollView pushed>
+    <ScreenScrollView pushed avoidKeyboard>
       <PageHeader
         title="Coleções"
         description="Organize livros, filmes, séries e músicas em estantes temáticas e vitrines compartilháveis."

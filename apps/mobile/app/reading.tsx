@@ -17,6 +17,7 @@ import {
   type ReadingMilestone,
   type ReadingPeriodPresetKey,
   type ReadingSessionKind,
+  toCivilDateIso,
   upsertReadingGoalSchema,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
@@ -133,7 +134,7 @@ export default function ReadingScreen() {
     }
   }, [activePlan?.id, ensureActivityLoaded]);
 
-  const todayStr = readingSummary?.today ?? new Date().toISOString().slice(0, 10);
+  const todayStr = readingSummary?.today ?? toCivilDateIso();
 
   const [showForm, setShowForm] = useState(openManualForm);
   const [selectedBookId, setSelectedBookId] = useState(initialBookId);
