@@ -1,4 +1,5 @@
 import { BIBLE_BOOKS, type BibleBook, TOTAL_BIBLE_CHAPTERS } from './bible-books.ts';
+import { formatUtcCivilDateIso } from './civil-date.ts';
 import type {
   BibleCatchUpPolicy,
   BiblePlanSchedule,
@@ -290,7 +291,7 @@ function parseCivilDateUtc(dateIso: string): number | null {
 }
 
 function formatCivilDateUtc(timestampMs: number): string {
-  return new Date(timestampMs).toISOString().slice(0, 10);
+  return formatUtcCivilDateIso(new Date(timestampMs));
 }
 
 function addDaysCivil(dateIso: string, days: number): string {

@@ -93,34 +93,42 @@ export const FAMILY_VISIBILITY_FIELDS: ReadonlyArray<{
 
 export const familyRelationshipSchema = z.enum(FAMILY_RELATIONSHIPS);
 
-export const familyVisibilitySchema = z.object({
-  shareBible: z.boolean(),
-  shareBooks: z.boolean(),
-  shareMovies: z.boolean(),
-  shareSeries: z.boolean(),
-  shareReadingActivity: z.boolean(),
-});
+export const familyVisibilitySchema = z
+  .object({
+    shareBible: z.boolean(),
+    shareBooks: z.boolean(),
+    shareMovies: z.boolean(),
+    shareSeries: z.boolean(),
+    shareReadingActivity: z.boolean(),
+  })
+  .strict();
 
-export const createFamilyInviteSchema = z.object({
-  relationship: familyRelationshipSchema,
-  relationshipLabel: z
-    .string()
-    .trim()
-    .max(40, 'O rótulo personalizado pode ter no máximo 40 caracteres.')
-    .optional(),
-  visibility: familyVisibilitySchema,
-  note: z.string().trim().max(160, 'A mensagem pode ter no máximo 160 caracteres.').optional(),
-});
+export const createFamilyInviteSchema = z
+  .object({
+    relationship: familyRelationshipSchema,
+    relationshipLabel: z
+      .string()
+      .trim()
+      .max(40, 'O rótulo personalizado pode ter no máximo 40 caracteres.')
+      .nullable()
+      .optional(),
+    visibility: familyVisibilitySchema,
+    note: z.string().trim().max(160, 'A mensagem pode ter no máximo 160 caracteres.').optional(),
+  })
+  .strict();
 
-export const acceptFamilyInviteSchema = z.object({
-  relationship: familyRelationshipSchema,
-  relationshipLabel: z
-    .string()
-    .trim()
-    .max(40, 'O rótulo personalizado pode ter no máximo 40 caracteres.')
-    .optional(),
-  visibility: familyVisibilitySchema,
-});
+export const acceptFamilyInviteSchema = z
+  .object({
+    relationship: familyRelationshipSchema,
+    relationshipLabel: z
+      .string()
+      .trim()
+      .max(40, 'O rótulo personalizado pode ter no máximo 40 caracteres.')
+      .nullable()
+      .optional(),
+    visibility: familyVisibilitySchema,
+  })
+  .strict();
 
 export const updateFamilyMemberSchema = z
   .object({
@@ -133,6 +141,7 @@ export const updateFamilyMemberSchema = z
       .optional(),
     visibility: familyVisibilitySchema.optional(),
   })
+  .strict()
   .refine(
     (data) =>
       data.relationship !== undefined ||

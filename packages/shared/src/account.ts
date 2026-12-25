@@ -1,8 +1,11 @@
 import { z } from 'zod';
-import type { ThemeMode } from './design-tokens.ts';
+import { toCivilDateIso } from './civil-date.ts';
+import type { ColorThemeId, ThemeMode } from './design-tokens.ts';
 
 export const ACCOUNT_DELETE_CONFIRMATION = 'EXCLUIR' as const;
-export const ACCOUNT_EXPORT_SCHEMA_VERSION = '1.0.0' as const;
+export const ACCOUNT_EXPORT_SCHEMA_VERSION = '1.1.0' as const;
+
+export const USER_COLOR_THEME_VALUES = ['papel', 'indigo', 'sage', 'amber', 'plum'] as const;
 
 export const USER_LOCALE_VALUES = ['pt-BR', 'en-US'] as const;
 export type UserLocale = (typeof USER_LOCALE_VALUES)[number];
@@ -72,6 +75,7 @@ export const reminderTimeSchema = z
 export const userPreferencesSchema = z
   .object({
     theme: z.enum(USER_THEME_VALUES),
+    colorTheme: z.enum(USER_COLOR_THEME_VALUES).optional().default('papel'),
     locale: z.enum(USER_LOCALE_VALUES),
     bibleTranslation: z.enum(BIBLE_TRANSLATION_VALUES),
     comfortableReading: z.boolean().default(false),
@@ -88,6 +92,7 @@ export type UserPreferencesData = z.infer<typeof userPreferencesSchema>;
 
 export const DEFAULT_USER_PREFERENCES: UserPreferencesData = {
   theme: 'system',
+  colorTheme: 'papel',
   locale: 'pt-BR',
   bibleTranslation: 'ARC',
   comfortableReading: false,
@@ -102,6 +107,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferencesData = {
 export const updateUserPreferencesSchema = z
   .object({
     theme: z.enum(USER_THEME_VALUES).optional(),
+    colorTheme: z.enum(USER_COLOR_THEME_VALUES).optional(),
     locale: z.enum(USER_LOCALE_VALUES).optional(),
     bibleTranslation: z.enum(BIBLE_TRANSLATION_VALUES).optional(),
     comfortableReading: z.boolean().optional(),
@@ -175,19 +181,29 @@ export const accountExportSchema = z
       .passthrough(),
     summary: z.record(z.string(), z.unknown()),
     books: z.array(z.unknown()),
+    bookQuotes: z.array(z.unknown()).optional().default([]),
     mediaItems: z.array(z.unknown()),
     collections: z.array(z.unknown()),
     readingSessions: z.array(z.unknown()),
     biblePlans: z.array(z.unknown()),
     bibleActivity: z.array(z.unknown()),
+    bibleNotes: z.array(z.unknown()).optional().default([]),
+    rankings: z.array(z.unknown()).optional().default([]),
+    familyMembers: z.array(z.unknown()).optional().default([]),
+    familyInvites: z.array(z.unknown()).optional().default([]),
     counts: z
       .object({
         books: z.number().int().nonnegative(),
+        bookQuotes: z.number().int().nonnegative().optional().default(0),
         mediaItems: z.number().int().nonnegative(),
         collections: z.number().int().nonnegative(),
         readingSessions: z.number().int().nonnegative(),
         biblePlans: z.number().int().nonnegative(),
         bibleActivityMonths: z.number().int().nonnegative(),
+        bibleNotes: z.number().int().nonnegative().optional().default(0),
+        rankings: z.number().int().nonnegative().optional().default(0),
+        familyMembers: z.number().int().nonnegative().optional().default(0),
+        familyInvites: z.number().int().nonnegative().optional().default(0),
       })
       .strict(),
   })
@@ -208,16 +224,12 @@ export function detectDeviceTimezone(fallback = 'America/Sao_Paulo'): string {
 }
 
 export function buildAccountExportFilename(date: Date = new Date()): string {
-  const isoDate = Number.isNaN(date.getTime())
-    ? new Date().toISOString().slice(0, 10)
-    : date.toISOString().slice(0, 10);
+  const isoDate = toCivilDateIso(date);
   return `bookself-conta-${isoDate}.json`;
 }
 
 export function buildLibraryExportCsvFilename(date: Date = new Date()): string {
-  const isoDate = Number.isNaN(date.getTime())
-    ? new Date().toISOString().slice(0, 10)
-    : date.toISOString().slice(0, 10);
+  const isoDate = toCivilDateIso(date);
   return `bookself-biblioteca-${isoDate}.csv`;
 }
 
@@ -266,6 +278,11 @@ export function normalizeUserPreferences(
 ): UserPreferencesData {
   const candidate = input ?? {};
   const theme = normalizeThemePreference(candidate.theme);
+  const colorTheme: ColorThemeId =
+    candidate.colorTheme &&
+    (USER_COLOR_THEME_VALUES as readonly string[]).includes(candidate.colorTheme)
+      ? candidate.colorTheme
+      : 'papel';
   const locale: UserLocale =
     candidate.locale === 'en-US' || candidate.locale === 'pt-BR'
       ? candidate.locale
@@ -298,6 +315,7 @@ export function normalizeUserPreferences(
 
   return {
     theme,
+    colorTheme,
     locale,
     bibleTranslation,
     comfortableReading:
