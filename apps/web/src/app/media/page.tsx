@@ -33,6 +33,7 @@ import {
   SlidersHorizontal,
   Star,
   Trash2,
+  Trophy,
   Tv,
   X,
 } from 'lucide-react';
@@ -55,6 +56,8 @@ import { MediaDetailSheet } from '@/components/media/media-detail-sheet';
 import { RecommendedDiscoveriesStrip } from '@/components/media/recommended-discoveries-strip';
 import { WatchingNowHero } from '@/components/media/watching-now-hero';
 import { MediaCover, type MediaCoverProps } from '@/components/media-cover';
+import { RankBadges } from '@/components/rankings/rank-badges';
+import { RankingView } from '@/components/rankings/ranking-view';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
@@ -80,7 +83,7 @@ import { type MediaItem, useBookself } from '@/lib/bookself-provider';
 import { readResumeMedia, useResumeTarget } from '@/lib/use-resume-target';
 import { cn } from '@/lib/utils';
 
-type ViewMode = 'saved' | 'explore';
+type ViewMode = 'saved' | 'explore' | 'ranking';
 type ExploreTypeFilter = 'all' | CatalogMediaType;
 
 const TYPE_LABELS: Record<CatalogMediaType, string> = {
@@ -223,12 +226,15 @@ function MediaRoute() {
   const params = useSearchParams();
   const itemId = params.get('item');
   const exploreRequested = params.get('mode') === 'explore' || params.has('explore');
+  const rankingRequested = params.get('mode') === 'ranking' || params.get('view') === 'ranking';
   const savedRequested = Boolean(itemId) || params.has('saved');
   const initialViewMode: ViewMode = savedRequested
     ? 'saved'
-    : exploreRequested
-      ? 'explore'
-      : 'saved';
+    : rankingRequested
+      ? 'ranking'
+      : exploreRequested
+        ? 'explore'
+        : 'saved';
   return (
     <MediaLibrary
       key={JSON.stringify([itemId, initialViewMode])}
@@ -298,7 +304,7 @@ function MediaLibrary({
   const queryLength = [...query].length;
   const catalogKey = JSON.stringify([exploreType, query, reloadNonce]);
   const currentResult = liveResult?.key === catalogKey ? liveResult : null;
-  const viewPositions = useRef<Record<ViewMode, number>>({ saved: 0, explore: 0 });
+  const viewPositions = useRef<Record<ViewMode, number>>({ saved: 0, explore: 0, ranking: 0 });
   const scrollOnSwitch = useRef(false);
   const exploreButtonRef = useRef<HTMLButtonElement>(null);
   const savedButtonRef = useRef<HTMLButtonElement>(null);
@@ -850,9 +856,25 @@ function MediaLibrary({
                 <Compass aria-hidden="true" className="h-3.5 w-3.5" />
                 <span>Explorar</span>
               </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-pressed={viewMode === 'ranking'}
+                onClick={() => switchView('ranking')}
+                className={cn(
+                  'min-h-8 gap-1.5 rounded-md border px-3 text-xs font-medium',
+                  viewMode === 'ranking'
+                    ? 'border-border bg-card text-foreground hover:bg-card hover:text-foreground'
+                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Trophy aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>Ranking</span>
+              </Button>
             </div>
 
-            {!focusedItem ? (
+            {!focusedItem && viewMode !== 'ranking' ? (
               <Button type="button" size="sm" onClick={() => setShowAddDialog(true)}>
                 <Plus aria-hidden="true" className="h-4 w-4" />
                 Adicionar
@@ -923,7 +945,27 @@ function MediaLibrary({
         onCreated={(message, tone) => setFeedback({ tone, message })}
       />
 
-      {!focusedItem ? (
+      {viewMode === 'ranking' ? (
+        <RankingView
+          mediaType="movie"
+          eligibleItems={libraryItems
+            .filter((item) => item.type === 'movie' && item.status === 'completed')
+            .map((item) => ({
+              id: item.id,
+              title: item.title,
+              creator: item.details.creator ?? null,
+              coverUrl: item.coverUrl ?? null,
+              rating: item.rating ?? null,
+            }))}
+          onRankingsChanged={() => retryMedia()}
+          onOpenItem={(id) => {
+            const found = libraryItems.find((item) => item.id === id) ?? findCachedMedia(id);
+            if (found) openSavedDetails(found);
+          }}
+        />
+      ) : null}
+
+      {!focusedItem && viewMode !== 'ranking' ? (
         <div className="space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="relative flex-1 lg:max-w-md">
@@ -1328,7 +1370,7 @@ function MediaLibrary({
             </div>
           )}
         </section>
-      ) : (
+      ) : viewMode === 'saved' ? (
         <section aria-labelledby="saved-media-heading" className={MEDIA_PANEL}>
           <h2 id="saved-media-heading" className="sr-only">
             Minha lista de mídias
@@ -1497,6 +1539,9 @@ function MediaLibrary({
                         <Badge variant="outline" className="text-[11px]">
                           {TYPE_LABELS[item.type]}
                         </Badge>
+                        {item.type === 'movie' ? (
+                          <RankBadges rankSummary={item.rankSummary} />
+                        ) : null}
                         {item.type === 'series' && position.badge ? (
                           <Badge variant="secondary" className="font-metric text-[11px]">
                             {position.badge}
@@ -1807,7 +1852,7 @@ function MediaLibrary({
             />
           ) : null}
         </section>
-      )}
+      ) : null}
 
       <ConfirmDialog
         open={deleteDialog.isOpen}

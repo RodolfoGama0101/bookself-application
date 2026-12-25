@@ -1,15 +1,18 @@
 import { z } from 'zod';
 import { calculateBookProgress } from './progress.ts';
+import { compareByRankSummary, type ItemRankSummary } from './rankings.ts';
 
 export const QUICK_PAGE_INCREMENTS = [5, 10, 25] as const;
 
-export type BookShelfSort = 'updated_desc' | 'title_asc' | 'rating_desc' | 'progress_desc';
+export type BookShelfSort =
+  'updated_desc' | 'title_asc' | 'rating_desc' | 'progress_desc' | 'rank_asc';
 
 export const BOOK_SHELF_SORT_LABELS: Record<BookShelfSort, string> = {
   updated_desc: 'Atualizados recentemente',
   title_asc: 'Título (A–Z)',
   rating_desc: 'Avaliação (Maior)',
   progress_desc: 'Progresso (%)',
+  rank_asc: 'Posição no ranking',
 };
 
 export const createBookQuoteSchema = z.object({
@@ -47,6 +50,7 @@ export interface SortableBook {
   id: string;
   title: string;
   rating?: number | null;
+  rankSummary?: ItemRankSummary | null;
   updatedAt: string;
   details: {
     currentPage: number;
@@ -73,6 +77,11 @@ export function sortBooks<T extends SortableBook>(items: readonly T[], sort: Boo
         const pa = calculateBookProgress(a.details.currentPage, a.details.totalPages).percentage;
         const pb = calculateBookProgress(b.details.currentPage, b.details.totalPages).percentage;
         if (pb !== pa) return pb - pa;
+        break;
+      }
+      case 'rank_asc': {
+        const cmp = compareByRankSummary(a.rankSummary, b.rankSummary);
+        if (cmp !== 0) return cmp;
         break;
       }
       case 'updated_desc':

@@ -2218,6 +2218,270 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /v1/rankings:
+    get:
+      operationId: listRankings
+      summary: Lista os rankings (anual e da vida) por tipo de mídia
+      tags:
+        - rankings
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: mediaType
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/RankingMediaType'
+      responses:
+        '200':
+          description: Resumos dos rankings existentes (Ranking da Vida primeiro, depois anos em ordem decrescente)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RankingListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/rankings/{rankingId}:
+    get:
+      operationId: getRanking
+      summary: Carrega um ranking completo (1 read)
+      tags:
+        - rankings
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - name: rankingId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^(book|movie)_(all_time|\d{4})$'
+      responses:
+        '200':
+          description: Ranking completo (retorna entries vazio quando ainda não criado)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ranking'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/rankings/{rankingId}/entries:
+    post:
+      operationId: addRankingEntry
+      summary: Adiciona um item concluído ao ranking anual ou da vida
+      tags:
+        - rankings
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: rankingId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^(book|movie)_(all_time|\d{4})$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRankingEntryRequest'
+      responses:
+        '200':
+          description: Ranking atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ranking'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/rankings/{rankingId}/entries/{mediaItemId}:
+    patch:
+      operationId: updateRankingEntry
+      summary: Move a posição e/ou edita a nota de uma entrada no ranking
+      tags:
+        - rankings
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: rankingId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^(book|movie)_(all_time|\d{4})$'
+        - name: mediaItemId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRankingEntryRequest'
+      responses:
+        '200':
+          description: Ranking atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ranking'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: removeRankingEntry
+      summary: Remove um item do ranking sem afetar outros rankings
+      tags:
+        - rankings
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: rankingId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^(book|movie)_(all_time|\d{4})$'
+        - name: mediaItemId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ranking atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ranking'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/rankings/{rankingId}/order:
+    put:
+      operationId: reorderRanking
+      summary: Reordena todas as entradas de um ranking atomicamente
+      tags:
+        - rankings
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: rankingId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^(book|movie)_(all_time|\d{4})$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderRankingRequest'
+      responses:
+        '200':
+          description: Ranking reordenado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ranking'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/rankings/{mediaType}/all-time/promote:
+    post:
+      operationId: promoteRankingEntryToAllTime
+      summary: Promove um item do ranking anual para o Ranking da Vida
+      tags:
+        - rankings
+      security:
+        - FirebaseBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: mediaType
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RankingMediaType'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoteRankingEntryRequest'
+      responses:
+        '200':
+          description: Ranking da Vida atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ranking'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
 components:
   securitySchemes:
     FirebaseBearerAuth:
@@ -3341,6 +3605,10 @@ components:
         quotesCount:
           type: integer
           minimum: 0
+        rankSummary:
+          oneOf:
+            - $ref: '#/components/schemas/ItemRankSummary'
+            - type: 'null'
         details:
           $ref: '#/components/schemas/BookDetails'
         startedAt:
@@ -4150,6 +4418,10 @@ components:
         quotesCount:
           type: integer
           minimum: 0
+        rankSummary:
+          oneOf:
+            - $ref: '#/components/schemas/ItemRankSummary'
+            - type: 'null'
         details:
           $ref: '#/components/schemas/MediaDetails'
         createdAt:
@@ -5220,3 +5492,255 @@ components:
           type:
             - string
             - 'null'
+
+    RankingMediaType:
+      type: string
+      enum:
+        - book
+        - movie
+
+    RankingScope:
+      type: string
+      enum:
+        - year
+        - all_time
+
+    RankYearEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - year
+        - position
+      properties:
+        year:
+          type: integer
+          minimum: 1900
+          maximum: 2100
+        position:
+          type: integer
+          minimum: 1
+
+    ItemRankSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - allTimePosition
+        - years
+      properties:
+        allTimePosition:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        years:
+          type: array
+          items:
+            $ref: '#/components/schemas/RankYearEntry'
+
+    RankingEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - mediaItemId
+        - position
+        - title
+        - creator
+        - coverUrl
+        - rating
+        - sourceYear
+        - note
+        - addedAt
+        - updatedAt
+      properties:
+        mediaItemId:
+          type: string
+        position:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+        creator:
+          type:
+            - string
+            - 'null'
+        coverUrl:
+          type:
+            - string
+            - 'null'
+        rating:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 5
+        sourceYear:
+          type:
+            - integer
+            - 'null'
+          minimum: 1900
+          maximum: 2100
+        note:
+          type: string
+          maxLength: 280
+        addedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Ranking:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - mediaType
+        - scope
+        - year
+        - entries
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        mediaType:
+          $ref: '#/components/schemas/RankingMediaType'
+        scope:
+          $ref: '#/components/schemas/RankingScope'
+        year:
+          type:
+            - integer
+            - 'null'
+          minimum: 1900
+          maximum: 2100
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/RankingEntry'
+        createdAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+
+    RankingSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - mediaType
+        - scope
+        - year
+        - entryCount
+        - topEntries
+        - updatedAt
+      properties:
+        id:
+          type: string
+        mediaType:
+          $ref: '#/components/schemas/RankingMediaType'
+        scope:
+          $ref: '#/components/schemas/RankingScope'
+        year:
+          type:
+            - integer
+            - 'null'
+          minimum: 1900
+          maximum: 2100
+        entryCount:
+          type: integer
+          minimum: 0
+        topEntries:
+          type: array
+          items:
+            $ref: '#/components/schemas/RankingEntry'
+        updatedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+
+    RankingListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RankingSummary'
+
+    CreateRankingEntryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - mediaItemId
+      properties:
+        mediaItemId:
+          type: string
+          minLength: 1
+        position:
+          type: integer
+          minimum: 1
+        note:
+          type: string
+          maxLength: 280
+        sourceYear:
+          type:
+            - integer
+            - 'null'
+          minimum: 1900
+          maximum: 2100
+
+    UpdateRankingEntryRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        position:
+          type: integer
+          minimum: 1
+        note:
+          type:
+            - string
+            - 'null'
+          maxLength: 280
+
+    ReorderRankingRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - orderedMediaItemIds
+      properties:
+        orderedMediaItemIds:
+          type: array
+          maxItems: 1000
+          items:
+            type: string
+            minLength: 1
+
+    PromoteRankingEntryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - mediaItemId
+        - sourceYear
+      properties:
+        mediaItemId:
+          type: string
+          minLength: 1
+        sourceYear:
+          type: integer
+          minimum: 1900
+          maximum: 2100
+        position:
+          type: integer
+          minimum: 1
+        note:
+          type: string
+          maxLength: 280

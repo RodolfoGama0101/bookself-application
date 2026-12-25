@@ -95,13 +95,55 @@ type Snapshot struct {
 }
 
 type MemoryRepository struct {
-	mu            sync.RWMutex
-	seq           atomic.Uint64
-	books         map[string]map[string]catalog.BookItem
-	quotes        map[string]map[string]BookQuote
-	idemp         *idempotency.MemoryStore
-	onChange      func()
-	onItemDeleted func(uid string, collectionIDs []string)
+	mu              sync.RWMutex
+	seq             atomic.Uint64
+	books           map[string]map[string]catalog.BookItem
+	quotes          map[string]map[string]BookQuote
+	idemp           *idempotency.MemoryStore
+	onChange        func()
+	onItemDeleted   func(uid string, collectionIDs []string)
+	onRankingSync   func(uid string, item catalog.BookItem)
+	onRankingDelete func(uid, bookID string)
+}
+
+func (r *MemoryRepository) SetRankingHooks(
+	onSync func(uid string, item catalog.BookItem),
+	onDelete func(uid, bookID string),
+) {
+	r.mu.Lock()
+	r.onRankingSync = onSync
+	r.onRankingDelete = onDelete
+	r.mu.Unlock()
+}
+
+func (r *MemoryRepository) GetForRanking(uid, bookID string) (catalog.BookItem, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	userBooks := r.books[uid]
+	if userBooks == nil {
+		return catalog.BookItem{}, false
+	}
+	b, ok := userBooks[bookID]
+	if !ok {
+		return catalog.BookItem{}, false
+	}
+	return cloneBook(b), true
+}
+
+func (r *MemoryRepository) SetRankSummary(uid, bookID string, summary *catalog.ItemRankSummary) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	userBooks := r.books[uid]
+	if userBooks == nil {
+		return false
+	}
+	b, ok := userBooks[bookID]
+	if !ok {
+		return false
+	}
+	b.RankSummary = catalog.CloneItemRankSummary(summary)
+	userBooks[bookID] = b
+	return true
 }
 
 func NewMemoryRepository() *MemoryRepository {
@@ -488,6 +530,7 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, bookID string, input
 	item.UpdatedAt = now
 	userBooks[bookID] = item
 	cloned := cloneBook(item)
+	onSync := r.onRankingSync
 	if hasKey && r.idemp != nil {
 		if err := r.idemp.Save(uid, op, key, reqHash, bookID, cloned, now); err != nil {
 			r.mu.Unlock()
@@ -496,6 +539,9 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, bookID string, input
 	}
 	r.mu.Unlock()
 
+	if onSync != nil && cloned.RankSummary != nil {
+		onSync(uid, cloned)
+	}
 	r.notifyChange()
 	return cloned, nil
 }
@@ -539,6 +585,8 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, bookID string) error
 	}
 	deletedCols := slices.Clone(book.CollectionIDs)
 	onDeleted := r.onItemDeleted
+	onRankDeleted := r.onRankingDelete
+	hadRank := book.RankSummary != nil
 	delete(userBooks, bookID)
 	for qid, q := range r.quotes[uid] {
 		if q.MediaItemID == bookID {
@@ -555,6 +603,9 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, bookID string) error
 
 	if onDeleted != nil && len(deletedCols) > 0 {
 		onDeleted(uid, deletedCols)
+	}
+	if onRankDeleted != nil && hadRank {
+		onRankDeleted(uid, bookID)
 	}
 	r.notifyChange()
 	return nil
@@ -740,6 +791,7 @@ func cloneBook(item catalog.BookItem) catalog.BookItem {
 	item.Rating = cloneIntPtr(item.Rating)
 	item.Tags = slices.Clone(item.Tags)
 	item.CollectionIDs = slices.Clone(item.CollectionIDs)
+	item.RankSummary = catalog.CloneItemRankSummary(item.RankSummary)
 	item.Details.ISBN = cloneStringPtr(item.Details.ISBN)
 	item.Details.Publisher = cloneStringPtr(item.Details.Publisher)
 	item.StartedAt = cloneTimePtr(item.StartedAt)

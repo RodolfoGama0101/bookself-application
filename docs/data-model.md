@@ -13,6 +13,7 @@ users/{uid}
 ├── mediaItems/{itemId}
 ├── bookQuotes/{quoteId}
 ├── collections/{collectionId}
+├── rankings/{rankingId}
 ├── consumptionLogs/{logId}
 ├── biblePlans/{planId}
 ├── bibleActivity/{planId}_{yyyy-mm}
@@ -75,6 +76,7 @@ Entidade polimórfica extensível para **livros** e futuras mídias (**filmes**,
   - `collectionIds`: `string[]`
   - `notes`: `string`
   - `quotesCount`: `number` (contador agregado de citações em `bookQuotes`, mantido transacionalmente para livros)
+  - `rankSummary` (opcional): `{ allTimePosition: number | null, years: Array<{ year: number, position: number }> }` — resumo desnormalizado mantido em transação pelos rankings para exibir marcadores `#1 · 2026` e `#3 Geral` nas listagens com **0 reads extras**.
   - `startedAt`: `timestamp | null`
   - `finishedAt`: `timestamp | null`
   - `createdAt`, `updatedAt`: `timestamp`
@@ -100,6 +102,23 @@ Citações e anotações salvas por livro (`GET/POST /v1/books/{bookId}/quotes` 
 - `createdAt`, `updatedAt`: `timestamp`
 
 > **Consistência transacional**: criar ou excluir uma citação atualiza `mediaItems/{bookId}.quotesCount` na mesma transação do Firestore; ao excluir o livro, as citações vinculadas em `bookQuotes` são removidas em lotes.
+
+### `users/{uid}/rankings/{rankingId}`
+
+Rankings anuais e de todos os tempos (**Ranking da Vida**), **separados por tipo de mídia** (`book` e `movie`). Cada ranking inteiro vive em um único documento (`book_2026`, `book_all_time`, `movie_2026`, `movie_all_time`) para carregamento em **1 read**.
+
+- `id`: `string` (`<mediaType>_<YYYY>` ou `<mediaType>_all_time`)
+- `mediaType`: `"book" | "movie"`
+- `scope`: `"year" | "all_time"`
+- `year`: `number | null` (`1900..2100` para anual, `null` para `all_time`)
+- `entries`: `Array<{ mediaItemId, position, title, creator, coverUrl, rating, sourceYear, note, addedAt, updatedAt }>` (posições contíguas `1..N`; `note` curta de até `280` caracteres para registrar a memória do período; `sourceYear` opcional para preservar de qual ranking anual o item veio ao ser promovido para o Ranking da Vida)
+- `createdAt`, `updatedAt`: `timestamp | null`
+
+> **Consistência e desacoplamento**:
+>
+> - Apenas itens com `status === "completed"` do mesmo `mediaType` podem entrar no ranking.
+> - Adicionar, reordenar, editar posição ou remover atualiza o campo `rankSummary` dos itens afetados em `mediaItems` na mesma transação.
+> - Remover um item do ranking anual preserva sua presença no Ranking da Vida; excluir o item da estante limpa todas as referências nos rankings em que ele aparece.
 
 ### `users/{uid}/collections/{collectionId}`
 

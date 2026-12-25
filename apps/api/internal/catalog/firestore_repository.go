@@ -18,10 +18,20 @@ import (
 )
 
 type FirestoreRepository struct {
-	client         *firestore.Client
-	beforeTxCommit func(op string) error
-	readCount      atomic.Int64
-	maxScan        int
+	client          *firestore.Client
+	beforeTxCommit  func(op string) error
+	readCount       atomic.Int64
+	maxScan         int
+	onRankingSync   func(ctx context.Context, uid string, item MediaItem)
+	onRankingDelete func(ctx context.Context, uid, itemID string, mediaType MediaType, summary *ItemRankSummary)
+}
+
+func (r *FirestoreRepository) SetRankingHooks(
+	onSync func(ctx context.Context, uid string, item MediaItem),
+	onDelete func(ctx context.Context, uid, itemID string, mediaType MediaType, summary *ItemRankSummary),
+) {
+	r.onRankingSync = onSync
+	r.onRankingDelete = onDelete
 }
 
 func NewFirestoreRepository(client *firestore.Client) *FirestoreRepository {
@@ -76,6 +86,7 @@ type fsMediaDoc struct {
 	Tags           []string             `firestore:"tags"`
 	CollectionIDs  []string             `firestore:"collectionIds"`
 	Notes          string               `firestore:"notes"`
+	RankSummary    *ItemRankSummary     `firestore:"rankSummary,omitempty"`
 	Details        fsMediaDetails       `firestore:"details"`
 	CreatedAt      time.Time            `firestore:"createdAt"`
 	UpdatedAt      time.Time            `firestore:"updatedAt"`
@@ -114,6 +125,7 @@ func docToMediaItem(id string, d fsMediaDoc) MediaItem {
 		Tags:           tags,
 		CollectionIDs:  colIDs,
 		Notes:          d.Notes,
+		RankSummary:    CloneItemRankSummary(d.RankSummary),
 		Details: MediaDetails{
 			OriginalTitle:  normalizeOptionalString(d.Details.OriginalTitle),
 			Creator:        normalizeOptionalString(d.Details.Creator),
@@ -546,6 +558,9 @@ func (r *FirestoreRepository) Update(ctx context.Context, uid, itemID string, in
 		return MediaItem{}, err
 	}
 
+	if r.onRankingSync != nil && updated.RankSummary != nil {
+		r.onRankingSync(ctx, uid, updated)
+	}
 	return updated, nil
 }
 
@@ -553,8 +568,10 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 	docRef := r.mediaCollection(uid).Doc(itemID)
 	summaryRef := r.summaryDoc(uid)
 	op := "media.delete:" + itemID
+	var deletedType MediaType
+	var deletedRankSummary *ItemRankSummary
 
-	return r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+	err := r.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		var idempRef *firestore.DocumentRef
 		var idempKey string
 		var reqHash string
@@ -593,6 +610,8 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 		if !IsValidCatalogMediaType(MediaType(d.Type)) {
 			return ErrMediaNotFound
 		}
+		deletedType = MediaType(d.Type)
+		deletedRankSummary = CloneItemRankSummary(d.RankSummary)
 
 		baseSummary, _, sumErr := decodeSummarySnapshot(summarySnap)
 		if sumErr != nil {
@@ -700,6 +719,13 @@ func (r *FirestoreRepository) Delete(ctx context.Context, uid, itemID string) er
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if r.onRankingDelete != nil && deletedRankSummary != nil {
+		r.onRankingDelete(ctx, uid, itemID, deletedType, deletedRankSummary)
+	}
+	return nil
 }
 
 func decodeSummarySnapshot(snap *firestore.DocumentSnapshot) (Summary, bool, error) {

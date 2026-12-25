@@ -86,12 +86,54 @@ type Snapshot struct {
 }
 
 type MemoryRepository struct {
-	mu            sync.RWMutex
-	seq           atomic.Uint64
-	items         map[string]map[string]MediaItem
-	idemp         *idempotency.MemoryStore
-	onChange      func()
-	onItemDeleted func(uid string, collectionIDs []string)
+	mu              sync.RWMutex
+	seq             atomic.Uint64
+	items           map[string]map[string]MediaItem
+	idemp           *idempotency.MemoryStore
+	onChange        func()
+	onItemDeleted   func(uid string, collectionIDs []string)
+	onRankingSync   func(uid string, item MediaItem)
+	onRankingDelete func(uid, itemID string)
+}
+
+func (r *MemoryRepository) SetRankingHooks(
+	onSync func(uid string, item MediaItem),
+	onDelete func(uid, itemID string),
+) {
+	r.mu.Lock()
+	r.onRankingSync = onSync
+	r.onRankingDelete = onDelete
+	r.mu.Unlock()
+}
+
+func (r *MemoryRepository) GetForRanking(uid, itemID string) (MediaItem, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	userItems := r.items[uid]
+	if userItems == nil {
+		return MediaItem{}, false
+	}
+	m, ok := userItems[itemID]
+	if !ok {
+		return MediaItem{}, false
+	}
+	return cloneMediaItem(m), true
+}
+
+func (r *MemoryRepository) SetRankSummary(uid, itemID string, summary *ItemRankSummary) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	userItems := r.items[uid]
+	if userItems == nil {
+		return false
+	}
+	m, ok := userItems[itemID]
+	if !ok {
+		return false
+	}
+	m.RankSummary = CloneItemRankSummary(summary)
+	userItems[itemID] = m
+	return true
 }
 
 func NewMemoryRepository() *MemoryRepository {
@@ -478,6 +520,7 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, itemID string, input
 	item.UpdatedAt = now
 	userItems[itemID] = item
 	cloned := cloneMediaItem(item)
+	onSync := r.onRankingSync
 	if hasKey && r.idemp != nil {
 		if err := r.idemp.Save(uid, op, key, reqHash, itemID, cloned, now); err != nil {
 			r.mu.Unlock()
@@ -486,6 +529,9 @@ func (r *MemoryRepository) Update(ctx context.Context, uid, itemID string, input
 	}
 	r.mu.Unlock()
 
+	if onSync != nil && cloned.RankSummary != nil {
+		onSync(uid, cloned)
+	}
 	r.notifyChange()
 	return cloned, nil
 }
@@ -529,6 +575,8 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, itemID string) error
 	}
 	deletedCols := slices.Clone(item.CollectionIDs)
 	onDeleted := r.onItemDeleted
+	onRankDeleted := r.onRankingDelete
+	hadRank := item.RankSummary != nil
 	delete(userItems, itemID)
 	if hasKey && r.idemp != nil {
 		if err := r.idemp.Save(uid, op, key, reqHash, itemID, nil, time.Now().UTC()); err != nil {
@@ -540,6 +588,9 @@ func (r *MemoryRepository) Delete(ctx context.Context, uid, itemID string) error
 
 	if onDeleted != nil && len(deletedCols) > 0 {
 		onDeleted(uid, deletedCols)
+	}
+	if onRankDeleted != nil && hadRank {
+		onRankDeleted(uid, itemID)
 	}
 	r.notifyChange()
 	return nil
@@ -687,6 +738,7 @@ func cloneMediaItem(item MediaItem) MediaItem {
 	item.Rating = cloneIntPtr(item.Rating)
 	item.Tags = slices.Clone(item.Tags)
 	item.CollectionIDs = slices.Clone(item.CollectionIDs)
+	item.RankSummary = CloneItemRankSummary(item.RankSummary)
 	item.Details.OriginalTitle = cloneStringPtr(item.Details.OriginalTitle)
 	item.Details.Creator = cloneStringPtr(item.Details.Creator)
 	item.Details.ReleaseYear = cloneIntPtr(item.Details.ReleaseYear)
