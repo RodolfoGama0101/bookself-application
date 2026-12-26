@@ -151,9 +151,7 @@ export default function CollectionsPage() {
 
   useEffect(() => {
     void ensureCollectionsLoaded();
-    void ensureBooksLoaded();
-    void ensureMediaLoaded();
-  }, [ensureBooksLoaded, ensureCollectionsLoaded, ensureMediaLoaded]);
+  }, [ensureCollectionsLoaded]);
 
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
   const [statusTab, setStatusTab] = useState<CollectionStatus>('active');
@@ -190,6 +188,12 @@ export default function CollectionsPage() {
   const [memberError, setMemberError] = useState<string | null>(null);
 
   const [showAddPicker, setShowAddPicker] = useState(false);
+
+  useEffect(() => {
+    if (!showAddPicker) return;
+    void ensureBooksLoaded();
+    void ensureMediaLoaded();
+  }, [showAddPicker, ensureBooksLoaded, ensureMediaLoaded]);
   const [pickerQuery, setPickerQuery] = useState('');
   const [membershipBusyId, setMembershipBusyId] = useState<string | null>(null);
 
