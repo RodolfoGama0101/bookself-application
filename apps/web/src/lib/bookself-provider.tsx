@@ -7,13 +7,18 @@ import {
   searchMediaCatalog,
 } from '@bookself/api-client';
 import {
+  applyBookPatchLocally,
+  applyMediaPatchLocally,
   applyPendingChaptersToMap,
   applyReadingSessionToBookLocally,
   BIBLE_BOOKS,
   BIBLE_TOGGLE_DEBOUNCE_MS,
   type BiblePlanSchedule,
   type BookFormat,
+  type BooksFilter,
   buildChapterToggleChunks,
+  buildLocalBook,
+  buildLocalMediaItem,
   buildReadingSummaryFromSessions,
   calculateBibleProgress,
   calculateBooksSummaryFromItems,
@@ -25,8 +30,6 @@ import {
   classifyThrownError,
   type ConnectivityState,
   countPendingChapters,
-  formatUtcCivilDateIso,
-  toCivilDateIso,
   type CreateBibleNoteInput,
   type CreateBiblePlanInput,
   type CreateBookInput,
@@ -38,33 +41,42 @@ import {
   type CreateReadingSessionInput,
   DASHBOARD_RECENT_BOOKS_LIMIT,
   type DashboardSummaryData,
+  DEFAULT_BOOKS_FILTER,
   DEFAULT_LIBRARY_PAGE_SIZE,
+  DEFAULT_MEDIA_FILTER,
   deriveOverallSyncStatus,
   enqueueOfflineOperation,
   flushOfflineQueue,
   generateIdempotencyKey,
+  getDefaultReadingFilter,
   getInvalidatedDomainsForMutation,
   getItemSyncState as computeItemSyncState,
-  getReadingPeriodPreset,
   type GoogleBookSuggestion,
+  isBooksFilterActive,
+  isMediaFilterActive,
   isPendingEntityId,
   type ItemSyncState,
-  matchesSearchTokens,
+  matchesBookFilter,
+  matchesMediaFilter,
+  matchesReadingFilter,
+  type MediaFilter,
   type MediaSearchSuggestion,
   type MediaStatus,
   type MediaType,
   mergePendingChapterMaps,
+  mergeServerItemsWithPending,
   mergeUniqueById,
   type MutationInvalidationKind,
   type MutationOutcome,
   type OfflineOperationPayload,
   type OfflineQueueOperation,
   type OverallSyncSummary,
-  paginateLocalSlice,
+  paginateAccumulatedLocal,
   type PendingChapterMap,
   prepareOperationForRetry,
   type QueriesState,
   type QueryDomain,
+  type ReadingFilter,
   type ReadingGoalMetric,
   type ReadingGoalPeriod,
   type ReadingSessionKind,
@@ -74,13 +86,15 @@ import {
   resolveActiveBiblePlanId,
   selectFallbackActiveBiblePlan,
   type SessionAuthState,
+  shiftCivilDateIso,
   shouldLoadDashboardRecentBooks,
   shouldQueueOfflineError,
+  sortReadingSessionsDesc,
   type SyncEntityKind,
   type SyncMode,
   SyncMutationError,
   sortLibraryItemsDesc,
-  tokenizeSearchQuery,
+  toCivilDateIso as todayIso,
   TOTAL_BIBLE_CHAPTERS,
   type UpdateBookInput,
   type UpdateCollectionInput,
@@ -133,102 +147,7 @@ export type ReadingSummary = components['schemas']['ReadingSummaryResponse'];
 export type CreateReadingSessionResult = components['schemas']['CreateReadingSessionResponse'];
 export type { ReadingGoalMetric, ReadingGoalPeriod, ReadingSessionKind, ReadingSessionSource };
 
-export interface ReadingFilter {
-  bookId: string;
-  kind: 'all' | ReadingSessionKind;
-  from: string;
-  to: string;
-}
-
-export interface BooksFilter {
-  status: 'all' | MediaStatus;
-  query: string;
-  tag: string;
-  collectionId: string;
-}
-
-export interface MediaFilter {
-  type: 'all' | CatalogMediaType;
-  status: 'all' | MediaStatus;
-  query: string;
-  collectionId: string;
-}
-
-const DEFAULT_BOOKS_FILTER: BooksFilter = {
-  status: 'all',
-  query: '',
-  tag: '',
-  collectionId: '',
-};
-
-const DEFAULT_MEDIA_FILTER: MediaFilter = {
-  type: 'all',
-  status: 'all',
-  query: '',
-  collectionId: '',
-};
-
-function matchesBookFilter(book: BookItem, filter: BooksFilter): boolean {
-  if (filter.status !== 'all' && book.status !== filter.status) {
-    return false;
-  }
-  const tag = filter.tag.trim();
-  if (tag && !book.tags.includes(tag)) {
-    return false;
-  }
-  const colId = filter.collectionId.trim();
-  if (colId && !book.collectionIds.includes(colId)) {
-    return false;
-  }
-  const tokens = tokenizeSearchQuery(filter.query);
-  if (tokens.length > 0 && !matchesSearchTokens(tokens, [book.title, book.details.author])) {
-    return false;
-  }
-  return true;
-}
-
-function matchesMediaFilter(item: MediaItem, filter: MediaFilter): boolean {
-  if (filter.type !== 'all' && item.type !== filter.type) {
-    return false;
-  }
-  if (filter.status !== 'all' && item.status !== filter.status) {
-    return false;
-  }
-  const colId = filter.collectionId.trim();
-  if (colId && !item.collectionIds.includes(colId)) {
-    return false;
-  }
-  const tokens = tokenizeSearchQuery(filter.query);
-  if (tokens.length > 0 && !matchesSearchTokens(tokens, [item.title, item.details.creator])) {
-    return false;
-  }
-  return true;
-}
-
-function paginateAccumulatedLocal<T extends { id: string; updatedAt: string }>(
-  items: readonly T[],
-  pageCount: number,
-): { items: T[]; hasMore: boolean } {
-  const accumulated: T[] = [];
-  let cursor: string | null = null;
-  let hasMore = false;
-
-  for (let page = 0; page < pageCount; page += 1) {
-    const res: { items: T[]; nextCursor: string | null } = paginateLocalSlice(
-      items,
-      DEFAULT_LIBRARY_PAGE_SIZE,
-      cursor,
-    );
-    accumulated.push(...res.items);
-    hasMore = res.nextCursor !== null;
-    if (!res.nextCursor) {
-      break;
-    }
-    cursor = res.nextCursor;
-  }
-
-  return { items: accumulated, hasMore };
-}
+export type { BooksFilter, MediaFilter, ReadingFilter };
 
 interface PersistedState {
   plans: BiblePlan[];
@@ -255,217 +174,6 @@ const EMPTY_LIBRARY: PersistedState = {
   dashboardSummary: null,
   recentBooks: [],
 };
-
-function todayIso(): string {
-  return toCivilDateIso();
-}
-
-function shiftCivilDateIso(baseIso: string, deltaDays: number): string {
-  const parts = baseIso.split('-').map(Number);
-  const dt = new Date(Date.UTC(parts[0] ?? 2026, (parts[1] ?? 1) - 1, parts[2] ?? 1));
-  dt.setUTCDate(dt.getUTCDate() + deltaDays);
-  return formatUtcCivilDateIso(dt);
-}
-
-function getDefaultReadingFilter(): ReadingFilter {
-  const preset = getReadingPeriodPreset('28d', todayIso());
-  return {
-    bookId: '',
-    kind: 'all',
-    from: preset.from,
-    to: preset.to,
-  };
-}
-
-function sortReadingSessionsDesc(sessions: readonly ReadingSession[]): ReadingSession[] {
-  return [...sessions].sort((a, b) => {
-    if (a.loggedDate !== b.loggedDate) {
-      return b.loggedDate.localeCompare(a.loggedDate);
-    }
-    const timeDiff = Date.parse(b.createdAt) - Date.parse(a.createdAt);
-    if (timeDiff !== 0) return timeDiff;
-    return b.id.localeCompare(a.id);
-  });
-}
-
-function matchesReadingFilter(session: ReadingSession, filter: ReadingFilter): boolean {
-  if (filter.bookId && session.bookId !== filter.bookId) {
-    return false;
-  }
-  if (filter.kind !== 'all' && session.kind !== filter.kind) {
-    return false;
-  }
-  if (filter.from && session.loggedDate < filter.from) {
-    return false;
-  }
-  if (filter.to && session.loggedDate > filter.to) {
-    return false;
-  }
-  return true;
-}
-
-function buildLocalBook(id: string, input: CreateBookInput, now: string): BookItem {
-  return {
-    id,
-    type: 'book',
-    title: input.title,
-    coverUrl: input.coverUrl ?? null,
-    status: input.status,
-    rating: null,
-    tags: input.tags,
-    collectionIds: [],
-    notes: input.notes,
-    quotesCount: 0,
-    details: {
-      author: input.author,
-      isbn: input.isbn ?? null,
-      publisher: input.publisher ?? null,
-      totalPages: input.totalPages,
-      currentPage: input.currentPage,
-      format: input.format,
-    },
-    startedAt: input.status === 'in_progress' || input.status === 'completed' ? now : null,
-    finishedAt: input.status === 'completed' ? now : null,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-function applyBookPatchLocally(book: BookItem, patch: UpdateBookInput, now: string): BookItem {
-  const nextTotalPages = patch.totalPages ?? book.details.totalPages;
-  const nextPage =
-    patch.currentPage !== undefined
-      ? Math.max(0, Math.min(nextTotalPages, patch.currentPage))
-      : Math.min(nextTotalPages, book.details.currentPage);
-  const nextStatus = patch.status ?? book.status;
-
-  return {
-    ...book,
-    title: patch.title ?? book.title,
-    coverUrl: patch.coverUrl !== undefined ? patch.coverUrl : book.coverUrl,
-    status: nextStatus,
-    rating: patch.rating !== undefined ? patch.rating : book.rating,
-    tags: patch.tags !== undefined ? patch.tags : book.tags,
-    notes: patch.notes !== undefined ? patch.notes : book.notes,
-    details: {
-      ...book.details,
-      author: patch.author ?? book.details.author,
-      isbn: patch.isbn !== undefined ? patch.isbn : book.details.isbn,
-      publisher: patch.publisher !== undefined ? patch.publisher : book.details.publisher,
-      totalPages: nextTotalPages,
-      currentPage: nextPage,
-      format: patch.format ?? book.details.format,
-    },
-    startedAt:
-      (nextStatus === 'in_progress' || nextStatus === 'completed') && !book.startedAt
-        ? now
-        : book.startedAt,
-    finishedAt: nextStatus === 'completed' ? (book.finishedAt ?? now) : null,
-    updatedAt: now,
-  };
-}
-
-function buildLocalMediaItem(id: string, input: CreateMediaItemInput, now: string): MediaItem {
-  return {
-    id,
-    type: input.type,
-    title: input.title,
-    ...(input.externalSource ? { externalSource: input.externalSource } : {}),
-    coverUrl: input.coverUrl ?? null,
-    status: input.status,
-    rating: null,
-    tags: input.tags,
-    collectionIds: [],
-    notes: input.notes,
-    quotesCount: 0,
-    details: {
-      creator: input.creator ?? null,
-      releaseYear: input.releaseYear ?? null,
-      runtimeMinutes: input.runtimeMinutes ?? null,
-      totalEpisodes: input.totalEpisodes ?? null,
-      currentEpisode: input.currentEpisode ?? null,
-    },
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-function applyMediaPatchLocally(
-  item: MediaItem,
-  patch: UpdateMediaItemInput,
-  now: string,
-): MediaItem {
-  const totalEp =
-    patch.totalEpisodes !== undefined ? patch.totalEpisodes : item.details.totalEpisodes;
-  const nextEp =
-    patch.currentEpisode !== undefined
-      ? patch.currentEpisode !== null && totalEp !== null && totalEp !== undefined
-        ? Math.max(0, Math.min(totalEp, patch.currentEpisode))
-        : patch.currentEpisode
-      : item.details.currentEpisode;
-
-  return {
-    ...item,
-    title: patch.title ?? item.title,
-    coverUrl: patch.coverUrl !== undefined ? patch.coverUrl : item.coverUrl,
-    status: patch.status ?? item.status,
-    rating: patch.rating !== undefined ? patch.rating : item.rating,
-    tags: patch.tags !== undefined ? patch.tags : item.tags,
-    notes: patch.notes !== undefined ? patch.notes : item.notes,
-    details: {
-      ...item.details,
-      creator: patch.creator !== undefined ? patch.creator : item.details.creator,
-      releaseYear: patch.releaseYear !== undefined ? patch.releaseYear : item.details.releaseYear,
-      runtimeMinutes:
-        patch.runtimeMinutes !== undefined ? patch.runtimeMinutes : item.details.runtimeMinutes,
-      totalEpisodes: totalEp,
-      currentEpisode: nextEp,
-      seriesProgress:
-        patch.seriesProgress !== undefined
-          ? patch.seriesProgress
-          : patch.currentEpisode !== undefined
-            ? null
-            : (item.details.seriesProgress ?? null),
-    },
-    updatedAt: now,
-  };
-}
-
-function mergeServerItemsWithPending<T extends { id: string }>(
-  serverItems: readonly T[],
-  prevItems: readonly T[],
-  entityKind: 'book' | 'media',
-  queue: readonly OfflineQueueOperation[],
-): T[] {
-  const queuedIds = new Set(
-    queue.filter((op) => op.entityKind === entityKind).map((op) => op.entityId),
-  );
-  const deletedIds = new Set(
-    queue
-      .filter(
-        (op) =>
-          (op.payload.type === 'book:delete' || op.payload.type === 'media:delete') &&
-          op.entityKind === entityKind,
-      )
-      .map((op) => op.entityId),
-  );
-
-  const pendingCreated = prevItems.filter(
-    (item) => isPendingEntityId(item.id) && queuedIds.has(item.id),
-  );
-
-  const prevById = new Map(prevItems.map((item) => [item.id, item]));
-  const mergedServer = serverItems
-    .filter((item) => !deletedIds.has(item.id))
-    .map((item) => {
-      if (queuedIds.has(item.id)) {
-        return prevById.get(item.id) ?? item;
-      }
-      return item;
-    });
-
-  return mergeUniqueById(pendingCreated, mergedServer);
-}
 
 interface BookselfContextValue {
   apiOnline: boolean | null;
@@ -668,6 +376,151 @@ interface BookselfContextValue {
 
 const BookselfContext = createContext<BookselfContextValue | null>(null);
 
+export type SyncContextValue = Pick<
+  BookselfContextValue,
+  | 'apiOnline'
+  | 'syncMode'
+  | 'connectivity'
+  | 'authState'
+  | 'queries'
+  | 'syncSummary'
+  | 'pendingOperations'
+  | 'syncingQueue'
+  | 'syncNow'
+  | 'retryOperation'
+  | 'discardOperation'
+  | 'getItemSyncState'
+>;
+export type DashboardContextValue = Pick<
+  BookselfContextValue,
+  | 'dashboardSummary'
+  | 'booksSummary'
+  | 'mediaSummary'
+  | 'bibleSummary'
+  | 'recentBooks'
+  | 'ensureDashboardLoaded'
+  | 'retryDashboard'
+  | 'retryRecentBooks'
+>;
+export type BooksContextValue = Pick<
+  BookselfContextValue,
+  | 'books'
+  | 'booksFilter'
+  | 'booksHasMore'
+  | 'booksLoading'
+  | 'booksLoadingMore'
+  | 'booksError'
+  | 'ensureBooksLoaded'
+  | 'setBooksFilter'
+  | 'loadMoreBooks'
+  | 'retryBooks'
+  | 'findCachedBook'
+  | 'addBook'
+  | 'readBooksForImport'
+  | 'updateBook'
+  | 'deleteBook'
+  | 'listBookQuotes'
+  | 'listBookReadingSessions'
+  | 'createBookQuote'
+  | 'deleteBookQuote'
+  | 'searchExternalBooks'
+>;
+export type MediaContextValue = Pick<
+  BookselfContextValue,
+  | 'mediaItems'
+  | 'cachedSeries'
+  | 'mediaFilter'
+  | 'mediaHasMore'
+  | 'mediaLoading'
+  | 'mediaLoadingMore'
+  | 'mediaError'
+  | 'ensureMediaLoaded'
+  | 'setMediaFilter'
+  | 'loadMoreMedia'
+  | 'retryMedia'
+  | 'findCachedMedia'
+  | 'discoverExternalMedia'
+  | 'searchExternalMedia'
+  | 'addMediaItem'
+  | 'readMediaForImport'
+  | 'updateMediaItem'
+  | 'deleteMediaItem'
+>;
+export type BibleContextValue = Pick<
+  BookselfContextValue,
+  | 'plans'
+  | 'activePlan'
+  | 'activePlanId'
+  | 'activity'
+  | 'ensurePlansLoaded'
+  | 'ensureActivityLoaded'
+  | 'retryPlans'
+  | 'setActivePlan'
+  | 'createPlan'
+  | 'updatePlanSchedule'
+  | 'archivePlan'
+  | 'unarchivePlan'
+  | 'deletePlan'
+  | 'toggleChapters'
+  | 'toggleChaptersBatch'
+  | 'toggleWholeBook'
+  | 'chapterSyncError'
+  | 'retryChapterSync'
+  | 'dismissChapterSyncError'
+  | 'fetchBibleNotes'
+  | 'createBibleNote'
+  | 'deleteBibleNote'
+>;
+export type CollectionsContextValue = Pick<
+  BookselfContextValue,
+  | 'collections'
+  | 'collectionsHasMore'
+  | 'collectionsLoading'
+  | 'collectionsLoadingMore'
+  | 'collectionsError'
+  | 'ensureCollectionsLoaded'
+  | 'loadMoreCollections'
+  | 'retryCollections'
+  | 'createCollection'
+  | 'updateCollection'
+  | 'deleteCollection'
+  | 'fetchCollectionItems'
+  | 'addItemToCollection'
+  | 'removeItemFromCollection'
+  | 'publishCollectionShare'
+  | 'revokeCollectionShare'
+>;
+export type ReadingContextValue = Pick<
+  BookselfContextValue,
+  | 'readingSessions'
+  | 'readingFilter'
+  | 'readingSessionsHasMore'
+  | 'readingSessionsLoading'
+  | 'readingSessionsLoadingMore'
+  | 'readingSessionsError'
+  | 'readingSummary'
+  | 'readingSummaryLoading'
+  | 'readingSummaryError'
+  | 'readingHeatmapSummary'
+  | 'readingHeatmapLoading'
+  | 'readingGoal'
+  | 'ensureReadingLoaded'
+  | 'setReadingFilter'
+  | 'loadMoreReadingSessions'
+  | 'retryReading'
+  | 'logReadingSession'
+  | 'deleteReadingSession'
+  | 'saveReadingGoal'
+>;
+
+const SyncContext = createContext<SyncContextValue | null>(null);
+const DashboardContext = createContext<DashboardContextValue | null>(null);
+const BooksContext = createContext<BooksContextValue | null>(null);
+const MediaContext = createContext<MediaContextValue | null>(null);
+const BibleContext = createContext<BibleContextValue | null>(null);
+const CollectionsContext = createContext<CollectionsContextValue | null>(null);
+const ReadingContext = createContext<ReadingContextValue | null>(null);
+
 const bookChapterCountMap = new Map(BIBLE_BOOKS.map((book) => [book.code, book.chapters]));
 
 export function BookselfProvider({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -769,6 +622,9 @@ function SessionLibrary({
   syncingQueueRef.current = syncingQueue;
 
   const [booksFilter, setBooksFilterState] = useState<BooksFilter>(DEFAULT_BOOKS_FILTER);
+  const booksFilterRef = useRef<BooksFilter>(DEFAULT_BOOKS_FILTER);
+  booksFilterRef.current = booksFilter;
+  const [filteredBooks, setFilteredBooks] = useState<BookItem[] | null>(null);
   const [booksNextCursor, setBooksNextCursor] = useState<string | null>(null);
   const [booksHasMore, setBooksHasMore] = useState(false);
   const [booksLoading, setBooksLoading] = useState(false);
@@ -780,6 +636,9 @@ function SessionLibrary({
   const booksAbortRef = useRef<AbortController | null>(null);
 
   const [mediaFilter, setMediaFilterState] = useState<MediaFilter>(DEFAULT_MEDIA_FILTER);
+  const mediaFilterRef = useRef<MediaFilter>(DEFAULT_MEDIA_FILTER);
+  mediaFilterRef.current = mediaFilter;
+  const [filteredMediaItems, setFilteredMediaItems] = useState<MediaItem[] | null>(null);
   const [mediaNextCursor, setMediaNextCursor] = useState<string | null>(null);
   const [mediaHasMore, setMediaHasMore] = useState(false);
   const [mediaLoading, setMediaLoading] = useState(false);
@@ -1750,12 +1609,26 @@ function SessionLibrary({
         booksLoadedOnceRef.current = true;
         setConnectivity('online');
         setAuthState('authenticated');
-        setState((prev) => ({
-          ...prev,
-          books: append
-            ? mergeUniqueById(prev.books, nextItems)
-            : mergeServerItemsWithPending(nextItems, prev.books, 'book', queueRef.current),
-        }));
+        if (isBooksFilterActive(filter)) {
+          setFilteredBooks((prev) =>
+            append
+              ? mergeUniqueById(prev ?? [], nextItems)
+              : mergeServerItemsWithPending(
+                  nextItems,
+                  stateRef.current.books,
+                  'book',
+                  queueRef.current,
+                ),
+          );
+        } else {
+          setFilteredBooks(null);
+          setState((prev) => ({
+            ...prev,
+            books: append
+              ? mergeUniqueById(prev.books, nextItems)
+              : mergeServerItemsWithPending(nextItems, prev.books, 'book', queueRef.current),
+          }));
+        }
         setBooksNextCursor(nextCur);
         setBooksHasMore(Boolean(nextCur));
         setQueryState('books', {
@@ -1858,12 +1731,26 @@ function SessionLibrary({
         mediaLoadedOnceRef.current = true;
         setConnectivity('online');
         setAuthState('authenticated');
-        setState((prev) => ({
-          ...prev,
-          mediaItems: append
-            ? mergeUniqueById(prev.mediaItems, nextItems)
-            : mergeServerItemsWithPending(nextItems, prev.mediaItems, 'media', queueRef.current),
-        }));
+        if (isMediaFilterActive(filter)) {
+          setFilteredMediaItems((prev) =>
+            append
+              ? mergeUniqueById(prev ?? [], nextItems)
+              : mergeServerItemsWithPending(
+                  nextItems,
+                  stateRef.current.mediaItems,
+                  'media',
+                  queueRef.current,
+                ),
+          );
+        } else {
+          setFilteredMediaItems(null);
+          setState((prev) => ({
+            ...prev,
+            mediaItems: append
+              ? mergeUniqueById(prev.mediaItems, nextItems)
+              : mergeServerItemsWithPending(nextItems, prev.mediaItems, 'media', queueRef.current),
+          }));
+        }
         setMediaNextCursor(nextCur);
         setMediaHasMore(Boolean(nextCur));
         setQueryState('media', {
@@ -2669,49 +2556,55 @@ function SessionLibrary({
   ]);
 
   const setBooksFilter = useCallback((next: Partial<BooksFilter>) => {
-    setBooksFilterState((prev) => {
-      const merged: BooksFilter = {
-        status: next.status ?? prev.status,
-        query: next.query ?? prev.query,
-        tag: next.tag ?? prev.tag,
-        collectionId: next.collectionId ?? prev.collectionId,
-      };
-      if (
-        merged.status === prev.status &&
-        merged.query === prev.query &&
-        merged.tag === prev.tag &&
-        merged.collectionId === prev.collectionId
-      ) {
-        return prev;
-      }
-      setLocalBooksPages(1);
-      setBooksNextCursor(null);
-      setBooksError(null);
-      return merged;
-    });
+    const prev = booksFilterRef.current;
+    const merged: BooksFilter = {
+      status: next.status ?? prev.status,
+      query: next.query ?? prev.query,
+      tag: next.tag ?? prev.tag,
+      collectionId: next.collectionId ?? prev.collectionId,
+    };
+    if (
+      merged.status === prev.status &&
+      merged.query === prev.query &&
+      merged.tag === prev.tag &&
+      merged.collectionId === prev.collectionId
+    ) {
+      return;
+    }
+    booksFilterRef.current = merged;
+    setBooksFilterState(merged);
+    if (!isBooksFilterActive(merged)) {
+      setFilteredBooks(null);
+    }
+    setLocalBooksPages(1);
+    setBooksNextCursor(null);
+    setBooksError(null);
   }, []);
 
   const setMediaFilter = useCallback((next: Partial<MediaFilter>) => {
-    setMediaFilterState((prev) => {
-      const merged: MediaFilter = {
-        type: next.type ?? prev.type,
-        status: next.status ?? prev.status,
-        query: next.query ?? prev.query,
-        collectionId: next.collectionId ?? prev.collectionId,
-      };
-      if (
-        merged.type === prev.type &&
-        merged.status === prev.status &&
-        merged.query === prev.query &&
-        merged.collectionId === prev.collectionId
-      ) {
-        return prev;
-      }
-      setLocalMediaPages(1);
-      setMediaNextCursor(null);
-      setMediaError(null);
-      return merged;
-    });
+    const prev = mediaFilterRef.current;
+    const merged: MediaFilter = {
+      type: next.type ?? prev.type,
+      status: next.status ?? prev.status,
+      query: next.query ?? prev.query,
+      collectionId: next.collectionId ?? prev.collectionId,
+    };
+    if (
+      merged.type === prev.type &&
+      merged.status === prev.status &&
+      merged.query === prev.query &&
+      merged.collectionId === prev.collectionId
+    ) {
+      return;
+    }
+    mediaFilterRef.current = merged;
+    setMediaFilterState(merged);
+    if (!isMediaFilterActive(merged)) {
+      setFilteredMediaItems(null);
+    }
+    setLocalMediaPages(1);
+    setMediaNextCursor(null);
+    setMediaError(null);
   }, []);
 
   const loadMoreBooks = useCallback(async () => {
@@ -4005,7 +3898,7 @@ function SessionLibrary({
       };
 
       const queueOffline = () => {
-        const localBook = buildLocalBook(tempId, input, now);
+        const localBook = buildLocalBook<BookItem>(tempId, input, now);
         const enq = enqueueOfflineOperation(queueRef.current, {
           idempotencyKey,
           entityKind: 'book',
@@ -4516,7 +4409,7 @@ function SessionLibrary({
       };
 
       const queueOffline = () => {
-        const localItem = buildLocalMediaItem(tempId, input, now);
+        const localItem = buildLocalMediaItem<MediaItem>(tempId, input, now);
         const enq = enqueueOfflineOperation(queueRef.current, {
           idempotencyKey,
           entityKind: 'media',
@@ -5759,14 +5652,22 @@ function SessionLibrary({
     [queue, savingKeys, syncMode],
   );
 
-  const visibleBooks = localBooksPage ? localBooksPage.items : state.books;
+  const visibleBooks = localBooksPage
+    ? localBooksPage.items
+    : isBooksFilterActive(booksFilter) && filteredBooks !== null
+      ? filteredBooks
+      : state.books;
   const effectiveBooksHasMore = localBooksPage ? localBooksPage.hasMore : booksHasMore;
-  const visibleMedia = localMediaPage ? localMediaPage.items : state.mediaItems;
+  const visibleMedia = localMediaPage
+    ? localMediaPage.items
+    : isMediaFilterActive(mediaFilter) && filteredMediaItems !== null
+      ? filteredMediaItems
+      : state.mediaItems;
   const effectiveMediaHasMore = localMediaPage ? localMediaPage.hasMore : mediaHasMore;
   const visibleReadingSessions = localReadingPage ? localReadingPage.items : state.readingSessions;
   const effectiveReadingHasMore = localReadingPage ? localReadingPage.hasMore : readingHasMore;
 
-  const value = useMemo<BookselfContextValue>(
+  const syncValue = useMemo<SyncContextValue>(
     () => ({
       apiOnline,
       syncMode,
@@ -5779,62 +5680,148 @@ function SessionLibrary({
       syncNow,
       retryOperation,
       discardOperation,
-      ensureDashboardLoaded,
-      ensureBooksLoaded,
-      ensureMediaLoaded,
-      ensureCollectionsLoaded,
-      ensureReadingLoaded,
-      ensurePlansLoaded,
-      ensureActivityLoaded,
-      retryDashboard,
-      retryRecentBooks,
-      retryPlans,
       getItemSyncState,
-      plans: state.plans,
-      activePlan,
-      activePlanId: activePlan?.id ?? null,
-      activity: state.activity?.planId === activePlan?.id ? state.activity : null,
+    }),
+    [
+      apiOnline,
+      authState,
+      connectivity,
+      discardOperation,
+      getItemSyncState,
+      queries,
+      queue,
+      retryOperation,
+      syncMode,
+      syncNow,
+      syncSummary,
+      syncingQueue,
+    ],
+  );
+
+  const dashboardValue = useMemo<DashboardContextValue>(
+    () => ({
       dashboardSummary: effectiveDashboardSummary,
-      books: visibleBooks,
-      recentBooks: effectiveRecentBooks,
-      cachedSeries,
-      findCachedBook,
-      findCachedMedia,
       booksSummary: effectiveBooksSummary,
       mediaSummary: effectiveMediaSummary,
       bibleSummary: effectiveBibleSummary,
+      recentBooks: effectiveRecentBooks,
+      ensureDashboardLoaded,
+      retryDashboard,
+      retryRecentBooks,
+    }),
+    [
+      effectiveBibleSummary,
+      effectiveBooksSummary,
+      effectiveDashboardSummary,
+      effectiveMediaSummary,
+      effectiveRecentBooks,
+      ensureDashboardLoaded,
+      retryDashboard,
+      retryRecentBooks,
+    ],
+  );
+
+  const booksValue = useMemo<BooksContextValue>(
+    () => ({
+      books: visibleBooks,
       booksFilter,
       booksHasMore: effectiveBooksHasMore,
       booksLoading,
       booksLoadingMore,
       booksError,
+      ensureBooksLoaded,
       setBooksFilter,
       loadMoreBooks,
       retryBooks,
+      findCachedBook,
+      addBook,
+      readBooksForImport,
+      updateBook,
+      deleteBook,
+      listBookQuotes,
+      listBookReadingSessions,
+      createBookQuote,
+      deleteBookQuote,
+      searchExternalBooks,
+    }),
+    [
+      addBook,
+      booksError,
+      booksFilter,
+      booksLoading,
+      booksLoadingMore,
+      createBookQuote,
+      deleteBook,
+      deleteBookQuote,
+      effectiveBooksHasMore,
+      ensureBooksLoaded,
+      findCachedBook,
+      listBookQuotes,
+      listBookReadingSessions,
+      loadMoreBooks,
+      readBooksForImport,
+      retryBooks,
+      searchExternalBooks,
+      setBooksFilter,
+      updateBook,
+      visibleBooks,
+    ],
+  );
+
+  const mediaValue = useMemo<MediaContextValue>(
+    () => ({
       mediaItems: visibleMedia,
+      cachedSeries,
       mediaFilter,
       mediaHasMore: effectiveMediaHasMore,
       mediaLoading,
       mediaLoadingMore,
       mediaError,
+      ensureMediaLoaded,
       setMediaFilter,
       loadMoreMedia,
       retryMedia,
-      collections: state.collections,
-      collectionsHasMore,
-      collectionsLoading,
-      collectionsLoadingMore,
-      collectionsError,
-      loadMoreCollections,
-      retryCollections,
-      createCollection,
-      updateCollection,
-      deleteCollection,
-      fetchCollectionItems,
-      addItemToCollection,
-      removeItemFromCollection,
-      publishCollectionShare,
-      revokeCollectionShare,
+      findCachedMedia,
+      discoverExternalMedia: discoverExternalMediaItems,
+      searchExternalMedia: searchExternalMediaItems,
+      addMediaItem,
+      readMediaForImport,
+      updateMediaItem,
+      deleteMediaItem,
+    }),
+    [
+      addMediaItem,
+      cachedSeries,
+      deleteMediaItem,
+      discoverExternalMediaItems,
+      effectiveMediaHasMore,
+      ensureMediaLoaded,
+      findCachedMedia,
+      loadMoreMedia,
+      mediaError,
+      mediaFilter,
+      mediaLoading,
+      mediaLoadingMore,
+      readMediaForImport,
+      retryMedia,
+      searchExternalMediaItems,
+      setMediaFilter,
+      updateMediaItem,
+      visibleMedia,
+    ],
+  );
+
+  const activeActivity = state.activity?.planId === activePlan?.id ? state.activity : null;
+
+  const bibleValue = useMemo<BibleContextValue>(
+    () => ({
+      plans: state.plans,
+      activePlan,
+      activePlanId: activePlan?.id ?? null,
+      activity: activeActivity,
+      ensurePlansLoaded,
+      ensureActivityLoaded,
+      retryPlans,
       setActivePlan,
       createPlan,
       updatePlanSchedule,
@@ -5850,21 +5837,73 @@ function SessionLibrary({
       fetchBibleNotes,
       createBibleNote,
       deleteBibleNote,
-      addBook,
-      readBooksForImport,
-      updateBook,
-      deleteBook,
-      listBookQuotes,
-      listBookReadingSessions,
-      createBookQuote,
-      deleteBookQuote,
-      searchExternalBooks,
-      discoverExternalMedia: discoverExternalMediaItems,
-      searchExternalMedia: searchExternalMediaItems,
-      addMediaItem,
-      readMediaForImport,
-      updateMediaItem,
-      deleteMediaItem,
+    }),
+    [
+      activeActivity,
+      activePlan,
+      archivePlan,
+      chapterSyncError,
+      createBibleNote,
+      createPlan,
+      deleteBibleNote,
+      deletePlan,
+      dismissChapterSyncError,
+      ensureActivityLoaded,
+      ensurePlansLoaded,
+      fetchBibleNotes,
+      retryChapterSync,
+      retryPlans,
+      setActivePlan,
+      state.plans,
+      toggleChapters,
+      toggleChaptersBatch,
+      toggleWholeBook,
+      unarchivePlan,
+      updatePlanSchedule,
+    ],
+  );
+
+  const collectionsValue = useMemo<CollectionsContextValue>(
+    () => ({
+      collections: state.collections,
+      collectionsHasMore,
+      collectionsLoading,
+      collectionsLoadingMore,
+      collectionsError,
+      ensureCollectionsLoaded,
+      loadMoreCollections,
+      retryCollections,
+      createCollection,
+      updateCollection,
+      deleteCollection,
+      fetchCollectionItems,
+      addItemToCollection,
+      removeItemFromCollection,
+      publishCollectionShare,
+      revokeCollectionShare,
+    }),
+    [
+      addItemToCollection,
+      collectionsError,
+      collectionsHasMore,
+      collectionsLoading,
+      collectionsLoadingMore,
+      createCollection,
+      deleteCollection,
+      ensureCollectionsLoaded,
+      fetchCollectionItems,
+      loadMoreCollections,
+      publishCollectionShare,
+      removeItemFromCollection,
+      retryCollections,
+      revokeCollectionShare,
+      state.collections,
+      updateCollection,
+    ],
+  );
+
+  const readingValue = useMemo<ReadingContextValue>(
+    () => ({
       readingSessions: visibleReadingSessions,
       readingFilter,
       readingSessionsHasMore: effectiveReadingHasMore,
@@ -5877,6 +5916,7 @@ function SessionLibrary({
       readingHeatmapSummary: effectiveReadingHeatmapSummary,
       readingHeatmapLoading,
       readingGoal: state.readingGoal,
+      ensureReadingLoaded,
       setReadingFilter,
       loadMoreReadingSessions,
       retryReading,
@@ -5885,74 +5925,13 @@ function SessionLibrary({
       saveReadingGoal,
     }),
     [
-      activePlan,
-      addBook,
-      readBooksForImport,
-      addItemToCollection,
-      addMediaItem,
-      readMediaForImport,
-      apiOnline,
-      archivePlan,
-      authState,
-      booksError,
-      booksFilter,
-      booksLoading,
-      booksLoadingMore,
-      cachedSeries,
-      collectionsError,
-      collectionsHasMore,
-      collectionsLoading,
-      collectionsLoadingMore,
-      connectivity,
-      createBibleNote,
-      createBookQuote,
-      createCollection,
-      createPlan,
-      deleteBibleNote,
-      deleteBook,
-      deleteBookQuote,
-      deleteCollection,
-      deleteMediaItem,
-      deletePlan,
       deleteReadingSession,
-      discardOperation,
-      discoverExternalMediaItems,
-      effectiveBibleSummary,
-      effectiveBooksHasMore,
-      effectiveBooksSummary,
-      effectiveDashboardSummary,
-      effectiveMediaHasMore,
-      effectiveMediaSummary,
       effectiveReadingHasMore,
       effectiveReadingHeatmapSummary,
       effectiveReadingSummary,
-      effectiveRecentBooks,
-      ensureActivityLoaded,
-      ensureBooksLoaded,
-      ensureCollectionsLoaded,
-      ensureDashboardLoaded,
-      ensureMediaLoaded,
-      ensurePlansLoaded,
       ensureReadingLoaded,
-      fetchBibleNotes,
-      fetchCollectionItems,
-      findCachedBook,
-      findCachedMedia,
-      getItemSyncState,
-      loadMoreBooks,
-      loadMoreCollections,
-      loadMoreMedia,
       loadMoreReadingSessions,
-      listBookQuotes,
-      listBookReadingSessions,
       logReadingSession,
-      mediaError,
-      mediaFilter,
-      mediaLoading,
-      mediaLoadingMore,
-      publishCollectionShare,
-      queries,
-      queue,
       readingFilter,
       readingHeatmapLoading,
       readingSessionsError,
@@ -5960,53 +5939,104 @@ function SessionLibrary({
       readingSessionsLoadingMore,
       readingSummaryError,
       readingSummaryLoading,
-      removeItemFromCollection,
-      retryBooks,
-      retryCollections,
-      retryDashboard,
-      retryMedia,
-      retryOperation,
-      retryPlans,
       retryReading,
-      retryRecentBooks,
-      revokeCollectionShare,
       saveReadingGoal,
-      searchExternalBooks,
-      searchExternalMediaItems,
-      setActivePlan,
-      setBooksFilter,
-      setMediaFilter,
       setReadingFilter,
-      state.activity,
-      state.collections,
-      state.plans,
       state.readingGoal,
-      syncMode,
-      syncNow,
-      syncSummary,
-      syncingQueue,
-      toggleChapters,
-      toggleChaptersBatch,
-      toggleWholeBook,
-      chapterSyncError,
-      retryChapterSync,
-      dismissChapterSyncError,
-      unarchivePlan,
-      updateBook,
-      updateCollection,
-      updateMediaItem,
-      updatePlanSchedule,
-      visibleBooks,
-      visibleMedia,
       visibleReadingSessions,
     ],
+  );
+
+  const value = useMemo<BookselfContextValue>(
+    () => ({
+      ...syncValue,
+      ...dashboardValue,
+      ...booksValue,
+      ...mediaValue,
+      ...bibleValue,
+      ...collectionsValue,
+      ...readingValue,
+    }),
+    [bibleValue, booksValue, collectionsValue, dashboardValue, mediaValue, readingValue, syncValue],
   );
 
   if (!hydrated) {
     return <LibraryLoading>Carregando a biblioteca…</LibraryLoading>;
   }
 
-  return <BookselfContext.Provider value={value}>{children}</BookselfContext.Provider>;
+  return (
+    <SyncContext.Provider value={syncValue}>
+      <DashboardContext.Provider value={dashboardValue}>
+        <BooksContext.Provider value={booksValue}>
+          <MediaContext.Provider value={mediaValue}>
+            <BibleContext.Provider value={bibleValue}>
+              <CollectionsContext.Provider value={collectionsValue}>
+                <ReadingContext.Provider value={readingValue}>
+                  <BookselfContext.Provider value={value}>{children}</BookselfContext.Provider>
+                </ReadingContext.Provider>
+              </CollectionsContext.Provider>
+            </BibleContext.Provider>
+          </MediaContext.Provider>
+        </BooksContext.Provider>
+      </DashboardContext.Provider>
+    </SyncContext.Provider>
+  );
+}
+
+export function useSync(): SyncContextValue {
+  const ctx = useContext(SyncContext);
+  if (!ctx) {
+    throw new Error('useSync must be used inside BookselfProvider');
+  }
+  return ctx;
+}
+
+export function useDashboard(): DashboardContextValue {
+  const ctx = useContext(DashboardContext);
+  if (!ctx) {
+    throw new Error('useDashboard must be used inside BookselfProvider');
+  }
+  return ctx;
+}
+
+export function useBooks(): BooksContextValue {
+  const ctx = useContext(BooksContext);
+  if (!ctx) {
+    throw new Error('useBooks must be used inside BookselfProvider');
+  }
+  return ctx;
+}
+
+export function useMedia(): MediaContextValue {
+  const ctx = useContext(MediaContext);
+  if (!ctx) {
+    throw new Error('useMedia must be used inside BookselfProvider');
+  }
+  return ctx;
+}
+
+export function useBible(): BibleContextValue {
+  const ctx = useContext(BibleContext);
+  if (!ctx) {
+    throw new Error('useBible must be used inside BookselfProvider');
+  }
+  return ctx;
+}
+
+export function useCollections(): CollectionsContextValue {
+  const ctx = useContext(CollectionsContext);
+  if (!ctx) {
+    throw new Error('useCollections must be used inside BookselfProvider');
+  }
+  return ctx;
+}
+
+export function useReading(): ReadingContextValue {
+  const ctx = useContext(ReadingContext);
+  if (!ctx) {
+    throw new Error('useReading must be used inside BookselfProvider');
+  }
+  return ctx;
 }
 
 export function useBookself(): BookselfContextValue {
