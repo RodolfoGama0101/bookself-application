@@ -2,7 +2,7 @@
   "expo": {
     "name": "Bookself",
     "slug": "bookself",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "scheme": "bookself",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -22,7 +22,7 @@
     },
     "android": {
       "package": "com.bookself.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#18181B"
