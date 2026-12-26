@@ -1,5 +1,12 @@
 appId: com.bookself.smoke
 ---
+- runFlow:
+    when:
+      visible:
+        id: onboarding-skip
+    commands:
+      - tapOn:
+          id: onboarding-skip
 - extendedWaitUntil:
     visible:
       id: auth-mode-sign-up

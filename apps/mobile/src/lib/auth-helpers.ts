@@ -42,7 +42,8 @@ export class MobileAuthError extends Error {
   }
 }
 
-export type MobileAuthRouteDecision = 'loading' | 'redirect_to_auth' | 'redirect_to_tabs' | 'allow';
+export type MobileAuthRouteDecision =
+  'loading' | 'redirect_to_welcome' | 'redirect_to_auth' | 'redirect_to_tabs' | 'allow';
 
 export interface MobileGoogleAuthConfig {
   webClientId?: string;
@@ -150,17 +151,22 @@ export function resolveMobileAuthRouteDecision(input: {
   authReady: boolean;
   userUid: string | null;
   currentSegment: string | undefined;
+  onboardingSeen?: boolean;
 }): MobileAuthRouteDecision {
   if (!input.authReady) {
     return 'loading';
   }
 
-  if (input.currentSegment === 'vitrine') {
+  if (input.currentSegment === 'vitrine' || input.currentSegment === 'welcome') {
     return 'allow';
   }
 
   if (input.userUid !== null) {
     return input.currentSegment === 'auth' ? 'redirect_to_tabs' : 'allow';
+  }
+
+  if (input.onboardingSeen === false) {
+    return 'redirect_to_welcome';
   }
 
   return input.currentSegment !== 'auth' ? 'redirect_to_auth' : 'allow';
