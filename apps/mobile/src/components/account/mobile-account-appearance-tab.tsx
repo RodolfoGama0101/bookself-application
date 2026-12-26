@@ -16,12 +16,12 @@ export const THEME_CARDS: ReadonlyArray<{
   subtitle: string;
   icon: 'sunny-outline' | 'moon-outline' | 'phone-portrait-outline';
 }> = [
-  { value: 'light', label: 'Claro', subtitle: 'Superfície luminosa', icon: 'sunny-outline' },
-  { value: 'dark', label: 'Escuro', subtitle: 'Conforto noturno', icon: 'moon-outline' },
+  { value: 'light', label: 'Claro', subtitle: 'Luminoso', icon: 'sunny-outline' },
+  { value: 'dark', label: 'Escuro', subtitle: 'Noturno', icon: 'moon-outline' },
   {
     value: 'system',
     label: 'Sistema',
-    subtitle: 'Acompanha o aparelho',
+    subtitle: 'Automático',
     icon: 'phone-portrait-outline',
   },
 ];

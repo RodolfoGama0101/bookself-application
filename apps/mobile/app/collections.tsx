@@ -319,11 +319,11 @@ export default function CollectionsScreen() {
             hasFilters
               ? 'Ajuste a busca ou o filtro de mídia para visualizar suas coleções.'
               : statusTab === 'active'
-                ? 'Crie uma estante para reunir obras por tema, estudo ou maratona e gerar uma vitrine.'
+                ? 'Crie uma coleção para reunir obras por tema, estudo ou maratona e gerar uma vitrine.'
                 : 'Coleções arquivadas ficam guardadas aqui sem excluir nenhum item da biblioteca.'
           }
           actionLabel={
-            hasFilters ? 'Limpar filtros' : statusTab === 'active' ? 'Nova estante' : 'Ver ativas'
+            hasFilters ? 'Limpar filtros' : statusTab === 'active' ? 'Nova coleção' : 'Ver ativas'
           }
           onAction={() => {
             if (hasFilters) {
@@ -559,7 +559,7 @@ export default function CollectionsScreen() {
             </Text>
             <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
               {createAllowedTypes.length === 0
-                ? 'Sem restrição: aceita livros, filmes, séries e músicas.'
+                ? 'Sem restrição: aceita livros, filmes e séries.'
                 : `Restrita a: ${createAllowedTypes.map((t) => MEDIA_TYPE_SINGULAR[t]).join(', ')}.`}
             </Text>
             <FilterList>

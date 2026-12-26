@@ -116,9 +116,9 @@ export default function TabsLayout() {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          height: 60 + bottom,
+          height: 64 + bottom,
           paddingTop: 6,
-          paddingBottom: 6 + bottom,
+          paddingBottom: 8 + bottom,
           paddingHorizontal: 4,
         },
         tabBarLabelPosition: 'below-icon',
@@ -129,11 +129,13 @@ export default function TabsLayout() {
           borderRadius: DESIGN_TOKENS.radius.md,
           marginHorizontal: 2,
           paddingVertical: 2,
+          justifyContent: 'center',
         },
         tabBarLabelStyle: {
           fontSize: 11,
           lineHeight: 14,
           fontWeight: '600',
+          marginTop: 2,
         },
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.mutedForeground,
@@ -146,18 +148,15 @@ export default function TabsLayout() {
           tabBarButtonTestID: 'nav-home',
           tabBarAccessibilityLabel: 'Início',
           tabBarIcon: ({ color, size, focused }) => (
-            <View style={{ alignItems: 'center', gap: 2 }}>
-              <Ionicons name={focused ? 'home' : 'home-outline'} size={size - 2} color={color} />
-              {focused ? (
-                <View
-                  style={{
-                    width: 14,
-                    height: 2,
-                    borderRadius: 99,
-                    backgroundColor: colors.primary,
-                  }}
-                />
-              ) : null}
+            <View
+              style={{
+                paddingHorizontal: 12,
+                paddingVertical: 3,
+                borderRadius: 9999,
+                backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
+              }}
+            >
+              <Ionicons name={focused ? 'home' : 'home-outline'} size={size - 3} color={color} />
             </View>
           ),
         }}
@@ -169,18 +168,15 @@ export default function TabsLayout() {
           tabBarButtonTestID: 'nav-bible',
           tabBarAccessibilityLabel: 'Bíblia',
           tabBarIcon: ({ color, size, focused }) => (
-            <View style={{ alignItems: 'center', gap: 2 }}>
-              <Ionicons name={focused ? 'book' : 'book-outline'} size={size - 2} color={color} />
-              {focused ? (
-                <View
-                  style={{
-                    width: 14,
-                    height: 2,
-                    borderRadius: 99,
-                    backgroundColor: colors.primary,
-                  }}
-                />
-              ) : null}
+            <View
+              style={{
+                paddingHorizontal: 12,
+                paddingVertical: 3,
+                borderRadius: 9999,
+                backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
+              }}
+            >
+              <Ionicons name={focused ? 'book' : 'book-outline'} size={size - 3} color={color} />
             </View>
           ),
         }}
@@ -192,22 +188,19 @@ export default function TabsLayout() {
           tabBarButtonTestID: 'nav-books',
           tabBarAccessibilityLabel: 'Livros',
           tabBarIcon: ({ color, size, focused }) => (
-            <View style={{ alignItems: 'center', gap: 2 }}>
+            <View
+              style={{
+                paddingHorizontal: 12,
+                paddingVertical: 3,
+                borderRadius: 9999,
+                backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
+              }}
+            >
               <Ionicons
                 name={focused ? 'library' : 'library-outline'}
-                size={size - 2}
+                size={size - 3}
                 color={color}
               />
-              {focused ? (
-                <View
-                  style={{
-                    width: 14,
-                    height: 2,
-                    borderRadius: 99,
-                    backgroundColor: colors.primary,
-                  }}
-                />
-              ) : null}
             </View>
           ),
         }}
@@ -219,18 +212,15 @@ export default function TabsLayout() {
           tabBarButtonTestID: 'nav-media',
           tabBarAccessibilityLabel: 'Mídias',
           tabBarIcon: ({ color, size, focused }) => (
-            <View style={{ alignItems: 'center', gap: 2 }}>
-              <Ionicons name={focused ? 'film' : 'film-outline'} size={size - 2} color={color} />
-              {focused ? (
-                <View
-                  style={{
-                    width: 14,
-                    height: 2,
-                    borderRadius: 99,
-                    backgroundColor: colors.primary,
-                  }}
-                />
-              ) : null}
+            <View
+              style={{
+                paddingHorizontal: 12,
+                paddingVertical: 3,
+                borderRadius: 9999,
+                backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
+              }}
+            >
+              <Ionicons name={focused ? 'film' : 'film-outline'} size={size - 3} color={color} />
             </View>
           ),
         }}
@@ -242,22 +232,19 @@ export default function TabsLayout() {
           tabBarButtonTestID: 'nav-account',
           tabBarAccessibilityLabel: 'Conta',
           tabBarIcon: ({ color, size, focused }) => (
-            <View style={{ alignItems: 'center', gap: 2 }}>
+            <View
+              style={{
+                paddingHorizontal: 12,
+                paddingVertical: 3,
+                borderRadius: 9999,
+                backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
+              }}
+            >
               <Ionicons
                 name={focused ? 'person' : 'person-outline'}
-                size={size - 2}
+                size={size - 3}
                 color={color}
               />
-              {focused ? (
-                <View
-                  style={{
-                    width: 14,
-                    height: 2,
-                    borderRadius: 99,
-                    backgroundColor: colors.primary,
-                  }}
-                />
-              ) : null}
             </View>
           ),
         }}

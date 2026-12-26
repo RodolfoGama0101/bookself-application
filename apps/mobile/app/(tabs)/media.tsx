@@ -901,7 +901,7 @@ export default function MediaTabScreen() {
         options={[
           {
             value: 'saved',
-            label: `Minha lista (${totalCount})`,
+            label: `Lista (${totalCount})`,
             icon: 'bookmark-outline',
             testID: 'media-mode-saved',
           },
