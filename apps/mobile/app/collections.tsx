@@ -217,7 +217,14 @@ export default function CollectionsScreen() {
   }
 
   return (
-    <ScreenScrollView pushed avoidKeyboard>
+    <ScreenScrollView
+      pushed
+      avoidKeyboard
+      refreshing={false}
+      onRefresh={() => {
+        void retryCollections();
+      }}
+    >
       <PageHeader
         title="Coleções"
         description="Organize livros, filmes, séries e músicas em estantes temáticas e vitrines compartilháveis."

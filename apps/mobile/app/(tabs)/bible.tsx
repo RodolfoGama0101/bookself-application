@@ -730,6 +730,10 @@ export default function BibleTabScreen() {
   return (
     <Screen>
       <ScreenList
+        refreshing={false}
+        onRefresh={() => {
+          void retryPlans();
+        }}
         data={viewingPlan ? books : []}
         keyExtractor={(item) => item.code}
         renderItem={renderBook}

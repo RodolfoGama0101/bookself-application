@@ -221,7 +221,12 @@ export default function HomeTabScreen() {
   }
 
   return (
-    <ScreenScrollView>
+    <ScreenScrollView
+      refreshing={false}
+      onRefresh={() => {
+        void retryDashboard();
+      }}
+    >
       <PageHeader title="Sua biblioteca" description={headerDateLabel || undefined} />
 
       <SyncStatusCard compact />

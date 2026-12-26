@@ -5,6 +5,7 @@ import {
   type FlatListProps,
   KeyboardAvoidingView,
   Platform,
+  RefreshControl,
   ScrollView,
   type ScrollViewProps,
   StyleSheet,
@@ -59,13 +60,36 @@ export function ScreenScrollView({
   standalone,
   pushed,
   avoidKeyboard = false,
+  refreshing = false,
+  onRefresh,
+  refreshControl,
   ...props
-}: ScrollViewProps & { standalone?: boolean; pushed?: boolean; avoidKeyboard?: boolean }) {
+}: ScrollViewProps & {
+  standalone?: boolean;
+  pushed?: boolean;
+  avoidKeyboard?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+}) {
+  const { colors } = useMobileTheme();
+  const effectiveRefreshControl =
+    refreshControl ??
+    (onRefresh ? (
+      <RefreshControl
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        tintColor={colors.foreground}
+        colors={[colors.primary]}
+        progressBackgroundColor={colors.card}
+      />
+    ) : undefined);
+
   const scrollView = (
     <ScrollView
       style={[styles.screen, style]}
       contentContainerStyle={[styles.content, { gap: spacing.lg }, contentContainerStyle]}
       keyboardShouldPersistTaps="handled"
+      refreshControl={effectiveRefreshControl}
       {...props}
     />
   );
@@ -82,12 +106,35 @@ export function ScreenScrollView({
   );
 }
 
-export function ScreenList<T>({ contentContainerStyle, ...props }: FlatListProps<T>) {
+export function ScreenList<T>({
+  contentContainerStyle,
+  refreshing = false,
+  onRefresh,
+  refreshControl,
+  ...props
+}: FlatListProps<T> & {
+  refreshing?: boolean;
+  onRefresh?: () => void;
+}) {
+  const { colors } = useMobileTheme();
+  const effectiveRefreshControl =
+    refreshControl ??
+    (onRefresh ? (
+      <RefreshControl
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        tintColor={colors.foreground}
+        colors={[colors.primary]}
+        progressBackgroundColor={colors.card}
+      />
+    ) : undefined);
+
   return (
     <FlatList
       contentContainerStyle={[styles.content, contentContainerStyle]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
+      refreshControl={effectiveRefreshControl}
       {...props}
     />
   );

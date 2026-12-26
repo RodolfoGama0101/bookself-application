@@ -210,7 +210,7 @@ export function SettingsRow({
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={onPress}
-        className="active:opacity-75"
+        style={({ pressed }) => (pressed ? { opacity: 0.75 } : undefined)}
       >
         {rowContent}
       </Pressable>
