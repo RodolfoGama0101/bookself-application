@@ -12,21 +12,17 @@ import {
   buildDeleteBiblePlanCopy,
   calculateBibleProgress,
   computeUnreadChapters,
-  createBibleNoteSchema,
   type CreateBiblePlanInput,
   extractApiErrorMessage,
   formatShortCivilDatePt,
-  getChapterButtonLabel,
   groupBibleBooksByDivision,
   projectCompletionDate,
-  realignScheduleToToday,
   resolveViewingBiblePlanId,
   searchBibleBooks,
   selectFallbackActiveBiblePlan,
   shiftScheduleForResume,
   shouldConfirmClearBibleBook,
   SyncMutationError,
-  type Testament,
   toCivilDateIso,
   TOTAL_BIBLE_BOOKS,
   TOTAL_BIBLE_CHAPTERS,
@@ -39,28 +35,20 @@ import {
   BookOpen,
   Calendar,
   Check,
-  CheckCheck,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Loader2,
   MoreHorizontal,
-  NotebookPen,
-  Pause,
   Play,
   Plus,
-  RotateCcw,
-  Search,
   Star,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BibleBookList, type BibleTestamentFilter } from '@/components/bible/bible-book-list';
+import { BibleChapterGrid } from '@/components/bible/bible-chapter-grid';
+import { BibleMonthlyHistoryDialog } from '@/components/bible/bible-history-card';
+import { BibleNotesPanel, formatBibleNoteReference } from '@/components/bible/bible-notes-panel';
+import { BibleScheduleDialog } from '@/components/bible/bible-schedule-dialog';
 import { CreatePlanDialog } from '@/components/bible/create-plan-dialog';
-import { formatCivilDateNumericPt } from '@/components/bible/date-utils';
-import { BibleScheduleFields } from '@/components/bible/schedule-fields';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import { ActionFeedbackBanner } from '@/components/ui/action-feedback-banner';
 import { Alert } from '@/components/ui/alert';
@@ -68,18 +56,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ui/confirm-dialog';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Field } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { BibleSplitSkeleton, PageSkeleton } from '@/components/ui/page-skeleton';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -91,14 +68,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Textarea } from '@/components/ui/textarea';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { type BibleNote, type BiblePlan, useBookself } from '@/lib/bookself-provider';
 import { createPendingKeyLock } from '@/lib/confirm-action';
 import { cn } from '@/lib/utils';
-
-type TestamentFilter = 'ALL' | Testament;
 
 type BibleConfirmTarget =
   | { kind: 'delete-plan'; plan: BiblePlan; isActive: boolean }
@@ -147,28 +119,6 @@ const GUIDANCE_STATUS_BADGE: Record<
   ahead: { label: 'Adiantado', variant: 'success' },
   behind: { label: 'Em atraso', variant: 'warning' },
 };
-
-function formatNoteDatePt(iso: string): string {
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return '';
-  return dt.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
-}
-
-function formatMonthLabelPt(monthIso: string): string {
-  const [year, month] = monthIso.split('-').map(Number);
-  if (!year || !month) return monthIso;
-  const dt = new Date(Date.UTC(year, month - 1, 1));
-  const label = dt.toLocaleDateString('pt-BR', {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
-
-function formatNoteReference(bookName: string, chapter: number, verse: string | null): string {
-  return verse ? `${bookName} ${chapter}:${verse}` : `${bookName} ${chapter}`;
-}
 
 export default function BiblePage() {
   return (
@@ -243,8 +193,10 @@ function BibleReader({
   const [showCalendarPanel, setShowCalendarPanel] = useState(false);
   const [showCycleOptions, setShowCycleOptions] = useState(false);
   const [showNotesSection, setShowNotesSection] = useState(false);
+  const [showNoteForm, setShowNoteForm] = useState(false);
+  const [mobileBookListOpen, setMobileBookListOpen] = useState(false);
 
-  const [filter, setFilter] = useState<TestamentFilter>('ALL');
+  const [filter, setFilter] = useState<BibleTestamentFilter>('ALL');
   const [search, setSearch] = useState('');
   const [selectedBookCode, setSelectedBookCode] = useState<string | null>(bookCode);
   const [highlightChapter, setHighlightChapter] = useState<number | null>(resumeChapter);
@@ -265,21 +217,12 @@ function BibleReader({
   const [undoPending, setUndoPending] = useState(false);
   const [retryPending, setRetryPending] = useState(false);
 
-  // Study notes state (scoped to the currently selected Bible book)
   const [notes, setNotes] = useState<BibleNote[]>([]);
   const [notesNextCursor, setNotesNextCursor] = useState<string | null>(null);
   const [notesLoading, setNotesLoading] = useState(false);
   const [notesLoadingMore, setNotesLoadingMore] = useState(false);
   const [notesError, setNotesError] = useState<string | null>(null);
   const [noteChapterFilter, setNoteChapterFilter] = useState<number>(0);
-  const [showNoteForm, setShowNoteForm] = useState(false);
-  const [mobileBookListOpen, setMobileBookListOpen] = useState(false);
-  const [noteChapterInput, setNoteChapterInput] = useState<number>(resumeChapter ?? 1);
-  const [noteVerseInput, setNoteVerseInput] = useState('');
-  const [noteVerseTextInput, setNoteVerseTextInput] = useState('');
-  const [noteTextInput, setNoteTextInput] = useState('');
-  const [noteFormError, setNoteFormError] = useState<string | null>(null);
-  const [noteSaving, setNoteSaving] = useState(false);
 
   const pageFallbackFocusRef = useRef<HTMLDivElement | null>(null);
   const targetChapterRef = useRef<HTMLButtonElement | null>(null);
@@ -351,13 +294,9 @@ function BibleReader({
   }, [effectiveSelectedBookCode, highlightChapter, resumeChapter, viewingPlan?.id]);
 
   const completedMap = useMemo(() => viewingPlan?.completedChapters ?? {}, [viewingPlan]);
-
   const summary = useMemo(() => calculateBibleProgress(completedMap), [completedMap]);
-
   const filteredBooks = useMemo(() => searchBibleBooks(search, filter), [filter, search]);
-
   const divisionGroups = useMemo(() => groupBibleBooksByDivision(filteredBooks), [filteredBooks]);
-
   const selectedBook = useMemo(
     () => BIBLE_BOOKS.find((book) => book.code === effectiveSelectedBookCode) ?? BIBLE_BOOKS[0],
     [effectiveSelectedBookCode],
@@ -463,15 +402,10 @@ function BibleReader({
     [fetchBibleNotes],
   );
 
-  const nextUnreadChapterRef = useRef<number | null>(nextUnreadChapter);
-  nextUnreadChapterRef.current = nextUnreadChapter;
   const selectedBookCodeForNotes = selectedBook?.code ?? null;
-
   useEffect(() => {
     if (!selectedBookCodeForNotes) return;
     setNoteChapterFilter(0);
-    setNoteChapterInput(nextUnreadChapterRef.current ?? 1);
-    setNoteFormError(null);
     void loadNotesForBook(selectedBookCodeForNotes, 0);
   }, [loadNotesForBook, selectedBookCodeForNotes]);
 
@@ -502,49 +436,6 @@ function BibleReader({
       setNotesError(extractApiErrorMessage(err, 'Não foi possível carregar mais anotações.'));
     } finally {
       setNotesLoadingMore(false);
-    }
-  }
-
-  async function handleCreateNote(event: React.FormEvent) {
-    event.preventDefault();
-    if (!selectedBook) return;
-    setNoteFormError(null);
-
-    const parsed = createBibleNoteSchema.safeParse({
-      bookCode: selectedBook.code,
-      chapter: Number(noteChapterInput),
-      verse: noteVerseInput.trim() ? noteVerseInput.trim() : null,
-      verseText: noteVerseTextInput.trim() ? noteVerseTextInput.trim() : null,
-      note: noteTextInput,
-    });
-    if (!parsed.success) {
-      setNoteFormError(parsed.error.issues[0]?.message ?? 'Dados inválidos para a anotação.');
-      return;
-    }
-
-    setNoteSaving(true);
-    try {
-      const created = await createBibleNote(parsed.data);
-      if (created) {
-        if (noteChapterFilter === 0 || noteChapterFilter === created.chapter) {
-          setNotes((prev) => [created, ...prev.filter((item) => item.id !== created.id)]);
-        } else {
-          setNoteChapterFilter(0);
-          await loadNotesForBook(selectedBook.code, 0);
-        }
-        setNoteVerseInput('');
-        setNoteVerseTextInput('');
-        setNoteTextInput('');
-        setShowNoteForm(false);
-        setFeedback({
-          tone: 'success',
-          message: `Anotação salva em ${formatNoteReference(selectedBook.namePt, created.chapter, created.verse ?? null)}.`,
-        });
-      }
-    } catch (err) {
-      setNoteFormError(extractApiErrorMessage(err, 'Não foi possível salvar a anotação.'));
-    } finally {
-      setNoteSaving(false);
     }
   }
 
@@ -726,8 +617,7 @@ function BibleReader({
 
     if (nextChapter !== null && nextChapter !== chapter) {
       event.preventDefault();
-      const targetBtn = chapterRefs.current.get(nextChapter);
-      targetBtn?.focus();
+      chapterRefs.current.get(nextChapter)?.focus();
     }
   }
 
@@ -1471,1150 +1361,135 @@ function BibleReader({
           ) : null}
 
           {viewingPlan && guidance && activeScheduleDraft ? (
-            <Dialog
+            <BibleScheduleDialog
               open={showCalendarPanel}
-              onOpenChange={(open) => {
-                if (planActionPending !== `schedule:${viewingPlan.id}`) {
-                  setShowCalendarPanel(open);
-                }
-              }}
-            >
-              <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-                <DialogHeader className="shrink-0 border-b border-border/70 px-5 pb-4 pt-5 pr-12 sm:px-6 sm:pt-6">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      aria-hidden="true"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground"
-                    >
-                      <Calendar className="h-4 w-4" />
-                    </span>
-                    <DialogTitle>Calendário e ritmo do ciclo</DialogTitle>
-                    {isScheduleDirty ? (
-                      <Badge variant="warning">Alterações não salvas</Badge>
-                    ) : null}
-                  </div>
-                  <DialogDescription>
-                    Ajuste capítulos por dia, frequência semanal ou realinhe o cronograma sem perder
-                    o que já foi lido.
-                  </DialogDescription>
-                </DialogHeader>
-
-                <div className="scrollbar-thin flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5">
-                  {guidance.upcomingDays.length > 0 ? (
-                    <div className="space-y-2.5">
-                      <p className="text-xs font-semibold text-foreground">
-                        Próximos dias de leitura
-                      </p>
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                        {guidance.upcomingDays.map((day) => {
-                          const firstGroup = day.groups[0];
-                          const firstChapter = firstGroup?.chapters[0];
-                          return (
-                            <Button
-                              variant="ghost"
-                              size="bare"
-                              key={day.date}
-                              type="button"
-                              onClick={() => {
-                                if (firstGroup && firstChapter) {
-                                  setShowCalendarPanel(false);
-                                  jumpToChapter(firstGroup.bookCode, firstChapter);
-                                }
-                              }}
-                              className="group flex flex-col items-start gap-1 rounded-xl border border-border/80 bg-surface-subtle/40 px-3 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-secondary/50"
-                            >
-                              <span className="flex w-full items-center justify-between gap-1 font-metric text-[11px] font-semibold tabular-nums text-muted-foreground">
-                                <span>
-                                  {day.date === todayIso
-                                    ? `Hoje (${formatShortCivilDatePt(day.date)})`
-                                    : formatShortCivilDatePt(day.date)}
-                                </span>
-                                <ChevronRight
-                                  aria-hidden="true"
-                                  className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100"
-                                />
-                              </span>
-                              <span className="line-clamp-1 text-xs font-medium text-foreground">
-                                {day.summaryLabel}
-                              </span>
-                              <span className="font-metric text-[11px] tabular-nums text-muted-foreground">
-                                {day.chapterCount}{' '}
-                                {day.chapterCount === 1 ? 'capítulo' : 'capítulos'}
-                              </span>
-                            </Button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <div className="space-y-4 rounded-xl border border-border/80 bg-surface-subtle/30 p-4">
-                    <BibleScheduleFields
-                      idPrefix="sched"
-                      columns={2}
-                      value={activeScheduleDraft}
-                      disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                      onChange={(next) =>
-                        setScheduleDraft({
-                          planId: viewingPlan.id,
-                          schedule: {
-                            ...activeScheduleDraft,
-                            ...next,
-                          },
-                        })
-                      }
-                    />
-
-                    {draftRemainingChapters > 0 ? (
-                      <p className="font-metric text-xs tabular-nums text-muted-foreground">
-                        Previsão restante:{' '}
-                        <strong className="text-foreground">
-                          {draftEstimatedDays} {draftEstimatedDays === 1 ? 'dia' : 'dias'}
-                        </strong>{' '}
-                        de leitura ({draftRemainingChapters}{' '}
-                        {draftRemainingChapters === 1 ? 'capítulo' : 'capítulos'})
-                        {draftProjectedEndDate
-                          ? ` · término em ${formatCivilDateNumericPt(draftProjectedEndDate)}`
-                          : ''}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-
-                <DialogFooter className="shrink-0 flex-col gap-2 border-t border-border/70 bg-card px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {activeScheduleDraft.pausedAt ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                        onClick={() =>
-                          void handleSaveSchedule(
-                            shiftScheduleForResume(activeScheduleDraft, todayIso),
-                            'Calendário retomado e ajustado para hoje.',
-                            true,
-                          )
-                        }
-                      >
-                        <Play aria-hidden="true" className="h-3.5 w-3.5" />
-                        Retomar
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                        onClick={() =>
-                          void handleSaveSchedule(
-                            { ...activeScheduleDraft, pausedAt: todayIso },
-                            'Calendário pausado. Seu progresso foi preservado.',
-                            true,
-                          )
-                        }
-                      >
-                        <Pause aria-hidden="true" className="h-3.5 w-3.5" />
-                        Pausar plano
-                      </Button>
-                    )}
-
-                    {guidance.behindChapters > 0 ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                        onClick={() =>
-                          void handleSaveSchedule(
-                            realignScheduleToToday(
-                              activeScheduleDraft,
-                              viewingPlan.completedCount,
-                              todayIso,
-                            ),
-                            'Início realinhado para zerar atrasos mantendo os capítulos já lidos.',
-                            true,
-                          )
-                        }
-                      >
-                        <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-                        Zerar atraso
-                      </Button>
-                    ) : null}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    {isScheduleDirty ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                        onClick={() => setScheduleDraft(null)}
-                      >
-                        Descartar
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                        onClick={() => setShowCalendarPanel(false)}
-                      >
-                        Fechar
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={planActionPending === `schedule:${viewingPlan.id}`}
-                      onClick={() =>
-                        void handleSaveSchedule(
-                          activeScheduleDraft,
-                          'Calendário e ritmo do plano salvos.',
-                          true,
-                        )
-                      }
-                    >
-                      {planActionPending === `schedule:${viewingPlan.id}` ? (
-                        <>
-                          <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                          <span>Salvando...</span>
-                        </>
-                      ) : (
-                        'Salvar calendário'
-                      )}
-                    </Button>
-                  </div>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+              onOpenChange={setShowCalendarPanel}
+              planCompletedCount={viewingPlan.completedCount}
+              guidance={guidance}
+              draft={activeScheduleDraft}
+              isDirty={isScheduleDirty}
+              todayIso={todayIso}
+              remainingChapters={draftRemainingChapters}
+              estimatedDays={draftEstimatedDays}
+              projectedEndDate={draftProjectedEndDate}
+              pending={planActionPending === `schedule:${viewingPlan.id}`}
+              onChangeDraft={(next) => setScheduleDraft({ planId: viewingPlan.id, schedule: next })}
+              onDiscard={() => setScheduleDraft(null)}
+              onSave={(nextSchedule, message, close) =>
+                void handleSaveSchedule(nextSchedule, message, close)
+              }
+              onJumpToChapter={jumpToChapter}
+            />
           ) : null}
 
           <section
             aria-label="Navegador de livros e capítulos da Bíblia"
             className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:items-stretch"
           >
-            <div className="lg:relative lg:col-span-4 lg:min-h-[680px]">
-              <Card className="flex flex-col overflow-hidden lg:absolute lg:inset-0">
-                {selectedBook ? (
-                  <div className="lg:hidden">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="bare"
-                      aria-expanded={mobileBookListOpen}
-                      aria-controls="bible-book-browser-panel"
-                      onClick={() => setMobileBookListOpen((open) => !open)}
-                      className={cn(
-                        'flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-subtle',
-                        mobileBookListOpen && 'border-b border-border',
-                      )}
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="font-metric inline-flex h-8 w-10 shrink-0 items-center justify-center rounded-md bg-surface-subtle text-xs font-medium text-muted-foreground">
-                          {selectedBook.abbrPt}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-foreground">
-                            {selectedBook.namePt}
-                          </p>
-                          <p className="font-metric truncate text-xs text-muted-foreground">
-                            {selectedBook.division} · {selectedBookRead}/{selectedBook.chapters}{' '}
-                            cap.
-                          </p>
-                        </div>
-                      </div>
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground">
-                        <span>{mobileBookListOpen ? 'Fechar' : 'Trocar livro'}</span>
-                        {mobileBookListOpen ? (
-                          <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
-                        )}
-                      </span>
-                    </Button>
-                  </div>
-                ) : null}
-
-                <div
-                  id="bible-book-browser-panel"
-                  className={cn(
-                    'flex flex-col lg:flex lg:min-h-0 lg:flex-1',
-                    mobileBookListOpen ? 'flex' : 'hidden',
-                  )}
-                >
-                  <div className="space-y-2.5 border-b border-border p-3.5">
-                    <ToggleGroup
-                      type="single"
-                      aria-label="Filtrar livros por testamento"
-                      value={filter}
-                      onValueChange={(value) => {
-                        if (value) setFilter(value as TestamentFilter);
-                      }}
-                      className="grid w-full grid-cols-3 gap-1 rounded-lg bg-surface-subtle p-1"
-                    >
-                      {(
-                        [
-                          { key: 'ALL', label: 'Todos (66)' },
-                          { key: 'OT', label: 'AT (39)' },
-                          { key: 'NT', label: 'NT (27)' },
-                        ] as const
-                      ).map((tab) => (
-                        <ToggleGroupItem
-                          key={tab.key}
-                          value={tab.key}
-                          className="font-metric h-9 w-full rounded-md px-2 text-xs font-medium text-muted-foreground hover:text-foreground data-[state=on]:bg-card data-[state=on]:font-semibold data-[state=on]:text-foreground data-[state=on]:ring-0 lg:h-8"
-                        >
-                          {tab.label}
-                        </ToggleGroupItem>
-                      ))}
-                    </ToggleGroup>
-
-                    <div className="relative">
-                      <Search
-                        aria-hidden="true"
-                        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                      />
-                      <Input
-                        id="bible-book-search"
-                        type="text"
-                        aria-label="Buscar livro, sigla ou divisão da Bíblia"
-                        placeholder="Buscar livro (ex: Sl, Salmos)..."
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        className={cn(
-                          'h-10 bg-card pl-9 text-base sm:text-sm lg:h-9',
-                          search ? 'pr-9' : '',
-                        )}
-                      />
-                      {search ? (
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          aria-label="Limpar busca de livros"
-                          className="absolute right-0.5 top-1/2 h-8 w-8 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                          onClick={() => setSearch('')}
-                        >
-                          <X aria-hidden="true" className="h-3.5 w-3.5" />
-                        </Button>
-                      ) : null}
-                    </div>
-
-                    {search.trim() || filter !== 'ALL' ? (
-                      <p className="font-metric text-xs text-muted-foreground">
-                        {filteredBooks.length} de {TOTAL_BIBLE_BOOKS} livros
-                      </p>
-                    ) : null}
-                  </div>
-
-                  {divisionGroups.length === 0 ? (
-                    <div className="space-y-2 p-6 text-center">
-                      <p className="text-sm font-medium text-foreground">Nenhum livro encontrado</p>
-                      <p className="text-xs text-muted-foreground">
-                        Tente outro nome, sigla ou visualize todos os livros.
-                      </p>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setSearch('');
-                          setFilter('ALL');
-                        }}
-                      >
-                        Limpar filtros
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="scrollbar-thin max-h-[55vh] flex-1 overflow-y-auto overscroll-contain lg:max-h-none">
-                      <div>
-                        {divisionGroups.map((group) => (
-                          <div key={`${group.testament}-${group.division}`}>
-                            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-surface-subtle px-3.5 py-2">
-                              <span className="text-xs font-medium text-muted-foreground">
-                                {group.division}
-                              </span>
-                              <span className="font-metric text-xs text-muted-foreground">
-                                {group.books.length}
-                              </span>
-                            </div>
-
-                            <div className="space-y-0.5 p-2">
-                              {group.books.map((book) => {
-                                const readCount = (completedMap[book.code] ?? []).length;
-                                const isSelected = selectedBook?.code === book.code;
-                                const isDone = readCount === book.chapters;
-
-                                return (
-                                  <Button
-                                    variant="ghost"
-                                    size="bare"
-                                    key={book.code}
-                                    type="button"
-                                    aria-pressed={isSelected}
-                                    onClick={() => {
-                                      setSelectedBookCode(book.code);
-                                      setHighlightChapter(null);
-                                      setMobileBookListOpen(false);
-                                    }}
-                                    className={cn(
-                                      'flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors lg:min-h-9 lg:py-1.5',
-                                      isSelected
-                                        ? 'bg-secondary font-medium text-foreground'
-                                        : 'font-normal text-foreground hover:bg-surface-subtle',
-                                    )}
-                                  >
-                                    <div className="flex min-w-0 items-center gap-2">
-                                      <span className="font-metric w-8 shrink-0 text-[11px] text-muted-foreground">
-                                        {book.abbrPt}
-                                      </span>
-                                      <span className="truncate text-sm">{book.namePt}</span>
-                                    </div>
-                                    <div className="flex shrink-0 items-center gap-1.5">
-                                      <span className="font-metric text-xs text-muted-foreground">
-                                        {readCount}/{book.chapters}
-                                      </span>
-                                      {isDone ? (
-                                        <Check
-                                          aria-label="Livro concluído"
-                                          className="h-3.5 w-3.5 text-success"
-                                        />
-                                      ) : null}
-                                    </div>
-                                  </Button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </Card>
-            </div>
+            <BibleBookList
+              selectedBook={selectedBook}
+              selectedBookRead={selectedBookRead}
+              mobileOpen={mobileBookListOpen}
+              onToggleMobileOpen={() => setMobileBookListOpen((open) => !open)}
+              filter={filter}
+              onFilterChange={setFilter}
+              search={search}
+              onSearchChange={setSearch}
+              filteredBooksCount={filteredBooks.length}
+              divisionGroups={divisionGroups}
+              completedMap={completedMap}
+              onSelectBook={(code) => {
+                setSelectedBookCode(code);
+                setHighlightChapter(null);
+                setMobileBookListOpen(false);
+              }}
+            />
 
             {selectedBook ? (
-              <Card className="flex flex-col justify-between p-5 sm:p-6 lg:col-span-8 lg:min-h-[680px]">
-                <div className="space-y-6">
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-                          {selectedBook.namePt}
-                        </h2>
-                        <Badge variant="muted">{selectedBook.abbrPt}</Badge>
-                        {selectedBookRead === selectedBook.chapters ? (
-                          <Badge variant="success">Concluído</Badge>
-                        ) : null}
-                      </div>
-                      <p className="font-metric text-xs text-muted-foreground">
-                        {selectedBook.division} · {selectedBookRead} de {selectedBook.chapters}{' '}
-                        capítulos ({selectedBookPct}%)
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {quickBatchCount > 0 ? (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={batchPending}
-                          onClick={() => void handleMarkNextBatchInBook()}
-                        >
-                          <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-                          {quickBatchCount === 1
-                            ? `Marcar cap. ${nextUnreadChapter}`
-                            : `+${quickBatchCount} cap.`}
-                        </Button>
-                      ) : null}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={batchPending || selectedBookRead === selectedBook.chapters}
-                        onClick={() => void handleMarkWholeBook()}
-                      >
-                        <CheckCheck aria-hidden="true" className="h-3.5 w-3.5" />
-                        Livro inteiro
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={batchPending || selectedBookRead === 0}
-                        onClick={(event) => void handleClearBookClick(event.currentTarget)}
-                      >
-                        <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-                        Limpar
-                      </Button>
-                    </div>
-                  </div>
-
-                  <Progress
-                    value={selectedBookPct}
-                    label={`Progresso em ${selectedBook.namePt}`}
-                    valueText={`${selectedBookRead} de ${selectedBook.chapters} capítulos (${selectedBookPct}%)`}
-                    size="sm"
-                    tone="success"
-                  />
-
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-metric text-xs text-muted-foreground">
-                        Capítulos 1 – {selectedBook.chapters}
-                      </span>
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span
-                            aria-hidden="true"
-                            className="h-2.5 w-2.5 rounded-sm border border-success/40 bg-success-subtle"
-                          />
-                          Lido
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                          <span
-                            aria-hidden="true"
-                            className="h-2.5 w-2.5 rounded-sm border-2 border-foreground bg-card"
-                          />
-                          Hoje
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                          <span
-                            aria-hidden="true"
-                            className="h-2.5 w-2.5 rounded-sm border border-border bg-card"
-                          />
-                          Pendente
-                        </span>
-                      </div>
-                    </div>
-
-                    <div
-                      ref={chapterGridRef}
-                      role="group"
-                      aria-label={`Grade de capítulos de ${selectedBook.namePt}`}
-                      className="scrollbar-thin grid grid-cols-5 gap-2 p-1 sm:grid-cols-8 md:grid-cols-10 lg:max-h-[380px] lg:overflow-y-auto"
-                    >
-                      {Array.from({ length: selectedBook.chapters }, (_, idx) => idx + 1).map(
-                        (chapter) => {
-                          const isRead = selectedBookReadList.includes(chapter);
-                          const isTodaySuggested = todayChaptersForSelectedBook.has(chapter);
-                          const isResumeChapter =
-                            selectedBook.code === effectiveSelectedBookCode &&
-                            chapter === effectiveHighlightChapter &&
-                            (highlightChapter !== null || !planId || viewingPlan?.id === planId);
-                          const statusHint = isRead
-                            ? 'lido'
-                            : isTodaySuggested
-                              ? 'sugerido para hoje'
-                              : 'não lido';
-
-                          return (
-                            <Button
-                              variant="ghost"
-                              size="bare"
-                              key={chapter}
-                              type="button"
-                              ref={(el) => {
-                                if (el) {
-                                  chapterRefs.current.set(chapter, el);
-                                } else {
-                                  chapterRefs.current.delete(chapter);
-                                }
-                                if (isResumeChapter) {
-                                  targetChapterRef.current = el;
-                                }
-                              }}
-                              aria-pressed={isRead}
-                              aria-label={`${getChapterButtonLabel(selectedBook.namePt, chapter)}, ${statusHint}`}
-                              disabled={batchPending}
-                              onKeyDown={(event) =>
-                                handleChapterGridKeyDown(event, chapter, selectedBook.chapters)
-                              }
-                              onClick={() => void runSingleChapterToggle(chapter, !isRead)}
-                              className={cn(
-                                'font-metric relative flex h-11 items-center justify-center rounded-lg text-sm transition-colors active:scale-95',
-                                isResumeChapter &&
-                                  'ring-2 ring-ring ring-offset-2 ring-offset-background',
-                                isRead
-                                  ? 'border border-success/40 bg-success-subtle font-semibold text-success-foreground hover:bg-success-subtle/80'
-                                  : isTodaySuggested
-                                    ? 'border-2 border-foreground bg-card font-semibold text-foreground hover:bg-surface-subtle'
-                                    : 'border border-border bg-card font-normal text-muted-foreground hover:border-foreground/30 hover:text-foreground',
-                              )}
-                            >
-                              <span>{chapter}</span>
-                              {isRead ? (
-                                <Check
-                                  aria-hidden="true"
-                                  className="absolute right-1 top-1 h-2.5 w-2.5 opacity-80"
-                                />
-                              ) : null}
-                            </Button>
-                          );
-                        },
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Notas e Versículos em Destaque — barra compacta abrindo modais sem empurrar o layout */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-                    <div className="flex items-center gap-2">
-                      <NotebookPen aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
-                      <h3 className="text-sm font-semibold text-foreground">
-                        Anotações de {selectedBook.namePt}
-                      </h3>
-                      <span className="font-metric rounded-full bg-surface-subtle px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
-                        {notes.length}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setNoteFormError(null);
-                          setNoteChapterInput(
-                            noteChapterFilter > 0 ? noteChapterFilter : (nextUnreadChapter ?? 1),
-                          );
-                          setShowNoteForm(true);
-                        }}
-                      >
-                        <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                        Nova anotação
-                      </Button>
-
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setShowNotesSection(true)}
-                      >
-                        Ver anotações
-                      </Button>
-                    </div>
-                  </div>
-
-                  {/* Modal: Lista de anotações do livro */}
-                  <Dialog open={showNotesSection} onOpenChange={setShowNotesSection}>
-                    <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-                      <DialogHeader className="shrink-0 border-b border-border/70 px-5 pb-4 pt-5 pr-12 sm:px-6 sm:pt-6">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            aria-hidden="true"
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground"
-                          >
-                            <NotebookPen className="h-4 w-4" />
-                          </span>
-                          <DialogTitle>Anotações de {selectedBook.namePt}</DialogTitle>
-                          <Badge variant="secondary" className="font-metric tabular-nums">
-                            {notes.length}
-                          </Badge>
-                        </div>
-                        <DialogDescription>
-                          Consulte, filtre por capítulo ou adicione novas reflexões e versículos em
-                          destaque.
-                        </DialogDescription>
-                      </DialogHeader>
-
-                      <div className="scrollbar-thin flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <Select
-                            value={String(noteChapterFilter)}
-                            onValueChange={(value) => {
-                              const nextCh = Number(value) || 0;
-                              setNoteChapterFilter(nextCh);
-                              void loadNotesForBook(selectedBook.code, nextCh);
-                            }}
-                          >
-                            <SelectTrigger
-                              id="bible-notes-chapter-filter"
-                              aria-label="Filtrar anotações por capítulo"
-                              className="h-9 w-full bg-card text-xs sm:w-auto sm:min-w-[180px]"
-                            >
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent align="start">
-                              <SelectItem value="0">Todos os capítulos</SelectItem>
-                              {Array.from({ length: selectedBook.chapters }, (_, i) => i + 1).map(
-                                (ch) => (
-                                  <SelectItem key={ch} value={String(ch)}>
-                                    Capítulo {ch}
-                                  </SelectItem>
-                                ),
-                              )}
-                            </SelectContent>
-                          </Select>
-                        </div>
-
-                        {notesLoading ? (
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-busy="true">
-                            <Skeleton className="h-24 w-full rounded-xl" />
-                            <Skeleton className="h-24 w-full rounded-xl" />
-                          </div>
-                        ) : notesError ? (
-                          <Alert tone="error">
-                            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                              <span>{notesError}</span>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="w-full shrink-0 sm:w-auto"
-                                onClick={() =>
-                                  void loadNotesForBook(selectedBook.code, noteChapterFilter)
-                                }
-                              >
-                                Tentar novamente
-                              </Button>
-                            </div>
-                          </Alert>
-                        ) : notes.length === 0 ? (
-                          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border bg-surface-subtle/30 px-4 py-10 text-center">
-                            <p className="text-xs text-muted-foreground">
-                              Nenhuma anotação salva para {selectedBook.namePt}
-                              {noteChapterFilter > 0 ? ` (capítulo ${noteChapterFilter})` : ''}.
-                            </p>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                setNoteFormError(null);
-                                setNoteChapterInput(
-                                  noteChapterFilter > 0
-                                    ? noteChapterFilter
-                                    : (nextUnreadChapter ?? 1),
-                                );
-                                setShowNoteForm(true);
-                              }}
-                            >
-                              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                              Adicionar primeira anotação
-                            </Button>
-                          </div>
-                        ) : (
-                          <div className="space-y-3">
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                              {notes.map((item) => {
-                                const refLabel = formatNoteReference(
-                                  selectedBook.namePt,
-                                  item.chapter,
-                                  item.verse ?? null,
-                                );
-                                return (
-                                  <article
-                                    key={item.id}
-                                    className="flex flex-col justify-between gap-2.5 rounded-xl border border-border/70 bg-surface-subtle/50 p-4"
-                                  >
-                                    <div className="space-y-2">
-                                      <div className="flex items-center justify-between gap-2">
-                                        <span className="font-metric text-xs font-semibold text-foreground">
-                                          {refLabel}
-                                        </span>
-                                        <div className="flex items-center gap-1.5">
-                                          <span className="font-metric text-xs text-muted-foreground">
-                                            {formatNoteDatePt(item.createdAt)}
-                                          </span>
-                                          <Button
-                                            type="button"
-                                            size="icon"
-                                            variant="ghost"
-                                            aria-label={`Excluir anotação de ${refLabel}`}
-                                            className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                                            onClick={(event) =>
-                                              confirmDialog.open(
-                                                {
-                                                  kind: 'delete-note',
-                                                  note: item,
-                                                  referenceLabel: refLabel,
-                                                },
-                                                event.currentTarget,
-                                              )
-                                            }
-                                          >
-                                            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                                          </Button>
-                                        </div>
-                                      </div>
-
-                                      {item.verseText ? (
-                                        <blockquote className="border-l-2 border-border bg-surface-subtle px-3 py-1.5 text-xs italic leading-relaxed text-foreground">
-                                          “{item.verseText}”
-                                        </blockquote>
-                                      ) : null}
-
-                                      <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">
-                                        {item.note}
-                                      </p>
-                                    </div>
-                                  </article>
-                                );
-                              })}
-                            </div>
-
-                            {notesNextCursor ? (
-                              <div className="flex justify-center">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={notesLoadingMore}
-                                  onClick={() => void handleLoadMoreNotes()}
-                                >
-                                  {notesLoadingMore ? (
-                                    <>
-                                      <Loader2
-                                        aria-hidden="true"
-                                        className="h-3.5 w-3.5 animate-spin"
-                                      />
-                                      <span>Carregando...</span>
-                                    </>
-                                  ) : (
-                                    'Carregar mais anotações'
-                                  )}
-                                </Button>
-                              </div>
-                            ) : null}
-                          </div>
-                        )}
-                      </div>
-
-                      <DialogFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border/70 bg-card px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setShowNotesSection(false)}
-                        >
-                          Fechar
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() => {
-                            setNoteFormError(null);
-                            setNoteChapterInput(
-                              noteChapterFilter > 0 ? noteChapterFilter : (nextUnreadChapter ?? 1),
-                            );
-                            setShowNoteForm(true);
-                          }}
-                        >
-                          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                          Nova anotação
-                        </Button>
-                      </DialogFooter>
-                    </DialogContent>
-                  </Dialog>
-
-                  {/* Modal: Criar nova anotação de estudo */}
-                  <Dialog
-                    open={showNoteForm}
-                    onOpenChange={(open) => {
-                      if (!noteSaving) {
-                        setShowNoteForm(open);
-                        if (!open) setNoteFormError(null);
-                      }
+              <BibleChapterGrid
+                book={selectedBook}
+                readList={selectedBookReadList}
+                readPct={selectedBookPct}
+                quickBatchCount={quickBatchCount}
+                nextUnreadChapter={nextUnreadChapter}
+                batchPending={batchPending}
+                todayChapters={todayChaptersForSelectedBook}
+                effectiveSelectedBookCode={effectiveSelectedBookCode}
+                effectiveHighlightChapter={effectiveHighlightChapter}
+                shouldHighlightResume={
+                  highlightChapter !== null || !planId || viewingPlan?.id === planId
+                }
+                previousBook={previousBook}
+                nextBook={nextBook}
+                chapterGridRef={chapterGridRef}
+                chapterRefs={chapterRefs}
+                targetChapterRef={targetChapterRef}
+                onChapterKeyDown={handleChapterGridKeyDown}
+                onToggleChapter={(chapter, completed) =>
+                  void runSingleChapterToggle(chapter, completed)
+                }
+                onMarkNextBatch={() => void handleMarkNextBatchInBook()}
+                onMarkWholeBook={() => void handleMarkWholeBook()}
+                onClearBook={(trigger) => void handleClearBookClick(trigger)}
+                onNavigateBook={(code) => {
+                  setSelectedBookCode(code);
+                  setHighlightChapter(null);
+                }}
+                notesSlot={
+                  <BibleNotesPanel
+                    book={selectedBook}
+                    notes={notes}
+                    notesNextCursor={notesNextCursor}
+                    notesLoading={notesLoading}
+                    notesLoadingMore={notesLoadingMore}
+                    notesError={notesError}
+                    chapterFilter={noteChapterFilter}
+                    defaultChapter={nextUnreadChapter ?? 1}
+                    showListDialog={showNotesSection}
+                    onShowListDialogChange={setShowNotesSection}
+                    showCreateDialog={showNoteForm}
+                    onShowCreateDialogChange={setShowNoteForm}
+                    onChangeChapterFilter={(nextCh) => {
+                      setNoteChapterFilter(nextCh);
+                      void loadNotesForBook(selectedBook.code, nextCh);
                     }}
-                  >
-                    <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
-                      <DialogHeader className="shrink-0 border-b border-border/70 px-5 pb-4 pt-5 pr-12 sm:px-6 sm:pt-6">
-                        <div className="flex items-center gap-2">
-                          <span
-                            aria-hidden="true"
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground"
-                          >
-                            <NotebookPen className="h-4 w-4" />
-                          </span>
-                          <DialogTitle>Nova anotação</DialogTitle>
-                        </div>
-                        <DialogDescription>
-                          Registre uma reflexão, contexto histórico ou versículo em destaque em{' '}
-                          {selectedBook.namePt}.
-                        </DialogDescription>
-                      </DialogHeader>
-
-                      <form
-                        id="bible-note-form"
-                        onSubmit={handleCreateNote}
-                        className="scrollbar-thin flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5"
-                      >
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <Field>
-                            <Label htmlFor="bible-note-chapter">Capítulo</Label>
-                            <Select
-                              value={String(noteChapterInput)}
-                              disabled={noteSaving}
-                              onValueChange={(value) => setNoteChapterInput(Number(value) || 1)}
-                            >
-                              <SelectTrigger id="bible-note-chapter" className="bg-background">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {Array.from({ length: selectedBook.chapters }, (_, i) => i + 1).map(
-                                  (ch) => (
-                                    <SelectItem key={ch} value={String(ch)}>
-                                      {selectedBook.namePt} {ch}
-                                    </SelectItem>
-                                  ),
-                                )}
-                              </SelectContent>
-                            </Select>
-                          </Field>
-
-                          <Field>
-                            <Label htmlFor="bible-note-verse">Versículo (opcional)</Label>
-                            <Input
-                              id="bible-note-verse"
-                              maxLength={24}
-                              disabled={noteSaving}
-                              placeholder="Ex: 1 ou 1-3"
-                              value={noteVerseInput}
-                              onChange={(event) => setNoteVerseInput(event.target.value)}
-                            />
-                          </Field>
-                        </div>
-
-                        <Field>
-                          <div className="flex items-center justify-between gap-2">
-                            <Label htmlFor="bible-note-verse-text">
-                              Versículo em destaque (opcional)
-                            </Label>
-                            <span className="font-metric text-[11px] tabular-nums text-muted-foreground">
-                              {noteVerseTextInput.length}/600
-                            </span>
-                          </div>
-                          <Textarea
-                            id="bible-note-verse-text"
-                            rows={2}
-                            maxLength={600}
-                            disabled={noteSaving}
-                            placeholder="Trecho ou versículo para destacar..."
-                            value={noteVerseTextInput}
-                            onChange={(event) => setNoteVerseTextInput(event.target.value)}
-                          />
-                        </Field>
-
-                        <Field>
-                          <div className="flex items-center justify-between gap-2">
-                            <Label htmlFor="bible-note-body">Anotação de estudo</Label>
-                            <span className="font-metric text-[11px] tabular-nums text-muted-foreground">
-                              {noteTextInput.length}/1000
-                            </span>
-                          </div>
-                          <Textarea
-                            id="bible-note-body"
-                            rows={4}
-                            maxLength={1000}
-                            disabled={noteSaving}
-                            placeholder="Reflexão, contexto histórico ou aplicação prática..."
-                            value={noteTextInput}
-                            onChange={(event) => setNoteTextInput(event.target.value)}
-                          />
-                        </Field>
-
-                        {noteFormError ? <Alert tone="error">{noteFormError}</Alert> : null}
-                      </form>
-
-                      <DialogFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border/70 bg-card px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={noteSaving}
-                          onClick={() => setShowNoteForm(false)}
-                        >
-                          Cancelar
-                        </Button>
-                        <Button
-                          type="submit"
-                          form="bible-note-form"
-                          size="sm"
-                          disabled={noteSaving}
-                        >
-                          {noteSaving ? (
-                            <>
-                              <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                              <span>Salvando...</span>
-                            </>
-                          ) : (
-                            'Salvar anotação'
-                          )}
-                        </Button>
-                      </DialogFooter>
-                    </DialogContent>
-                  </Dialog>
-                </div>
-
-                <div className="mt-6 flex items-center justify-between gap-3 border-t border-border/80 pt-4">
-                  {previousBook ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setSelectedBookCode(previousBook.code);
-                        setHighlightChapter(null);
-                      }}
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                      <span className="truncate">{previousBook.namePt}</span>
-                    </Button>
-                  ) : (
-                    <span />
-                  )}
-
-                  <span className="hidden font-mono text-xs tabular-nums text-muted-foreground sm:inline">
-                    Livro {selectedBook.order} de {TOTAL_BIBLE_BOOKS} ({BIBLE_TRANSLATION.code})
-                  </span>
-
-                  {nextBook ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setSelectedBookCode(nextBook.code);
-                        setHighlightChapter(null);
-                      }}
-                    >
-                      <span className="truncate">{nextBook.namePt}</span>
-                      <ChevronRight className="h-4 w-4" />
-                    </Button>
-                  ) : (
-                    <span />
-                  )}
-                </div>
-              </Card>
+                    onRetryNotes={() => void loadNotesForBook(selectedBook.code, noteChapterFilter)}
+                    onLoadMore={() => void handleLoadMoreNotes()}
+                    onCreateNote={createBibleNote}
+                    onNoteCreated={(created) => {
+                      if (noteChapterFilter === 0 || noteChapterFilter === created.chapter) {
+                        setNotes((prev) => [
+                          created,
+                          ...prev.filter((item) => item.id !== created.id),
+                        ]);
+                      } else {
+                        setNoteChapterFilter(0);
+                        void loadNotesForBook(selectedBook.code, 0);
+                      }
+                      setFeedback({
+                        tone: 'success',
+                        message: `Anotação salva em ${formatBibleNoteReference(selectedBook.namePt, created.chapter, created.verse ?? null)}.`,
+                      });
+                    }}
+                    onRequestDeleteNote={(note, referenceLabel, trigger) =>
+                      confirmDialog.open({ kind: 'delete-note', note, referenceLabel }, trigger)
+                    }
+                  />
+                }
+              />
             ) : null}
           </section>
 
           {viewingPlan ? (
-            <Dialog open={showMonthlyHistory} onOpenChange={setShowMonthlyHistory}>
-              <DialogContent className="sm:max-w-lg">
-                <DialogHeader>
-                  <div className="flex items-center gap-2">
-                    <span
-                      aria-hidden="true"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground"
-                    >
-                      <BarChart3 className="h-4 w-4" />
-                    </span>
-                    <DialogTitle>Histórico mensal de leitura</DialogTitle>
-                  </div>
-                  <DialogDescription>
-                    {activity?.month
-                      ? `${viewingPlan.name} · ${formatMonthLabelPt(activity.month)}`
-                      : `Acompanhe o volume diário lido em ${viewingPlan.name}.`}
-                  </DialogDescription>
-                </DialogHeader>
-
-                {queries.activity.status === 'loading' ? (
-                  <div className="space-y-3" aria-busy="true">
-                    <div className="grid grid-cols-3 gap-2">
-                      <Skeleton className="h-16 rounded-xl" />
-                      <Skeleton className="h-16 rounded-xl" />
-                      <Skeleton className="h-16 rounded-xl" />
-                    </div>
-                    <Skeleton className="h-28 w-full rounded-xl" />
-                  </div>
-                ) : queries.activity.status === 'error' ? (
-                  <Alert tone="error">
-                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                      <span>
-                        {queries.activity.error ?? 'Não foi possível carregar o histórico mensal.'}
-                      </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="w-full shrink-0 bg-card sm:w-auto"
-                        onClick={() => void ensureActivityLoaded(viewingPlan.id)}
-                      >
-                        Tentar novamente
-                      </Button>
-                    </div>
-                  </Alert>
-                ) : activity && Object.keys(activity.days).length > 0 ? (
-                  (() => {
-                    const sortedDays = Object.entries(activity.days).sort(([a], [b]) =>
-                      b.localeCompare(a),
-                    );
-                    const maxChapters = Math.max(...sortedDays.map(([, count]) => count), 1);
-                    return (
-                      <div className="space-y-4">
-                        <div className="grid grid-cols-3 divide-x divide-border/80 rounded-xl border border-border/80 bg-surface-subtle/50">
-                          <div className="px-3 py-2.5 text-center">
-                            <p className="text-[11px] font-medium text-muted-foreground">No mês</p>
-                            <p className="font-metric mt-0.5 text-lg font-semibold text-foreground tabular-nums">
-                              {activity.totalChaptersInMonth}
-                            </p>
-                            <p className="text-[10px] text-muted-foreground">capítulos</p>
-                          </div>
-                          <div className="px-3 py-2.5 text-center">
-                            <p className="text-[11px] font-medium text-muted-foreground">
-                              Sequência
-                            </p>
-                            <p className="font-metric mt-0.5 text-lg font-semibold text-success tabular-nums">
-                              {activity.currentStreakDays}
-                            </p>
-                            <p className="text-[10px] text-muted-foreground">
-                              {activity.currentStreakDays === 1 ? 'dia' : 'dias'}
-                            </p>
-                          </div>
-                          <div className="px-3 py-2.5 text-center">
-                            <p className="text-[11px] font-medium text-muted-foreground">Recorde</p>
-                            <p className="font-metric mt-0.5 text-lg font-semibold text-foreground tabular-nums">
-                              {activity.longestStreakDays}
-                            </p>
-                            <p className="text-[10px] text-muted-foreground">
-                              {activity.longestStreakDays === 1 ? 'dia' : 'dias'}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="scrollbar-thin max-h-64 space-y-2 overflow-y-auto overscroll-contain pr-1">
-                          {sortedDays.map(([day, count]) => {
-                            const widthPct = Math.max(8, Math.round((count / maxChapters) * 100));
-                            return (
-                              <div key={day} className="flex items-center gap-3 text-xs">
-                                <span className="font-metric w-12 shrink-0 text-muted-foreground tabular-nums">
-                                  {formatShortCivilDatePt(day)}
-                                </span>
-                                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-subtle">
-                                  <div
-                                    className="h-full rounded-full bg-success/80 transition-all"
-                                    style={{ width: `${widthPct}%` }}
-                                  />
-                                </div>
-                                <span className="font-metric w-16 shrink-0 text-right font-medium text-foreground tabular-nums">
-                                  {count} {count === 1 ? 'cap.' : 'caps.'}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })()
-                ) : (
-                  <p className="rounded-xl border border-dashed border-border bg-surface-subtle/30 px-4 py-8 text-center text-xs text-muted-foreground">
-                    Nenhuma leitura registrada neste mês para o plano selecionado.
-                  </p>
-                )}
-
-                <DialogFooter>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowMonthlyHistory(false)}
-                  >
-                    Fechar
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+            <BibleMonthlyHistoryDialog
+              open={showMonthlyHistory}
+              onOpenChange={setShowMonthlyHistory}
+              planName={viewingPlan.name}
+              activity={activity}
+              status={queries.activity.status}
+              error={queries.activity.error}
+              onRetry={() => void ensureActivityLoaded(viewingPlan.id)}
+            />
           ) : null}
         </>
       )}
