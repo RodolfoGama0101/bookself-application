@@ -55,11 +55,17 @@ import {
   MEDIA_TYPE_OPTIONS,
   MEDIA_TYPE_SINGULAR,
 } from './collection-constants';
-import {
-  AddCollectionItemsDialog,
-  type CollectionCandidateItem,
-  EditCollectionDialog,
-} from './collection-form-dialogs';
+import { type CollectionCandidateItem } from './collection-form-dialogs';
+
+const EditCollectionDialog = dynamic(
+  () => import('./collection-form-dialogs').then((mod) => mod.EditCollectionDialog),
+  { ssr: false },
+);
+
+const AddCollectionItemsDialog = dynamic(
+  () => import('./collection-form-dialogs').then((mod) => mod.AddCollectionItemsDialog),
+  { ssr: false },
+);
 
 const CollectionSharePanel = dynamic(
   () =>
@@ -372,13 +378,15 @@ export function CollectionDetailView({
         </CardContent>
       </Card>
 
-      <EditCollectionDialog
-        collection={collection}
-        open={editing}
-        onOpenChange={onSetEditing}
-        onSave={onUpdateCollection}
-        onSaved={onCollectionSaved}
-      />
+      {editing ? (
+        <EditCollectionDialog
+          collection={collection}
+          open={editing}
+          onOpenChange={onSetEditing}
+          onSave={onUpdateCollection}
+          onSaved={onCollectionSaved}
+        />
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -409,17 +417,19 @@ export function CollectionDetailView({
         </CardHeader>
 
         <CardContent className="space-y-4">
-          <AddCollectionItemsDialog
-            open={showAddPicker}
-            onOpenChange={onSetShowAddPicker}
-            collection={collection}
-            candidates={candidateLibraryItems}
-            query={pickerQuery}
-            onQueryChange={onPickerQueryChange}
-            membershipBusyId={membershipBusyId}
-            onAdd={onAddMember}
-            onRemove={onRemoveMember}
-          />
+          {showAddPicker ? (
+            <AddCollectionItemsDialog
+              open={showAddPicker}
+              onOpenChange={onSetShowAddPicker}
+              collection={collection}
+              candidates={candidateLibraryItems}
+              query={pickerQuery}
+              onQueryChange={onPickerQueryChange}
+              membershipBusyId={membershipBusyId}
+              onAdd={onAddMember}
+              onRemove={onRemoveMember}
+            />
+          ) : null}
 
           <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <ToggleGroup

@@ -558,6 +558,39 @@ function LibraryLoading({ children }: Readonly<{ children: React.ReactNode }>) {
   );
 }
 
+function loadInitialSessionSnapshot(
+  libraryKey: string,
+  queueKey: string,
+): { state: PersistedState; queue: OfflineQueueOperation[]; hydrated: boolean } {
+  if (typeof window === 'undefined') {
+    return { state: EMPTY_LIBRARY, queue: [], hydrated: false };
+  }
+  const storage = window.localStorage;
+  const loaded = readPersistedLibrary<
+    BiblePlan,
+    BibleActivity,
+    BookItem,
+    MediaItem,
+    DashboardSummary,
+    Collection,
+    ReadingSession,
+    ReadingGoal
+  >(storage, libraryKey, EMPTY_LIBRARY, (plan) => ({
+    ...plan,
+    translation: plan.translation ?? 'ARC',
+  }));
+  const nextState: PersistedState = {
+    ...loaded,
+    collections: loaded.collections ?? [],
+    readingSessions: loaded.readingSessions ?? [],
+    readingGoal: loaded.readingGoal !== undefined ? loaded.readingGoal : null,
+    dashboardSummary: loaded.dashboardSummary ?? null,
+    recentBooks: loaded.recentBooks ?? [],
+  };
+  const nextQueue = readPersistedQueue(storage, queueKey);
+  return { state: nextState, queue: nextQueue, hydrated: true };
+}
+
 function SessionLibrary({
   children,
   libraryKey,
@@ -571,9 +604,29 @@ function SessionLibrary({
 }>) {
   const syncMode: SyncMode = 'remote';
 
-  const [state, setState] = useState<PersistedState>(EMPTY_LIBRARY);
-  const [queue, setQueue] = useState<OfflineQueueOperation[]>([]);
-  const [hydrated, setHydrated] = useState(false);
+  const initialSnapshotRef = useRef<{
+    libraryKey: string;
+    queueKey: string;
+    snapshot: { state: PersistedState; queue: OfflineQueueOperation[]; hydrated: boolean };
+  } | null>(null);
+  if (initialSnapshotRef.current === null) {
+    initialSnapshotRef.current = {
+      libraryKey,
+      queueKey,
+      snapshot: loadInitialSessionSnapshot(libraryKey, queueKey),
+    };
+  }
+  const loadedKeysRef = useRef<string | null>(
+    initialSnapshotRef.current.snapshot.hydrated ? `${libraryKey}::${queueKey}` : null,
+  );
+
+  const [state, setState] = useState<PersistedState>(
+    () => initialSnapshotRef.current!.snapshot.state,
+  );
+  const [queue, setQueue] = useState<OfflineQueueOperation[]>(
+    () => initialSnapshotRef.current!.snapshot.queue,
+  );
+  const [hydrated, setHydrated] = useState(() => initialSnapshotRef.current!.snapshot.hydrated);
 
   const [connectivity, setConnectivity] = useState<ConnectivityState>('checking');
   const [authState, setAuthState] = useState<SessionAuthState>('checking');
@@ -738,34 +791,15 @@ function SessionLibrary({
   );
 
   useEffect(() => {
-    const storage = typeof window !== 'undefined' ? window.localStorage : null;
-    const loaded = readPersistedLibrary<
-      BiblePlan,
-      BibleActivity,
-      BookItem,
-      MediaItem,
-      DashboardSummary,
-      Collection,
-      ReadingSession,
-      ReadingGoal
-    >(storage, libraryKey, EMPTY_LIBRARY, (plan) => ({
-      ...plan,
-      translation: plan.translation ?? 'ARC',
-    }));
-    const nextState: PersistedState = {
-      ...loaded,
-      collections: loaded.collections ?? [],
-      readingSessions: loaded.readingSessions ?? [],
-      readingGoal: loaded.readingGoal !== undefined ? loaded.readingGoal : null,
-      dashboardSummary: loaded.dashboardSummary ?? null,
-      recentBooks: loaded.recentBooks ?? [],
-    };
-    const nextQueue = readPersistedQueue(storage, queueKey);
-    stateRef.current = nextState;
-    queueRef.current = nextQueue;
-    setState(nextState);
-    setQueue(nextQueue);
-    setHydrated(true);
+    const cacheId = `${libraryKey}::${queueKey}`;
+    if (loadedKeysRef.current === cacheId) return;
+    const next = loadInitialSessionSnapshot(libraryKey, queueKey);
+    loadedKeysRef.current = next.hydrated ? cacheId : null;
+    stateRef.current = next.state;
+    queueRef.current = next.queue;
+    setState(next.state);
+    setQueue(next.queue);
+    setHydrated(next.hydrated);
   }, [libraryKey, queueKey]);
 
   const pendingPersistRef = useRef<{
