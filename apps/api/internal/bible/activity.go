@@ -77,7 +77,7 @@ func (h *readingHistory) streak() streakStats {
 		if err != nil {
 			continue
 		}
-		for marked := uint32(mask); marked != 0; marked &= marked - 1 {
+		for marked := uint32(mask); marked != 0; marked &= marked - 1 { //nolint:gosec // 31-day month bitmask fits in uint32
 			days = append(days, first.Unix()/86400+int64(bits.TrailingZeros32(marked)))
 		}
 	}

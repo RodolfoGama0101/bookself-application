@@ -2,6 +2,7 @@ package reading
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -278,7 +279,7 @@ func (r *FirestoreRepository) ListSessions(ctx context.Context, uid string, para
 
 	for {
 		doc, err := iter.Next()
-		if err == iterator.Done {
+		if errors.Is(err, iterator.Done) {
 			break
 		}
 		if err != nil {
@@ -598,7 +599,7 @@ func (r *FirestoreRepository) ReconcileSummary(ctx context.Context, uid string) 
 		}
 	}
 
-	today, tzName := accountToday(now, tzName)
+	today, _ := accountToday(now, tzName)
 	iter := r.logsCollection(uid).
 		OrderBy("loggedDate", firestore.Desc).
 		OrderBy("createdAt", firestore.Desc).
@@ -609,7 +610,7 @@ func (r *FirestoreRepository) ReconcileSummary(ctx context.Context, uid string) 
 	sessions := make([]Session, 0)
 	for {
 		doc, iterErr := iter.Next()
-		if iterErr == iterator.Done {
+		if errors.Is(iterErr, iterator.Done) {
 			break
 		}
 		if iterErr != nil {
@@ -650,7 +651,7 @@ func (r *FirestoreRepository) querySummarySessions(ctx context.Context, uid stri
 	var sessions []Session
 	for {
 		doc, iterErr := iter.Next()
-		if iterErr == iterator.Done {
+		if errors.Is(iterErr, iterator.Done) {
 			break
 		}
 		if iterErr != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -368,7 +369,7 @@ func TestAccountLifecycleFirebaseEmulator(t *testing.T) {
 	colIter := userARef.Collections(ctx)
 	for {
 		colRef, iterErr := colIter.Next()
-		if iterErr == iterator.Done {
+		if errors.Is(iterErr, iterator.Done) {
 			break
 		}
 		if iterErr != nil {

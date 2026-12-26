@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -254,10 +255,10 @@ func TestInviteAcceptVisibilityAndRemovalLifecycle(t *testing.T) {
 	if delRec.Code != http.StatusNoContent {
 		t.Fatalf("delete expected 204, got %d", delRec.Code)
 	}
-	if _, err := repo.GetMember(context.Background(), "alice", "bob"); err != ErrNotFound {
+	if _, err := repo.GetMember(context.Background(), "alice", "bob"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected alice->bob removed, got %v", err)
 	}
-	if _, err := repo.GetMember(context.Background(), "bob", "alice"); err != ErrNotFound {
+	if _, err := repo.GetMember(context.Background(), "bob", "alice"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected bob->alice removed, got %v", err)
 	}
 }

@@ -2,6 +2,7 @@ package rankings
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -654,7 +655,7 @@ func (r *FirestoreRepository) CleanupDeletedItem(ctx context.Context, uid, itemI
 	rankingIDs := RankingIDsFromSummary(mediaType, summary)
 	for _, rankingID := range rankingIDs {
 		_, err := r.RemoveEntry(ctx, uid, rankingID, itemID)
-		if err != nil && err != ErrEntryNotFound {
+		if err != nil && !errors.Is(err, ErrEntryNotFound) {
 			return err
 		}
 	}

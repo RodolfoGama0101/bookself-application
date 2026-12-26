@@ -338,7 +338,7 @@ func (c *GoogleBooksClient) fetchGoogleBooks(ctx context.Context, trimmed string
 	if err != nil {
 		return nil, fmt.Errorf("request google books: %s", httpapi.SanitizeURLError(err))
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return nil, ErrGoogleBooksRateLimited

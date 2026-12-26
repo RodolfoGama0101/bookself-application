@@ -15,7 +15,7 @@ export default function TermsOfUsePage() {
       <PageHeader
         className="border-0 pb-0"
         title="Termos de Uso"
-        description="Condições gerais para utilização do Bookself na organização de livros, leitura bíblica e mídias pessoais."
+        description="Condições gerais para utilização do Bookself na organização de livros, leitura bíblica e mídias pessoais. Última atualização: dezembro de 2026."
         actions={
           <Button asChild variant="outline" size="sm">
             <Link href="/">Voltar ao início</Link>
@@ -29,8 +29,10 @@ export default function TermsOfUsePage() {
             <CardTitle className="text-base font-semibold">1. Sobre o serviço</CardTitle>
           </CardHeader>
           <CardContent className="text-sm leading-relaxed text-muted-foreground">
-            O Bookself é uma plataforma de uso pessoal para catalogar livros, filmes, séries e
-            músicas, organizar estantes e acompanhar planos e sessões de leitura bíblica.
+            O Bookself é uma plataforma de uso pessoal para catalogar livros, filmes e séries,
+            organizar estantes, coleções e rankings, acompanhar planos e sessões de leitura bíblica,
+            compartilhar sua biblioteca de forma bilateral com familiares autorizados (Família) e
+            publicar coleções selecionadas via Vitrine pública.
           </CardContent>
         </Card>
 
@@ -38,10 +40,17 @@ export default function TermsOfUsePage() {
           <CardHeader>
             <CardTitle className="text-base font-semibold">2. Conta e responsabilidade</CardTitle>
           </CardHeader>
-          <CardContent className="text-sm leading-relaxed text-muted-foreground">
-            Você é responsável por manter a confidencialidade de suas credenciais de acesso
-            (e-mail/senha ou conta Google) e pelas informações, notas e avaliações registradas na
-            sua estante pessoal.
+          <CardContent className="space-y-2.5 text-sm leading-relaxed text-muted-foreground">
+            <p>
+              Você é responsável por manter a confidencialidade de suas credenciais de acesso
+              (e-mail/senha ou conta Google) e pelas informações, notas, citações e avaliações
+              registradas na sua estante pessoal.
+            </p>
+            <p>
+              Ao enviar ou aceitar um convite na área Família, ou ao publicar uma coleção na Vitrine
+              pública, você decide voluntariamente quais vínculos e coleções ficam visíveis a
+              terceiros, podendo revogar esses compartilhamentos a qualquer momento.
+            </p>
           </CardContent>
         </Card>
 

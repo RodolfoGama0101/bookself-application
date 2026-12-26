@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -272,12 +273,63 @@ func SecurityHeaders() func(http.Handler) http.Handler {
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status  int
+	written bool
+}
+
+func (sr *statusRecorder) Unwrap() http.ResponseWriter {
+	return sr.ResponseWriter
+}
+
+func (sr *statusRecorder) Written() bool {
+	return sr.written
 }
 
 func (sr *statusRecorder) WriteHeader(code int) {
+	if sr.written {
+		return
+	}
 	sr.status = code
+	sr.written = true
 	sr.ResponseWriter.WriteHeader(code)
+}
+
+func (sr *statusRecorder) Write(b []byte) (int, error) {
+	if !sr.written {
+		sr.status = http.StatusOK
+		sr.written = true
+	}
+	return sr.ResponseWriter.Write(b)
+}
+
+type writtenChecker interface {
+	Written() bool
+}
+
+type responseUnwrapper interface {
+	Unwrap() http.ResponseWriter
+}
+
+func isResponseWritten(w http.ResponseWriter) bool {
+	cur := w
+	for cur != nil {
+		if wc, ok := cur.(writtenChecker); ok && wc.Written() {
+			return true
+		}
+		u, ok := cur.(responseUnwrapper)
+		if !ok {
+			return false
+		}
+		cur = u.Unwrap()
+	}
+	return false
+}
+
+const maxPanicStackBytes = 4096
+
+func RequestIDFromContext(ctx context.Context) string {
+	id, _ := ctx.Value(requestIDContextKey).(string)
+	return id
 }
 
 func Logging(logger *slog.Logger, muxes ...*http.ServeMux) func(http.Handler) http.Handler {
@@ -287,16 +339,21 @@ func Logging(logger *slog.Logger, muxes ...*http.ServeMux) func(http.Handler) ht
 			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 			requestID := rand.Text()
 			rec.Header().Set("X-Request-ID", requestID)
-			route := "unmatched"
-			for _, mux := range muxes {
-				if _, pattern := mux.Handler(r); pattern != "" {
-					route = pattern
-					break
+			reqCtx := context.WithValue(r.Context(), requestIDContextKey, requestID)
+			req := r.WithContext(reqCtx)
+			next.ServeHTTP(rec, req)
+			route := req.Pattern
+			if route == "" {
+				route = "unmatched"
+				for _, mux := range muxes {
+					if _, pattern := mux.Handler(req); pattern != "" {
+						route = pattern
+						break
+					}
 				}
 			}
-			next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), requestIDContextKey, requestID)))
 			logger.InfoContext(
-				r.Context(),
+				reqCtx,
 				"http request",
 				"request_id", requestID,
 				"method", r.Method,
@@ -313,8 +370,20 @@ func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				if rec := recover(); rec != nil {
-					logger.ErrorContext(r.Context(), "panic recovered", "panic", SanitizeText(fmt.Sprint(rec)))
-					WriteError(w, http.StatusInternalServerError, "internal_error", "unexpected server error")
+					stack := string(debug.Stack())
+					if len(stack) > maxPanicStackBytes {
+						stack = stack[:maxPanicStackBytes]
+					}
+					logger.ErrorContext(
+						r.Context(),
+						"panic recovered",
+						"request_id", RequestIDFromContext(r.Context()),
+						"panic", SanitizeText(fmt.Sprint(rec)),
+						"stack", SanitizeText(stack),
+					)
+					if !isResponseWritten(w) {
+						WriteError(w, http.StatusInternalServerError, "internal_error", "unexpected server error")
+					}
 				}
 			}()
 			next.ServeHTTP(w, r)

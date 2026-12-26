@@ -177,11 +177,15 @@ function ReadingWorkspace({
   } = useBookself();
 
   useEffect(() => {
-    void ensureBooksLoaded();
     void ensureReadingLoaded();
     void ensureDashboardLoaded();
-    void ensurePlansLoaded();
-  }, [ensureBooksLoaded, ensureDashboardLoaded, ensurePlansLoaded, ensureReadingLoaded]);
+  }, [ensureDashboardLoaded, ensureReadingLoaded]);
+
+  useEffect(() => {
+    if (dashboardSummary?.bible.activePlanId) {
+      void ensurePlansLoaded();
+    }
+  }, [dashboardSummary?.bible.activePlanId, ensurePlansLoaded]);
 
   useEffect(() => {
     if (activePlan?.id) {
@@ -192,6 +196,12 @@ function ReadingWorkspace({
   const todayStr = readingSummary?.today ?? toCivilDateIso();
 
   const [showSessionForm, setShowSessionForm] = useState(initialOpenForm);
+
+  useEffect(() => {
+    if (showSessionForm || initialBookId) {
+      void ensureBooksLoaded();
+    }
+  }, [showSessionForm, initialBookId, ensureBooksLoaded]);
   const [selectedBookId, setSelectedBookId] = useState(initialBookId);
   const [sessionKind, setSessionKind] = useState<ReadingSessionKind>('reading');
   const [inputMode, setInputMode] = useState<'delta' | 'toPage'>('delta');
@@ -520,6 +530,9 @@ function ReadingWorkspace({
         <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
           <Select
             value={readingFilter.bookId || '__all__'}
+            onOpenChange={(open) => {
+              if (open) void ensureBooksLoaded();
+            }}
             onValueChange={(value) =>
               setReadingFilter({ bookId: value === '__all__' ? '' : value })
             }

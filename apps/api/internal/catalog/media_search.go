@@ -1030,7 +1030,7 @@ func normalizeCinemetaItem(raw cinemetaItem, mediaType MediaType) (MediaSearchSu
 		TotalEpisodes:  nil,
 		Genres:         normalizeGenres(rawGenres),
 		Description:    cleanMediaDescription(raw.Description),
-		CoverURL:       normalizeCinemetaPosterUrl(raw.Poster),
+		CoverURL:       normalizeCinemetaPosterURL(raw.Poster),
 		ExternalRating: parseFlexibleRating(raw.IMDbRating),
 	}, true
 }
@@ -1131,7 +1131,7 @@ func parseRuntimeMinutes(raw json.RawMessage) *int {
 	return nil
 }
 
-func normalizeCinemetaPosterUrl(raw string) *string {
+func normalizeCinemetaPosterURL(raw string) *string {
 	normalized := normalizeExternalCoverURL(raw)
 	if normalized == nil {
 		return nil
@@ -1242,40 +1242,6 @@ func normalizeITunesMovie(raw itunesSearchResult, idx int) (MediaSearchSuggestio
 		CoverURL:       cover,
 		ExternalRating: nil,
 	}, true
-}
-
-func mergeMediaSuggestions(lists [][]MediaSearchSuggestion, limit int) []MediaSearchSuggestion {
-	if limit <= 0 {
-		return []MediaSearchSuggestion{}
-	}
-	merged := make([]MediaSearchSuggestion, 0, limit)
-	seen := make(map[string]struct{}, limit)
-
-	maxLen := 0
-	for _, list := range lists {
-		if len(list) > maxLen {
-			maxLen = len(list)
-		}
-	}
-
-	for i := 0; i < maxLen && len(merged) < limit; i++ {
-		for _, list := range lists {
-			if i >= len(list) {
-				continue
-			}
-			item := list[i]
-			if _, exists := seen[item.ID]; exists {
-				continue
-			}
-			seen[item.ID] = struct{}{}
-			merged = append(merged, item)
-			if len(merged) >= limit {
-				break
-			}
-		}
-	}
-
-	return merged
 }
 
 func mapTMDBGenres(ids []int) []string {

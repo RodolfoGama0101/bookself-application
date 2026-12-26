@@ -2,6 +2,7 @@ package bible
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -89,7 +90,7 @@ func (r *FirestoreRepository) ListNotes(ctx context.Context, uid string, params 
 	var nextCursor *string
 	for {
 		doc, err := iter.Next()
-		if err == iterator.Done {
+		if errors.Is(err, iterator.Done) {
 			break
 		}
 		if err != nil {

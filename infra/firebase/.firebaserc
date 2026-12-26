@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "bookself-app-3e26b"
+    "local": "bookself-local",
+    "production": "bookself-app-3e26b"
   }
 }

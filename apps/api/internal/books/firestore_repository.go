@@ -2,6 +2,7 @@ package books
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -222,7 +223,7 @@ func (r *FirestoreRepository) List(ctx context.Context, uid string, params ListP
 
 	for {
 		doc, err := iter.Next()
-		if err == iterator.Done {
+		if errors.Is(err, iterator.Done) {
 			break
 		}
 		if err != nil {
@@ -782,7 +783,7 @@ func (r *FirestoreRepository) ReconcileSummary(ctx context.Context, uid string) 
 		var s Summary
 		for {
 			doc, err := iter.Next()
-			if err == iterator.Done {
+			if errors.Is(err, iterator.Done) {
 				break
 			}
 			if err != nil {
@@ -872,7 +873,7 @@ func (r *FirestoreRepository) deleteQuotesForBook(ctx context.Context, uid, book
 		count := 0
 		for {
 			doc, err := iter.Next()
-			if err == iterator.Done {
+			if errors.Is(err, iterator.Done) {
 				break
 			}
 			if err != nil {
@@ -938,7 +939,7 @@ func (r *FirestoreRepository) ListQuotes(ctx context.Context, uid, bookID string
 	var nextCursor *string
 	for {
 		doc, err := iter.Next()
-		if err == iterator.Done {
+		if errors.Is(err, iterator.Done) {
 			break
 		}
 		if err != nil {
