@@ -1,5 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
+  BOOK_SHELF_SORT_LABELS,
+  BOOK_STATUS_LABELS as STATUS_LABELS,
+  type BookShelfSort,
   buildDeleteBookCopy,
   calculateBookProgress,
   createBookSchema,
@@ -8,6 +11,7 @@ import {
   getStatusTone,
   type GoogleBookSuggestion,
   type MediaStatus,
+  sortBooks,
 } from '@bookself/shared';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
@@ -18,6 +22,7 @@ import { MobileBookQuotesModal } from '../../src/components/mobile-book-quotes-m
 import { MobileJsonImportSheet } from '../../src/components/mobile-json-import-sheet';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { MobileItemCollections } from '../../src/components/mobile-item-collections';
+import { MobileRankingView } from '../../src/components/mobile-ranking-view';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   AlertBanner,
@@ -32,20 +37,13 @@ import {
   ProgressBar,
   Screen,
   ScreenList,
+  SegmentedControl,
   Sheet,
   showAlertDialog,
   SkeletonBox,
 } from '../../src/components/ui';
 import { type BookItem, useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
-
-const STATUS_LABELS: Record<MediaStatus, string> = {
-  planned: 'Quero ler',
-  in_progress: 'Lendo',
-  completed: 'Concluído',
-  paused: 'Pausado',
-  dropped: 'Abandonado',
-};
 
 const FILTER_STATUS_LABELS: Record<'all' | MediaStatus, string> = {
   all: 'Todos',
@@ -91,6 +89,8 @@ export default function BooksTabScreen() {
   const { colors } = useMobileTheme();
 
   const [searchInput, setSearchInput] = useState(booksFilter.query);
+  const [viewMode, setViewMode] = useState<'shelf' | 'rankings'>('shelf');
+  const [sortBy, setSortBy] = useState<BookShelfSort>('updated_desc');
   const [showForm, setShowForm] = useState(false);
   const [showImportSheet, setShowImportSheet] = useState(false);
   const [detailBookId, setDetailBookId] = useState<string | null>(null);
@@ -554,13 +554,31 @@ export default function BooksTabScreen() {
     );
   }
 
+  const displayedBooks = useMemo(() => sortBooks(books, sortBy), [books, sortBy]);
+  const rankingCandidates = useMemo(
+    () =>
+      books
+        .filter((b) => b.status === 'completed')
+        .map((b) => ({
+          id: b.id,
+          title: b.title,
+          subtitle: b.details.author,
+          coverUrl: b.coverUrl ?? null,
+        })),
+    [books],
+  );
+
   return (
     <Screen>
       <View style={{ flex: 1 }}>
         <ScreenList
-          data={books}
+          data={viewMode === 'rankings' ? [] : displayedBooks}
           initialNumToRender={6}
           windowSize={5}
+          refreshing={booksLoading && books.length > 0}
+          onRefresh={() => {
+            void retryBooks();
+          }}
           keyExtractor={(item) => item.id}
           renderItem={renderBook}
           showsVerticalScrollIndicator={false}
@@ -592,97 +610,128 @@ export default function BooksTabScreen() {
                 }
               />
 
-              {actionBanner ? (
-                <AlertBanner
-                  tone={actionBanner.tone === 'destructive' ? 'error' : actionBanner.tone}
-                  message={actionBanner.message}
-                  onDismiss={() => setActionBanner(null)}
-                />
-              ) : null}
-
-              <SyncStatusCard compact />
-
-              <InputField
-                icon="search-outline"
-                placeholder="Buscar por título ou autor..."
-                value={searchInput}
-                onChangeText={setSearchInput}
-                rightAdornment={
-                  Platform.OS !== 'web' ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Escanear código de barras ISBN"
-                      onPress={() => void openScannerFromSearchOrForm()}
-                      style={{
-                        minWidth: DESIGN_TOKENS.layout.minTouchTarget,
-                        minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        borderRadius: 8,
-                      }}
-                    >
-                      <Ionicons
-                        name="barcode-outline"
-                        size={20}
-                        color={colors.mutedForeground}
-                        accessible={false}
-                      />
-                    </Pressable>
-                  ) : null
-                }
+              <SegmentedControl
+                role="tab"
+                label="Modo de visualização"
+                value={viewMode}
+                onValueChange={setViewMode}
+                options={[
+                  { value: 'shelf', label: 'Estante', icon: 'library-outline' },
+                  { value: 'rankings', label: 'Rankings', icon: 'trophy-outline' },
+                ]}
               />
 
-              <FilterList>
-                {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
-                  (status) => {
-                    const count = statusCounts[status];
-                    const baseLabel = FILTER_STATUS_LABELS[status];
-                    const chipLabel = count !== null ? `${baseLabel} (${count})` : baseLabel;
-                    return (
-                      <FilterChip
-                        key={status}
-                        label={chipLabel}
-                        active={booksFilter.status === status}
-                        onPress={() => setBooksFilter({ status })}
-                      />
-                    );
-                  },
-                )}
-              </FilterList>
-
-              {collections.length > 0 ? (
-                <FilterList>
-                  <FilterChip
-                    label="Todas as coleções"
-                    icon="layers-outline"
-                    active={booksFilter.collectionId === ''}
-                    onPress={() => setBooksFilter({ collectionId: '' })}
-                  />
-                  {collections
-                    .filter(
-                      (col) => col.allowedTypes.length === 0 || col.allowedTypes.includes('book'),
-                    )
-                    .map((col) => (
-                      <FilterChip
-                        key={col.id}
-                        label={`${col.name} (${col.itemCount})`}
-                        active={booksFilter.collectionId === col.id}
-                        onPress={() => setBooksFilter({ collectionId: col.id })}
-                      />
-                    ))}
-                </FilterList>
+              {viewMode === 'rankings' ? (
+                <MobileRankingView mediaType="book" candidates={rankingCandidates} />
               ) : null}
 
-              {booksError && books.length > 0 ? (
-                <Card style={{ marginBottom: 12, gap: 10 }}>
-                  <Text style={{ fontSize: 13, color: colors.destructive }}>{booksError}</Text>
-                  <Button label="Tentar novamente" variant="outline" onPress={retryBooks} />
-                </Card>
+              {viewMode === 'shelf' ? (
+                <>
+                  {actionBanner ? (
+                    <AlertBanner
+                      tone={actionBanner.tone === 'destructive' ? 'error' : actionBanner.tone}
+                      message={actionBanner.message}
+                      onDismiss={() => setActionBanner(null)}
+                    />
+                  ) : null}
+
+                  <SyncStatusCard compact />
+
+                  <InputField
+                    icon="search-outline"
+                    placeholder="Buscar por título ou autor..."
+                    value={searchInput}
+                    onChangeText={setSearchInput}
+                    rightAdornment={
+                      Platform.OS !== 'web' ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Escanear código de barras ISBN"
+                          onPress={() => void openScannerFromSearchOrForm()}
+                          style={{
+                            minWidth: DESIGN_TOKENS.layout.minTouchTarget,
+                            minHeight: DESIGN_TOKENS.layout.minTouchTarget,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            borderRadius: 8,
+                          }}
+                        >
+                          <Ionicons
+                            name="barcode-outline"
+                            size={20}
+                            color={colors.mutedForeground}
+                            accessible={false}
+                          />
+                        </Pressable>
+                      ) : null
+                    }
+                  />
+
+                  <FilterList>
+                    {(
+                      ['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const
+                    ).map((status) => {
+                      const count = statusCounts[status];
+                      const baseLabel = FILTER_STATUS_LABELS[status];
+                      const chipLabel = count !== null ? `${baseLabel} (${count})` : baseLabel;
+                      return (
+                        <FilterChip
+                          key={status}
+                          label={chipLabel}
+                          active={booksFilter.status === status}
+                          onPress={() => setBooksFilter({ status })}
+                        />
+                      );
+                    })}
+                  </FilterList>
+
+                  {collections.length > 0 ? (
+                    <FilterList>
+                      <FilterChip
+                        label="Todas as coleções"
+                        icon="layers-outline"
+                        active={booksFilter.collectionId === ''}
+                        onPress={() => setBooksFilter({ collectionId: '' })}
+                      />
+                      {collections
+                        .filter(
+                          (col) =>
+                            col.allowedTypes.length === 0 || col.allowedTypes.includes('book'),
+                        )
+                        .map((col) => (
+                          <FilterChip
+                            key={col.id}
+                            label={`${col.name} (${col.itemCount})`}
+                            active={booksFilter.collectionId === col.id}
+                            onPress={() => setBooksFilter({ collectionId: col.id })}
+                          />
+                        ))}
+                    </FilterList>
+                  ) : null}
+
+                  <FilterList>
+                    {(Object.keys(BOOK_SHELF_SORT_LABELS) as BookShelfSort[]).map((option) => (
+                      <FilterChip
+                        key={option}
+                        label={BOOK_SHELF_SORT_LABELS[option]}
+                        active={sortBy === option}
+                        onPress={() => setSortBy(option)}
+                      />
+                    ))}
+                  </FilterList>
+
+                  {booksError && books.length > 0 ? (
+                    <Card style={{ marginBottom: 12, gap: 10 }}>
+                      <Text style={{ fontSize: 13, color: colors.destructive }}>{booksError}</Text>
+                      <Button label="Tentar novamente" variant="outline" onPress={retryBooks} />
+                    </Card>
+                  ) : null}
+                </>
               ) : null}
             </View>
           }
           ListEmptyComponent={
-            booksLoading ? (
+            viewMode === 'rankings' ? null : booksLoading ? (
               <View style={{ gap: 12, paddingVertical: 8 }}>
                 <SkeletonBox height={128} borderRadius={16} />
                 <SkeletonBox height={128} borderRadius={16} />

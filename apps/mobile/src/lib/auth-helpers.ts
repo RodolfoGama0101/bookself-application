@@ -155,6 +155,10 @@ export function resolveMobileAuthRouteDecision(input: {
     return 'loading';
   }
 
+  if (input.currentSegment === 'vitrine') {
+    return 'allow';
+  }
+
   if (input.userUid !== null) {
     return input.currentSegment === 'auth' ? 'redirect_to_tabs' : 'allow';
   }
