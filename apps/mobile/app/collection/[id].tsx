@@ -14,9 +14,9 @@ import {
   type MediaStatus,
   type MediaType,
 } from '@bookself/shared';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { MobileCollectionMosaic } from '../../src/components/mobile-collection-mosaic';
 import { MobileCover } from '../../src/components/mobile-cover';
 import {
@@ -813,13 +813,13 @@ export default function CollectionDetailScreen() {
               title={
                 hasMemberFilters
                   ? 'Nenhum item corresponde a esses filtros'
-                  : 'Esta estante ainda está vazia'
+                  : 'Esta coleção ainda está vazia'
               }
               description={
                 hasMemberFilters
-                  ? 'Limpe os filtros de formato ou status para ver as outras obras da estante.'
+                  ? 'Limpe os filtros de formato ou status para ver as outras obras da coleção.'
                   : collection.status === 'archived'
-                    ? 'Restaure esta estante caso deseje vincular novos livros, filmes, séries ou músicas.'
+                    ? 'Restaure esta coleção caso deseje vincular novos livros, filmes ou séries.'
                     : 'Adicione obras da sua biblioteca para preencher o mosaico 2×2 e acompanhar o progresso.'
               }
               actionLabel={
@@ -848,43 +848,62 @@ export default function CollectionDetailScreen() {
               {memberItems.map((item) => (
                 <Card key={item.id} style={{ padding: 12 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    <MobileCover
-                      type={item.type}
-                      title={item.title}
-                      coverUrl={item.coverUrl}
-                      width={44}
-                      height={64}
-                    />
-                    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                      <Text
-                        numberOfLines={2}
-                        style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}
-                      >
-                        {item.title}
-                      </Text>
-                      {item.subtitle ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Abrir ${item.title}`}
+                      onPress={() => {
+                        const target =
+                          item.type === 'book'
+                            ? `/books?book=${encodeURIComponent(item.id)}`
+                            : `/media?item=${encodeURIComponent(item.id)}`;
+                        router.push(target as Href);
+                      }}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 12,
+                      }}
+                    >
+                      <MobileCover
+                        type={item.type}
+                        title={item.title}
+                        coverUrl={item.coverUrl}
+                        width={44}
+                        height={64}
+                      />
+                      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                         <Text
-                          numberOfLines={1}
-                          style={{ fontSize: 12, color: colors.mutedForeground }}
+                          numberOfLines={2}
+                          style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}
                         >
-                          {item.subtitle}
+                          {item.title}
                         </Text>
-                      ) : null}
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                        <Badge label={MEDIA_TYPE_SINGULAR[item.type]} tone="muted" />
-                        <Badge
-                          label={STATUS_LABELS[item.status]}
-                          tone={getStatusTone(item.status)}
-                        />
-                        {typeof item.rating === 'number' ? (
-                          <Badge label={`★ ${item.rating.toFixed(1)}`} tone="secondary" />
+                        {item.subtitle ? (
+                          <Text
+                            numberOfLines={1}
+                            style={{ fontSize: 12, color: colors.mutedForeground }}
+                          >
+                            {item.subtitle}
+                          </Text>
                         ) : null}
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                          <Badge label={MEDIA_TYPE_SINGULAR[item.type]} tone="muted" />
+                          <Badge
+                            label={STATUS_LABELS[item.status]}
+                            tone={getStatusTone(item.status)}
+                          />
+                          {typeof item.rating === 'number' ? (
+                            <Badge label={`★ ${item.rating.toFixed(1)}`} tone="secondary" />
+                          ) : null}
+                        </View>
                       </View>
-                    </View>
+                    </Pressable>
                     <Button
-                      label={busyItemId === item.id ? 'Removendo...' : 'Remover'}
+                      accessibilityLabel={`Remover ${item.title} da coleção`}
                       variant="ghost"
-                      size="sm"
+                      size="icon"
                       icon="close-circle-outline"
                       disabled={busyItemId === item.id}
                       onPress={() => void handleRemoveMember(item.id, item.title)}
@@ -1072,7 +1091,7 @@ export default function CollectionDetailScreen() {
                 </Text>
                 <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
                   {editAllowedTypes.length === 0
-                    ? 'Sem restrição: aceita livros, filmes, séries e músicas.'
+                    ? 'Sem restrição: aceita livros, filmes e séries.'
                     : `Restrita a: ${editAllowedTypes.map((t) => MEDIA_TYPE_SINGULAR[t]).join(', ')}.`}
                 </Text>
                 <FilterList>
@@ -1220,6 +1239,47 @@ export default function CollectionDetailScreen() {
                     fullWidth
                     onPress={() => void handleNativeShare(shareUrl, shareText)}
                   />
+
+                  {collection.shareId ? (
+                    <Button
+                      label="Abrir vitrine"
+                      variant="outline"
+                      icon="open-outline"
+                      fullWidth
+                      onPress={() => {
+                        setShowShare(false);
+                        router.push(
+                          `/vitrine?id=${encodeURIComponent(collection.shareId!)}` as Href,
+                        );
+                      }}
+                    />
+                  ) : null}
+
+                  {Platform.OS === 'web' ? (
+                    <Button
+                      label="Copiar link"
+                      variant="outline"
+                      icon="copy-outline"
+                      fullWidth
+                      onPress={() => {
+                        const nav = (
+                          globalThis as {
+                            navigator?: { clipboard?: { writeText: (t: string) => Promise<void> } };
+                          }
+                        ).navigator;
+                        if (nav?.clipboard) {
+                          void nav.clipboard.writeText(shareUrl).then(() => {
+                            Alert.alert(
+                              'Link copiado',
+                              'O link da vitrine foi copiado para a área de transferência.',
+                            );
+                          });
+                        } else {
+                          void handleNativeShare(shareUrl, shareText);
+                        }
+                      }}
+                    />
+                  ) : null}
 
                   <Button
                     label={sharePending ? 'Atualizando snapshot...' : 'Atualizar snapshot'}

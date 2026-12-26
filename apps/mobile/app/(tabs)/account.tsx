@@ -1,6 +1,7 @@
 import type { components } from '@bookself/api-client';
 import {
   ACCOUNT_DELETE_CONFIRMATION,
+  BIBLE_TRANSLATION_LABELS,
   BIBLE_TRANSLATION_VALUES,
   type BibleTranslationPreference,
   buildAccountExportFilename,
@@ -34,13 +35,9 @@ import {
 } from '@bookself/shared';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Image, Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { AccountTabs, type MobileAccountTabId } from '../../src/components/account/account-tabs';
-import {
-  MobileAccountAppearanceTab,
-  THEME_CARDS,
-  ThemeMiniPreview,
-} from '../../src/components/account/mobile-account-appearance-tab';
+import { MobileAccountAppearanceTab } from '../../src/components/account/mobile-account-appearance-tab';
 import {
   MobileAccountDataTab,
   type ParsedMobileCsvRow,
@@ -56,10 +53,8 @@ import {
   InputField,
   PageHeader,
   ScreenScrollView,
-  SettingsSection,
   Sheet,
   SkeletonBox,
-  SwitchField,
 } from '../../src/components/ui';
 import { useMobileAccountProfile } from '../../src/lib/account-profile-context';
 import { createMobileApiClient, getMobileWebBaseUrl } from '../../src/lib/api';
@@ -144,17 +139,8 @@ export default function AccountTabScreen() {
     dashboardSummary,
     addBook,
   } = useBookselfMobile();
-  const {
-    mode,
-    colorTheme,
-    setMode,
-    colors,
-    comfortableReading,
-    setComfortableReading,
-    setShowHomeStreak,
-    scaleFont,
-    scaleLineHeight,
-  } = useMobileTheme();
+  const { setMode, colors, setComfortableReading, setShowHomeStreak, scaleFont, scaleLineHeight } =
+    useMobileTheme();
   const {
     profile,
     loading: profileLoading,
@@ -165,6 +151,7 @@ export default function AccountTabScreen() {
   } = useMobileAccountProfile();
 
   const [activeTab, setActiveTab] = useState<MobileAccountTabId>('perfil');
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
@@ -690,7 +677,15 @@ export default function AccountTabScreen() {
 
   return (
     <ScreenScrollView avoidKeyboard>
-      <PageHeader title="Conta e preferências" />
+      <PageHeader
+        title="Conta e preferências"
+        action={
+          <Badge
+            label={authMode === 'firebase' && user ? 'Conectado' : 'Dev local'}
+            tone={authMode === 'firebase' && user ? 'success' : 'muted'}
+          />
+        }
+      />
 
       {authMode === 'firebase' && user ? (
         <>
@@ -706,17 +701,27 @@ export default function AccountTabScreen() {
                   backgroundColor: colors.secondary,
                   alignItems: 'center',
                   justifyContent: 'center',
+                  overflow: 'hidden',
                 }}
               >
-                <Text
-                  style={{
-                    fontSize: scaleFont(16),
-                    fontWeight: '600',
-                    color: colors.foreground,
-                  }}
-                >
-                  {heroInitials}
-                </Text>
+                {user.photoURL && !avatarFailed ? (
+                  <Image
+                    source={{ uri: user.photoURL }}
+                    onError={() => setAvatarFailed(true)}
+                    style={{ width: 48, height: 48 }}
+                    accessibilityLabel={`Foto de ${heroName}`}
+                  />
+                ) : (
+                  <Text
+                    style={{
+                      fontSize: scaleFont(16),
+                      fontWeight: '600',
+                      color: colors.foreground,
+                    }}
+                  >
+                    {heroInitials}
+                  </Text>
+                )}
               </View>
 
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -737,8 +742,8 @@ export default function AccountTabScreen() {
                   <Badge
                     label={
                       isEmailVerified || profile?.authProvider === 'google.com'
-                        ? 'Verificada'
-                        : 'Pendente'
+                        ? 'Conta verificada'
+                        : 'Verificação pendente'
                     }
                     tone={
                       isEmailVerified || profile?.authProvider === 'google.com'
@@ -772,14 +777,16 @@ export default function AccountTabScreen() {
               />
               <Button
                 testID="account-sign-out"
-                label="Sair"
+                label="Sair da conta"
                 icon="log-out-outline"
                 variant="outline"
                 size="sm"
                 accessibilityLabel="Sair da conta"
                 onPress={() => setConfirmSignOut((prev) => !prev)}
               />
-              {emulatorMode ? <Badge label="Emulator" tone="secondary" /> : null}
+              {emulatorMode ? (
+                <Badge label="Emulator" tone="secondary" style={{ alignSelf: 'center' }} />
+              ) : null}
             </View>
 
             {confirmSignOut ? (
@@ -795,9 +802,9 @@ export default function AccountTabScreen() {
               >
                 <Text
                   style={{
-                    fontSize: 12,
+                    fontSize: scaleFont(12),
                     fontWeight: '600',
-                    lineHeight: 17,
+                    lineHeight: scaleLineHeight(17),
                     color: colors.destructiveForeground,
                   }}
                 >
@@ -912,7 +919,7 @@ export default function AccountTabScreen() {
                         Fuso horário ({timezoneInput})
                       </Text>
                       <Button
-                        label="Detectar do aparelho"
+                        label="Usar fuso do dispositivo"
                         variant="link"
                         onPress={() => setTimezoneInput(detectDeviceTimezone())}
                       />
@@ -938,7 +945,7 @@ export default function AccountTabScreen() {
                       {BIBLE_TRANSLATION_VALUES.map((tr) => (
                         <FilterChip
                           key={tr}
-                          label={tr}
+                          label={BIBLE_TRANSLATION_LABELS[tr]}
                           active={translationInput === tr}
                           onPress={() => setTranslationInput(tr)}
                         />
@@ -1090,51 +1097,35 @@ export default function AccountTabScreen() {
           ) : null}
         </>
       ) : (
-        <SettingsSection title="Aparência neste aparelho">
-          <View style={{ padding: DESIGN_TOKENS.spacing.lg, gap: 12 }}>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              {THEME_CARDS.map((opt) => {
-                const active = mode === opt.value;
-                return (
-                  <Pressable
-                    key={opt.value}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Tema ${opt.label}: ${opt.subtitle}`}
-                    accessibilityState={{ selected: active }}
-                    onPress={() => setMode(opt.value)}
-                    style={{
-                      flex: 1,
-                      minHeight: 92,
-                      borderRadius: DESIGN_TOKENS.radius.md,
-                      borderWidth: active ? 2 : 1,
-                      borderColor: active ? colors.primary : colors.border,
-                      backgroundColor: active ? colors.secondary : colors.surfaceSubtle,
-                      padding: 8,
-                      gap: 8,
-                    }}
-                  >
-                    <ThemeMiniPreview mode={opt.value} colorTheme={colorTheme} />
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        fontSize: 12,
-                        fontWeight: '700',
-                        color: active ? colors.secondaryForeground : colors.foreground,
-                      }}
-                    >
-                      {opt.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <SwitchField
-              label="Modo de leitura confortável"
-              checked={comfortableReading}
-              onCheckedChange={setComfortableReading}
-            />
-          </View>
-        </SettingsSection>
+        <MobileAccountAppearanceTab
+          saving={appearanceSaving}
+          notice={appearanceNotice}
+          onSelectTheme={(nextMode) => {
+            setMode(nextMode);
+            setAppearanceNotice({
+              tone: 'success',
+              message: 'Tema atualizado neste aparelho.',
+            });
+          }}
+          onToggleComfortableReading={(next) => {
+            setComfortableReading(next);
+            setAppearanceNotice({
+              tone: 'success',
+              message: next
+                ? 'Leitura confortável ativada neste aparelho.'
+                : 'Escala de texto padrão restaurada.',
+            });
+          }}
+          onToggleShowHomeStreak={(next) => {
+            setShowHomeStreak(next);
+            setAppearanceNotice({
+              tone: 'success',
+              message: next
+                ? 'Sequência exibida na tela Início.'
+                : 'Sequência ocultada da tela Início.',
+            });
+          }}
+        />
       )}
 
       <Sheet open={legalSheet !== null} onClose={() => setLegalSheet(null)}>

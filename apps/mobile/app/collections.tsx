@@ -220,15 +220,15 @@ export default function CollectionsScreen() {
     <ScreenScrollView
       pushed
       avoidKeyboard
-      refreshing={false}
+      refreshing={collectionsLoading && collections.length > 0}
       onRefresh={() => {
         void retryCollections();
       }}
     >
       <PageHeader
         title="Coleções"
-        description="Organize livros, filmes, séries e músicas em estantes temáticas e vitrines compartilháveis."
-        action={<Button label="Nova estante" icon="add" onPress={openCreateSheet} />}
+        description="Organize livros, filmes e séries em coleções temáticas e vitrines compartilháveis."
+        action={<Button label="Nova coleção" icon="add" onPress={openCreateSheet} />}
       />
 
       {banner ? (
@@ -236,6 +236,16 @@ export default function CollectionsScreen() {
           tone={banner.tone}
           message={banner.message}
           onDismiss={() => setBanner(null)}
+        />
+      ) : null}
+
+      {collectionsError && collections.length > 0 ? (
+        <AlertBanner
+          tone="error"
+          title="Erro ao atualizar coleções"
+          message={collectionsError}
+          actionLabel="Tentar novamente"
+          onAction={() => void retryCollections()}
         />
       ) : null}
 
@@ -287,7 +297,7 @@ export default function CollectionsScreen() {
           <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.lg} />
           <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.lg} />
         </View>
-      ) : collectionsError ? (
+      ) : collectionsError && collections.length === 0 ? (
         <AlertBanner
           tone="error"
           title="Erro ao carregar coleções"
@@ -300,14 +310,14 @@ export default function CollectionsScreen() {
           icon="layers-outline"
           title={
             hasFilters
-              ? 'Nenhuma estante encontrada para estes filtros'
+              ? 'Nenhuma coleção encontrada para estes filtros'
               : statusTab === 'active'
-                ? 'Nenhuma estante ativa'
-                : 'Nenhuma estante arquivada'
+                ? 'Nenhuma coleção ativa'
+                : 'Nenhuma coleção arquivada'
           }
           description={
             hasFilters
-              ? 'Ajuste a busca ou o filtro de mídia para visualizar suas estantes.'
+              ? 'Ajuste a busca ou o filtro de mídia para visualizar suas coleções.'
               : statusTab === 'active'
                 ? 'Crie uma estante para reunir obras por tema, estudo ou maratona e gerar uma vitrine.'
                 : 'Coleções arquivadas ficam guardadas aqui sem excluir nenhum item da biblioteca.'
