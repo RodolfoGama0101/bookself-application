@@ -11,3 +11,6 @@ pre-commit:
     prettier:
       glob: '*.{js,ts,jsx,tsx,json,mjs,cjs,md,yml,yaml}'
       run: npx --no-install prettier --check {staged_files}
+    gofmt:
+      glob: 'apps/api/**/*.go'
+      run: node scripts/check-gofmt.mjs {staged_files}

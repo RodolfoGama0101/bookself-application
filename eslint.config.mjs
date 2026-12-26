@@ -1,5 +1,7 @@
 import js from '@eslint/js';
+import nextPlugin from '@next/eslint-plugin-next';
 import eslintConfigPrettier from 'eslint-config-prettier';
+import reactHooksPlugin from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
@@ -12,7 +14,10 @@ export default tseslint.config(
       'apps/web/next-env.d.ts',
       'infra/firebase/public/**',
       'apps/mobile/.expo/**',
+      'apps/mobile/android/**',
+      'apps/mobile/ios/**',
       'apps/mobile/nativewind-env.d.ts',
+      '.agents/**',
       '.turbo/**',
       'dist/**',
       'build/**',
@@ -26,6 +31,32 @@ export default tseslint.config(
   {
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',
+    },
+  },
+  {
+    files: ['apps/web/**/*.{ts,tsx}', 'apps/mobile/**/*.{ts,tsx}'],
+    plugins: {
+      'react-hooks': reactHooksPlugin,
+    },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+    },
+  },
+  {
+    files: ['apps/web/**/*.{ts,tsx}'],
+    plugins: {
+      '@next/next': nextPlugin,
+    },
+    rules: {
+      ...nextPlugin.configs.recommended.rules,
+      ...nextPlugin.configs['core-web-vitals'].rules,
+      '@next/next/no-html-link-for-pages': 'off',
+    },
+    settings: {
+      next: {
+        rootDir: 'apps/web',
+      },
     },
   },
   {

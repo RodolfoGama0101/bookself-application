@@ -71,6 +71,12 @@ services:
     image: golang:1.26-bookworm
     profiles: ['test']
     working_dir: /src
+    environment:
+      FIRESTORE_EMULATOR_HOST: firebase-emulators:8081
+      FIREBASE_AUTH_EMULATOR_HOST: firebase-emulators:9099
+    depends_on:
+      firebase-emulators:
+        condition: service_healthy
     volumes:
       - ./apps/api:/src
       - go-mod-cache:/go/pkg/mod
@@ -82,7 +88,7 @@ services:
     working_dir: /workspace
     volumes:
       - .:/workspace
-    command: node --test packages/shared/src/*.test.ts packages/api-client/src/*.test.ts apps/web/src/lib/*.test.ts apps/mobile/src/lib/*.test.ts
+    command: sh -c "corepack enable && pnpm --offline test || node --test packages/shared/src/*.test.ts packages/api-client/src/*.test.ts apps/web/src/lib/*.test.ts apps/mobile/src/lib/*.test.ts"
 
 volumes:
   api-data:
