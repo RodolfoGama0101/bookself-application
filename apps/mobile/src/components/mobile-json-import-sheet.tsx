@@ -28,6 +28,7 @@ import * as Crypto from 'expo-crypto';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { type BookItem, type MediaItem, useBookselfMobile } from '../lib/bookself-context';
+import { pickTextFile } from '../lib/file-io';
 import { useMobileTheme } from '../lib/theme-provider';
 import { MobileCover } from './mobile-cover';
 import {
@@ -894,6 +895,28 @@ export function MobileJsonImportSheet({
               />
 
               {parseError ? <AlertBanner tone="error" message={parseError} /> : null}
+
+              <Button
+                label="Selecionar arquivo .json"
+                icon="document-outline"
+                variant="outline"
+                fullWidth
+                onPress={() => {
+                  void pickTextFile(['application/json', 'text/plain'])
+                    .then((picked) => {
+                      if (!picked) return;
+                      setRawJson(picked.content);
+                      setParseError(null);
+                    })
+                    .catch((err) => {
+                      setParseError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Não foi possível ler o arquivo JSON selecionado.',
+                      );
+                    });
+                }}
+              />
 
               <Button
                 label="Buscar no catálogo"
