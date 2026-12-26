@@ -266,6 +266,8 @@ export default function BibleTabScreen() {
 
   useEffect(() => {
     if (!viewingPlanIdForNotes || !selectedBook) return;
+    setNotes([]);
+    setNotesNextCursor(null);
     setNoteChapterInput(
       String(Math.min(selectedBook.chapters, Math.max(1, activeBookReadCountRef.current + 1))),
     );
@@ -730,7 +732,7 @@ export default function BibleTabScreen() {
   return (
     <Screen>
       <ScreenList
-        refreshing={false}
+        refreshing={queries.plans.status === 'loading' && plans.length > 0}
         onRefresh={() => {
           void retryPlans();
         }}
@@ -747,7 +749,7 @@ export default function BibleTabScreen() {
               description={translationDescription}
               action={
                 <Button
-                  label={showPlanForm ? 'Fechar' : 'Novo ciclo'}
+                  label={showPlanForm ? 'Fechar' : 'Criar plano'}
                   testID="bible-new-plan"
                   icon={showPlanForm ? 'close' : 'add'}
                   variant={showPlanForm ? 'outline' : 'primary'}
@@ -1010,13 +1012,13 @@ export default function BibleTabScreen() {
                     }}
                   >
                     <Button
-                      label={showCalendarPanel ? 'Ocultar ritmo' : 'Ritmo'}
+                      label={showCalendarPanel ? 'Ocultar ritmo' : 'Ritmo e calendário'}
                       icon="calendar-outline"
                       variant={showCalendarPanel ? 'secondary' : 'ghost'}
                       onPress={() => setShowCalendarPanel((prev) => !prev)}
                     />
                     <Button
-                      label={showMonthlyHistory ? 'Ocultar histórico' : 'Histórico'}
+                      label={showMonthlyHistory ? 'Ocultar histórico' : 'Histórico mensal'}
                       icon="time-outline"
                       variant={showMonthlyHistory ? 'secondary' : 'ghost'}
                       onPress={() => {
@@ -1028,7 +1030,7 @@ export default function BibleTabScreen() {
                       }}
                     />
                     <Button
-                      label={showCycleActions ? 'Menos' : 'Opções'}
+                      label={showCycleActions ? 'Menos' : 'Opções do ciclo'}
                       icon="ellipsis-horizontal"
                       variant={showCycleActions ? 'secondary' : 'ghost'}
                       onPress={() => setShowCycleActions((prev) => !prev)}
@@ -1082,14 +1084,16 @@ export default function BibleTabScreen() {
                     </View>
                   ) : null}
 
-                  {chapterSyncError && viewingPlan && chapterSyncError.planId === viewingPlan.id ? (
+                  {!selectedBook &&
+                  chapterSyncError &&
+                  viewingPlan &&
+                  chapterSyncError.planId === viewingPlan.id ? (
                     <View
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 10,
-                        marginBottom: 12,
                         borderRadius: 12,
                         borderWidth: 1,
                         borderColor: colors.destructive,
@@ -1138,6 +1142,13 @@ export default function BibleTabScreen() {
                         disabled={batchBusy}
                         onPress={() => void handleUndoBatch()}
                       />
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        icon="close"
+                        accessibilityLabel="Fechar aviso de desfazer"
+                        onPress={() => setUndoBar(null)}
+                      />
                     </View>
                   ) : null}
                 </Card>
@@ -1165,6 +1176,7 @@ export default function BibleTabScreen() {
                                     setTestamentTab(firstGroup.book.testament);
                                     setInlineBookCode(firstGroup.bookCode);
                                     setHighlightedChapter(firstChapter);
+                                    setSelectedBook(firstGroup.book);
                                   }
                                 }}
                                 style={{
@@ -1232,79 +1244,96 @@ export default function BibleTabScreen() {
                       }}
                     />
 
-                    <FilterList>
-                      {(
-                        Object.entries(BIBLE_FREQUENCY_LABELS) as Array<
-                          [BibleReadingFrequency, string]
-                        >
-                      ).map(([key, label]) => (
-                        <FilterChip
-                          key={key}
-                          label={label}
-                          active={activeScheduleDraft.frequency === key}
-                          onPress={() =>
-                            setScheduleDraft({
-                              planId: viewingPlan.id,
-                              schedule: {
-                                ...activeScheduleDraft,
-                                frequency: key,
-                                ...(key === 'custom'
-                                  ? {
-                                      daysOfWeek: activeScheduleDraft.daysOfWeek?.length
-                                        ? activeScheduleDraft.daysOfWeek
-                                        : [1, 2, 3, 4, 5],
-                                    }
-                                  : {}),
-                              },
-                            })
-                          }
-                        />
-                      ))}
-                    </FilterList>
+                    <View style={{ gap: 6 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                        Frequência
+                      </Text>
+                      <FilterList>
+                        {(
+                          Object.entries(BIBLE_FREQUENCY_LABELS) as Array<
+                            [BibleReadingFrequency, string]
+                          >
+                        ).map(([key, label]) => (
+                          <FilterChip
+                            key={key}
+                            label={label}
+                            active={activeScheduleDraft.frequency === key}
+                            onPress={() =>
+                              setScheduleDraft({
+                                planId: viewingPlan.id,
+                                schedule: {
+                                  ...activeScheduleDraft,
+                                  frequency: key,
+                                  ...(key === 'custom'
+                                    ? {
+                                        daysOfWeek: activeScheduleDraft.daysOfWeek?.length
+                                          ? activeScheduleDraft.daysOfWeek
+                                          : [1, 2, 3, 4, 5],
+                                      }
+                                    : {}),
+                                },
+                              })
+                            }
+                          />
+                        ))}
+                      </FilterList>
+                    </View>
 
                     {activeScheduleDraft.frequency === 'custom' ? (
-                      <FilterList>
-                        {BIBLE_WEEKDAY_OPTIONS.map((option) => {
-                          const days = activeScheduleDraft.daysOfWeek ?? [1, 2, 3, 4, 5];
-                          const active = days.includes(option.day);
-                          return (
-                            <FilterChip
-                              key={option.day}
-                              label={option.short}
-                              active={active}
-                              onPress={() => {
-                                const nextDays = active
-                                  ? days.filter((d) => d !== option.day)
-                                  : [...days, option.day].sort((a, b) => a - b);
-                                if (nextDays.length === 0) return;
-                                setScheduleDraft({
-                                  planId: viewingPlan.id,
-                                  schedule: { ...activeScheduleDraft, daysOfWeek: nextDays },
-                                });
-                              }}
-                            />
-                          );
-                        })}
-                      </FilterList>
+                      <View style={{ gap: 6 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                          Dias da semana
+                        </Text>
+                        <FilterList>
+                          {BIBLE_WEEKDAY_OPTIONS.map((option) => {
+                            const days = activeScheduleDraft.daysOfWeek ?? [1, 2, 3, 4, 5];
+                            const active = days.includes(option.day);
+                            return (
+                              <FilterChip
+                                key={option.day}
+                                label={option.short}
+                                active={active}
+                                onPress={() => {
+                                  const nextDays = active
+                                    ? days.filter((d) => d !== option.day)
+                                    : [...days, option.day].sort((a, b) => a - b);
+                                  if (nextDays.length === 0) return;
+                                  setScheduleDraft({
+                                    planId: viewingPlan.id,
+                                    schedule: { ...activeScheduleDraft, daysOfWeek: nextDays },
+                                  });
+                                }}
+                              />
+                            );
+                          })}
+                        </FilterList>
+                      </View>
                     ) : null}
 
-                    <FilterList>
-                      {(
-                        Object.entries(BIBLE_CATCH_UP_LABELS) as Array<[BibleCatchUpPolicy, string]>
-                      ).map(([key, label]) => (
-                        <FilterChip
-                          key={key}
-                          label={label}
-                          active={activeScheduleDraft.catchUpPolicy === key}
-                          onPress={() =>
-                            setScheduleDraft({
-                              planId: viewingPlan.id,
-                              schedule: { ...activeScheduleDraft, catchUpPolicy: key },
-                            })
-                          }
-                        />
-                      ))}
-                    </FilterList>
+                    <View style={{ gap: 6 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                        Em caso de atraso
+                      </Text>
+                      <FilterList>
+                        {(
+                          Object.entries(BIBLE_CATCH_UP_LABELS) as Array<
+                            [BibleCatchUpPolicy, string]
+                          >
+                        ).map(([key, label]) => (
+                          <FilterChip
+                            key={key}
+                            label={label}
+                            active={activeScheduleDraft.catchUpPolicy === key}
+                            onPress={() =>
+                              setScheduleDraft({
+                                planId: viewingPlan.id,
+                                schedule: { ...activeScheduleDraft, catchUpPolicy: key },
+                              })
+                            }
+                          />
+                        ))}
+                      </FilterList>
+                    </View>
 
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                       <Button
@@ -1368,8 +1397,8 @@ export default function BibleTabScreen() {
                         setInlineBookCode(null);
                       }}
                       options={[
-                        { value: 'OT', label: 'Antigo (39)' },
-                        { value: 'NT', label: 'Novo (27)' },
+                        { value: 'OT', label: 'AT (39)' },
+                        { value: 'NT', label: 'NT (27)' },
                       ]}
                     />
                   </View>
@@ -1432,8 +1461,8 @@ export default function BibleTabScreen() {
               <EmptyState
                 icon="book-outline"
                 title="Nenhum plano de leitura"
-                description="Crie um ciclo para acompanhar seus capítulos lidos na Bíblia ARC."
-                actionLabel="Criar primeiro ciclo"
+                description={`Crie um plano para acompanhar seus capítulos lidos na Bíblia ${translationCode}.`}
+                actionLabel="Criar primeiro plano"
                 onAction={() => setShowPlanForm(true)}
               />
             )
@@ -1489,17 +1518,128 @@ export default function BibleTabScreen() {
                   />
                 </View>
               ) : activity && Object.keys(activity.days).length > 0 ? (
-                <Text
-                  style={{
-                    fontSize: 12,
-                    color: colors.mutedForeground,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {activity.totalChaptersInMonth} capítulos lidos em {activity.month} · Sequência
-                  atual: {activity.currentStreakDays} dias (recorde: {activity.longestStreakDays}{' '}
-                  dias)
-                </Text>
+                <View style={{ gap: 12 }}>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <View
+                      style={{
+                        flex: 1,
+                        borderRadius: DESIGN_TOKENS.radius.md,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surfaceSubtle,
+                        padding: 10,
+                        gap: 2,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, color: colors.mutedForeground }}>No mês</Text>
+                      <Text
+                        style={{
+                          fontSize: 18,
+                          fontWeight: '600',
+                          color: colors.foreground,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {activity.totalChaptersInMonth}
+                      </Text>
+                    </View>
+                    <View
+                      style={{
+                        flex: 1,
+                        borderRadius: DESIGN_TOKENS.radius.md,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surfaceSubtle,
+                        padding: 10,
+                        gap: 2,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Sequência</Text>
+                      <Text
+                        style={{
+                          fontSize: 18,
+                          fontWeight: '600',
+                          color:
+                            activity.currentStreakDays > 0 ? colors.success : colors.foreground,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {activity.currentStreakDays}d
+                      </Text>
+                    </View>
+                    <View
+                      style={{
+                        flex: 1,
+                        borderRadius: DESIGN_TOKENS.radius.md,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surfaceSubtle,
+                        padding: 10,
+                        gap: 2,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Recorde</Text>
+                      <Text
+                        style={{
+                          fontSize: 18,
+                          fontWeight: '600',
+                          color: colors.foreground,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {activity.longestStreakDays}d
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={{ gap: 6 }}>
+                    {(() => {
+                      const entries = Object.entries(activity.days)
+                        .filter(([, count]) => count > 0)
+                        .sort(([a], [b]) => b.localeCompare(a))
+                        .slice(0, 10);
+                      const maxCount = Math.max(...entries.map(([, count]) => count), 1);
+                      return entries.map(([dateIso, count]) => (
+                        <View
+                          key={dateIso}
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
+                        >
+                          <Text
+                            style={{
+                              width: 50,
+                              fontSize: 11,
+                              color: colors.mutedForeground,
+                              fontVariant: ['tabular-nums'],
+                            }}
+                          >
+                            {formatShortCivilDatePt(dateIso)}
+                          </Text>
+                          <View style={{ flex: 1 }}>
+                            <ProgressBar
+                              value={Math.round((count / maxCount) * 100)}
+                              label={`${formatShortCivilDatePt(dateIso)}: ${count} capítulos`}
+                              valueText={`${count}`}
+                              tone="success"
+                              height={6}
+                            />
+                          </View>
+                          <Text
+                            style={{
+                              width: 34,
+                              textAlign: 'right',
+                              fontSize: 11,
+                              fontWeight: '600',
+                              color: colors.foreground,
+                              fontVariant: ['tabular-nums'],
+                            }}
+                          >
+                            {count} cap.
+                          </Text>
+                        </View>
+                      ));
+                    })()}
+                  </View>
+                </View>
               ) : (
                 <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
                   Nenhuma leitura registrada neste mês para o plano selecionado.
@@ -1586,6 +1726,26 @@ export default function BibleTabScreen() {
               }}
             >
               <Button
+                label="+3 cap."
+                icon="add-circle-outline"
+                variant="secondary"
+                disabled={batchBusy || selectedReadCount >= selectedBook.chapters}
+                onPress={() => {
+                  const readSet = new Set(completedMap[selectedBook.code] ?? []);
+                  const nextThree: number[] = [];
+                  for (let ch = 1; ch <= selectedBook.chapters && nextThree.length < 3; ch += 1) {
+                    if (!readSet.has(ch)) nextThree.push(ch);
+                  }
+                  if (nextThree.length > 0 && viewingPlan) {
+                    void toggleChaptersBatch(
+                      [{ bookCode: selectedBook.code, chapters: nextThree }],
+                      true,
+                      viewingPlan.id,
+                    );
+                  }
+                }}
+              />
+              <Button
                 label="Marcar livro inteiro"
                 icon="checkmark-done-outline"
                 disabled={batchBusy || selectedReadCount === selectedBook.chapters}
@@ -1598,6 +1758,56 @@ export default function BibleTabScreen() {
                 disabled={batchBusy || selectedReadCount === 0}
                 onPress={() => handleClearBook(selectedBook)}
               />
+            </View>
+
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 12,
+                marginBottom: 12,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View
+                  style={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: 4,
+                    backgroundColor: colors.successSubtle,
+                    borderWidth: 1,
+                    borderColor: colors.success,
+                  }}
+                />
+                <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Lido</Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View
+                  style={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: 4,
+                    backgroundColor: colors.card,
+                    borderWidth: 2,
+                    borderColor: colors.foreground,
+                  }}
+                />
+                <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Hoje</Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View
+                  style={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: 4,
+                    backgroundColor: colors.card,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  }}
+                />
+                <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Pendente</Text>
+              </View>
             </View>
 
             {chapterSyncError && viewingPlan && chapterSyncError.planId === viewingPlan.id ? (

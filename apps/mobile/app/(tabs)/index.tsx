@@ -13,7 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { MobileCover } from '../../src/components/mobile-cover';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
 import {
@@ -64,7 +64,7 @@ export default function HomeTabScreen() {
 
   const [pendingBookId, setPendingBookId] = useState<string | null>(null);
   const [pendingBibleDone, setPendingBibleDone] = useState(false);
-  const [bibleDoneTodayLocal, setBibleDoneTodayLocal] = useState(false);
+  const [markedGroupKeys, setMarkedGroupKeys] = useState<Set<string>>(() => new Set());
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'warning' | 'error';
     message: string;
@@ -82,7 +82,12 @@ export default function HomeTabScreen() {
 
   const summaryLoading =
     queries.summary.status === 'loading' && !bibleSummary && !booksSummary && !mediaSummary;
+  const summaryRefreshing =
+    queries.summary.status === 'loading' && Boolean(bibleSummary || booksSummary || mediaSummary);
   const summaryError = queries.summary.status === 'error' ? queries.summary.error : null;
+
+  const biblePlanLoading =
+    Boolean(bibleSummary?.activePlanId) && !activePlan && queries.plans.status === 'loading';
 
   const recentBooksLoading = queries.recentBooks.status === 'loading' && recentBooks.length === 0;
   const recentBooksError =
@@ -164,8 +169,20 @@ export default function HomeTabScreen() {
     return null;
   }, [bibleGuidance, bibleNextChapter]);
 
+  const bibleTodayGroupKey = useMemo(() => {
+    if (!activePlan) return '';
+    const today = bibleSummary?.today ?? combinedStreak.today ?? '';
+    return `${activePlan.id}:${today}:${bibleTodayGroups
+      .map((g) => `${g.bookCode}:${g.chapters.join(',')}`)
+      .join('|')}`;
+  }, [activePlan, bibleSummary?.today, bibleTodayGroups, combinedStreak.today]);
+
+  useEffect(() => {
+    setMarkedGroupKeys(new Set());
+  }, [activePlan?.id, bibleSummary?.today]);
+
   const isBibleDoneToday =
-    bibleDoneTodayLocal ||
+    (bibleTodayGroupKey.length > 0 && markedGroupKeys.has(bibleTodayGroupKey)) ||
     bibleGuidance?.status === 'done_today' ||
     bibleGuidance?.status === 'completed';
 
@@ -201,7 +218,13 @@ export default function HomeTabScreen() {
     setFeedback(null);
     try {
       const outcome = await toggleChaptersBatch(bibleTodayGroups, true, activePlan.id);
-      setBibleDoneTodayLocal(true);
+      if (bibleTodayGroupKey) {
+        setMarkedGroupKeys((prev) => {
+          const next = new Set(prev);
+          next.add(bibleTodayGroupKey);
+          return next;
+        });
+      }
       setFeedback({
         tone: outcome.status === 'queued' ? 'warning' : 'success',
         message:
@@ -222,12 +245,22 @@ export default function HomeTabScreen() {
 
   return (
     <ScreenScrollView
-      refreshing={false}
+      refreshing={summaryRefreshing}
       onRefresh={() => {
         void retryDashboard();
       }}
     >
-      <PageHeader title="Sua biblioteca" description={headerDateLabel || undefined} />
+      <PageHeader
+        title="Sua biblioteca"
+        description={headerDateLabel || undefined}
+        action={
+          <Button
+            label="Novo livro"
+            icon="add"
+            onPress={() => router.navigate('/books?new=1' as unknown as Href)}
+          />
+        }
+      />
 
       <SyncStatusCard compact />
 
@@ -236,6 +269,7 @@ export default function HomeTabScreen() {
           tone={feedback.tone}
           title={feedback.tone === 'error' ? 'Erro na ação' : 'Atualizado'}
           message={feedback.message}
+          onDismiss={() => setFeedback(null)}
         />
       ) : null}
 
@@ -277,9 +311,12 @@ export default function HomeTabScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Livros: ${booksStats.completed} de ${booksStats.total}`}
                 onPress={() => router.navigate('/books')}
-                style={{ flex: 1, padding: 16, gap: 2 }}
+                style={{ flex: 1, padding: 16, gap: 4 }}
               >
-                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Livros</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons name="library-outline" size={14} color={colors.mutedForeground} />
+                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Livros</Text>
+                </View>
                 <Text
                   style={{
                     fontSize: scaleFont(20),
@@ -308,12 +345,19 @@ export default function HomeTabScreen() {
                 style={{
                   flex: 1,
                   padding: 16,
-                  gap: 2,
+                  gap: 4,
                   borderLeftWidth: 1,
                   borderColor: colors.border,
                 }}
               >
-                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Bíblia</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons
+                    name="book-outline"
+                    size={14}
+                    color={bibleProgress.percentage > 0 ? colors.success : colors.mutedForeground}
+                  />
+                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Bíblia</Text>
+                </View>
                 <Text
                   style={{
                     fontSize: scaleFont(20),
@@ -341,9 +385,12 @@ export default function HomeTabScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Mídias: ${mediaStats.total}`}
                 onPress={() => router.navigate('/media')}
-                style={{ flex: 1, padding: 16, gap: 2 }}
+                style={{ flex: 1, padding: 16, gap: 4 }}
               >
-                <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Mídias</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons name="film-outline" size={14} color={colors.mutedForeground} />
+                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Mídias</Text>
+                </View>
                 <Text
                   style={{
                     fontSize: scaleFont(20),
@@ -367,12 +414,23 @@ export default function HomeTabScreen() {
                   style={{
                     flex: 1,
                     padding: 16,
-                    gap: 2,
+                    gap: 4,
                     borderLeftWidth: 1,
                     borderColor: colors.border,
                   }}
                 >
-                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Sequência</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Ionicons
+                      name="flame-outline"
+                      size={14}
+                      color={
+                        combinedStreak.currentStreakDays > 0
+                          ? colors.warning
+                          : colors.mutedForeground
+                      }
+                    />
+                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Sequência</Text>
+                  </View>
                   <Text
                     style={{
                       fontSize: scaleFont(20),
@@ -394,7 +452,38 @@ export default function HomeTabScreen() {
                     recorde {combinedStreak.longestStreakDays}d
                   </Text>
                 </Pressable>
-              ) : null}
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Coleções: ${collections.length}`}
+                  onPress={() => router.push('/collections')}
+                  style={{
+                    flex: 1,
+                    padding: 16,
+                    gap: 4,
+                    borderLeftWidth: 1,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Ionicons name="albums-outline" size={14} color={colors.mutedForeground} />
+                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Coleções</Text>
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: scaleFont(20),
+                      fontWeight: '600',
+                      color: colors.foreground,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {collections.length}
+                  </Text>
+                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                    {collections.length === 1 ? 'coleção criada' : 'coleções criadas'}
+                  </Text>
+                </Pressable>
+              )}
             </View>
           </View>
         )}
@@ -434,7 +523,13 @@ export default function HomeTabScreen() {
           </Pressable>
         </View>
 
-        {activePlan ? (
+        {biblePlanLoading ? (
+          <View style={{ gap: 10 }}>
+            <SkeletonBox width="55%" height={14} borderRadius={4} />
+            <SkeletonBox width="100%" height={6} borderRadius={9999} />
+            <SkeletonBox width="100%" height={44} borderRadius={8} />
+          </View>
+        ) : activePlan ? (
           <View style={{ gap: 12 }}>
             <View style={{ gap: 6 }}>
               <View
@@ -475,7 +570,21 @@ export default function HomeTabScreen() {
               />
             </View>
 
-            {isBibleDoneToday ? (
+            {bibleGuidance?.status === 'paused' ? (
+              <AlertBanner
+                tone="warning"
+                message="Plano pausado. Retome o cronograma na aba Bíblia para continuar as leituras diárias."
+              />
+            ) : bibleGuidance?.status === 'scheduled' ? (
+              <AlertBanner
+                tone="info"
+                message={
+                  bibleGuidance.schedule.startDate
+                    ? `Plano agendado para começar em ${bibleGuidance.schedule.startDate}.`
+                    : 'Plano agendado para iniciar em breve.'
+                }
+              />
+            ) : isBibleDoneToday ? (
               <View
                 style={{
                   flexDirection: 'row',
@@ -502,7 +611,48 @@ export default function HomeTabScreen() {
               </View>
             ) : (
               <View style={{ gap: 10 }}>
-                {bibleTodayLabel ? (
+                {bibleGuidance && bibleGuidance.todayGroups.length > 0 ? (
+                  <View style={{ gap: 6 }}>
+                    {bibleGuidance.todayGroups.map((group) => (
+                      <View
+                        key={`${group.bookCode}-${group.chapters.join(',')}`}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          borderRadius: DESIGN_TOKENS.radius.md,
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                          backgroundColor: colors.surfaceSubtle,
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            flex: 1,
+                            fontSize: scaleFont(14),
+                            fontWeight: '500',
+                            color: colors.foreground,
+                          }}
+                        >
+                          {formatBibleReadingBatchLabel([group])}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            color: colors.mutedForeground,
+                            fontVariant: ['tabular-nums'],
+                          }}
+                        >
+                          {group.chapters.length}{' '}
+                          {group.chapters.length === 1 ? 'capítulo' : 'capítulos'}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : bibleTodayLabel ? (
                   <Text
                     style={{
                       fontSize: scaleFont(15),
@@ -656,7 +806,7 @@ export default function HomeTabScreen() {
                     accessibilityLabel={`Abrir ${book.title}`}
                     onPress={() =>
                       router.navigate(
-                        `/books?bookId=${encodeURIComponent(book.id)}` as unknown as Href,
+                        `/books?book=${encodeURIComponent(book.id)}` as unknown as Href,
                       )
                     }
                     style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
@@ -704,38 +854,14 @@ export default function HomeTabScreen() {
                     </View>
                   </Pressable>
 
-                  <Pressable
-                    accessibilityRole="button"
+                  <Button
+                    label={isUpdating ? 'Salvando...' : isComplete ? 'Concluído' : '+10 págs'}
                     accessibilityLabel={`Avançar 10 páginas em ${book.title}`}
+                    variant="outline"
+                    size="sm"
                     disabled={isUpdating || isComplete}
                     onPress={() => void handleAdvanceBook(book.id, book.title)}
-                    style={{
-                      minHeight: 40,
-                      paddingHorizontal: 12,
-                      borderRadius: DESIGN_TOKENS.radius.md,
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      backgroundColor: colors.card,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      opacity: isUpdating || isComplete ? 0.5 : 1,
-                    }}
-                  >
-                    {isUpdating ? (
-                      <ActivityIndicator size="small" color={colors.foreground} />
-                    ) : (
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          fontWeight: '500',
-                          color: colors.foreground,
-                          fontVariant: ['tabular-nums'],
-                        }}
-                      >
-                        {isComplete ? 'Concluído' : '+10 págs'}
-                      </Text>
-                    )}
-                  </Pressable>
+                  />
                 </View>
               );
             })}
@@ -764,8 +890,8 @@ export default function HomeTabScreen() {
               </Text>
               <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
                 {collections.length > 0
-                  ? `${collections.length} ${collections.length === 1 ? 'estante' : 'estantes'}`
-                  : 'Organize suas estantes'}
+                  ? `${collections.length} ${collections.length === 1 ? 'coleção' : 'coleções'}`
+                  : 'Organize suas coleções'}
               </Text>
             </View>
           </View>
@@ -790,7 +916,7 @@ export default function HomeTabScreen() {
             <Ionicons name="calendar-outline" size={18} color={colors.mutedForeground} />
             <View>
               <Text style={{ fontSize: 14, fontWeight: '500', color: colors.foreground }}>
-                Leitura & Metas
+                Leitura
               </Text>
               <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
                 Ritmo e cronômetro

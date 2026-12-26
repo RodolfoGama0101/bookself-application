@@ -1,3 +1,4 @@
+import { DESIGN_TOKENS } from '@bookself/shared';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
@@ -21,8 +22,8 @@ export interface GoogleSignInButtonProps {
 }
 
 const GOOGLE_BUTTON_STYLE = {
-  minHeight: 52,
-  borderRadius: 14,
+  minHeight: DESIGN_TOKENS.layout.minTouchTarget,
+  borderRadius: DESIGN_TOKENS.radius.md,
 } as const;
 
 function NativeGoogleSignInButton({

@@ -19,6 +19,7 @@ import {
   resolveDiscoverRecommendationContext,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams } from 'expo-router';
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 import { MobileAddMediaSheet } from '../../src/components/mobile-add-media-sheet';
@@ -111,11 +112,25 @@ export default function MediaTabScreen() {
   }, [ensureCollectionsLoaded, ensureMediaLoaded]);
 
   const { colors } = useMobileTheme();
+  const params = useLocalSearchParams<{ item?: string; mode?: string }>();
 
-  const [viewMode, setViewMode] = useState<ViewMode>('saved');
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    params.mode === 'explore' ? 'explore' : params.mode === 'ranking' ? 'rankings' : 'saved',
+  );
   const [detailState, setDetailState] = useState<
     { kind: 'saved'; itemId: string } | { kind: 'catalog'; item: MediaSearchSuggestion } | null
-  >(null);
+  >(() => (params.item ? { kind: 'saved', itemId: params.item } : null));
+
+  useEffect(() => {
+    if (params.mode === 'explore') setViewMode('explore');
+    else if (params.mode === 'ranking') setViewMode('rankings');
+  }, [params.mode]);
+
+  useEffect(() => {
+    if (params.item) {
+      setDetailState({ kind: 'saved', itemId: params.item });
+    }
+  }, [params.item]);
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [showImportSheet, setShowImportSheet] = useState(false);
 
@@ -652,9 +667,23 @@ export default function MediaTabScreen() {
 
             <View style={{ flex: 1, gap: 3 }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                <Badge label={TYPE_LABELS[item.type]} tone="muted" />
                 <Badge label={STATUS_LABELS[item.status]} tone={tone} />
                 {item.type === 'series' && position.badge ? (
                   <Badge label={position.badge} tone="secondary" />
+                ) : null}
+                {item.rating ? (
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '700',
+                      color: colors.warning,
+                      fontVariant: ['tabular-nums'],
+                      alignSelf: 'center',
+                    }}
+                  >
+                    ★ {item.rating.toFixed(1)}
+                  </Text>
                 ) : null}
               </View>
 
@@ -677,34 +706,29 @@ export default function MediaTabScreen() {
               ) : null}
 
               <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
-                {TYPE_LABELS[item.type]}
-                {item.details.creator ? ` · ${item.details.creator}` : ''}
+                {item.details.creator || TYPE_LABELS[item.type]}
+                {item.details.releaseYear ? ` · ${item.details.releaseYear}` : ''}
+                {item.type === 'movie' && item.details.runtimeMinutes
+                  ? ` · ${item.details.runtimeMinutes} min`
+                  : ''}
               </Text>
 
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
-                {item.details.releaseYear ? (
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      color: colors.mutedForeground,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {item.details.releaseYear}
-                  </Text>
-                ) : null}
-                {item.type === 'movie' && item.details.runtimeMinutes ? (
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      color: colors.mutedForeground,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {item.details.runtimeMinutes} min
-                  </Text>
-                ) : null}
-              </View>
+              {item.tags.length > 0 ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                  {item.tags.slice(0, 3).map((tag) => (
+                    <Badge key={tag} label={tag} tone="secondary" />
+                  ))}
+                </View>
+              ) : null}
+
+              {item.notes.trim().length > 0 ? (
+                <Text
+                  numberOfLines={2}
+                  style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}
+                >
+                  {item.notes.trim()}
+                </Text>
+              ) : null}
             </View>
           </View>
 
@@ -849,7 +873,7 @@ export default function MediaTabScreen() {
               onPress={() => setShowImportSheet(true)}
             />
             <Button
-              label="Nova mídia"
+              label="Adicionar"
               icon="add"
               testID="media-new"
               accessibilityLabel="Adicionar mídia"
@@ -877,7 +901,7 @@ export default function MediaTabScreen() {
         options={[
           {
             value: 'saved',
-            label: `Lista (${totalCount})`,
+            label: `Minha lista (${totalCount})`,
             icon: 'bookmark-outline',
             testID: 'media-mode-saved',
           },
@@ -889,7 +913,7 @@ export default function MediaTabScreen() {
           },
           {
             value: 'rankings',
-            label: 'Rankings',
+            label: 'Ranking',
             icon: 'trophy-outline',
             testID: 'media-mode-rankings',
           },
@@ -899,6 +923,7 @@ export default function MediaTabScreen() {
       {viewMode === 'rankings' ? (
         <MobileRankingView
           mediaType="movie"
+          onOpenItem={(itemId) => setDetailState({ kind: 'saved', itemId })}
           candidates={mediaItems
             .filter((m) => m.status === 'completed' && m.type === 'movie')
             .map((m) => ({
@@ -912,6 +937,15 @@ export default function MediaTabScreen() {
 
       {viewMode !== 'rankings' ? (
         <>
+          {viewMode === 'saved' && watchingNowSeries.length > 0 ? (
+            <MobileWatchingNowCard
+              seriesList={watchingNowSeries}
+              advancingId={advancingId}
+              onAdvanceEpisode={handleAdvanceEpisode}
+              onOpenDetails={(series) => setDetailState({ kind: 'saved', itemId: series.id })}
+            />
+          ) : null}
+
           <InputField
             icon="search-outline"
             placeholder={
@@ -985,6 +1019,17 @@ export default function MediaTabScreen() {
             })}
           </FilterList>
 
+          {viewMode === 'explore' ? (
+            <Button
+              label="Atualizar catálogo"
+              icon="refresh-outline"
+              variant="outline"
+              size="sm"
+              onPress={() => setReloadNonce((value) => value + 1)}
+              style={{ alignSelf: 'flex-start' }}
+            />
+          ) : null}
+
           {viewMode === 'saved' ? (
             <>
               <FilterList>
@@ -1023,15 +1068,6 @@ export default function MediaTabScreen() {
                     ))}
                 </FilterList>
               ) : null}
-
-              {watchingNowSeries.length > 0 ? (
-                <MobileWatchingNowCard
-                  seriesList={watchingNowSeries}
-                  advancingId={advancingId}
-                  onAdvanceEpisode={handleAdvanceEpisode}
-                  onOpenDetails={(series) => setDetailState({ kind: 'saved', itemId: series.id })}
-                />
-              ) : null}
             </>
           ) : null}
         </>
@@ -1067,7 +1103,7 @@ export default function MediaTabScreen() {
             data={queryLength === 1 ? [] : (currentResult?.items ?? [])}
             initialNumToRender={6}
             windowSize={5}
-            refreshing={false}
+            refreshing={!currentResult && queryLength !== 1 && liveResult !== null}
             onRefresh={() => setReloadNonce((value) => value + 1)}
             keyExtractor={(item) => item.id}
             renderItem={renderLiveItem}
@@ -1172,9 +1208,18 @@ export default function MediaTabScreen() {
                         : 'Nenhum item combina com os filtros'
                     }
                     description="Salve sugestões recomendadas abaixo ou explore o catálogo ao vivo."
-                    actionLabel={!hasSavedFilter ? 'Explorar catálogo' : 'Limpar filtros'}
+                    actionLabel={
+                      !hasSavedFilter
+                        ? 'Explorar catálogo'
+                        : savedSearchInput.trim().length >= 2
+                          ? `Buscar "${savedSearchInput.trim()}" em Explorar`
+                          : 'Limpar filtros'
+                    }
                     onAction={() => {
                       if (!hasSavedFilter) {
+                        setViewMode('explore');
+                      } else if (savedSearchInput.trim().length >= 2) {
+                        setExploreQuery(savedSearchInput.trim());
                         setViewMode('explore');
                       } else {
                         setSavedSearchInput('');
