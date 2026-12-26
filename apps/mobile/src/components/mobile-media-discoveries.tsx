@@ -127,7 +127,7 @@ export function MobileMediaDiscoveries({
       ) : error ? (
         <AlertBanner
           tone="warning"
-          message="Não foi possível carregar as descobertas recomendadas."
+          message="Não foi possível carregar as descobertas recomendadas agora."
           actionLabel="Tentar novamente"
           onAction={onRetry}
         />
@@ -228,7 +228,9 @@ export function MobileMediaDiscoveries({
                 </Pressable>
 
                 {savedItem ? (
-                  <Badge label="Na lista" tone="success" />
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Badge label="Na lista" tone="success" style={{ alignSelf: 'flex-start' }} />
+                  </View>
                 ) : (
                   <Button
                     label={isSaving ? 'Salvando...' : 'Salvar na lista'}

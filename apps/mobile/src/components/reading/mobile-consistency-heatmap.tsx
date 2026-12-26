@@ -16,19 +16,26 @@ export interface MobileConsistencyHeatmapProps {
 }
 
 export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyHeatmapProps) {
-  const { colors, resolvedTheme } = useMobileTheme();
-  const heatmap = useMemo(() => buildReadingHeatmapWeeks(daily, todayStr, 12), [daily, todayStr]);
+  const { colors } = useMobileTheme();
+  const displayHeatmap = useMemo(
+    () => buildReadingHeatmapWeeks(daily, todayStr, 12),
+    [daily, todayStr],
+  );
+  const yearStreaks = useMemo(
+    () => buildReadingHeatmapWeeks(daily, todayStr, 52).streaks,
+    [daily, todayStr],
+  );
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
 
-  const levelColor = useMemo<Record<ReadingHeatmapLevel, string>>(
+  const levelStyle = useMemo<Record<ReadingHeatmapLevel, { bg: string; opacity: number }>>(
     () => ({
-      0: colors.muted,
-      1: resolvedTheme === 'dark' ? '#14532D' : '#BBF7D0',
-      2: resolvedTheme === 'dark' ? '#166534' : '#86EFAC',
-      3: resolvedTheme === 'dark' ? '#15803D' : '#22C55E',
-      4: resolvedTheme === 'dark' ? '#4ADE80' : '#15803D',
+      0: { bg: colors.muted, opacity: 1 },
+      1: { bg: colors.successSubtle, opacity: 0.7 },
+      2: { bg: colors.successSubtle, opacity: 1 },
+      3: { bg: colors.success, opacity: 0.72 },
+      4: { bg: colors.success, opacity: 1 },
     }),
-    [colors.muted, resolvedTheme],
+    [colors.muted, colors.success, colors.successSubtle],
   );
 
   return (
@@ -65,7 +72,8 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
                 width: 10,
                 height: 10,
                 borderRadius: 3,
-                backgroundColor: levelColor[lvl],
+                backgroundColor: levelStyle[lvl].bg,
+                opacity: levelStyle[lvl].opacity,
               }}
             />
           ))}
@@ -75,7 +83,7 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
 
       {/* 12 weeks x 7 days */}
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 4 }}>
-        {heatmap.weeks.map((week) => (
+        {displayHeatmap.weeks.map((week) => (
           <View key={week.weekIndex} style={{ flex: 1, gap: 4, alignItems: 'center' }}>
             {week.days.map((cell) =>
               cell.inRange ? (
@@ -83,14 +91,14 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
                   key={cell.date}
                   accessibilityRole="button"
                   accessibilityLabel={cell.label}
-                  hitSlop={6}
                   onPress={() => setSelectedLabel(cell.label)}
                   style={{
                     width: '100%',
                     aspectRatio: 1,
                     maxWidth: 20,
                     borderRadius: 4,
-                    backgroundColor: levelColor[cell.level],
+                    backgroundColor: levelStyle[cell.level].bg,
+                    opacity: levelStyle[cell.level].opacity,
                     borderWidth: cell.isToday ? 1.5 : 0,
                     borderColor: cell.isToday ? colors.foreground : 'transparent',
                   }}
@@ -110,7 +118,7 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
         ))}
       </View>
 
-      {/* Streak Summary Callout */}
+      {/* Streak Summary Callout (computed over 52 weeks) */}
       <View
         style={{
           flexDirection: 'row',
@@ -131,9 +139,9 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
             fontVariant: ['tabular-nums'],
           }}
         >
-          Sequência: <Text style={{ fontWeight: '700' }}>{heatmap.streaks.currentStreak}d</Text> ·
-          Recorde: <Text style={{ fontWeight: '700' }}>{heatmap.streaks.bestStreak}d</Text> ·{' '}
-          <Text style={{ fontWeight: '700' }}>{heatmap.streaks.activeDays}</Text> dias ativos
+          Sequência: <Text style={{ fontWeight: '700' }}>{yearStreaks.currentStreak}d</Text> ·
+          Recorde: <Text style={{ fontWeight: '700' }}>{yearStreaks.bestStreak}d</Text> ·{' '}
+          <Text style={{ fontWeight: '700' }}>{yearStreaks.activeDays}</Text> dias lidos (12m)
         </Text>
       </View>
     </Card>

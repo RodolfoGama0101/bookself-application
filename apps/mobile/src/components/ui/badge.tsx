@@ -1,5 +1,5 @@
 import type { StatusTone } from '@bookself/shared';
-import { Text, View } from 'react-native';
+import { type StyleProp, Text, View, type ViewStyle } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 
 export type BadgeTone = StatusTone | 'secondary' | 'info';
@@ -7,9 +7,10 @@ export type BadgeTone = StatusTone | 'secondary' | 'info';
 export interface BadgeProps {
   label: string;
   tone?: BadgeTone;
+  style?: StyleProp<ViewStyle>;
 }
 
-export function Badge({ label, tone = 'secondary' }: BadgeProps) {
+export function Badge({ label, tone = 'secondary', style }: BadgeProps) {
   const { colors } = useMobileTheme();
 
   const styleMap: Record<BadgeTone, { bg: string; text: string }> = {
@@ -26,13 +27,16 @@ export function Badge({ label, tone = 'secondary' }: BadgeProps) {
 
   return (
     <View
-      style={{
-        backgroundColor: selected.bg,
-        borderRadius: 9999,
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        alignSelf: 'flex-start',
-      }}
+      style={[
+        {
+          backgroundColor: selected.bg,
+          borderRadius: 9999,
+          paddingHorizontal: 10,
+          paddingVertical: 4,
+          alignSelf: 'flex-start',
+        },
+        style,
+      ]}
     >
       <Text
         style={{

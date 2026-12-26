@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import {
+  BOOK_FORMAT_LABELS,
   BOOK_SHELF_SORT_LABELS,
   BOOK_STATUS_LABELS as STATUS_LABELS,
+  type BookFormat,
   type BookShelfSort,
   buildDeleteBookCopy,
   calculateBookProgress,
@@ -56,8 +58,14 @@ const FILTER_STATUS_LABELS: Record<'all' | MediaStatus, string> = {
 
 export default function BooksTabScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ bookId?: string | string[] }>();
-  const targetBookId = Array.isArray(params.bookId) ? params.bookId[0] : params.bookId;
+  const params = useLocalSearchParams<{
+    book?: string | string[];
+    bookId?: string | string[];
+    new?: string | string[];
+  }>();
+  const rawBookParam = params.book ?? params.bookId;
+  const targetBookId = Array.isArray(rawBookParam) ? rawBookParam[0] : rawBookParam;
+  const openNewParam = Array.isArray(params.new) ? params.new[0] : params.new;
   const {
     books,
     booksSummary,
@@ -106,6 +114,12 @@ export default function BooksTabScreen() {
   }, [books, targetBookId]);
 
   useEffect(() => {
+    if (openNewParam === '1') {
+      setShowForm(true);
+    }
+  }, [openNewParam]);
+
+  useEffect(() => {
     setSearchInput(booksFilter.query);
   }, [booksFilter.query]);
 
@@ -119,7 +133,10 @@ export default function BooksTabScreen() {
 
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
+  const [currentPage, setCurrentPage] = useState('0');
   const [totalPages, setTotalPages] = useState('250');
+  const [status, setStatus] = useState<MediaStatus>('in_progress');
+  const [format, setFormat] = useState<BookFormat>('physical');
   const [publisher, setPublisher] = useState('');
   const [isbn, setIsbn] = useState('');
   const [coverUrl, setCoverUrl] = useState('');
@@ -316,9 +333,9 @@ export default function BooksTabScreen() {
       title,
       author,
       totalPages: Number(totalPages),
-      currentPage: 0,
-      status: 'in_progress',
-      format: 'physical',
+      currentPage: Math.max(0, Math.min(Number(totalPages) || 0, Number(currentPage) || 0)),
+      status,
+      format,
       publisher: publisher.trim() || null,
       isbn: isbn.trim() || null,
       coverUrl: coverUrl.trim() || null,
@@ -335,7 +352,10 @@ export default function BooksTabScreen() {
       const savedTitle = parsed.data.title;
       setTitle('');
       setAuthor('');
+      setCurrentPage('0');
       setTotalPages('250');
+      setStatus('in_progress');
+      setFormat('physical');
       setPublisher('');
       setIsbn('');
       setCoverUrl('');
@@ -360,7 +380,7 @@ export default function BooksTabScreen() {
   async function runBookAction(
     label: string,
     action: () => Promise<{ status: 'saved' | 'queued' }>,
-  ) {
+  ): Promise<boolean> {
     try {
       const outcome = await action();
       setActionBanner({
@@ -370,6 +390,7 @@ export default function BooksTabScreen() {
             ? `${label} salvo na fila pendente (aguardando rede).`
             : `${label} confirmado.`,
       });
+      return true;
     } catch (err) {
       const msg = extractApiErrorMessage(err, `Não foi possível concluir: ${label}.`);
       setActionBanner({ tone: 'destructive', message: msg });
@@ -377,6 +398,7 @@ export default function BooksTabScreen() {
         { text: 'Fechar', style: 'cancel' },
         { text: 'Tentar novamente', onPress: () => void runBookAction(label, action) },
       ]);
+      return false;
     }
   }
 
@@ -617,12 +639,16 @@ export default function BooksTabScreen() {
                 onValueChange={setViewMode}
                 options={[
                   { value: 'shelf', label: 'Estante', icon: 'library-outline' },
-                  { value: 'rankings', label: 'Rankings', icon: 'trophy-outline' },
+                  { value: 'rankings', label: 'Ranking', icon: 'trophy-outline' },
                 ]}
               />
 
               {viewMode === 'rankings' ? (
-                <MobileRankingView mediaType="book" candidates={rankingCandidates} />
+                <MobileRankingView
+                  mediaType="book"
+                  candidates={rankingCandidates}
+                  onOpenItem={(itemId) => setDetailBookId(itemId)}
+                />
               ) : null}
 
               {viewMode === 'shelf' ? (
@@ -803,7 +829,7 @@ export default function BooksTabScreen() {
         onClose={() => setDetailBookId(null)}
         syncState={detailBook ? getItemSyncState('book', detailBook.id) : undefined}
         onQuickUpdate={async (book, patch, label) => {
-          await runBookAction(label, () => updateBookPatch(book.id, patch));
+          return runBookAction(label, () => updateBookPatch(book.id, patch));
         }}
         onAdvancePages={async (book, delta) => {
           await runBookAction(`+${delta} págs`, () => advancePages(book.id, delta));
@@ -998,13 +1024,77 @@ export default function BooksTabScreen() {
                 value={author}
                 onChangeText={setAuthor}
               />
-              <InputField
-                label="Total de páginas"
-                placeholder="250"
-                keyboardType="numeric"
-                value={totalPages}
-                onChangeText={setTotalPages}
-              />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <InputField
+                    label="Página atual"
+                    placeholder="0"
+                    keyboardType="numeric"
+                    value={currentPage}
+                    onChangeText={setCurrentPage}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <InputField
+                    label="Total de páginas"
+                    placeholder="250"
+                    keyboardType="numeric"
+                    value={totalPages}
+                    onChangeText={setTotalPages}
+                  />
+                </View>
+              </View>
+              <View style={{ gap: 6 }}>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                  Status
+                </Text>
+                <FilterList>
+                  {(['in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
+                    (item) => (
+                      <FilterChip
+                        key={item}
+                        label={STATUS_LABELS[item]}
+                        active={status === item}
+                        onPress={() => setStatus(item)}
+                      />
+                    ),
+                  )}
+                </FilterList>
+              </View>
+              <View style={{ gap: 6 }}>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                  Formato
+                </Text>
+                <FilterList>
+                  {(['physical', 'ebook', 'audiobook'] as const).map((item) => (
+                    <FilterChip
+                      key={item}
+                      label={BOOK_FORMAT_LABELS[item]}
+                      active={format === item}
+                      onPress={() => setFormat(item)}
+                    />
+                  ))}
+                </FilterList>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <InputField
+                    label="Editora (opcional)"
+                    placeholder="Ex: Thomas Nelson"
+                    value={publisher}
+                    onChangeText={setPublisher}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <InputField
+                    label="ISBN (opcional)"
+                    placeholder="978..."
+                    keyboardType="number-pad"
+                    value={isbn}
+                    onChangeText={setIsbn}
+                  />
+                </View>
+              </View>
               <InputField
                 label="URL da capa (opcional)"
                 placeholder="https://books.google.com/..."
@@ -1014,7 +1104,7 @@ export default function BooksTabScreen() {
               />
               {formError ? <AlertBanner tone="error" message={formError} /> : null}
               <Button
-                label={savingBook ? 'Salvando...' : 'Salvar Livro'}
+                label={savingBook ? 'Salvando...' : 'Salvar livro'}
                 testID="book-save"
                 size="md"
                 fullWidth

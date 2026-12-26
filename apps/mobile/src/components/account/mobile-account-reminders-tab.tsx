@@ -57,16 +57,14 @@ export function MobileAccountRemindersTab({
   const { colors } = useMobileTheme();
 
   return (
-    <SettingsSection
-      title="Agenda de lembretes"
-      rightAccessory={
-        <Badge
-          label={reminderSummaryText}
-          tone={dailyEnabled || weeklyEnabled ? 'success' : 'muted'}
-        />
-      }
-    >
+    <SettingsSection title="Agenda de lembretes">
       <View style={{ padding: DESIGN_TOKENS.spacing.lg, gap: 16 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Badge
+            label={reminderSummaryText}
+            tone={dailyEnabled || weeklyEnabled ? 'success' : 'muted'}
+          />
+        </View>
         <View style={{ gap: 10 }}>
           <SwitchField
             label="Lembrete diário de leitura bíblica"

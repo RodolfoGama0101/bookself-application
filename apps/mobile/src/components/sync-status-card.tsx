@@ -82,17 +82,17 @@ export function SyncStatusCard({ compact = false }: Readonly<{ compact?: boolean
           actionLabel="Entrar novamente"
           onAction={() => void reauthenticateExpiredSession()}
         />
-      ) : null}
-
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        <Button
-          label={syncingQueue ? 'Sincronizando...' : 'Sincronizar agora'}
-          variant="outline"
-          icon="refresh-outline"
-          disabled={syncingQueue}
-          onPress={() => void syncNow()}
-        />
-      </View>
+      ) : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Button
+            label={syncingQueue ? 'Sincronizando...' : 'Sincronizar agora'}
+            variant="outline"
+            icon="refresh-outline"
+            disabled={syncingQueue}
+            onPress={() => void syncNow()}
+          />
+        </View>
+      )}
 
       {pendingOperations.length > 0 ? (
         <View
@@ -103,8 +103,8 @@ export function SyncStatusCard({ compact = false }: Readonly<{ compact?: boolean
             paddingTop: 10,
           }}
         >
-          <Text style={{ fontSize: 11, fontWeight: '700', color: colors.mutedForeground }}>
-            FILA DE ALTERAÇÕES ({pendingOperations.length})
+          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.mutedForeground }}>
+            Fila de alterações ({pendingOperations.length})
           </Text>
           {pendingOperations.map((op) => {
             const isBusy = busyOpId === op.id;
@@ -182,7 +182,7 @@ export function SyncStatusCard({ compact = false }: Readonly<{ compact?: boolean
                   ) : null}
                   <Button
                     label="Descartar"
-                    variant="destructive"
+                    variant="ghost"
                     disabled={isBusy}
                     onPress={() => {
                       setBusyOpId(op.id);

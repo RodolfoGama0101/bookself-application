@@ -1,8 +1,45 @@
 import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { Tabs } from 'expo-router';
+import { type Href, Tabs, useRouter } from 'expo-router';
+import type { ComponentProps } from 'react';
+import { Image, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import BOOKSELF_ICON from '../../assets/icon.png';
 import { useMobileTheme } from '../../src/lib/theme-provider';
+
+function HeaderShortcut({
+  icon,
+  label,
+  href,
+  color,
+  pressedBg,
+}: {
+  icon: ComponentProps<typeof Ionicons>['name'];
+  label: string;
+  href: Href;
+  color: string;
+  pressedBg: string;
+}) {
+  const router = useRouter();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => router.push(href)}
+      hitSlop={4}
+      style={({ pressed }) => ({
+        width: 38,
+        height: 38,
+        borderRadius: DESIGN_TOKENS.radius.md,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: pressed ? pressedBg : 'transparent',
+      })}
+    >
+      <Ionicons name={icon} size={19} color={color} />
+    </Pressable>
+  );
+}
 
 export default function TabsLayout() {
   const { colors } = useMobileTheme();
@@ -19,36 +56,97 @@ export default function TabsLayout() {
         },
         headerShadowVisible: false,
         headerTintColor: colors.foreground,
-        headerTitle: 'Bookself',
-        headerTitleStyle: {
-          fontWeight: '600',
-          fontSize: 18,
-          letterSpacing: -0.3,
-        },
+        headerTitleAlign: 'left',
+        headerTitle: () => (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+            <Image
+              source={BOOKSELF_ICON}
+              style={{
+                width: 24,
+                height: 24,
+                borderRadius: 6,
+              }}
+              accessibilityIgnoresInvertColors
+            />
+            <Text
+              style={{
+                fontWeight: '600',
+                fontSize: 17,
+                letterSpacing: -0.3,
+                color: colors.foreground,
+              }}
+            >
+              Bookself
+            </Text>
+          </View>
+        ),
+        headerRight: () => (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 2,
+              paddingRight: 10,
+            }}
+          >
+            <HeaderShortcut
+              icon="albums-outline"
+              label="Abrir Coleções"
+              href={'/collections' as Href}
+              color={colors.mutedForeground}
+              pressedBg={colors.surfaceSubtle}
+            />
+            <HeaderShortcut
+              icon="timer-outline"
+              label="Abrir Leitura"
+              href={'/reading' as Href}
+              color={colors.mutedForeground}
+              pressedBg={colors.surfaceSubtle}
+            />
+            <HeaderShortcut
+              icon="people-outline"
+              label="Abrir Família"
+              href={'/family' as Href}
+              color={colors.mutedForeground}
+              pressedBg={colors.surfaceSubtle}
+            />
+          </View>
+        ),
         tabBarStyle: {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          height: 60 + bottom,
-          paddingTop: 6,
-          paddingBottom: 6 + bottom,
+          height: 72 + bottom,
+          paddingTop: 8,
+          paddingBottom: 10 + bottom,
           paddingHorizontal: 4,
         },
         tabBarLabelPosition: 'below-icon',
         tabBarActiveBackgroundColor: 'transparent',
+        tabBarIconStyle: {
+          flexGrow: 0,
+          flexShrink: 0,
+          width: 44,
+          height: 26,
+          marginBottom: 2,
+        },
         tabBarItemStyle: {
           minHeight: minTouch,
           minWidth: minTouch,
           borderRadius: DESIGN_TOKENS.radius.md,
           marginHorizontal: 2,
           paddingVertical: 2,
+          justifyContent: 'center',
+          alignItems: 'center',
         },
         tabBarLabelStyle: {
           fontSize: 11,
           lineHeight: 14,
           fontWeight: '600',
+          marginTop: 0,
+          marginBottom: 0,
         },
-        tabBarActiveTintColor: colors.foreground,
+        tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.mutedForeground,
       }}
     >
@@ -58,8 +156,19 @@ export default function TabsLayout() {
           title: 'Início',
           tabBarButtonTestID: 'nav-home',
           tabBarAccessibilityLabel: 'Início',
-          tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'home' : 'home-outline'} size={size - 2} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <View
+              style={{
+                width: 44,
+                height: 26,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 9999,
+                backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
+              }}
+            >
+              <Ionicons name={focused ? 'home' : 'home-outline'} size={19} color={color} />
+            </View>
           ),
         }}
       />
@@ -69,8 +178,19 @@ export default function TabsLayout() {
           title: 'Bíblia',
           tabBarButtonTestID: 'nav-bible',
           tabBarAccessibilityLabel: 'Bíblia',
-          tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'book' : 'book-outline'} size={size - 2} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <View
+              style={{
+                width: 44,
+                height: 26,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 9999,
+                backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
+              }}
+            >
+              <Ionicons name={focused ? 'book' : 'book-outline'} size={19} color={color} />
+            </View>
           ),
         }}
       />
@@ -80,12 +200,19 @@ export default function TabsLayout() {
           title: 'Livros',
           tabBarButtonTestID: 'nav-books',
           tabBarAccessibilityLabel: 'Livros',
-          tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons
-              name={focused ? 'library' : 'library-outline'}
-              size={size - 2}
-              color={color}
-            />
+          tabBarIcon: ({ color, focused }) => (
+            <View
+              style={{
+                width: 44,
+                height: 26,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 9999,
+                backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
+              }}
+            >
+              <Ionicons name={focused ? 'library' : 'library-outline'} size={19} color={color} />
+            </View>
           ),
         }}
       />
@@ -95,8 +222,19 @@ export default function TabsLayout() {
           title: 'Mídias',
           tabBarButtonTestID: 'nav-media',
           tabBarAccessibilityLabel: 'Mídias',
-          tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'film' : 'film-outline'} size={size - 2} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <View
+              style={{
+                width: 44,
+                height: 26,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 9999,
+                backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
+              }}
+            >
+              <Ionicons name={focused ? 'film' : 'film-outline'} size={19} color={color} />
+            </View>
           ),
         }}
       />
@@ -106,8 +244,19 @@ export default function TabsLayout() {
           title: 'Conta',
           tabBarButtonTestID: 'nav-account',
           tabBarAccessibilityLabel: 'Conta',
-          tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'person' : 'person-outline'} size={size - 2} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <View
+              style={{
+                width: 44,
+                height: 26,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 9999,
+                backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
+              }}
+            >
+              <Ionicons name={focused ? 'person' : 'person-outline'} size={19} color={color} />
+            </View>
           ),
         }}
       />

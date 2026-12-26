@@ -3,6 +3,7 @@ import { type Href, Stack, usePathname, useRouter, useSegments } from 'expo-rout
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
 import { Platform, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SkeletonBox } from '../src/components/ui';
 import { MobileAccountProfileProvider } from '../src/lib/account-profile-context';
 import { MobileAuthProvider, useMobileAuth } from '../src/lib/auth-context';
@@ -27,6 +28,7 @@ function extractNotificationRoute(
 function AuthNavigationGate() {
   const { authReady, user } = useMobileAuth();
   const { resolvedTheme, colors } = useMobileTheme();
+  const insets = useSafeAreaInsets();
   const segments = useSegments();
   const pathname = usePathname();
   const router = useRouter();
@@ -89,7 +91,7 @@ function AuthNavigationGate() {
         }}
       >
         <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
-        <View style={{ paddingHorizontal: 16, paddingTop: 56, gap: 20 }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: Math.max(insets.top + 16, 28), gap: 20 }}>
           <View style={{ gap: 8 }}>
             <SkeletonBox width={140} height={26} borderRadius={8} />
             <SkeletonBox width={220} height={14} borderRadius={6} />
@@ -161,7 +163,7 @@ function AuthNavigationGate() {
             borderTopColor: colors.border,
             backgroundColor: colors.tabBar,
             paddingTop: 10,
-            paddingBottom: 22,
+            paddingBottom: Math.max(insets.bottom + 8, 14),
             paddingHorizontal: 8,
             justifyContent: 'space-around',
           }}
@@ -206,7 +208,7 @@ function AuthNavigationGate() {
         <Stack.Screen name="auth" options={{ headerShown: false }} />
         <Stack.Screen name="collections" options={{ ...pushHeaderOptions, title: 'Coleções' }} />
         <Stack.Screen name="collection/[id]" options={{ ...pushHeaderOptions, title: 'Coleção' }} />
-        <Stack.Screen name="reading" options={{ ...pushHeaderOptions, title: 'Leitura & Metas' }} />
+        <Stack.Screen name="reading" options={{ ...pushHeaderOptions, title: 'Leitura' }} />
         <Stack.Screen name="family" options={{ ...pushHeaderOptions, title: 'Família' }} />
         <Stack.Screen name="vitrine" options={{ ...pushHeaderOptions, title: 'Vitrine pública' }} />
       </Stack>

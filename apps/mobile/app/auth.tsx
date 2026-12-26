@@ -3,16 +3,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { type ComponentRef, useCallback, useRef, useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Linking,
   Platform,
-  Pressable,
   ScrollView,
   Text,
   type TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import BOOKSELF_ICON from '../assets/icon.png';
 import { GoogleSignInButton } from '../src/components/auth/google-sign-in-button';
 import {
   AlertBanner,
@@ -153,7 +154,7 @@ export default function AuthScreen() {
     setSubmitError(null);
     setSubmitSuccess(null);
     setGoogleNotice(
-      'Para ativar o login com Google neste build nativo, configure EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID, EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ou EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID.',
+      'O login com Google não está disponível nesta versão do app. Entre com e-mail e senha.',
     );
   }
 
@@ -204,26 +205,21 @@ export default function AuthScreen() {
               }}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <View
+                <Image
+                  source={BOOKSELF_ICON}
                   style={{
                     width: 32,
                     height: 32,
                     borderRadius: DESIGN_TOKENS.radius.md,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: colors.surfaceSubtle,
-                    borderWidth: 1,
-                    borderColor: colors.border,
                   }}
-                >
-                  <Ionicons name="library-outline" size={16} color={colors.foreground} />
-                </View>
+                  accessibilityIgnoresInvertColors
+                />
                 <Text
                   style={{
-                    fontSize: scaleFont(16),
+                    fontSize: scaleFont(17),
                     fontWeight: '600',
                     color: colors.foreground,
-                    letterSpacing: -0.2,
+                    letterSpacing: -0.3,
                   }}
                 >
                   Bookself
@@ -231,7 +227,9 @@ export default function AuthScreen() {
               </View>
 
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                {emulatorMode ? <Badge label="Emulator" tone="muted" /> : null}
+                {emulatorMode ? (
+                  <Badge label="Emulator" tone="muted" style={{ alignSelf: 'center' }} />
+                ) : null}
                 <Button
                   accessibilityLabel={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'}
                   variant="ghost"
@@ -374,48 +372,85 @@ export default function AuthScreen() {
                 />
 
                 {mode !== 'reset' ? (
-                  <InputField
-                    inputRef={passwordInputRef}
-                    label="Senha"
-                    testID="auth-password"
-                    placeholder={mode === 'sign_up' ? 'Mínimo de 6 caracteres' : 'Digite sua senha'}
-                    value={password}
-                    onChangeText={(value) => {
-                      setPassword(value);
-                      if (fieldErrors.password) {
-                        setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                  <View style={{ gap: 6 }}>
+                    {mode === 'sign_in' ? (
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: scaleFont(13),
+                            fontWeight: '600',
+                            color: colors.foreground,
+                          }}
+                        >
+                          Senha
+                        </Text>
+                        <Text
+                          accessibilityRole="link"
+                          onPress={() => switchMode('reset', { focusEmail: true })}
+                          style={{
+                            fontSize: scaleFont(12),
+                            fontWeight: '500',
+                            color: colors.mutedForeground,
+                            textDecorationLine: 'underline',
+                          }}
+                        >
+                          Esqueci minha senha
+                        </Text>
+                      </View>
+                    ) : null}
+                    <InputField
+                      inputRef={passwordInputRef}
+                      label={mode === 'sign_in' ? undefined : 'Senha'}
+                      accessibilityLabel="Senha"
+                      testID="auth-password"
+                      placeholder={
+                        mode === 'sign_up' ? 'Mínimo de 6 caracteres' : 'Digite sua senha'
                       }
-                    }}
-                    secureTextEntry={!showPassword}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    autoComplete={mode === 'sign_up' ? 'new-password' : 'current-password'}
-                    textContentType={mode === 'sign_up' ? 'newPassword' : 'password'}
-                    returnKeyType={mode === 'sign_up' ? 'next' : 'done'}
-                    onSubmitEditing={() => {
-                      if (mode === 'sign_up') {
-                        confirmPasswordInputRef.current?.focus();
-                      } else {
-                        void handleSubmit();
+                      value={password}
+                      onChangeText={(value) => {
+                        setPassword(value);
+                        if (fieldErrors.password) {
+                          setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                        }
+                      }}
+                      secureTextEntry={!showPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete={mode === 'sign_up' ? 'new-password' : 'current-password'}
+                      textContentType={mode === 'sign_up' ? 'newPassword' : 'password'}
+                      returnKeyType={mode === 'sign_up' ? 'next' : 'done'}
+                      onSubmitEditing={() => {
+                        if (mode === 'sign_up') {
+                          confirmPasswordInputRef.current?.focus();
+                        } else {
+                          void handleSubmit();
+                        }
+                      }}
+                      editable={!submitting && firebaseConfigured}
+                      error={fieldErrors.password}
+                      helperText={
+                        mode === 'sign_up' && !fieldErrors.password
+                          ? 'Mínimo de 6 caracteres.'
+                          : undefined
                       }
-                    }}
-                    editable={!submitting && firebaseConfigured}
-                    error={fieldErrors.password}
-                    helperText={
-                      mode === 'sign_up' && !fieldErrors.password
-                        ? 'Mínimo de 6 caracteres.'
-                        : undefined
-                    }
-                    rightAdornment={
-                      <Button
-                        onPress={() => setShowPassword((prev) => !prev)}
-                        accessibilityLabel={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                        icon={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                        size="icon"
-                        variant="ghost"
-                      />
-                    }
-                  />
+                      rightAdornment={
+                        <Button
+                          onPress={() => setShowPassword((prev) => !prev)}
+                          accessibilityLabel={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                          icon={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                          size="icon"
+                          variant="ghost"
+                        />
+                      }
+                    />
+                  </View>
                 ) : null}
 
                 {mode === 'sign_up' ? (
@@ -439,15 +474,6 @@ export default function AuthScreen() {
                     onSubmitEditing={() => void handleSubmit()}
                     editable={!submitting && firebaseConfigured}
                     error={fieldErrors.confirmPassword}
-                  />
-                ) : null}
-
-                {mode === 'sign_in' ? (
-                  <Button
-                    label="Esqueci minha senha"
-                    onPress={() => switchMode('reset', { focusEmail: true })}
-                    variant="link"
-                    style={{ alignSelf: 'flex-end', minHeight: 36, paddingVertical: 4 }}
                   />
                 ) : null}
 
@@ -506,55 +532,43 @@ export default function AuthScreen() {
               ) : null}
             </Card>
 
-            <View
+            <Text
               style={{
-                flexDirection: 'row',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 4,
-                paddingHorizontal: 8,
+                fontSize: 12,
+                lineHeight: 18,
+                color: colors.mutedForeground,
+                textAlign: 'center',
+                paddingHorizontal: 12,
               }}
             >
-              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                Ao continuar, você concorda com os
-              </Text>
-              <Pressable
-                accessibilityRole="button"
+              Ao continuar, você concorda com os{' '}
+              <Text
+                accessibilityRole="link"
                 accessibilityLabel="Ler Termos de Uso"
                 onPress={() => setLegalSheet('terms')}
-                style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}
+                style={{
+                  fontWeight: '500',
+                  color: colors.foreground,
+                  textDecorationLine: 'underline',
+                }}
               >
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: '500',
-                    color: colors.foreground,
-                    textDecorationLine: 'underline',
-                  }}
-                >
-                  Termos de Uso
-                </Text>
-              </Pressable>
-              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>e a</Text>
-              <Pressable
-                accessibilityRole="button"
+                Termos de Uso
+              </Text>{' '}
+              e a{' '}
+              <Text
+                accessibilityRole="link"
                 accessibilityLabel="Ler Política de Privacidade"
                 onPress={() => setLegalSheet('privacy')}
-                style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 }}
+                style={{
+                  fontWeight: '500',
+                  color: colors.foreground,
+                  textDecorationLine: 'underline',
+                }}
               >
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: '500',
-                    color: colors.foreground,
-                    textDecorationLine: 'underline',
-                  }}
-                >
-                  Política de Privacidade
-                </Text>
-              </Pressable>
-            </View>
+                Política de Privacidade
+              </Text>
+              .
+            </Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

@@ -8,12 +8,22 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
-import { AlertBanner, SettingsSection, SwitchField } from '../ui';
+import { AlertBanner, Badge, ProgressBar, SettingsSection, SwitchField } from '../ui';
 
-export const THEME_CARDS: ReadonlyArray<{ value: ThemeMode; label: string; subtitle: string }> = [
-  { value: 'light', label: 'Claro', subtitle: 'Luminoso' },
-  { value: 'dark', label: 'Escuro', subtitle: 'Noturno' },
-  { value: 'system', label: 'Sistema', subtitle: 'Automático' },
+export const THEME_CARDS: ReadonlyArray<{
+  value: ThemeMode;
+  label: string;
+  subtitle: string;
+  icon: 'sunny-outline' | 'moon-outline' | 'phone-portrait-outline';
+}> = [
+  { value: 'light', label: 'Claro', subtitle: 'Luminoso', icon: 'sunny-outline' },
+  { value: 'dark', label: 'Escuro', subtitle: 'Noturno', icon: 'moon-outline' },
+  {
+    value: 'system',
+    label: 'Sistema',
+    subtitle: 'Automático',
+    icon: 'phone-portrait-outline',
+  },
 ];
 
 export function ThemeMiniPreview({
@@ -261,16 +271,23 @@ export function MobileAccountAppearanceTab({
                     }}
                   >
                     <View style={{ flex: 1 }}>
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          fontSize: 12,
-                          fontWeight: '700',
-                          color: active ? colors.secondaryForeground : colors.foreground,
-                        }}
-                      >
-                        {opt.label}
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Ionicons
+                          name={opt.icon}
+                          size={12}
+                          color={active ? colors.secondaryForeground : colors.mutedForeground}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '700',
+                            color: active ? colors.secondaryForeground : colors.foreground,
+                          }}
+                        >
+                          {opt.label}
+                        </Text>
+                      </View>
                       <Text
                         numberOfLines={1}
                         style={{ fontSize: 10, color: colors.mutedForeground }}
@@ -310,38 +327,58 @@ export function MobileAccountAppearanceTab({
               borderColor: colors.border,
               backgroundColor: colors.surfaceSubtle,
               padding: 12,
-              gap: 4,
+              gap: 8,
             }}
           >
-            <Text
+            <View
               style={{
-                fontSize: scaleFont(15),
-                lineHeight: scaleLineHeight(21),
-                fontWeight: '600',
-                color: colors.foreground,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
               }}
             >
-              {comfortableReading ? 'Leitura confortável ampliada (+15%)' : 'Escala padrão'}
-            </Text>
+              <Text
+                style={{
+                  fontSize: scaleFont(14),
+                  lineHeight: scaleLineHeight(20),
+                  fontWeight: '600',
+                  color: colors.foreground,
+                }}
+              >
+                {comfortableReading ? 'Leitura confortável ampliada (+15%)' : 'Escala padrão'}
+              </Text>
+              <Badge label={COLOR_THEMES[colorTheme].label} tone="secondary" />
+            </View>
             <Text
               style={{
                 fontSize: scaleFont(12),
-                lineHeight: scaleLineHeight(17),
+                lineHeight: scaleLineHeight(18),
                 color: colors.mutedForeground,
               }}
             >
-              Aumenta títulos, citações e descrições para sessões prolongadas de leitura.
+              “Lâmpada para os meus pés é a tua palavra e luz para o meu caminho.” — Salmos 119:105
             </Text>
+            <ProgressBar
+              value={68}
+              label="Prévia da barra de progresso"
+              valueText="68%"
+              tone="success"
+              height={5}
+            />
           </View>
         </View>
 
-        <View style={{ paddingHorizontal: DESIGN_TOKENS.spacing.lg, paddingVertical: 10 }}>
+        <View style={{ paddingHorizontal: DESIGN_TOKENS.spacing.lg, paddingVertical: 10, gap: 4 }}>
           <SwitchField
             label="Exibir sequência no Início"
             checked={showHomeStreak}
             disabled={saving}
             onCheckedChange={onToggleShowHomeStreak}
           />
+          <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
+            Mostra o contador de dias consecutivos no resumo da tela Início.
+          </Text>
         </View>
       </SettingsSection>
 

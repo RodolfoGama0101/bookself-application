@@ -49,7 +49,7 @@ export interface MobileBookDetailSheetProps {
   open: boolean;
   onClose: () => void;
   syncState?: ItemSyncState;
-  onQuickUpdate: (book: BookItem, patch: UpdateBookInput, label: string) => Promise<void>;
+  onQuickUpdate: (book: BookItem, patch: UpdateBookInput, label: string) => Promise<boolean | void>;
   onAdvancePages: (book: BookItem, delta: number) => Promise<void>;
   onMarkCompleted: (book: BookItem) => Promise<void>;
   onOpenQuotes: (book: BookItem) => void;
@@ -88,6 +88,7 @@ export function MobileBookDetailSheet({
   const [editFormat, setEditFormat] = useState<BookFormat>('physical');
   const [editPublisher, setEditPublisher] = useState('');
   const [editIsbn, setEditIsbn] = useState('');
+  const [editCoverUrl, setEditCoverUrl] = useState('');
   const [editTags, setEditTags] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editRating, setEditRating] = useState<number | null>(null);
@@ -96,6 +97,9 @@ export function MobileBookDetailSheet({
   useEffect(() => {
     setEditing(false);
     setEditError(null);
+    setSessionsOpen(false);
+    setSessionsItems([]);
+    setSessionsError(null);
   }, [book?.id, open]);
 
   if (!book) return null;
@@ -135,6 +139,7 @@ export function MobileBookDetailSheet({
     setEditFormat(currentBook.details.format);
     setEditPublisher(currentBook.details.publisher ?? '');
     setEditIsbn(currentBook.details.isbn ?? '');
+    setEditCoverUrl(currentBook.coverUrl ?? '');
     setEditTags(currentBook.tags.join(', '));
     setEditNotes(currentBook.notes);
     setEditRating(currentBook.rating ?? null);
@@ -153,6 +158,7 @@ export function MobileBookDetailSheet({
       format: editFormat,
       publisher: editPublisher.trim() || null,
       isbn: editIsbn.trim() || null,
+      coverUrl: editCoverUrl.trim() || null,
       rating: editRating,
       tags: Array.from(
         new Set(
@@ -172,8 +178,18 @@ export function MobileBookDetailSheet({
 
     setBusy(true);
     try {
-      await onQuickUpdate(currentBook, parsed.data, `Alterações em "${editTitle.trim()}"`);
-      setEditing(false);
+      const ok = await onQuickUpdate(
+        currentBook,
+        parsed.data,
+        `Alterações em "${editTitle.trim()}"`,
+      );
+      if (ok !== false) {
+        setEditing(false);
+      } else {
+        setEditError(
+          'Não foi possível salvar as alterações. Verifique a conexão e tente novamente.',
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -349,6 +365,15 @@ export function MobileBookDetailSheet({
                 value={editAuthor}
                 onChangeText={setEditAuthor}
                 maxLength={200}
+              />
+
+              <InputField
+                label="URL da capa (opcional)"
+                placeholder="https://books.google.com/..."
+                value={editCoverUrl}
+                onChangeText={setEditCoverUrl}
+                autoCapitalize="none"
+                autoCorrect={false}
               />
 
               <View style={{ flexDirection: 'row', gap: 10 }}>

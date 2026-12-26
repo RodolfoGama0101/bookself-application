@@ -1,11 +1,11 @@
-import { computeNextEpisodeUpdate, DESIGN_TOKENS, formatSeriesPosition } from '@bookself/shared';
+import { computeNextEpisodeUpdate, formatSeriesPosition } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import type { MediaItem } from '../lib/bookself-context';
 import { useMobileTheme } from '../lib/theme-provider';
 import { MobileCover } from './mobile-cover';
-import { Badge, Card, ProgressBar } from './ui';
+import { Badge, Button, Card, ProgressBar } from './ui';
 
 interface MobileWatchingNowCardProps {
   seriesList: readonly MediaItem[];
@@ -72,34 +72,14 @@ export function MobileWatchingNowCard({
         </View>
 
         {seriesList.length > 1 ? (
-          <Pressable
-            accessibilityRole="button"
+          <Button
+            label={`${activeIndex + 1}/${seriesList.length} · Outra série`}
             accessibilityLabel={`Alternar série em andamento (${activeIndex + 1} de ${seriesList.length})`}
+            icon="swap-horizontal-outline"
+            variant="outline"
+            size="sm"
             onPress={cycleSeries}
-            style={{
-              minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-              borderRadius: DESIGN_TOKENS.radius.md,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.surfaceSubtle,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 12,
-                fontWeight: '500',
-                color: colors.foreground,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {activeIndex + 1}/{seriesList.length} ⇄
-            </Text>
-          </Pressable>
+          />
         ) : null}
       </View>
 
@@ -179,36 +159,17 @@ export function MobileWatchingNowCard({
       </Pressable>
 
       {next ? (
-        <Pressable
+        <Button
           testID="media-hero-advance-episode"
-          accessibilityRole="button"
+          label={isPending ? 'Salvando...' : `+1 ep (${next.displayLabel})`}
           accessibilityLabel={`Avançar +1 episódio em ${active.title} (${next.displayLabel})`}
-          accessibilityState={{ disabled: isPending }}
+          icon="play-skip-forward-outline"
+          variant="primary"
+          size="md"
+          fullWidth
           disabled={isPending}
           onPress={() => void onAdvanceEpisode(active)}
-          style={{
-            minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-            borderRadius: DESIGN_TOKENS.radius.md,
-            backgroundColor: colors.primary,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            paddingHorizontal: 16,
-            paddingVertical: 10,
-            opacity: isPending ? 0.65 : 1,
-          }}
-        >
-          <Ionicons
-            name="play-skip-forward-outline"
-            size={18}
-            color={colors.primaryForeground}
-            accessible={false}
-          />
-          <Text style={{ fontSize: 13, fontWeight: '600', color: colors.primaryForeground }}>
-            {isPending ? 'Salvando...' : `+1 ep (${next.displayLabel})`}
-          </Text>
-        </Pressable>
+        />
       ) : null}
     </Card>
   );

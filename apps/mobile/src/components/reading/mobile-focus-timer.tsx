@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   buildBibleReadingGuidance,
   type CreateReadingSessionInput,
@@ -8,11 +9,67 @@ import {
   type MutationOutcome,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { type Href, useRouter } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, ScrollView, Text, View } from 'react-native';
 import type { BiblePlan, BookItem, CreateReadingSessionResult } from '../../lib/bookself-context';
 import { useMobileTheme } from '../../lib/theme-provider';
 import { Button, Card, FilterChip, InputField } from '../ui';
+
+const FOCUS_TIMER_STORAGE_KEY = 'bookself.mobile.focus-timer.v1';
+
+interface PersistedFocusTimer {
+  targetKey: string;
+  mode: TimerMode;
+  status: TimerStatus;
+  accumulatedMs: number;
+  startedAtMs: number | null;
+}
+
+async function loadPersistedTimer(): Promise<PersistedFocusTimer | null> {
+  try {
+    const raw =
+      (await AsyncStorage.getItem(FOCUS_TIMER_STORAGE_KEY)) ??
+      (globalThis as { localStorage?: Storage }).localStorage?.getItem(FOCUS_TIMER_STORAGE_KEY) ??
+      null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedFocusTimer>;
+    if (
+      (parsed.mode !== 'pomodoro' && parsed.mode !== 'livre') ||
+      (parsed.status !== 'idle' && parsed.status !== 'running' && parsed.status !== 'paused') ||
+      typeof parsed.accumulatedMs !== 'number'
+    ) {
+      return null;
+    }
+    return {
+      targetKey: typeof parsed.targetKey === 'string' ? parsed.targetKey : '',
+      mode: parsed.mode,
+      status: parsed.status,
+      accumulatedMs: Math.max(0, parsed.accumulatedMs),
+      startedAtMs: typeof parsed.startedAtMs === 'number' ? parsed.startedAtMs : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function savePersistedTimer(state: PersistedFocusTimer | null): Promise<void> {
+  try {
+    if (!state || (state.status === 'idle' && state.accumulatedMs === 0)) {
+      await AsyncStorage.removeItem(FOCUS_TIMER_STORAGE_KEY);
+      (globalThis as { localStorage?: Storage }).localStorage?.removeItem(FOCUS_TIMER_STORAGE_KEY);
+      return;
+    }
+    const serialized = JSON.stringify(state);
+    await AsyncStorage.setItem(FOCUS_TIMER_STORAGE_KEY, serialized);
+    (globalThis as { localStorage?: Storage }).localStorage?.setItem(
+      FOCUS_TIMER_STORAGE_KEY,
+      serialized,
+    );
+  } catch {
+    // Ignore storage quota/runtime errors.
+  }
+}
 
 type TimerMode = 'pomodoro' | 'livre';
 type TimerStatus = 'idle' | 'running' | 'paused';
@@ -65,7 +122,10 @@ export function MobileFocusTimer({
   onToggleBibleBatch,
   onFeedback,
 }: MobileFocusTimerProps) {
+  const router = useRouter();
   const { colors } = useMobileTheme();
+  const hydratedRef = useRef(false);
+  const announcedPomodoroRef = useRef(false);
 
   const defaultTarget = useMemo(
     () => resolveDefaultTargetKey(books, activePlan, initialBookId),
@@ -86,6 +146,32 @@ export function MobileFocusTimer({
   const [noteInput, setNoteInput] = useState('');
   const [finishError, setFinishError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (autoStart) {
+      hydratedRef.current = true;
+      return;
+    }
+    let active = true;
+    void loadPersistedTimer().then((saved) => {
+      if (!active) return;
+      hydratedRef.current = true;
+      if (!saved) return;
+      if (saved.targetKey) setTargetKey(saved.targetKey);
+      setMode(saved.mode);
+      setAccumulatedMs(saved.accumulatedMs);
+      setStartedAtMs(saved.startedAtMs);
+      setStatus(saved.status);
+    });
+    return () => {
+      active = false;
+    };
+  }, [autoStart]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    void savePersistedTimer({ targetKey, mode, status, accumulatedMs, startedAtMs });
+  }, [accumulatedMs, mode, startedAtMs, status, targetKey]);
 
   useEffect(() => {
     if (!targetKey && defaultTarget) {
@@ -109,6 +195,15 @@ export function MobileFocusTimer({
   const elapsedSeconds = Math.floor(elapsedMs / 1000);
   const pomodoroCompleted = mode === 'pomodoro' && elapsedSeconds >= POMODORO_SECONDS;
   const durationMinutes = elapsedSecondsToDurationMinutes(elapsedSeconds);
+
+  useEffect(() => {
+    if (pomodoroCompleted && !announcedPomodoroRef.current) {
+      announcedPomodoroRef.current = true;
+      AccessibilityInfo.announceForAccessibility?.('Ciclo Pomodoro concluído.');
+    } else if (!pomodoroCompleted) {
+      announcedPomodoroRef.current = false;
+    }
+  }, [pomodoroCompleted]);
 
   const selectedBook = useMemo(() => {
     if (!targetKey.startsWith('book:')) return null;
@@ -143,6 +238,7 @@ export function MobileFocusTimer({
       setAccumulatedMs(nextAcc);
       setStartedAtMs(null);
       setStatus('paused');
+      AccessibilityInfo.announceForAccessibility?.('Cronômetro pausado.');
       return;
     }
 
@@ -151,6 +247,7 @@ export function MobileFocusTimer({
     setFinishError(null);
     setStartedAtMs(now);
     setStatus('running');
+    AccessibilityInfo.announceForAccessibility?.('Cronômetro iniciado.');
   }
 
   function handleReset() {
@@ -159,6 +256,8 @@ export function MobileFocusTimer({
     setStartedAtMs(null);
     setShowFinishForm(false);
     setFinishError(null);
+    void savePersistedTimer(null);
+    AccessibilityInfo.announceForAccessibility?.('Cronômetro zerado.');
   }
 
   function handleOpenFinish() {
@@ -489,7 +588,14 @@ export function MobileFocusTimer({
                   disabled={saving}
                   onPress={() => void handleConfirmBibleReading()}
                 />
-              ) : null}
+              ) : (
+                <Button
+                  label="Abrir Bíblia"
+                  variant="outline"
+                  icon="book-outline"
+                  onPress={() => router.navigate('/(tabs)/bible' as Href)}
+                />
+              )}
             </>
           ) : selectedBook ? (
             <>

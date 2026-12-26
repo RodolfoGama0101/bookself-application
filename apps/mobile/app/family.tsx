@@ -21,7 +21,7 @@ import {
 } from '@bookself/shared';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Share, Text, View } from 'react-native';
+import { Alert, Platform, ScrollView, Share, Text, View } from 'react-native';
 import { MobileCover } from '../src/components/mobile-cover';
 import {
   AlertBanner,
@@ -96,16 +96,21 @@ function VisibilityToggleList({
   onChange: (next: FamilyVisibility) => void;
   disabled?: boolean;
 }) {
+  const { colors } = useMobileTheme();
   return (
-    <View style={{ gap: DESIGN_TOKENS.spacing.xs }}>
+    <View style={{ gap: DESIGN_TOKENS.spacing.sm }}>
       {FAMILY_VISIBILITY_FIELDS.map((field) => (
-        <SwitchField
-          key={field.key}
-          label={field.label}
-          checked={value[field.key]}
-          disabled={disabled}
-          onCheckedChange={(checked) => onChange({ ...value, [field.key]: checked })}
-        />
+        <View key={field.key} style={{ gap: 2 }}>
+          <SwitchField
+            label={field.label}
+            checked={value[field.key]}
+            disabled={disabled}
+            onCheckedChange={(checked) => onChange({ ...value, [field.key]: checked })}
+          />
+          {field.description ? (
+            <Text style={{ fontSize: 11, color: colors.mutedForeground }}>{field.description}</Text>
+          ) : null}
+        </View>
       ))}
     </View>
   );
@@ -168,6 +173,7 @@ export default function FamilyScreen() {
     Partial<Record<MediaType, string | null>>
   >({});
   const [detailItemsLoading, setDetailItemsLoading] = useState(false);
+  const [detailItemsError, setDetailItemsError] = useState<string | null>(null);
 
   const loadAll = useCallback(
     async (signal?: AbortSignal) => {
@@ -299,21 +305,30 @@ export default function FamilyScreen() {
         return;
       }
       setDetailItemsLoading(true);
+      setDetailItemsError(null);
       try {
         const api = createMobileApiClient(getAuthToken);
-        const { data } = await api.GET('/v1/family/members/{memberUid}/items', {
+        const { data, error } = await api.GET('/v1/family/members/{memberUid}/items', {
           params: {
             path: { memberUid: member.memberUid },
             query: { type, limit: 20, ...(cursor ? { cursor } : {}) },
           },
         });
+        if (error || !data) {
+          setDetailItemsError(
+            extractApiErrorMessage(error, 'Não foi possível carregar os itens compartilhados.'),
+          );
+          return;
+        }
         setDetailItemsByType((prev) => ({
           ...prev,
-          [type]: cursor ? [...(prev[type] ?? []), ...(data?.items ?? [])] : (data?.items ?? []),
+          [type]: cursor ? [...(prev[type] ?? []), ...data.items] : data.items,
         }));
-        setDetailCursorByType((prev) => ({ ...prev, [type]: data?.nextCursor ?? null }));
-      } catch {
-        // Keep existing cached items if a secondary page fails.
+        setDetailCursorByType((prev) => ({ ...prev, [type]: data.nextCursor ?? null }));
+      } catch (err) {
+        setDetailItemsError(
+          extractApiErrorMessage(err, 'Não foi possível carregar os itens compartilhados.'),
+        );
       } finally {
         setDetailItemsLoading(false);
       }
@@ -329,6 +344,28 @@ export default function FamilyScreen() {
 
   const detailItems = detailItemsByType[detailType] ?? [];
   const detailNextCursor = detailCursorByType[detailType] ?? null;
+
+  const copyTextWithFeedback = async (value: string, successLabel: string) => {
+    const nav = (
+      globalThis as {
+        navigator?: { clipboard?: { writeText: (text: string) => Promise<void> } };
+      }
+    ).navigator;
+    if (Platform.OS === 'web' && nav?.clipboard) {
+      try {
+        await nav.clipboard.writeText(value);
+        setBanner({ tone: 'success', message: successLabel });
+        return;
+      } catch {
+        // Fall through to Share dialog.
+      }
+    }
+    try {
+      await Share.share({ message: value });
+    } catch {
+      Alert.alert(successLabel, value);
+    }
+  };
 
   const handleShareInvite = async (invite: FamilyInvite) => {
     const url = buildFamilyInviteUrl(getMobileWebBaseUrl(), invite.code);
@@ -512,6 +549,7 @@ export default function FamilyScreen() {
 
   return (
     <ScreenScrollView
+      pushed
       avoidKeyboard
       refreshing={loading && members.length > 0}
       onRefresh={() => {
@@ -521,7 +559,7 @@ export default function FamilyScreen() {
     >
       <PageHeader
         title="Família"
-        description="Compartilhe leitura, Bíblia, filmes e séries apenas com quem você convidar."
+        description="Compartilhe leitura, Bíblia, filmes e séries apenas com quem você convidar. Sem perfis públicos nem feed."
       />
 
       <View style={{ flexDirection: 'row', gap: DESIGN_TOKENS.spacing.sm }}>
@@ -714,17 +752,43 @@ export default function FamilyScreen() {
                 {formatVisibilitySummary(invite.visibility)} · válido até{' '}
                 {formatShortDate(invite.expiresAt)}
               </Text>
+              {invite.note ? (
+                <Text style={{ fontSize: 12, color: colors.foreground }}>{invite.note}</Text>
+              ) : null}
               {invite.status === 'pending' ? (
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <Button
+                    label="Copiar código"
+                    icon="copy-outline"
+                    variant="outline"
+                    size="sm"
+                    onPress={() =>
+                      void copyTextWithFeedback(invite.code, 'Código do convite copiado.')
+                    }
+                  />
+                  <Button
+                    label="Copiar link"
+                    icon="link-outline"
+                    variant="outline"
+                    size="sm"
+                    onPress={() =>
+                      void copyTextWithFeedback(
+                        buildFamilyInviteUrl(getMobileWebBaseUrl(), invite.code),
+                        'Link do convite copiado.',
+                      )
+                    }
+                  />
                   <Button
                     label="Compartilhar"
                     icon="share-social-outline"
                     variant="outline"
+                    size="sm"
                     onPress={() => void handleShareInvite(invite)}
                   />
                   <Button
                     label="Revogar"
                     variant="ghost"
+                    size="sm"
                     onPress={() => confirmRevokeInvite(invite)}
                   />
                 </View>
@@ -756,6 +820,15 @@ export default function FamilyScreen() {
                   {createdInvite.code}
                 </Text>
               </Card>
+              <Button
+                label="Copiar código"
+                icon="copy-outline"
+                variant="outline"
+                fullWidth
+                onPress={() =>
+                  void copyTextWithFeedback(createdInvite.code, 'Código do convite copiado.')
+                }
+              />
               <Button
                 label="Enviar convite"
                 icon="share-social-outline"
@@ -949,8 +1022,22 @@ export default function FamilyScreen() {
                   />
                 </View>
                 <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                  {formatVisibilitySummary(detailMember.theirVisibility)}
+                  Compartilhado com você: {formatVisibilitySummary(detailMember.theirVisibility)}
                 </Text>
+                <Button
+                  label="Editar permissões"
+                  icon="settings-outline"
+                  variant="outline"
+                  size="sm"
+                  style={{ alignSelf: 'flex-start', marginTop: 4 }}
+                  onPress={() => {
+                    const target = detailMember;
+                    setDetailMember(null);
+                    setEditingMember(target);
+                    setEditVis(target.myVisibility);
+                    setEditError(null);
+                  }}
+                />
               </View>
 
               {detailError ? <AlertBanner tone="error" message={detailError} /> : null}
@@ -975,7 +1062,13 @@ export default function FamilyScreen() {
                         tone="success"
                       />
                     </Card>
-                  ) : null}
+                  ) : (
+                    <Card subtle>
+                      <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                        Bíblia · Não compartilhado
+                      </Text>
+                    </Card>
+                  )}
                   {detailOverview.books ? (
                     <Card>
                       <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
@@ -984,10 +1077,16 @@ export default function FamilyScreen() {
                       <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}>
                         {detailOverview.books.completed} concluídos ·{' '}
                         {detailOverview.books.inProgress} lendo ·{' '}
-                        {detailOverview.books.pagesReadTotal} págs.
+                        {detailOverview.books.pagesReadTotal.toLocaleString('pt-BR')} págs.
                       </Text>
                     </Card>
-                  ) : null}
+                  ) : (
+                    <Card subtle>
+                      <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                        Livros · Não compartilhado
+                      </Text>
+                    </Card>
+                  )}
                   {detailOverview.media ? (
                     <Card>
                       <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
@@ -1003,7 +1102,13 @@ export default function FamilyScreen() {
                           : 'Séries privadas'}
                       </Text>
                     </Card>
-                  ) : null}
+                  ) : (
+                    <Card subtle>
+                      <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                        Filmes & Séries · Não compartilhado
+                      </Text>
+                    </Card>
+                  )}
                   {detailOverview.reading ? (
                     <Card>
                       <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
@@ -1014,7 +1119,13 @@ export default function FamilyScreen() {
                         {detailOverview.reading.weeklyPagesRead} págs. na semana
                       </Text>
                     </Card>
-                  ) : null}
+                  ) : (
+                    <Card subtle>
+                      <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                        Sequência de leitura · Não compartilhado
+                      </Text>
+                    </Card>
+                  )}
                 </View>
               ) : null}
 
@@ -1045,6 +1156,19 @@ export default function FamilyScreen() {
                       />
                     ) : null}
                   </FilterList>
+
+                  {detailItemsError ? (
+                    <AlertBanner
+                      tone="error"
+                      message={detailItemsError}
+                      actionLabel="Tentar novamente"
+                      onAction={() => {
+                        if (detailMember) {
+                          void loadDetailItems(detailMember, detailType);
+                        }
+                      }}
+                    />
+                  ) : null}
 
                   {detailItemsLoading && detailItems.length === 0 ? (
                     <SkeletonBox height={72} />

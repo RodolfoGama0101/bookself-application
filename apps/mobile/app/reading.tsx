@@ -90,7 +90,7 @@ export default function ReadingScreen() {
     params.mode === 'pomodoro' || params.mode === 'livre' ? params.mode : undefined;
   const openManualForm = !autoStartFocus && (Boolean(initialBookId) || params.log === '1');
 
-  const { colors } = useMobileTheme();
+  const { colors, resolvedTheme } = useMobileTheme();
 
   const {
     books,
@@ -104,6 +104,7 @@ export default function ReadingScreen() {
     readingSessionsLoadingMore,
     readingSessionsError,
     readingSummary,
+    readingSummaryError,
     readingHeatmapSummary,
     readingGoal,
     ensureBooksLoaded,
@@ -218,9 +219,12 @@ export default function ReadingScreen() {
     return { weeks, maxPages, totalPages, totalSessions };
   }, [readingSummary?.weekly]);
 
-  const heatmapDaily = readingHeatmapSummary?.daily ?? readingSummary?.daily ?? [];
+  const heatmapDaily = useMemo(
+    () => readingHeatmapSummary?.daily ?? readingSummary?.daily ?? [],
+    [readingHeatmapSummary?.daily, readingSummary?.daily],
+  );
   const heatmapStreaks = useMemo(
-    () => buildReadingHeatmapWeeks(heatmapDaily, todayStr, 12).streaks,
+    () => buildReadingHeatmapWeeks(heatmapDaily, todayStr, 52).streaks,
     [heatmapDaily, todayStr],
   );
 
@@ -397,6 +401,11 @@ export default function ReadingScreen() {
             <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
               {item.bookTitle}
             </Text>
+            {item.bookAuthor ? (
+              <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
+                {item.bookAuthor}
+              </Text>
+            ) : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               <Badge label={READING_SESSION_KIND_LABELS[item.kind]} tone={KIND_TONE[item.kind]} />
               <Badge
@@ -408,8 +417,9 @@ export default function ReadingScreen() {
             </View>
           </View>
           <Button
-            label="Remover"
+            accessibilityLabel={`Remover sessão de ${item.bookTitle}`}
             variant="ghost"
+            size="icon"
             icon="trash-outline"
             onPress={() => confirmDelete(item)}
           />
@@ -434,7 +444,7 @@ export default function ReadingScreen() {
   return (
     <Screen pushed>
       <ScreenList
-        refreshing={false}
+        refreshing={readingSessionsLoading && readingSessions.length > 0}
         onRefresh={() => {
           void retryReading();
         }}
@@ -446,7 +456,7 @@ export default function ReadingScreen() {
         ListHeaderComponent={
           <View style={{ gap: 14, marginBottom: 14 }}>
             <PageHeader
-              title="Leitura & Metas"
+              title="Leitura e metas"
               description="Cronômetro de foco, metas ativas, constância e linha do tempo."
               action={
                 <Button
@@ -579,7 +589,11 @@ export default function ReadingScreen() {
                         <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
                           {goal.subtitle}
                         </Text>
-                        {goal.achieved ? <Badge label="Meta atingida!" tone="success" /> : null}
+                        {goal.achieved ? (
+                          <Badge label="Meta atingida!" tone="success" />
+                        ) : goal.isCustom && readingGoal && !readingGoal.active ? (
+                          <Badge label="Pausada" tone="warning" />
+                        ) : null}
                       </View>
                     </View>
                   </Card>
@@ -680,7 +694,9 @@ export default function ReadingScreen() {
                   const iconColor = !milestone.unlocked
                     ? colors.mutedForeground
                     : milestone.tone === 'success'
-                      ? '#FFFFFF'
+                      ? resolvedTheme === 'dark'
+                        ? '#09090B'
+                        : '#FFFFFF'
                       : colors.foreground;
 
                   return (
@@ -836,10 +852,10 @@ export default function ReadingScreen() {
               onCheckedChange={setRevertOnDelete}
             />
 
-            {readingSessionsError ? (
+            {readingSummaryError || readingSessionsError ? (
               <Card style={{ gap: 8 }}>
                 <Text style={{ fontSize: 12, color: colors.destructive }}>
-                  {readingSessionsError}
+                  {readingSessionsError ?? readingSummaryError}
                 </Text>
                 <Button label="Tentar novamente" variant="outline" onPress={retryReading} />
               </Card>
