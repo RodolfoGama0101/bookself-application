@@ -11,6 +11,7 @@ spec:
         autoscaling.knative.dev/minScale: '0'
         autoscaling.knative.dev/maxScale: '2'
         run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/cpu-throttling: 'true'
     spec:
       containerConcurrency: 80
       timeoutSeconds: 30
@@ -19,6 +20,20 @@ spec:
         - image: us-central1-docker.pkg.dev/PROJECT_ID/bookself/bookself-api:latest
           ports:
             - containerPort: 8080
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 3
+            failureThreshold: 3
           resources:
             limits:
               cpu: '1'
@@ -32,3 +47,5 @@ spec:
               value: firestore
             - name: GCP_PROJECT_ID
               value: PROJECT_ID
+            - name: CORS_ALLOWED_ORIGINS
+              value: https://PROJECT_ID.web.app

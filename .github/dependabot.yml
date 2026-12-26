@@ -24,3 +24,27 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: 'chore(repo)'
+  - package-ecosystem: docker
+    directory: '/apps/api'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: 'chore(api)'
+  - package-ecosystem: docker
+    directory: '/apps/web'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: 'chore(web)'
+  - package-ecosystem: docker
+    directory: '/infra/firebase'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: 'chore(infra)'

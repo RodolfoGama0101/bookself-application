@@ -15,6 +15,7 @@ jobs:
     name: Publish Cloud Run and Firebase Hosting
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment: production
     permissions:
       contents: read
@@ -34,7 +35,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.12.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -52,7 +55,7 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.APP_DEPLOY_SERVICE_ACCOUNT }}
 
-      - uses: google-github-actions/setup-gcloud@v3
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
       - name: Check Cloud Run service
         run: |
           service_url=$(gcloud run services describe "$SERVICE_NAME" \
@@ -62,31 +65,59 @@ jobs:
             --region "$GCP_REGION" --project "$GCP_PROJECT_ID" --format='value(status.latestReadyRevisionName)')
           printf 'Previous ready API revision: %s\n' "$previous_revision" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build and publish API image
+      - name: Build API image
         run: |
           registry="$GCP_REGION-docker.pkg.dev"
           image="$registry/$GCP_PROJECT_ID/$AR_REPO/$SERVICE_NAME:$GITHUB_SHA"
-          gcloud auth configure-docker "$registry" --quiet
           docker build -t "$image" -f apps/api/Dockerfile apps/api
-          docker push "$image"
           printf 'API_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
 
-      - name: Deploy API with existing runtime configuration
+      - name: Scan API image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.API_IMAGE }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL
+
+      - name: Publish API image
+        run: |
+          registry="$GCP_REGION-docker.pkg.dev"
+          gcloud auth configure-docker "$registry" --quiet
+          docker push "$API_IMAGE"
+
+      - name: Deploy candidate API revision without traffic
         run: |
           gcloud run deploy "$SERVICE_NAME" --quiet --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \
             --image "$API_IMAGE" --min-instances=0 --max-instances=2 \
+            --no-traffic --tag candidate \
             --update-env-vars "^@^APP_ENV=production@GCP_PROJECT_ID=$GCP_PROJECT_ID@AUTH_MODE=firebase@STORAGE_BACKEND=firestore@CORS_ALLOWED_ORIGINS=$CORS_ALLOWED_ORIGINS"
+          candidate_url=$(gcloud run services describe "$SERVICE_NAME" \
+            --region "$GCP_REGION" --project "$GCP_PROJECT_ID" \
+            --format='value(status.traffic.filter("tag:candidate").extract("url").flatten())')
+          if [[ -z "$candidate_url" ]]; then
+            echo "::error::Failed to resolve candidate revision URL."
+            exit 1
+          fi
+          printf 'CANDIDATE_URL=%s\n' "$candidate_url" >> "$GITHUB_ENV"
 
-      - name: Confirm API health and production CORS
+      - name: Confirm candidate API readiness and production CORS
         run: |
-          curl --fail --silent --show-error --retry 5 --retry-connrefused "$NEXT_PUBLIC_API_URL/health"
+          curl --fail --silent --show-error --retry 5 --retry-connrefused "$CANDIDATE_URL/ready"
           headers=$(curl --fail --silent --show-error --dump-header - --output /dev/null \
             --request OPTIONS --header "Origin: $PRODUCTION_WEB_ORIGIN" \
             --header 'Access-Control-Request-Method: GET' \
             --header 'Access-Control-Request-Headers: authorization' \
-            "$NEXT_PUBLIC_API_URL/v1/books")
+            "$CANDIDATE_URL/v1/books")
           printf '%s\n' "$headers" | tr -d '\r' \
             | grep -iFx "access-control-allow-origin: $PRODUCTION_WEB_ORIGIN"
+
+      - name: Promote candidate revision to 100% traffic
+        run: |
+          gcloud run services update-traffic "$SERVICE_NAME" --quiet \
+            --project "$GCP_PROJECT_ID" --region "$GCP_REGION" --to-latest
 
       - name: Publish static Web
         run: |
