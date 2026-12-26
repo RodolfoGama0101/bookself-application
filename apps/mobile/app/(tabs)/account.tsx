@@ -8,9 +8,6 @@ import {
   buildLibraryExportCsv,
   buildLibraryExportCsvFilename,
   COMMON_TIMEZONES,
-  COLOR_THEME_IDS,
-  COLOR_THEMES,
-  type ColorThemeId,
   type CreateBookInput,
   DEFAULT_DAILY_REMINDER_TIME,
   DEFAULT_WEEKLY_SUMMARY_DAY,
@@ -27,36 +24,38 @@ import {
   normalizeUserPreferences,
   parseBookCsvText,
   prepareBookRow,
-  REMINDER_TIME_PRESETS,
   resolveAuthProviderLabel,
   SyncMutationError,
   type ThemeMode,
   USER_LOCALE_LABELS,
   USER_LOCALE_VALUES,
   type UserLocale,
-  WEEKLY_SUMMARY_DAY_OPTIONS,
   type WeeklySummaryDay,
 } from '@bookself/shared';
-import { Ionicons } from '@expo/vector-icons';
-import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
-import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
-import { exportTextFile, pickTextFile } from '../../src/lib/file-io';
 import { AccountTabs, type MobileAccountTabId } from '../../src/components/account/account-tabs';
+import {
+  MobileAccountAppearanceTab,
+  THEME_CARDS,
+  ThemeMiniPreview,
+} from '../../src/components/account/mobile-account-appearance-tab';
+import {
+  MobileAccountDataTab,
+  type ParsedMobileCsvRow,
+} from '../../src/components/account/mobile-account-data-tab';
+import { MobileAccountRemindersTab } from '../../src/components/account/mobile-account-reminders-tab';
+import { MobileAccountSecurityTab } from '../../src/components/account/mobile-account-security-tab';
 import { MobileJsonImportSheet } from '../../src/components/mobile-json-import-sheet';
-import { SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   AlertBanner,
   Badge,
   Button,
-  Card,
   FilterChip,
   InputField,
   PageHeader,
   ScreenScrollView,
-  SettingsRow,
   SettingsSection,
   Sheet,
   SkeletonBox,
@@ -65,12 +64,9 @@ import {
 import { useMobileAccountProfile } from '../../src/lib/account-profile-context';
 import { createMobileApiClient, getMobileWebBaseUrl } from '../../src/lib/api';
 import { useMobileAuth } from '../../src/lib/auth-context';
-import {
-  MobileAuthError,
-  parseGoogleAuthSessionOutcome,
-  resolveMobileGoogleAuthConfig,
-} from '../../src/lib/auth-helpers';
+import { MobileAuthError } from '../../src/lib/auth-helpers';
 import { useBookselfMobile } from '../../src/lib/bookself-context';
+import { exportTextFile, pickTextFile } from '../../src/lib/file-io';
 import {
   cancelAllBookselfReminders,
   type ReminderSyncResult,
@@ -81,73 +77,6 @@ import { useMobileTheme } from '../../src/lib/theme-provider';
 WebBrowser.maybeCompleteAuthSession();
 
 type AccountExport = components['schemas']['AccountExport'];
-
-function NativeGoogleReauthDeleteButton({
-  disabled,
-  deleting,
-  onConfirmWithIdToken,
-  onError,
-}: {
-  disabled: boolean;
-  deleting: boolean;
-  onConfirmWithIdToken: (idToken: string) => void;
-  onError: (message: string) => void;
-}) {
-  const googleConfig = resolveMobileGoogleAuthConfig();
-  const [request, , promptAsync] = Google.useIdTokenAuthRequest({
-    ...(googleConfig.webClientId ? { webClientId: googleConfig.webClientId } : {}),
-    ...(googleConfig.iosClientId ? { iosClientId: googleConfig.iosClientId } : {}),
-    ...(googleConfig.androidClientId ? { androidClientId: googleConfig.androidClientId } : {}),
-  });
-  const [prompting, setPrompting] = useState(false);
-
-  async function handlePress() {
-    if (!request) return;
-    setPrompting(true);
-    try {
-      const result = await promptAsync();
-      const outcome = parseGoogleAuthSessionOutcome(result);
-      if (outcome.status === 'cancelled') {
-        return;
-      }
-      if (outcome.status === 'error') {
-        onError(outcome.message);
-        return;
-      }
-      onConfirmWithIdToken(outcome.idToken);
-    } catch (err) {
-      onError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível confirmar sua identidade com o Google.',
-      );
-    } finally {
-      setPrompting(false);
-    }
-  }
-
-  return (
-    <Button
-      label={deleting || prompting ? 'Confirmando...' : 'Confirmar com Google e excluir'}
-      variant="destructive"
-      icon="trash-outline"
-      disabled={disabled || deleting || prompting || !request}
-      onPress={() => void handlePress()}
-    />
-  );
-}
-
-const THEME_CARDS: ReadonlyArray<{ value: ThemeMode; label: string; subtitle: string }> = [
-  { value: 'light', label: 'Claro', subtitle: 'Luminoso' },
-  { value: 'dark', label: 'Escuro', subtitle: 'Noturno' },
-  { value: 'system', label: 'Sistema', subtitle: 'Automático' },
-];
-
-interface ParsedMobileCsvRow {
-  lineNumber: number;
-  book?: CreateBookInput;
-  error?: string;
-}
 
 function parseMobileCsvBooks(rawText: string): ParsedMobileCsvRow[] {
   const matrix = parseBookCsvText(rawText);
@@ -187,101 +116,7 @@ function parseMobileCsvBooks(rawText: string): ParsedMobileCsvRow[] {
   });
 }
 
-function ThemeMiniPreview({
-  mode,
-  colorTheme = 'papel',
-}: {
-  mode: ThemeMode;
-  colorTheme?: ColorThemeId;
-}) {
-  const light = COLOR_THEMES[colorTheme].colors.light;
-  const dark = COLOR_THEMES[colorTheme].colors.dark;
-
-  if (mode === 'light') {
-    return (
-      <View
-        style={{
-          height: 44,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: light.border,
-          backgroundColor: light.background,
-          padding: 6,
-          justifyContent: 'space-between',
-        }}
-      >
-        <View style={{ height: 10, borderRadius: 4, backgroundColor: light.success }} />
-        <View
-          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-        >
-          <View style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: light.card }} />
-          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: light.primary }} />
-        </View>
-      </View>
-    );
-  }
-  if (mode === 'dark') {
-    return (
-      <View
-        style={{
-          height: 44,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: dark.border,
-          backgroundColor: dark.background,
-          padding: 6,
-          justifyContent: 'space-between',
-        }}
-      >
-        <View style={{ height: 10, borderRadius: 4, backgroundColor: dark.success }} />
-        <View
-          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-        >
-          <View style={{ width: 22, height: 6, borderRadius: 3, backgroundColor: dark.card }} />
-          <View style={{ width: 12, height: 6, borderRadius: 3, backgroundColor: dark.primary }} />
-        </View>
-      </View>
-    );
-  }
-  return (
-    <View
-      style={{
-        height: 44,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: light.border,
-        overflow: 'hidden',
-        flexDirection: 'row',
-      }}
-    >
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: light.background,
-          padding: 5,
-          justifyContent: 'space-between',
-        }}
-      >
-        <View style={{ height: 9, borderRadius: 3, backgroundColor: light.success }} />
-        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: light.primary }} />
-      </View>
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: dark.background,
-          padding: 5,
-          justifyContent: 'space-between',
-        }}
-      >
-        <View style={{ height: 9, borderRadius: 3, backgroundColor: dark.success }} />
-        <View style={{ height: 5, width: 14, borderRadius: 2, backgroundColor: dark.primary }} />
-      </View>
-    </View>
-  );
-}
-
 export default function AccountTabScreen() {
-  const router = useRouter();
   const {
     user,
     authMode,
@@ -311,14 +146,11 @@ export default function AccountTabScreen() {
   } = useBookselfMobile();
   const {
     mode,
-    resolvedTheme,
     colorTheme,
-    setColorTheme,
     setMode,
     colors,
     comfortableReading,
     setComfortableReading,
-    showHomeStreak,
     setShowHomeStreak,
     scaleFont,
     scaleLineHeight,
@@ -1146,673 +978,105 @@ export default function AccountTabScreen() {
           ) : null}
 
           {activeTab === 'aparencia' ? (
-            <View style={{ gap: 14 }}>
-              <SettingsSection description="Escolha a paleta de cores local e sincronize modo claro/escuro, leitura confortável e sequência.">
-                <View
-                  style={{
-                    padding: DESIGN_TOKENS.spacing.lg,
-                    gap: 10,
-                    borderBottomWidth: 1,
-                    borderBottomColor: colors.border,
-                  }}
-                >
-                  <Text
-                    style={{ fontSize: scaleFont(13), fontWeight: '700', color: colors.foreground }}
-                  >
-                    Paleta de cores
-                  </Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {COLOR_THEME_IDS.map((id) => {
-                      const meta = COLOR_THEMES[id];
-                      const active = colorTheme === id;
-                      const [bgSwatch, primarySwatch, highlightSwatch] =
-                        meta.swatches[resolvedTheme];
-                      return (
-                        <Pressable
-                          key={id}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Paleta ${meta.label}: ${meta.description}`}
-                          accessibilityState={{ selected: active }}
-                          onPress={() => setColorTheme(id)}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 8,
-                            minHeight: 44,
-                            paddingHorizontal: 12,
-                            paddingVertical: 8,
-                            borderRadius: DESIGN_TOKENS.radius.md,
-                            borderWidth: active ? 2 : 1,
-                            borderColor: active ? colors.primary : colors.border,
-                            backgroundColor: active ? colors.accent : colors.surfaceSubtle,
-                          }}
-                        >
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                            <View
-                              style={{
-                                width: 12,
-                                height: 12,
-                                borderRadius: 9999,
-                                borderWidth: 1,
-                                borderColor: colors.border,
-                                backgroundColor: bgSwatch,
-                              }}
-                            />
-                            <View
-                              style={{
-                                width: 12,
-                                height: 12,
-                                borderRadius: 9999,
-                                backgroundColor: primarySwatch,
-                              }}
-                            />
-                            <View
-                              style={{
-                                width: 10,
-                                height: 10,
-                                borderRadius: 9999,
-                                backgroundColor: highlightSwatch,
-                              }}
-                            />
-                          </View>
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              fontWeight: active ? '700' : '600',
-                              color: active ? colors.accentForeground : colors.foreground,
-                            }}
-                          >
-                            {meta.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-
-                <View
-                  style={{
-                    padding: DESIGN_TOKENS.spacing.lg,
-                    gap: 12,
-                    borderBottomWidth: 1,
-                    borderBottomColor: colors.border,
-                  }}
-                >
-                  <Text
-                    style={{ fontSize: scaleFont(13), fontWeight: '700', color: colors.foreground }}
-                  >
-                    Tema visual
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 10 }}>
-                    {THEME_CARDS.map((opt) => {
-                      const active = mode === opt.value;
-                      return (
-                        <Pressable
-                          key={opt.value}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Tema ${opt.label}: ${opt.subtitle}`}
-                          accessibilityState={{ selected: active }}
-                          disabled={appearanceSaving}
-                          onPress={() => void handleSelectTheme(opt.value)}
-                          style={{
-                            flex: 1,
-                            minHeight: 92,
-                            borderRadius: DESIGN_TOKENS.radius.md,
-                            borderWidth: active ? 2 : 1,
-                            borderColor: active ? colors.primary : colors.border,
-                            backgroundColor: active ? colors.secondary : colors.surfaceSubtle,
-                            padding: 8,
-                            gap: 8,
-                          }}
-                        >
-                          <ThemeMiniPreview mode={opt.value} colorTheme={colorTheme} />
-                          <View
-                            style={{
-                              flexDirection: 'row',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 4,
-                            }}
-                          >
-                            <View style={{ flex: 1 }}>
-                              <Text
-                                numberOfLines={1}
-                                style={{
-                                  fontSize: 12,
-                                  fontWeight: '700',
-                                  color: active ? colors.secondaryForeground : colors.foreground,
-                                }}
-                              >
-                                {opt.label}
-                              </Text>
-                              <Text
-                                numberOfLines={1}
-                                style={{ fontSize: 10, color: colors.mutedForeground }}
-                              >
-                                {opt.subtitle}
-                              </Text>
-                            </View>
-                            {active ? (
-                              <Ionicons name="checkmark-circle" size={16} color={colors.primary} />
-                            ) : null}
-                          </View>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-
-                <View
-                  style={{
-                    paddingHorizontal: DESIGN_TOKENS.spacing.lg,
-                    paddingVertical: 10,
-                    gap: 10,
-                    borderBottomWidth: 1,
-                    borderBottomColor: colors.border,
-                  }}
-                >
-                  <SwitchField
-                    label="Modo de leitura confortável"
-                    checked={comfortableReading}
-                    disabled={appearanceSaving}
-                    onCheckedChange={(checked) => void handleToggleComfortableReading(checked)}
-                  />
-                  <View
-                    style={{
-                      borderRadius: DESIGN_TOKENS.radius.md,
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      backgroundColor: colors.surfaceSubtle,
-                      padding: 12,
-                      gap: 4,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: scaleFont(15),
-                        lineHeight: scaleLineHeight(21),
-                        fontWeight: '600',
-                        color: colors.foreground,
-                      }}
-                    >
-                      {comfortableReading ? 'Leitura confortável ampliada (+15%)' : 'Escala padrão'}
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: scaleFont(12),
-                        lineHeight: scaleLineHeight(17),
-                        color: colors.mutedForeground,
-                      }}
-                    >
-                      Aumenta títulos, citações e descrições para sessões prolongadas de leitura.
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={{ paddingHorizontal: DESIGN_TOKENS.spacing.lg, paddingVertical: 10 }}>
-                  <SwitchField
-                    label="Exibir sequência no Início"
-                    checked={showHomeStreak}
-                    disabled={appearanceSaving}
-                    onCheckedChange={(checked) => void handleToggleShowHomeStreak(checked)}
-                  />
-                </View>
-              </SettingsSection>
-
-              {appearanceNotice ? (
-                <AlertBanner tone={appearanceNotice.tone} message={appearanceNotice.message} />
-              ) : null}
-            </View>
+            <MobileAccountAppearanceTab
+              saving={appearanceSaving}
+              notice={appearanceNotice}
+              onSelectTheme={(nextMode) => void handleSelectTheme(nextMode)}
+              onToggleComfortableReading={(checked) => void handleToggleComfortableReading(checked)}
+              onToggleShowHomeStreak={(checked) => void handleToggleShowHomeStreak(checked)}
+            />
           ) : null}
 
           {activeTab === 'lembretes' ? (
-            <SettingsSection
-              title="Agenda de lembretes"
-              rightAccessory={
-                <Badge
-                  label={reminderSummaryText}
-                  tone={dailyEnabledInput || weeklyEnabledInput ? 'success' : 'muted'}
-                />
-              }
-            >
-              <View style={{ padding: DESIGN_TOKENS.spacing.lg, gap: 16 }}>
-                <View style={{ gap: 10 }}>
-                  <SwitchField
-                    label="Lembrete diário de leitura bíblica"
-                    checked={dailyEnabledInput}
-                    disabled={remindersSaving}
-                    onCheckedChange={(checked) => {
-                      setDailyEnabledInput(checked);
-                      void persistReminders({ dailyEnabled: checked });
-                    }}
-                  />
-                  {dailyEnabledInput ? (
-                    <>
-                      <InputField
-                        label="Horário diário (HH:MM)"
-                        icon="time-outline"
-                        placeholder="08:00"
-                        value={dailyTimeInput}
-                        onChangeText={setDailyTimeInput}
-                        maxLength={5}
-                        keyboardType="numbers-and-punctuation"
-                      />
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={{ gap: 8 }}
-                      >
-                        {REMINDER_TIME_PRESETS.slice(0, 6).map((preset) => (
-                          <FilterChip
-                            key={preset}
-                            label={preset}
-                            active={dailyTimeInput === preset}
-                            onPress={() => setDailyTimeInput(preset)}
-                          />
-                        ))}
-                      </ScrollView>
-                    </>
-                  ) : (
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                      Desativado · horário salvo: {dailyTimeInput}
-                    </Text>
-                  )}
-                </View>
-
-                <View style={{ height: 1, backgroundColor: colors.border }} />
-
-                <View style={{ gap: 10 }}>
-                  <SwitchField
-                    label="Resumo semanal de metas"
-                    checked={weeklyEnabledInput}
-                    disabled={remindersSaving}
-                    onCheckedChange={(checked) => {
-                      setWeeklyEnabledInput(checked);
-                      void persistReminders({ weeklyEnabled: checked });
-                    }}
-                  />
-                  {weeklyEnabledInput ? (
-                    <>
-                      <View style={{ gap: 6 }}>
-                        <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
-                          Dia da semana
-                        </Text>
-                        <ScrollView
-                          horizontal
-                          showsHorizontalScrollIndicator={false}
-                          contentContainerStyle={{ gap: 8 }}
-                        >
-                          {WEEKLY_SUMMARY_DAY_OPTIONS.map((day) => (
-                            <FilterChip
-                              key={day.value}
-                              label={day.shortLabel}
-                              active={weeklyDayInput === day.value}
-                              onPress={() => setWeeklyDayInput(day.value)}
-                            />
-                          ))}
-                        </ScrollView>
-                      </View>
-
-                      <InputField
-                        label="Horário semanal (HH:MM)"
-                        icon="calendar-outline"
-                        placeholder="19:00"
-                        value={weeklyTimeInput}
-                        onChangeText={setWeeklyTimeInput}
-                        maxLength={5}
-                        keyboardType="numbers-and-punctuation"
-                      />
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={{ gap: 8 }}
-                      >
-                        {(['08:00', '12:00', '19:00', '21:00', '22:00'] as const).map((preset) => (
-                          <FilterChip
-                            key={preset}
-                            label={preset}
-                            active={weeklyTimeInput === preset}
-                            onPress={() => setWeeklyTimeInput(preset)}
-                          />
-                        ))}
-                      </ScrollView>
-                    </>
-                  ) : (
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                      Desativado · salvo para{' '}
-                      {
-                        (
-                          WEEKLY_SUMMARY_DAY_OPTIONS.find(
-                            (item) => item.value === weeklyDayInput,
-                          ) ?? WEEKLY_SUMMARY_DAY_OPTIONS[0]
-                        ).shortLabel
-                      }{' '}
-                      às {weeklyTimeInput}
-                    </Text>
-                  )}
-                </View>
-
-                {remindersError ? <AlertBanner tone="error" message={remindersError} /> : null}
-                {remindersSuccess ? (
-                  <AlertBanner tone="success" message={remindersSuccess} />
-                ) : null}
-                {reminderSyncResult?.status === 'permission_denied' ? (
-                  <AlertBanner
-                    tone="warning"
-                    title="Permissão de notificações necessária"
-                    message={
-                      reminderSyncResult.message ??
-                      'Ative as notificações nas configurações do aparelho.'
-                    }
-                    actionLabel="Abrir ajustes"
-                    onAction={() => void Linking.openSettings()}
-                  />
-                ) : null}
-
-                <Button
-                  label={remindersSaving ? 'Salvando lembretes...' : 'Salvar lembretes'}
-                  icon="notifications-outline"
-                  fullWidth
-                  disabled={remindersSaving}
-                  onPress={() => void persistReminders()}
-                />
-              </View>
-            </SettingsSection>
+            <MobileAccountRemindersTab
+              reminderSummaryText={reminderSummaryText}
+              dailyEnabled={dailyEnabledInput}
+              dailyTime={dailyTimeInput}
+              weeklyEnabled={weeklyEnabledInput}
+              weeklyDay={weeklyDayInput}
+              weeklyTime={weeklyTimeInput}
+              saving={remindersSaving}
+              error={remindersError}
+              success={remindersSuccess}
+              syncResult={reminderSyncResult}
+              onChangeDailyEnabled={(checked) => {
+                setDailyEnabledInput(checked);
+                void persistReminders({ dailyEnabled: checked });
+              }}
+              onChangeDailyTime={setDailyTimeInput}
+              onChangeWeeklyEnabled={(checked) => {
+                setWeeklyEnabledInput(checked);
+                void persistReminders({ weeklyEnabled: checked });
+              }}
+              onChangeWeeklyDay={setWeeklyDayInput}
+              onChangeWeeklyTime={setWeeklyTimeInput}
+              onSave={() => void persistReminders()}
+            />
           ) : null}
 
           {activeTab === 'dados' ? (
-            <View style={{ gap: 14 }}>
-              <SyncStatusCard />
-
-              <SettingsSection title="Portabilidade de dados">
-                <SettingsRow
-                  icon="download-outline"
-                  title={
-                    exportingJson ? 'Gerando exportação JSON...' : 'Exportar conta completa (JSON)'
-                  }
-                  subtitle="Livros, mídias, estantes, sessões e planos bíblicos"
-                  disabled={exportingJson}
-                  onPress={() => void handleExportJson()}
-                />
-                <SettingsRow
-                  icon="document-text-outline"
-                  iconTone="success"
-                  title={exportingCsv ? 'Gerando planilha CSV...' : 'Exportar biblioteca (CSV)'}
-                  subtitle="Planilha compatível com Excel, Sheets e reimportação"
-                  disabled={exportingCsv}
-                  onPress={() => void handleExportCsv()}
-                />
-                <SettingsRow
-                  icon="sparkles-outline"
-                  title="Importar lista em JSON"
-                  subtitle="Cole livros, filmes ou séries e busque automaticamente no catálogo"
-                  onPress={() => {
-                    setJsonImportSummary(null);
-                    setJsonImportOpen(true);
-                  }}
-                />
-                <SettingsRow
-                  icon="cloud-upload-outline"
-                  title="Importar livros por CSV"
-                  subtitle="Cole linhas CSV com título, autor, páginas e ISBN"
-                  isLast
-                  onPress={() => {
-                    setCsvImportOpen((prev) => !prev);
-                    setCsvImportError(null);
-                    setCsvImportReport(null);
-                  }}
-                />
-              </SettingsSection>
-
-              {exportError ? <AlertBanner tone="error" message={exportError} /> : null}
-              {lastExportSummary ? (
-                <AlertBanner
-                  tone="success"
-                  title={`Exportação JSON v${lastExportSummary.schemaVersion}`}
-                  message={`${lastExportSummary.counts.books} livros, ${lastExportSummary.counts.mediaItems} mídias, ${lastExportSummary.counts.collections} estantes, ${lastExportSummary.counts.readingSessions} sessões e ${lastExportSummary.counts.biblePlans} planos.`}
-                />
-              ) : null}
-              {lastCsvSummary ? (
-                <AlertBanner
-                  tone="success"
-                  title={lastCsvSummary.filename}
-                  message={`${lastCsvSummary.booksCount} livros e ${lastCsvSummary.mediaCount} mídias exportados em CSV.`}
-                />
-              ) : null}
-
-              {jsonImportSummary ? (
-                <AlertBanner
-                  tone="success"
-                  title="Importação JSON concluída"
-                  message={jsonImportSummary}
-                />
-              ) : null}
-              {csvImportOpen ? (
-                <Card style={{ gap: 12 }}>
-                  <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-                    Importar livros via CSV
-                  </Text>
-                  <Text style={{ fontSize: 12, lineHeight: 18, color: colors.mutedForeground }}>
-                    Cole o conteúdo CSV com cabeçalho (colunas titulo, autor, paginas e
-                    opcionalmente isbn) até 50 livros por vez.
-                  </Text>
-
-                  <InputField
-                    label="Conteúdo CSV"
-                    placeholder={
-                      'titulo,autor,paginas,isbn\nO Peregrino,John Bunyan,240,9788538300000'
-                    }
-                    value={csvImportText}
-                    onChangeText={setCsvImportText}
-                    multiline
-                  />
-
-                  <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                    <Button
-                      label="Selecionar arquivo .csv"
-                      variant="outline"
-                      icon="document-outline"
-                      disabled={csvImporting}
-                      onPress={() => void handlePickCsvFile()}
-                    />
-                    <Button
-                      label="Analisar CSV"
-                      variant="outline"
-                      icon="search-outline"
-                      disabled={csvImporting || !csvImportText.trim()}
-                      onPress={handleAnalyzeCsv}
-                    />
-                    {csvParsedRows.some((r) => r.book) ? (
-                      <Button
-                        label={csvImporting ? 'Importando...' : 'Importar livros válidos'}
-                        icon="cloud-upload-outline"
-                        disabled={csvImporting}
-                        onPress={() => void handleConfirmCsvImport()}
-                      />
-                    ) : null}
-                  </View>
-
-                  {csvParsedRows.length > 0 ? (
-                    <View style={{ gap: 6 }}>
-                      {csvParsedRows.slice(0, 8).map((row) => (
-                        <View
-                          key={row.lineNumber}
-                          style={{
-                            borderRadius: 10,
-                            borderWidth: 1,
-                            borderColor: colors.border,
-                            backgroundColor: colors.surfaceSubtle,
-                            padding: 10,
-                          }}
-                        >
-                          <Text
-                            style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}
-                          >
-                            Linha {row.lineNumber}:{' '}
-                            {row.book
-                              ? `${row.book.title} · ${row.book.author} (${row.book.totalPages}p)`
-                              : row.error}
-                          </Text>
-                        </View>
-                      ))}
-                      {csvParsedRows.length > 8 ? (
-                        <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
-                          +{csvParsedRows.length - 8} linha(s) prontas para revisão.
-                        </Text>
-                      ) : null}
-                    </View>
-                  ) : null}
-
-                  {csvImportError ? <AlertBanner tone="error" message={csvImportError} /> : null}
-                  {csvImportReport ? (
-                    <AlertBanner tone="success" message={csvImportReport} />
-                  ) : null}
-                </Card>
-              ) : null}
-            </View>
+            <MobileAccountDataTab
+              exportingJson={exportingJson}
+              exportingCsv={exportingCsv}
+              exportError={exportError}
+              lastExportSummary={lastExportSummary}
+              lastCsvSummary={lastCsvSummary}
+              jsonImportSummary={jsonImportSummary}
+              csvImportOpen={csvImportOpen}
+              csvImportText={csvImportText}
+              csvParsedRows={csvParsedRows}
+              csvImportError={csvImportError}
+              csvImportReport={csvImportReport}
+              csvImporting={csvImporting}
+              onExportJson={() => void handleExportJson()}
+              onExportCsv={() => void handleExportCsv()}
+              onOpenJsonImport={() => {
+                setJsonImportSummary(null);
+                setJsonImportOpen(true);
+              }}
+              onToggleCsvImport={() => {
+                setCsvImportOpen((prev) => !prev);
+                setCsvImportError(null);
+                setCsvImportReport(null);
+              }}
+              onChangeCsvImportText={setCsvImportText}
+              onPickCsvFile={() => void handlePickCsvFile()}
+              onAnalyzeCsv={handleAnalyzeCsv}
+              onConfirmCsvImport={() => void handleConfirmCsvImport()}
+            />
           ) : null}
 
           {activeTab === 'seguranca' ? (
-            <View style={{ gap: 14 }}>
-              <SettingsSection title="Sessão e armazenamento">
-                <SettingsRow icon="key-outline" title="Método de login" value={providerLabel} />
-                <SettingsRow
-                  icon="phone-portrait-outline"
-                  iconTone="muted"
-                  title="Armazenamento local"
-                  value={persistenceLabel}
-                  isLast
-                />
-              </SettingsSection>
-
-              <SettingsSection title="Atalhos da biblioteca">
-                <SettingsRow
-                  icon="layers-outline"
-                  title="Coleções"
-                  subtitle="Estantes temáticas e vitrines compartilháveis"
-                  badge={{
-                    label: `${collections.length} ${collections.length === 1 ? 'estante' : 'estantes'}`,
-                    tone: 'secondary',
-                  }}
-                  onPress={() => router.push('/collections' as unknown as Href)}
-                />
-                <SettingsRow
-                  icon="timer-outline"
-                  iconTone="success"
-                  title="Leitura & Metas"
-                  subtitle="Cronômetro de foco, heatmap e marcos"
-                  badge={{
-                    label: `${readingSessions.length} ${readingSessions.length === 1 ? 'sessão' : 'sessões'}`,
-                    tone: 'muted',
-                  }}
-                  onPress={() => router.push('/reading' as unknown as Href)}
-                />
-                <SettingsRow
-                  icon="people-outline"
-                  title="Família"
-                  subtitle="Convites privados com controle de visualização"
-                  isLast
-                  onPress={() => router.push('/family' as unknown as Href)}
-                />
-              </SettingsSection>
-
-              <SettingsSection title="Privacidade e termos">
-                <SettingsRow
-                  icon="shield-checkmark-outline"
-                  title="Política de Privacidade"
-                  subtitle="Armazenamento, isolamento por UID e direitos LGPD"
-                  onPress={() => setLegalSheet('privacy')}
-                />
-                <SettingsRow
-                  icon="document-outline"
-                  title="Termos de Uso"
-                  subtitle="Regras de uso da biblioteca e limites de serviço"
-                  isLast
-                  onPress={() => setLegalSheet('terms')}
-                />
-              </SettingsSection>
-
-              <SettingsSection title="Zona de perigo">
-                <SettingsRow
-                  icon="trash-outline"
-                  destructive
-                  title="Excluir conta permanentemente"
-                  subtitle="Remove todos os dados no servidor e encerra o acesso Firebase"
-                  isLast
-                  onPress={() => {
-                    setDeleteOpen((prev) => !prev);
-                    setDeleteError(null);
-                  }}
-                />
-              </SettingsSection>
-
-              {deleteOpen ? (
-                <Card style={{ gap: 12, borderColor: colors.destructive }}>
-                  <AlertBanner
-                    tone="warning"
-                    title={deleteCopy.title}
-                    message={`${deleteCopy.description}\n\n${deleteCopy.details.join('\n')}`}
-                  />
-
-                  {isPasswordProvider ? (
-                    <InputField
-                      label="Senha atual (reautenticação)"
-                      icon="lock-closed-outline"
-                      placeholder="Confirme sua senha atual"
-                      value={deletePassword}
-                      onChangeText={setDeletePassword}
-                      secureTextEntry
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                    />
-                  ) : null}
-
-                  <InputField
-                    label={`Digite ${ACCOUNT_DELETE_CONFIRMATION} para confirmar`}
-                    icon="warning-outline"
-                    placeholder={ACCOUNT_DELETE_CONFIRMATION}
-                    value={deleteConfirmation}
-                    onChangeText={setDeleteConfirmation}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
-                  />
-
-                  {deleteError ? <AlertBanner tone="error" message={deleteError} /> : null}
-
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    <Button
-                      label="Cancelar"
-                      variant="outline"
-                      disabled={deletingAccount}
-                      onPress={() => {
-                        setDeleteOpen(false);
-                        setDeletePassword('');
-                        setDeleteConfirmation('');
-                        setDeleteError(null);
-                      }}
-                    />
-                    {profile?.authProvider === 'google.com' &&
-                    Platform.OS !== 'web' &&
-                    googleAuthConfigured ? (
-                      <NativeGoogleReauthDeleteButton
-                        disabled={!isValidDeleteConfirmation(deleteConfirmation)}
-                        deleting={deletingAccount}
-                        onConfirmWithIdToken={(idToken) => void handleDeleteAccount(idToken)}
-                        onError={(message) => setDeleteError(message)}
-                      />
-                    ) : (
-                      <Button
-                        label={deletingAccount ? 'Excluindo...' : 'Excluir definitivamente'}
-                        variant="destructive"
-                        icon="trash-outline"
-                        disabled={deletingAccount || !isValidDeleteConfirmation(deleteConfirmation)}
-                        onPress={() => void handleDeleteAccount()}
-                      />
-                    )}
-                  </View>
-                </Card>
-              ) : null}
-            </View>
+            <MobileAccountSecurityTab
+              providerLabel={providerLabel}
+              persistenceLabel={persistenceLabel}
+              collectionsCount={collections.length}
+              readingSessionsCount={readingSessions.length}
+              isPasswordProvider={isPasswordProvider}
+              isGoogleProvider={profile?.authProvider === 'google.com'}
+              googleAuthConfigured={googleAuthConfigured}
+              deleteOpen={deleteOpen}
+              deleteCopy={deleteCopy}
+              deletePassword={deletePassword}
+              deleteConfirmation={deleteConfirmation}
+              deletingAccount={deletingAccount}
+              deleteError={deleteError}
+              onOpenLegal={setLegalSheet}
+              onToggleDeleteOpen={() => {
+                setDeleteOpen((prev) => !prev);
+                setDeleteError(null);
+              }}
+              onCancelDelete={() => {
+                setDeleteOpen(false);
+                setDeletePassword('');
+                setDeleteConfirmation('');
+                setDeleteError(null);
+              }}
+              onChangeDeletePassword={setDeletePassword}
+              onChangeDeleteConfirmation={setDeleteConfirmation}
+              onDeleteError={setDeleteError}
+              onDeleteAccount={(googleIdToken) => void handleDeleteAccount(googleIdToken)}
+            />
           ) : null}
         </>
       ) : (
