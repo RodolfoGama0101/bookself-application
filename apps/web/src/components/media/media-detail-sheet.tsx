@@ -7,6 +7,7 @@ import {
   getStatusTone,
   type ItemSyncState,
   MEDIA_SEARCH_SOURCE_LABELS,
+  MEDIA_STATUS_LABELS as STATUS_LABELS,
   type MediaSearchSuggestion,
   type MediaStatus,
   type StatusTone,
@@ -57,14 +58,6 @@ import { cn } from '@/lib/utils';
 const TYPE_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filme',
   series: 'Série',
-};
-
-const STATUS_LABELS: Record<MediaStatus, string> = {
-  planned: 'Planejado',
-  in_progress: 'Em andamento',
-  completed: 'Concluído',
-  paused: 'Pausado',
-  dropped: 'Abandonado',
 };
 
 const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {

@@ -146,6 +146,17 @@ export {
   shiftScheduleForResume,
 } from './bible-schedule.ts';
 export {
+  canonicalBookIsbn,
+  CSV_MAX_BYTES,
+  CSV_MAX_ROWS,
+  type CsvMapping,
+  importBookIdentity,
+  importFields,
+  mapBookHeaders,
+  parseBookCsvText,
+  prepareBookRow,
+} from './book-csv.ts';
+export {
   BOOK_SHELF_SORT_LABELS,
   type BookShelfSort,
   type CreateBookQuoteInput,
@@ -272,6 +283,41 @@ export {
   type SearchPublicBooksOptions,
   searchPublicBooksFallback,
 } from './google-books.ts';
+export { abortableDelay, isAbortError, retryOnRateLimit, sha256Hex } from './import-runner.ts';
+export {
+  BOOK_FORMAT_LABELS,
+  BOOK_STATUS_LABELS,
+  formatLongDatePtBr,
+  formatShortDatePtBr,
+  MEDIA_STATUS_LABELS,
+  MEDIA_TYPE_LABELS,
+} from './labels.ts';
+export {
+  applyBookPatchLocally,
+  applyMediaPatchLocally,
+  type BooksFilter,
+  buildLocalBook,
+  buildLocalMediaItem,
+  DEFAULT_BOOKS_FILTER,
+  DEFAULT_MEDIA_FILTER,
+  type FilterableBookLike,
+  type FilterableMediaLike,
+  type FilterableReadingSessionLike,
+  getDefaultReadingFilter,
+  isBooksFilterActive,
+  isMediaFilterActive,
+  type LocalBookShape,
+  type LocalMediaShape,
+  matchesBookFilter,
+  matchesMediaFilter,
+  matchesReadingFilter,
+  type MediaFilter,
+  mergeServerItemsWithPending,
+  paginateAccumulatedLocal,
+  type ReadingFilter,
+  shiftCivilDateIso,
+  sortReadingSessionsDesc,
+} from './library-core.ts';
 export {
   buildBookImportIdentity,
   buildBookImportQuery,

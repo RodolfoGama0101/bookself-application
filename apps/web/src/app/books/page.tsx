@@ -1,9 +1,10 @@
 'use client';
 
 import {
+  BOOK_FORMAT_LABELS as FORMAT_LABELS,
   BOOK_SHELF_SORT_LABELS,
-  type BookFormat,
   type BookShelfSort,
+  BOOK_STATUS_LABELS as STATUS_LABELS,
   buildDeleteBookCopy,
   calculateBookProgress,
   extractApiErrorMessage,
@@ -59,14 +60,6 @@ import { type BookItem, useBookself } from '@/lib/bookself-provider';
 import { readResumeBook, useResumeTarget } from '@/lib/use-resume-target';
 import { cn } from '@/lib/utils';
 
-const STATUS_LABELS: Record<MediaStatus, string> = {
-  planned: 'Quero ler',
-  in_progress: 'Lendo',
-  completed: 'Concluído',
-  paused: 'Pausado',
-  dropped: 'Abandonado',
-};
-
 const FILTER_STATUS_LABELS: Record<'all' | MediaStatus, string> = {
   all: 'Todos',
   in_progress: 'Lendo',
@@ -74,12 +67,6 @@ const FILTER_STATUS_LABELS: Record<'all' | MediaStatus, string> = {
   completed: 'Concluídos',
   paused: 'Pausados',
   dropped: 'Abandonados',
-};
-
-const FORMAT_LABELS: Record<BookFormat, string> = {
-  physical: 'Físico',
-  ebook: 'E-book',
-  audiobook: 'Audiobook',
 };
 
 const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {

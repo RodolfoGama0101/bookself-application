@@ -5,6 +5,7 @@ import {
   buildRankingId,
   buildRankingYearOptions,
   extractApiErrorMessage,
+  isAbortError,
   moveItemInArray,
   RANKING_MAX_YEAR,
   RANKING_MEDIA_LABELS,
@@ -28,7 +29,7 @@ import {
   Trash2,
   Trophy,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { MediaCover } from '@/components/media-cover';
 import {
@@ -135,48 +136,78 @@ export function RankingView({
     return buildRankingYearOptions([...fromApi, ...extraYears, selectedYear], currentYear);
   }, [summaries, extraYears, selectedYear, currentYear]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const api = createWebApiClient(getToken);
-      const [listRes, rankingRes, allTimeRes] = await Promise.all([
-        api.GET('/v1/rankings', { params: { query: { mediaType } } }),
-        api.GET('/v1/rankings/{rankingId}', { params: { path: { rankingId } } }),
-        rankingId === allTimeId
-          ? Promise.resolve(null)
-          : api.GET('/v1/rankings/{rankingId}', { params: { path: { rankingId: allTimeId } } }),
-      ]);
+  const loadSeqRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
 
-      if (listRes.error || !listRes.data) {
-        throw new Error(extractApiErrorMessage(listRes.error, 'Não foi possível listar rankings.'));
-      }
-      if (rankingRes.error || !rankingRes.data) {
-        throw new Error(
-          extractApiErrorMessage(rankingRes.error, 'Não foi possível carregar o ranking.'),
-        );
-      }
+  const loadData = useCallback(
+    async (externalSignal?: AbortSignal) => {
+      loadAbortRef.current?.abort();
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
+      const onExternalAbort = () => controller.abort();
+      externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
 
-      setSummaries(listRes.data.items);
-      setActiveRanking(rankingRes.data);
+      const seq = ++loadSeqRef.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const api = createWebApiClient(getToken);
+        const [listRes, rankingRes, allTimeRes] = await Promise.all([
+          api.GET('/v1/rankings', { params: { query: { mediaType } }, signal: controller.signal }),
+          api.GET('/v1/rankings/{rankingId}', {
+            params: { path: { rankingId } },
+            signal: controller.signal,
+          }),
+          rankingId === allTimeId
+            ? Promise.resolve(null)
+            : api.GET('/v1/rankings/{rankingId}', {
+                params: { path: { rankingId: allTimeId } },
+                signal: controller.signal,
+              }),
+        ]);
+        if (controller.signal.aborted || seq !== loadSeqRef.current) return;
 
-      const allTimeSource = rankingId === allTimeId ? rankingRes.data : allTimeRes?.data;
-      const posMap = new Map<string, number>();
-      if (allTimeSource) {
-        for (const entry of allTimeSource.entries) {
-          posMap.set(entry.mediaItemId, entry.position);
+        if (listRes.error || !listRes.data) {
+          throw new Error(
+            extractApiErrorMessage(listRes.error, 'Não foi possível listar rankings.'),
+          );
+        }
+        if (rankingRes.error || !rankingRes.data) {
+          throw new Error(
+            extractApiErrorMessage(rankingRes.error, 'Não foi possível carregar o ranking.'),
+          );
+        }
+
+        setSummaries(listRes.data.items);
+        setActiveRanking(rankingRes.data);
+
+        const allTimeSource = rankingId === allTimeId ? rankingRes.data : allTimeRes?.data;
+        const posMap = new Map<string, number>();
+        if (allTimeSource) {
+          for (const entry of allTimeSource.entries) {
+            posMap.set(entry.mediaItemId, entry.position);
+          }
+        }
+        setAllTimePositions(posMap);
+      } catch (err) {
+        if (controller.signal.aborted || seq !== loadSeqRef.current || isAbortError(err)) return;
+        setError(extractApiErrorMessage(err, 'Erro ao carregar rankings.'));
+      } finally {
+        externalSignal?.removeEventListener('abort', onExternalAbort);
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
         }
       }
-      setAllTimePositions(posMap);
-    } catch (err) {
-      setError(extractApiErrorMessage(err, 'Erro ao carregar rankings.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [getToken, mediaType, rankingId, allTimeId]);
+    },
+    [getToken, mediaType, rankingId, allTimeId],
+  );
 
   useEffect(() => {
-    void loadData();
+    const controller = new AbortController();
+    void loadData(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [loadData]);
 
   const syncAfterMutation = useCallback(

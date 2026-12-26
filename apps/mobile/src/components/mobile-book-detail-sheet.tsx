@@ -1,5 +1,7 @@
 import {
   type BookFormat,
+  BOOK_FORMAT_LABELS as FORMAT_LABELS,
+  BOOK_STATUS_LABELS as STATUS_LABELS,
   calculateBookProgress,
   DESIGN_TOKENS,
   estimateBookRemainingMinutes,
@@ -20,20 +22,6 @@ import { MobileItemCollections } from './mobile-item-collections';
 import { MobileItemSyncBadge } from './sync-status-card';
 import { AlertBanner, Badge, Button, FilterChip, InputField, ProgressBar, Sheet } from './ui';
 import type { ItemSyncState } from '@bookself/shared';
-
-const STATUS_LABELS: Record<MediaStatus, string> = {
-  planned: 'Quero ler',
-  in_progress: 'Lendo',
-  completed: 'Concluído',
-  paused: 'Pausado',
-  dropped: 'Abandonado',
-};
-
-const FORMAT_LABELS: Record<BookFormat, string> = {
-  physical: 'Físico',
-  ebook: 'E-book',
-  audiobook: 'Audiobook',
-};
 
 const STATUS_CHOICES: readonly MediaStatus[] = [
   'planned',

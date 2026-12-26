@@ -12,6 +12,7 @@ import {
   getExternalMediaKey,
   getStatusTone,
   MEDIA_SEARCH_SOURCE_LABELS,
+  MEDIA_STATUS_LABELS as STATUS_LABELS,
   type MediaSearchSuggestion,
   type MediaStatus,
   mergeMediaSuggestions,
@@ -106,14 +107,6 @@ const EXPLORE_TYPE_CHIPS: ReadonlyArray<{
   { value: 'movie', label: 'Filmes' },
   { value: 'series', label: 'Séries' },
 ];
-
-const STATUS_LABELS: Record<MediaStatus, string> = {
-  planned: 'Planejado',
-  in_progress: 'Em andamento',
-  completed: 'Concluído',
-  paused: 'Pausado',
-  dropped: 'Abandonado',
-};
 
 const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
   primary: 'secondary',

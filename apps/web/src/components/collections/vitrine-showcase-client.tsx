@@ -4,7 +4,8 @@ import {
   extractApiErrorMessage,
   formatCollectionTypeBreakdown,
   getStatusTone,
-  type MediaStatus,
+  isAbortError,
+  MEDIA_STATUS_LABELS as STATUS_LABELS,
   type MediaType,
 } from '@bookself/shared';
 import { ArrowRight, Layers, Lock, Star } from 'lucide-react';
@@ -37,14 +38,6 @@ const MEDIA_TYPE_SINGULAR: Record<MediaType, string> = {
   series: 'Série',
 };
 
-const STATUS_LABELS: Record<MediaStatus, string> = {
-  planned: 'Planejado',
-  in_progress: 'Em andamento',
-  completed: 'Concluído',
-  paused: 'Pausado',
-  dropped: 'Abandonado',
-};
-
 const BADGE_VARIANT_BY_TONE: Record<ReturnType<typeof getStatusTone>, BadgeProps['variant']> = {
   primary: 'secondary',
   muted: 'muted',
@@ -72,45 +65,57 @@ export function VitrineShowcaseClient() {
   const [error, setError] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<'all' | MediaType>('all');
 
-  const loadShowcase = useCallback(async () => {
-    if (!shareId) {
-      setShowcase(null);
-      setLoading(false);
+  const loadShowcase = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!shareId) {
+        setShowcase(null);
+        setLoading(false);
+        setNotFound(false);
+        setError(null);
+        return;
+      }
+
+      setLoading(true);
       setNotFound(false);
       setError(null);
-      return;
-    }
-
-    setLoading(true);
-    setNotFound(false);
-    setError(null);
-    try {
-      const res = await client.GET('/v1/shared/collections/{shareId}', {
-        params: { path: { shareId } },
-      });
-      if (res.response.status === 404 || res.response.status === 400) {
+      try {
+        const res = await client.GET('/v1/shared/collections/{shareId}', {
+          params: { path: { shareId } },
+          ...(signal ? { signal } : {}),
+        });
+        if (signal?.aborted) return;
+        if (res.response.status === 404 || res.response.status === 400) {
+          setShowcase(null);
+          setNotFound(true);
+          return;
+        }
+        if (res.error || !res.response.ok || !res.data) {
+          setShowcase(null);
+          setError(
+            extractApiErrorMessage(res.error, 'Não foi possível carregar esta vitrine no momento.'),
+          );
+          return;
+        }
+        setShowcase(res.data);
+      } catch (err) {
+        if (signal?.aborted || isAbortError(err)) return;
         setShowcase(null);
-        setNotFound(true);
-        return;
+        setError(extractApiErrorMessage(err, 'Erro de conexão ao carregar a vitrine pública.'));
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
-      if (res.error || !res.response.ok || !res.data) {
-        setShowcase(null);
-        setError(
-          extractApiErrorMessage(res.error, 'Não foi possível carregar esta vitrine no momento.'),
-        );
-        return;
-      }
-      setShowcase(res.data);
-    } catch (err) {
-      setShowcase(null);
-      setError(extractApiErrorMessage(err, 'Erro de conexão ao carregar a vitrine pública.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [client, shareId]);
+    },
+    [client, shareId],
+  );
 
   useEffect(() => {
-    void loadShowcase();
+    const controller = new AbortController();
+    void loadShowcase(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [loadShowcase]);
 
   const filteredItems = useMemo(() => {

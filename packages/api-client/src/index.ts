@@ -1,4 +1,9 @@
 export {
+  clearBookSearchCache,
+  searchGoogleBooks,
+  type SearchGoogleBooksOptions,
+} from './books-search.ts';
+export {
   BookselfApiError,
   type BookselfClient,
   createBookselfClient,

@@ -2,6 +2,8 @@
 
 import {
   type BookFormat,
+  BOOK_FORMAT_LABELS as FORMAT_LABELS,
+  BOOK_STATUS_LABELS as STATUS_LABELS,
   calculateBookProgress,
   estimateBookRemainingMinutes,
   extractApiErrorMessage,
@@ -73,20 +75,6 @@ import {
 import { cn } from '@/lib/utils';
 
 export type BookDetailTab = 'overview' | 'quotes' | 'sessions';
-
-const STATUS_LABELS: Record<MediaStatus, string> = {
-  planned: 'Quero ler',
-  in_progress: 'Lendo',
-  completed: 'Concluído',
-  paused: 'Pausado',
-  dropped: 'Abandonado',
-};
-
-const FORMAT_LABELS: Record<BookFormat, string> = {
-  physical: 'Físico',
-  ebook: 'E-book',
-  audiobook: 'Audiobook',
-};
 
 const EMPTY_QUOTES_STATE: CachedBookQuotesState = {
   loaded: false,
