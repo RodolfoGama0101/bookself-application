@@ -170,10 +170,13 @@ export function MobileRankingView({ mediaType, candidates }: MobileRankingViewPr
     showAlertDialog(
       {
         title: 'Remover do ranking',
+        targetName: title,
         description: `Remover "${title}" deste ranking?`,
         details: ['A obra continuará salva na sua biblioteca.'],
         confirmLabel: 'Remover',
+        pendingLabel: 'Removendo...',
         cancelLabel: 'Cancelar',
+        tone: 'destructive',
       },
       () => {
         void (async () => {
