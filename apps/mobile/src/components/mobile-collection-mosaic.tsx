@@ -32,9 +32,21 @@ function MosaicCell({ slot, cellSize }: { slot: CollectionPreviewSlot; cellSize:
   const uri = attempt === 'sized' ? sized : attempt === 'original' ? original : null;
 
   const palette = {
-    book: { background: '#18181B', text: '#FAFAFA', icon: '#D4D4D8' },
-    movie: { background: '#27272A', text: '#FAFAFA', icon: '#D4D4D8' },
-    series: { background: '#3F3F46', text: '#FAFAFA', icon: '#E4E4E7' },
+    book: {
+      background: colors.primary,
+      text: colors.primaryForeground,
+      icon: colors.primaryForeground,
+    },
+    movie: {
+      background: colors.secondary,
+      text: colors.secondaryForeground,
+      icon: colors.mutedForeground,
+    },
+    series: {
+      background: colors.surfaceSubtle,
+      text: colors.foreground,
+      icon: colors.mutedForeground,
+    },
   }[slot.type];
 
   return (
@@ -96,7 +108,7 @@ export function MobileCollectionMosaic({
           borderRadius: 12,
           borderWidth: 1,
           borderColor: colors.border,
-          backgroundColor: '#18181B',
+          backgroundColor: colors.primary,
           padding: 10,
           justifyContent: 'space-between',
           flexShrink: 0,
@@ -106,13 +118,13 @@ export function MobileCollectionMosaic({
           style={{
             fontSize: size >= 96 ? 28 : 22,
             fontWeight: '600',
-            color: '#FAFAFA',
+            color: colors.primaryForeground,
           }}
         >
           {monogram}
         </Text>
         <View style={{ alignItems: 'flex-end' }}>
-          <Ionicons name="layers-outline" size={16} color="rgba(255, 255, 255, 0.75)" />
+          <Ionicons name="layers-outline" size={16} color={colors.primaryForeground} />
         </View>
       </View>
     );
@@ -194,16 +206,16 @@ export function MobileCollectionMosaic({
             borderRadius: 6,
             paddingHorizontal: 5,
             paddingVertical: 1,
-            backgroundColor: 'rgba(24, 24, 27, 0.92)',
+            backgroundColor: colors.primary,
             borderWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.2)',
+            borderColor: colors.border,
           }}
         >
           <Text
             style={{
               fontSize: 10,
               fontWeight: '600',
-              color: '#FFFFFF',
+              color: colors.primaryForeground,
               fontVariant: ['tabular-nums'],
             }}
           >
