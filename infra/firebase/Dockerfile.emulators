@@ -1,4 +1,4 @@
-FROM node:24-alpine
+FROM node:26-alpine
 
 RUN apk add --no-cache openjdk25-jre-headless curl \
   && npm install -g firebase-tools@15.24.0 \
