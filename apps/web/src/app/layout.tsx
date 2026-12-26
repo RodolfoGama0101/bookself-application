@@ -14,9 +14,13 @@ import {
   WEB_PALETTE_STORAGE_KEY,
   WEB_THEME_STORAGE_KEY,
 } from '@/lib/theme-storage';
+import { PwaRegister } from '@/components/pwa-register';
 import { WebAuthGate } from '@/components/web-auth-gate';
 import './globals.css';
 
+const SITE_ORIGIN = (
+  process.env.PRODUCTION_WEB_ORIGIN?.trim() || 'https://bookself-app-3e26b.web.app'
+).replace(/\/+$/, '');
 const SITE_TITLE = 'Bookself — Biblioteca Pessoal, Bíblia ARC e Mídias';
 const SITE_DESCRIPTION =
   'Acompanhe seus livros com capas do Google Books, progresso na Bíblia Almeida Revista e Corrigida (ARC) e coleções pessoais.';
@@ -27,9 +31,7 @@ export const metadata: Metadata = {
     template: '%s | Bookself',
   },
   description: SITE_DESCRIPTION,
-  ...(process.env.PRODUCTION_WEB_ORIGIN
-    ? { metadataBase: new URL(process.env.PRODUCTION_WEB_ORIGIN) }
-    : {}),
+  metadataBase: new URL(SITE_ORIGIN),
   openGraph: {
     type: 'website',
     locale: 'pt_BR',
@@ -38,7 +40,7 @@ export const metadata: Metadata = {
     description: SITE_DESCRIPTION,
   },
   twitter: {
-    card: 'summary',
+    card: 'summary_large_image',
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
   },
@@ -108,6 +110,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className="min-h-screen font-sans">
         <ThemeProvider>
           <AuthProvider>
+            <PwaRegister />
             <WebAuthGate>{children}</WebAuthGate>
           </AuthProvider>
         </ThemeProvider>
