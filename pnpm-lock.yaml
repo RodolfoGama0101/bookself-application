@@ -64,8 +64,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
       '@expo/metro-runtime':
-        specifier: ~5.0.5
-        version: 5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))
+        specifier: ~58.0.19
+        version: 58.0.19(@expo/log-box@58.0.16)(expo@53.0.27)(react-dom@19.0.0(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       '@react-native-async-storage/async-storage':
         specifier: 2.1.2
         version: 2.1.2(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))
@@ -77,7 +77,7 @@ importers:
         version: 1.5.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.0.0(react@19.0.0))(react-native-web@0.20.0(react-dom@19.0.0(react@19.0.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       expo:
         specifier: ~53.0.0
-        version: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+        version: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       expo-auth-session:
         specifier: ~6.2.0
         version: 6.2.1(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
@@ -999,6 +999,20 @@ packages:
   '@expo/json-file@9.1.5':
     resolution: {integrity: sha512-prWBhLUlmcQtvN6Y7BpW2k9zXGd3ySa3R6rAguMJkp1z22nunLN64KYTUWfijFlprFoxm9r2VNnGkcbndAlgKA==}
 
+  '@expo/log-box-utils@58.0.2':
+    resolution: {integrity: sha512-My8Lwe9FU/yDwwzqwi5LN2rzzDcJqIAZKrD9f0XHZEKz/FQnWJYdt1rsV7+RwqMGeGq2XsxTCVT1ggTCOvumxw==}
+
+  '@expo/log-box@58.0.16':
+    resolution: {integrity: sha512-4/0NuTxzegCMlvCCkueKGSeaYDCN044nmnV6ST7BlhH57DOAr6amCbBU6g5h0gU//qKF8SheuaXN6IPUR/sJBQ==}
+    peerDependencies:
+      '@expo/dom-webview': ^58.0.2
+      expo: '*'
+      react: '*'
+      react-native: '*'
+    peerDependenciesMeta:
+      expo:
+        optional: true
+
   '@expo/metro-config@0.20.18':
     resolution: {integrity: sha512-qPYq3Cq61KQO1CppqtmxA1NGKpzFOmdiL7WxwLhEVnz73LPSgneW7dV/3RZwVFkjThzjA41qB4a9pxDqtpepPg==}
 
@@ -1006,6 +1020,18 @@ packages:
     resolution: {integrity: sha512-P8UFTi+YsmiD1BmdTdiIQITzDMcZgronsA3RTQ4QKJjHM3bas11oGzLQOnFaIZnlEV8Rrr3m1m+RHxvnpL+t/A==}
     peerDependencies:
       react-native: '*'
+
+  '@expo/metro-runtime@58.0.19':
+    resolution: {integrity: sha512-79sGaqzMJMXGoMg0wMlv3VyE+6ZgTVgRr0mQyb/XvDuu1RsfAiQUqOV++RBdcu0bTQUO2J35/PA9fFWH3VBLbg==}
+    peerDependencies:
+      '@expo/log-box': ^58.0.16
+      expo: '*'
+      react: '*'
+      react-dom: '*'
+      react-native: '*'
+    peerDependenciesMeta:
+      react-dom:
+        optional: true
 
   '@expo/osascript@2.8.1':
     resolution: {integrity: sha512-SCi+6q6uOkGhiAn6AIP/OPFgaIq/iKD2oYpnAOg2rShHStJ8ey7wyT127RbOaZXmlcY/62rHOX1WiiMnD8u/BA==}
@@ -6735,10 +6761,9 @@ snapshots:
 
   '@expo/dom-webview@58.0.2(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)':
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       react: 19.0.0
       react-native: 0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)
-    optional: true
 
   '@expo/env@1.0.7':
     dependencies:
@@ -6789,6 +6814,19 @@ snapshots:
       '@babel/code-frame': 7.10.4
       json5: 2.2.3
 
+  '@expo/log-box-utils@58.0.2': {}
+
+  '@expo/log-box@58.0.16(@expo/dom-webview@58.0.2)(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)':
+    dependencies:
+      '@expo/dom-webview': 58.0.2(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      '@expo/log-box-utils': 58.0.2
+      anser: 1.4.10
+      react: 19.0.0
+      react-native: 0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)
+      stacktrace-parser: 0.1.11
+    optionalDependencies:
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+
   '@expo/metro-config@0.20.18':
     dependencies:
       '@babel/core': 7.29.21
@@ -6816,6 +6854,19 @@ snapshots:
   '@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))':
     dependencies:
       react-native: 0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)
+
+  '@expo/metro-runtime@58.0.19(@expo/log-box@58.0.16)(expo@53.0.27)(react-dom@19.0.0(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)':
+    dependencies:
+      '@expo/log-box': 58.0.16(@expo/dom-webview@58.0.2)(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      anser: 1.4.10
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      pretty-format: 29.7.0
+      react: 19.0.0
+      react-native: 0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)
+      stacktrace-parser: 0.1.11
+      whatwg-fetch: 3.6.20
+    optionalDependencies:
+      react-dom: 19.0.0(react@19.0.0)
 
   '@expo/osascript@2.8.1':
     dependencies:
@@ -9555,12 +9606,12 @@ snapshots:
 
   expo-application@6.1.5(expo@53.0.27):
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
 
   expo-asset@11.1.7(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0):
     dependencies:
       '@expo/image-utils': 0.7.6
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       expo-constants: 17.1.8(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))
       react: 19.0.0
       react-native: 0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)
@@ -9583,7 +9634,7 @@ snapshots:
 
   expo-camera@16.1.11(expo@53.0.27)(react-native-web@0.20.0(react-dom@19.0.0(react@19.0.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0):
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       invariant: 2.2.4
       react: 19.0.0
       react-native: 0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)
@@ -9594,7 +9645,7 @@ snapshots:
     dependencies:
       '@expo/config': 11.0.13
       '@expo/env': 1.0.7
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       react-native: 0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)
     transitivePeerDependencies:
       - supports-color
@@ -9602,22 +9653,22 @@ snapshots:
   expo-crypto@14.1.5(expo@53.0.27):
     dependencies:
       base64-js: 1.5.1
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
 
   expo-file-system@18.1.11(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)):
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       react-native: 0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)
 
   expo-font@13.3.2(expo@53.0.27)(react@19.0.0):
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       fontfaceobserver: 2.3.0
       react: 19.0.0
 
   expo-image@2.4.1(expo@53.0.27)(react-native-web@0.20.0(react-dom@19.0.0(react@19.0.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0):
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       react: 19.0.0
       react-native: 0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)
     optionalDependencies:
@@ -9625,7 +9676,7 @@ snapshots:
 
   expo-keep-awake@14.1.4(expo@53.0.27)(react@19.0.0):
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       react: 19.0.0
 
   expo-linking@7.1.7(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0):
@@ -9659,7 +9710,7 @@ snapshots:
       abort-controller: 3.0.0
       assert: 2.1.0
       badgin: 1.2.3
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       expo-application: 6.1.5(expo@53.0.27)
       expo-constants: 17.1.8(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))
       react: 19.0.0
@@ -9677,7 +9728,7 @@ snapshots:
       '@react-navigation/native': 7.5.2(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       '@react-navigation/native-stack': 7.21.1(@react-navigation/native@7.5.2(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0))(react-native-safe-area-context@5.4.0(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0))(react-native-screens@4.10.0(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       client-only: 0.0.1
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       expo-constants: 17.1.8(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))
       expo-linking: 7.1.7(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       invariant: 2.2.4
@@ -9706,10 +9757,10 @@ snapshots:
 
   expo-web-browser@14.2.0(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)):
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
       react-native: 0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)
 
-  expo@53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0):
+  expo@53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0):
     dependencies:
       '@babel/runtime': 7.29.17
       '@expo/cli': 0.24.24
@@ -9732,7 +9783,7 @@ snapshots:
       whatwg-url-without-unicode: 8.0.0-3
     optionalDependencies:
       '@expo/dom-webview': 58.0.2(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
-      '@expo/metro-runtime': 5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))
+      '@expo/metro-runtime': 58.0.19(@expo/log-box@58.0.16)(expo@53.0.27)(react-dom@19.0.0(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
     transitivePeerDependencies:
       - '@babel/core'
       - babel-plugin-react-compiler
