@@ -10,15 +10,42 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#234CD4"
+      "backgroundColor": "#FAFAFA"
+    },
+    "ios": {
+      "bundleIdentifier": "com.bookself.app",
+      "supportsTablet": true,
+      "associatedDomains": ["applinks:bookself-app-3e26b.web.app"],
+      "infoPlist": {
+        "NSCameraUsageDescription": "Permita que o Bookself leia códigos de barras ISBN."
+      }
     },
     "android": {
       "package": "com.bookself.app",
       "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#234CD4"
-      }
+        "backgroundColor": "#18181B"
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "bookself-app-3e26b.web.app",
+              "pathPrefix": "/family"
+            },
+            {
+              "scheme": "https",
+              "host": "bookself-app-3e26b.web.app",
+              "pathPrefix": "/vitrine"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -36,7 +63,7 @@
       [
         "expo-notifications",
         {
-          "color": "#234CD4"
+          "color": "#15803D"
         }
       ]
     ],

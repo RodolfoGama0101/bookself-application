@@ -1,4 +1,3 @@
-import '../global.css';
 import * as Notifications from 'expo-notifications';
 import { type Href, Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -209,6 +208,7 @@ function AuthNavigationGate() {
         <Stack.Screen name="collection/[id]" options={{ ...pushHeaderOptions, title: 'Coleção' }} />
         <Stack.Screen name="reading" options={{ ...pushHeaderOptions, title: 'Leitura & Metas' }} />
         <Stack.Screen name="family" options={{ ...pushHeaderOptions, title: 'Família' }} />
+        <Stack.Screen name="vitrine" options={{ ...pushHeaderOptions, title: 'Vitrine pública' }} />
       </Stack>
     </>
   );

@@ -8,7 +8,6 @@ import {
   type SemanticColorPalette,
   type ThemeMode,
 } from '@bookself/shared';
-import { useColorScheme as useNativeWindColorScheme } from 'nativewind';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useColorScheme as useRNColorScheme } from 'react-native';
 
@@ -104,7 +103,6 @@ function readInitialBool(key: string, fallback: boolean): boolean {
 
 export function MobileThemeProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   const systemScheme = useRNColorScheme();
-  const { setColorScheme } = useNativeWindColorScheme();
   const [mode, setModeState] = useState<ThemeMode>(() => readInitialMode());
   const [colorTheme, setColorThemeState] = useState<ColorThemeId>(() => readInitialPalette());
   const [comfortableReading, setComfortableReadingState] = useState<boolean>(() =>
@@ -144,10 +142,6 @@ export function MobileThemeProvider({ children }: Readonly<{ children: React.Rea
 
   const resolvedTheme: ResolvedTheme =
     mode === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : mode;
-
-  useEffect(() => {
-    setColorScheme(mode);
-  }, [mode, setColorScheme]);
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);

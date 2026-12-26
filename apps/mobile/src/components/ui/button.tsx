@@ -50,7 +50,6 @@ export function Button({
   return (
     <Pressable
       {...props}
-      className="active:opacity-75"
       disabled={disabled}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
@@ -58,7 +57,7 @@ export function Button({
         ...accessibilityState,
         disabled: disabled || accessibilityState?.disabled,
       }}
-      style={[
+      style={({ pressed }) => [
         {
           flexDirection: 'row',
           flexShrink: 1,
@@ -73,7 +72,7 @@ export function Button({
           paddingHorizontal: size === 'sm' ? 12 : size === 'md' ? 16 : 0,
           paddingVertical: size === 'md' ? 11 : size === 'sm' ? 8 : 0,
           minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-          opacity: disabled ? 0.5 : undefined,
+          opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
           width:
             size === 'icon' ? DESIGN_TOKENS.layout.minTouchTarget : fullWidth ? '100%' : undefined,
         },

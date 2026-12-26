@@ -15,7 +15,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { BookItem } from '../lib/bookself-context';
+import { type BookItem, type ReadingSession, useBookselfMobile } from '../lib/bookself-context';
 import { useMobileTheme } from '../lib/theme-provider';
 import { MobileCover } from './mobile-cover';
 import { MobileItemCollections } from './mobile-item-collections';
@@ -72,8 +72,13 @@ export function MobileBookDetailSheet({
   onBanner,
 }: MobileBookDetailSheetProps) {
   const { colors } = useMobileTheme();
+  const { listBookReadingSessions } = useBookselfMobile();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsItems, setSessionsItems] = useState<ReadingSession[]>([]);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
 
   const [editTitle, setEditTitle] = useState('');
   const [editAuthor, setEditAuthor] = useState('');
@@ -701,6 +706,29 @@ export function MobileBookDetailSheet({
                   }}
                 />
                 <Button
+                  label={sessionsOpen ? 'Ocultar sessões' : 'Sessões de leitura'}
+                  icon="time-outline"
+                  variant="outline"
+                  onPress={() => {
+                    const nextOpen = !sessionsOpen;
+                    setSessionsOpen(nextOpen);
+                    if (nextOpen && !sessionsLoading) {
+                      setSessionsLoading(true);
+                      setSessionsError(null);
+                      void listBookReadingSessions(currentBook.id, { limit: 10 })
+                        .then((res) => setSessionsItems(res.items))
+                        .catch((err) =>
+                          setSessionsError(
+                            err instanceof Error
+                              ? err.message
+                              : 'Não foi possível carregar as sessões.',
+                          ),
+                        )
+                        .finally(() => setSessionsLoading(false));
+                    }
+                  }}
+                />
+                <Button
                   label="Registrar sessão"
                   icon="calendar-outline"
                   variant="outline"
@@ -716,6 +744,45 @@ export function MobileBookDetailSheet({
                   onPress={() => onRequestDelete(currentBook)}
                 />
               </View>
+
+              {sessionsOpen ? (
+                <View style={{ gap: 8, paddingTop: 4 }}>
+                  {sessionsError ? <AlertBanner tone="error" message={sessionsError} /> : null}
+                  {sessionsLoading ? (
+                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                      Carregando sessões...
+                    </Text>
+                  ) : sessionsItems.length === 0 ? (
+                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                      Nenhuma sessão registrada para este livro ainda.
+                    </Text>
+                  ) : (
+                    sessionsItems.map((session) => (
+                      <View
+                        key={session.id}
+                        style={{
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                          backgroundColor: colors.surfaceSubtle,
+                          padding: 10,
+                          gap: 2,
+                        }}
+                      >
+                        <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
+                          {session.loggedDate} ·{' '}
+                          {session.amount > 0 ? `+${session.amount}` : session.amount}{' '}
+                          {session.unit}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                          Pág. {session.toPage}
+                          {session.durationMinutes ? ` · ${session.durationMinutes} min` : ''}
+                        </Text>
+                      </View>
+                    ))
+                  )}
+                </View>
+              ) : null}
             </View>
           )}
         </ScrollView>

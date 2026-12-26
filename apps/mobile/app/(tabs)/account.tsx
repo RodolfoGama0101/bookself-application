@@ -42,7 +42,8 @@ import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { exportTextFile, pickTextFile } from '../../src/lib/file-io';
 import { AccountTabs, type MobileAccountTabId } from '../../src/components/account/account-tabs';
 import { MobileJsonImportSheet } from '../../src/components/mobile-json-import-sheet';
 import { SyncStatusCard } from '../../src/components/sync-status-card';
@@ -671,10 +672,7 @@ export default function AccountTabScreen() {
         throw new Error(extractApiErrorMessage(res.error, 'Falha ao exportar os dados da conta.'));
       }
       const filename = buildAccountExportFilename();
-      await Share.share({
-        title: filename,
-        message: JSON.stringify(res.data, null, 2),
-      });
+      await exportTextFile(filename, JSON.stringify(res.data, null, 2), 'application/json');
       setLastExportSummary({
         schemaVersion: res.data.schemaVersion,
         counts: res.data.counts,
@@ -702,10 +700,7 @@ export default function AccountTabScreen() {
         books: res.data.books,
         mediaItems: res.data.mediaItems,
       });
-      await Share.share({
-        title: filename,
-        message: csvText,
-      });
+      await exportTextFile(filename, csvText, 'text/csv');
       setLastCsvSummary({
         filename,
         booksCount: res.data.books.length,
@@ -715,6 +710,21 @@ export default function AccountTabScreen() {
       setExportError(err instanceof Error ? err.message : 'Não foi possível gerar o CSV.');
     } finally {
       setExportingCsv(false);
+    }
+  }
+
+  async function handlePickCsvFile() {
+    setCsvImportError(null);
+    setCsvImportReport(null);
+    try {
+      const picked = await pickTextFile(['text/csv', 'text/comma-separated-values', 'text/plain']);
+      if (!picked) return;
+      setCsvImportText(picked.content);
+      setCsvParsedRows(parseMobileCsvBooks(picked.content));
+    } catch (err) {
+      setCsvImportError(
+        err instanceof Error ? err.message : 'Não foi possível ler o arquivo CSV selecionado.',
+      );
     }
   }
 
@@ -1598,6 +1608,13 @@ export default function AccountTabScreen() {
                   />
 
                   <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                    <Button
+                      label="Selecionar arquivo .csv"
+                      variant="outline"
+                      icon="document-outline"
+                      disabled={csvImporting}
+                      onPress={() => void handlePickCsvFile()}
+                    />
                     <Button
                       label="Analisar CSV"
                       variant="outline"

@@ -7,14 +7,12 @@ export interface CardProps {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
   subtle?: boolean;
-  className?: string;
 }
 
-export function Card({ children, style, subtle = false, className }: CardProps) {
+export function Card({ children, style, subtle = false }: CardProps) {
   const { colors } = useMobileTheme();
   return (
     <View
-      className={className}
       style={[
         {
           backgroundColor: subtle ? colors.surfaceSubtle : colors.card,

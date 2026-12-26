@@ -136,6 +136,14 @@ describe('resolveMobileAuthRouteDecision', () => {
       }),
       'allow',
     );
+    assert.equal(
+      resolveMobileAuthRouteDecision({
+        authReady: true,
+        userUid: null,
+        currentSegment: 'vitrine',
+      }),
+      'allow',
+    );
   });
 
   it('redirects authenticated users away from /auth to tabs', () => {

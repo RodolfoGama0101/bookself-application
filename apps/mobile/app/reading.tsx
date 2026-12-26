@@ -434,6 +434,10 @@ export default function ReadingScreen() {
   return (
     <Screen pushed>
       <ScreenList
+        refreshing={false}
+        onRefresh={() => {
+          void retryReading();
+        }}
         data={readingSessions}
         keyExtractor={(item) => item.id}
         renderItem={renderSession}

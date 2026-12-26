@@ -22,6 +22,7 @@ import {
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, Share, Text, View } from 'react-native';
+import { MobileCover } from '../src/components/mobile-cover';
 import {
   AlertBanner,
   Badge,
@@ -160,7 +161,12 @@ export default function FamilyScreen() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailType, setDetailType] = useState<MediaType>('book');
-  const [detailItems, setDetailItems] = useState<SharedMediaItem[]>([]);
+  const [detailItemsByType, setDetailItemsByType] = useState<
+    Partial<Record<MediaType, SharedMediaItem[]>>
+  >({});
+  const [detailCursorByType, setDetailCursorByType] = useState<
+    Partial<Record<MediaType, string | null>>
+  >({});
   const [detailItemsLoading, setDetailItemsLoading] = useState(false);
 
   const loadAll = useCallback(
@@ -254,7 +260,8 @@ export default function FamilyScreen() {
     async (member: FamilyMember) => {
       setDetailMember(member);
       setDetailOverview(null);
-      setDetailItems([]);
+      setDetailItemsByType({});
+      setDetailCursorByType({});
       setDetailError(null);
       setDetailLoading(true);
       const initialType: MediaType = member.theirVisibility.shareBooks
@@ -283,24 +290,30 @@ export default function FamilyScreen() {
   );
 
   const loadDetailItems = useCallback(
-    async (member: FamilyMember, type: MediaType) => {
+    async (member: FamilyMember, type: MediaType, cursor?: string | null) => {
       const allowed =
         (type === 'book' && member.theirVisibility.shareBooks) ||
         (type === 'movie' && member.theirVisibility.shareMovies) ||
         (type === 'series' && member.theirVisibility.shareSeries);
       if (!allowed) {
-        setDetailItems([]);
         return;
       }
       setDetailItemsLoading(true);
       try {
         const api = createMobileApiClient(getAuthToken);
         const { data } = await api.GET('/v1/family/members/{memberUid}/items', {
-          params: { path: { memberUid: member.memberUid }, query: { type, limit: 20 } },
+          params: {
+            path: { memberUid: member.memberUid },
+            query: { type, limit: 20, ...(cursor ? { cursor } : {}) },
+          },
         });
-        setDetailItems(data?.items ?? []);
+        setDetailItemsByType((prev) => ({
+          ...prev,
+          [type]: cursor ? [...(prev[type] ?? []), ...(data?.items ?? [])] : (data?.items ?? []),
+        }));
+        setDetailCursorByType((prev) => ({ ...prev, [type]: data?.nextCursor ?? null }));
       } catch {
-        setDetailItems([]);
+        // Keep existing cached items if a secondary page fails.
       } finally {
         setDetailItemsLoading(false);
       }
@@ -309,10 +322,13 @@ export default function FamilyScreen() {
   );
 
   useEffect(() => {
-    if (detailMember) {
+    if (detailMember && detailItemsByType[detailType] === undefined) {
       void loadDetailItems(detailMember, detailType);
     }
-  }, [detailMember, detailType, loadDetailItems]);
+  }, [detailItemsByType, detailMember, detailType, loadDetailItems]);
+
+  const detailItems = detailItemsByType[detailType] ?? [];
+  const detailNextCursor = detailCursorByType[detailType] ?? null;
 
   const handleShareInvite = async (invite: FamilyInvite) => {
     const url = buildFamilyInviteUrl(getMobileWebBaseUrl(), invite.code);
@@ -495,7 +511,14 @@ export default function FamilyScreen() {
   const pendingCount = invites.filter((i) => i.status === 'pending').length;
 
   return (
-    <ScreenScrollView avoidKeyboard contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.lg }}>
+    <ScreenScrollView
+      avoidKeyboard
+      refreshing={loading && members.length > 0}
+      onRefresh={() => {
+        void loadAll();
+      }}
+      contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.lg }}
+    >
       <PageHeader
         title="Família"
         description="Compartilhe leitura, Bíblia, filmes e séries apenas com quem você convidar."
@@ -1023,7 +1046,7 @@ export default function FamilyScreen() {
                     ) : null}
                   </FilterList>
 
-                  {detailItemsLoading ? (
+                  {detailItemsLoading && detailItems.length === 0 ? (
                     <SkeletonBox height={72} />
                   ) : detailItems.length === 0 ? (
                     <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
@@ -1042,20 +1065,54 @@ export default function FamilyScreen() {
                                 })()
                               : null;
                         return (
-                          <Card key={item.id} style={{ gap: 2 }}>
-                            <Text
-                              style={{ fontSize: 14, fontWeight: '600', color: colors.foreground }}
-                            >
-                              {item.title}
-                            </Text>
-                            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                              {STATUS_LABELS[item.status]}
-                              {progress ? ` · ${progress}` : ''}
-                              {item.rating ? ` · ★ ${item.rating}` : ''}
-                            </Text>
+                          <Card
+                            key={item.id}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 10,
+                              padding: 10,
+                            }}
+                          >
+                            <MobileCover
+                              coverUrl={item.coverUrl}
+                              title={item.title}
+                              type={item.type}
+                              width={38}
+                              height={54}
+                            />
+                            <View style={{ flex: 1, gap: 2 }}>
+                              <Text
+                                numberOfLines={2}
+                                style={{
+                                  fontSize: 14,
+                                  fontWeight: '600',
+                                  color: colors.foreground,
+                                }}
+                              >
+                                {item.title}
+                              </Text>
+                              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                                {STATUS_LABELS[item.status]}
+                                {progress ? ` · ${progress}` : ''}
+                                {item.rating ? ` · ★ ${item.rating}` : ''}
+                              </Text>
+                            </View>
                           </Card>
                         );
                       })}
+                      {detailNextCursor ? (
+                        <Button
+                          label={detailItemsLoading ? 'Carregando...' : 'Carregar mais'}
+                          variant="outline"
+                          disabled={detailItemsLoading}
+                          onPress={() => {
+                            if (detailMember && detailNextCursor) {
+                              void loadDetailItems(detailMember, detailType, detailNextCursor);
+                            }
+                          }}
+                        />
+                      ) : null}
                     </View>
                   )}
                 </>

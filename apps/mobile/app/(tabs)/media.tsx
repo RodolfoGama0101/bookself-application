@@ -11,6 +11,7 @@ import {
   getExternalMediaKey,
   getStatusTone,
   MEDIA_SEARCH_SOURCE_LABELS,
+  MEDIA_STATUS_LABELS as STATUS_LABELS,
   type MediaSearchSuggestion,
   type MediaStatus,
   mergeMediaSuggestions,
@@ -26,6 +27,7 @@ import { MobileItemCollections } from '../../src/components/mobile-item-collecti
 import { MobileJsonImportSheet } from '../../src/components/mobile-json-import-sheet';
 import { MobileMediaDetailSheet } from '../../src/components/mobile-media-detail-sheet';
 import { MobileMediaDiscoveries } from '../../src/components/mobile-media-discoveries';
+import { MobileRankingView } from '../../src/components/mobile-ranking-view';
 import { MobileWatchingNowCard } from '../../src/components/mobile-watching-now-card';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
@@ -48,7 +50,7 @@ import {
 import { type MediaItem, useBookselfMobile } from '../../src/lib/bookself-context';
 import { useMobileTheme } from '../../src/lib/theme-provider';
 
-type ViewMode = 'saved' | 'explore';
+type ViewMode = 'saved' | 'explore' | 'rankings';
 type ExploreTypeFilter = 'all' | CatalogMediaType;
 
 const TYPE_LABELS: Record<CatalogMediaType, string> = {
@@ -59,14 +61,6 @@ const TYPE_LABELS: Record<CatalogMediaType, string> = {
 const TYPE_PLURAL_LABELS: Record<CatalogMediaType, string> = {
   movie: 'Filmes',
   series: 'Séries',
-};
-
-const STATUS_LABELS: Record<MediaStatus, string> = {
-  planned: 'Planejado',
-  in_progress: 'Em andamento',
-  completed: 'Concluído',
-  paused: 'Pausado',
-  dropped: 'Abandonado',
 };
 
 const EXPLORE_CHIPS: ReadonlyArray<{
@@ -883,7 +877,7 @@ export default function MediaTabScreen() {
         options={[
           {
             value: 'saved',
-            label: `Minha Lista (${totalCount})`,
+            label: `Lista (${totalCount})`,
             icon: 'bookmark-outline',
             testID: 'media-mode-saved',
           },
@@ -893,128 +887,152 @@ export default function MediaTabScreen() {
             icon: 'compass-outline',
             testID: 'media-mode-explore',
           },
+          {
+            value: 'rankings',
+            label: 'Rankings',
+            icon: 'trophy-outline',
+            testID: 'media-mode-rankings',
+          },
         ]}
       />
 
-      <InputField
-        icon="search-outline"
-        placeholder={
-          viewMode === 'saved'
-            ? 'Buscar por título ou criador...'
-            : exploreType === 'all'
-              ? 'Buscar filmes e séries...'
-              : exploreType === 'movie'
-                ? 'Buscar filmes ao vivo...'
-                : 'Buscar séries ao vivo...'
-        }
-        maxLength={200}
-        value={searchValue}
-        onChangeText={(nextValue) => {
-          if (viewMode === 'saved') {
-            setSavedSearchInput(nextValue);
-          } else {
-            setExploreQuery(nextValue);
-          }
-        }}
-        rightAdornment={
-          searchValue ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Limpar busca"
-              onPress={() => {
-                if (viewMode === 'saved') {
-                  setSavedSearchInput('');
-                } else {
-                  setExploreQuery('');
-                }
-              }}
-              style={{
-                minWidth: DESIGN_TOKENS.layout.minTouchTarget,
-                minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: 8,
-              }}
-            >
-              <Ionicons
-                name="close-circle"
-                size={18}
-                color={colors.mutedForeground}
-                accessible={false}
-              />
-            </Pressable>
-          ) : null
-        }
-      />
+      {viewMode === 'rankings' ? (
+        <MobileRankingView
+          mediaType="movie"
+          candidates={mediaItems
+            .filter((m) => m.status === 'completed' && m.type === 'movie')
+            .map((m) => ({
+              id: m.id,
+              title: m.title,
+              subtitle: m.details.creator ?? null,
+              coverUrl: m.coverUrl ?? null,
+            }))}
+        />
+      ) : null}
 
-      <FilterList>
-        {EXPLORE_CHIPS.map((chip) => {
-          const count = activeTypeCounts[chip.value];
-          const label = count !== null ? `${chip.label} (${count})` : chip.label;
-          return (
-            <FilterChip
-              key={chip.value}
-              label={label}
-              icon={chip.icon}
-              active={activeTypeFilter === chip.value}
-              onPress={() => {
-                if (viewMode === 'saved') {
-                  setMediaFilter({ type: chip.value });
-                } else {
-                  setExploreType(chip.value);
-                }
-              }}
-            />
-          );
-        })}
-      </FilterList>
-
-      {viewMode === 'saved' ? (
+      {viewMode !== 'rankings' ? (
         <>
+          <InputField
+            icon="search-outline"
+            placeholder={
+              viewMode === 'saved'
+                ? 'Buscar por título ou criador...'
+                : exploreType === 'all'
+                  ? 'Buscar filmes e séries...'
+                  : exploreType === 'movie'
+                    ? 'Buscar filmes ao vivo...'
+                    : 'Buscar séries ao vivo...'
+            }
+            maxLength={200}
+            value={searchValue}
+            onChangeText={(nextValue) => {
+              if (viewMode === 'saved') {
+                setSavedSearchInput(nextValue);
+              } else {
+                setExploreQuery(nextValue);
+              }
+            }}
+            rightAdornment={
+              searchValue ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Limpar busca"
+                  onPress={() => {
+                    if (viewMode === 'saved') {
+                      setSavedSearchInput('');
+                    } else {
+                      setExploreQuery('');
+                    }
+                  }}
+                  style={{
+                    minWidth: DESIGN_TOKENS.layout.minTouchTarget,
+                    minHeight: DESIGN_TOKENS.layout.minTouchTarget,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: 8,
+                  }}
+                >
+                  <Ionicons
+                    name="close-circle"
+                    size={18}
+                    color={colors.mutedForeground}
+                    accessible={false}
+                  />
+                </Pressable>
+              ) : null
+            }
+          />
+
           <FilterList>
-            {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
-              (status) => (
+            {EXPLORE_CHIPS.map((chip) => {
+              const count = activeTypeCounts[chip.value];
+              const label = count !== null ? `${chip.label} (${count})` : chip.label;
+              return (
                 <FilterChip
-                  key={status}
-                  label={status === 'all' ? 'Todos os status' : STATUS_LABELS[status]}
-                  active={mediaFilter.status === status}
-                  onPress={() => setMediaFilter({ status })}
+                  key={chip.value}
+                  label={label}
+                  icon={chip.icon}
+                  active={activeTypeFilter === chip.value}
+                  onPress={() => {
+                    if (viewMode === 'saved') {
+                      setMediaFilter({ type: chip.value });
+                    } else {
+                      setExploreType(chip.value);
+                    }
+                  }}
                 />
-              ),
-            )}
+              );
+            })}
           </FilterList>
 
-          {collections.length > 0 ? (
-            <FilterList>
-              <FilterChip
-                label="Todas as coleções"
-                icon="layers-outline"
-                active={mediaFilter.collectionId === ''}
-                onPress={() => setMediaFilter({ collectionId: '' })}
-              />
-              {collections
-                .filter(
-                  (col) =>
-                    col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
-                )
-                .map((col) => (
-                  <FilterChip
-                    key={col.id}
-                    label={`${col.name} (${col.itemCount})`}
-                    active={mediaFilter.collectionId === col.id}
-                    onPress={() => setMediaFilter({ collectionId: col.id })}
-                  />
-                ))}
-            </FilterList>
-          ) : null}
+          {viewMode === 'saved' ? (
+            <>
+              <FilterList>
+                {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
+                  (status) => (
+                    <FilterChip
+                      key={status}
+                      label={status === 'all' ? 'Todos os status' : STATUS_LABELS[status]}
+                      active={mediaFilter.status === status}
+                      onPress={() => setMediaFilter({ status })}
+                    />
+                  ),
+                )}
+              </FilterList>
 
-          {watchingNowSeries.length > 0 ? (
-            <MobileWatchingNowCard
-              seriesList={watchingNowSeries}
-              advancingId={advancingId}
-              onAdvanceEpisode={handleAdvanceEpisode}
-              onOpenDetails={(series) => setDetailState({ kind: 'saved', itemId: series.id })}
-            />
+              {collections.length > 0 ? (
+                <FilterList>
+                  <FilterChip
+                    label="Todas as coleções"
+                    icon="layers-outline"
+                    active={mediaFilter.collectionId === ''}
+                    onPress={() => setMediaFilter({ collectionId: '' })}
+                  />
+                  {collections
+                    .filter(
+                      (col) =>
+                        col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
+                    )
+                    .map((col) => (
+                      <FilterChip
+                        key={col.id}
+                        label={`${col.name} (${col.itemCount})`}
+                        active={mediaFilter.collectionId === col.id}
+                        onPress={() => setMediaFilter({ collectionId: col.id })}
+                      />
+                    ))}
+                </FilterList>
+              ) : null}
+
+              {watchingNowSeries.length > 0 ? (
+                <MobileWatchingNowCard
+                  seriesList={watchingNowSeries}
+                  advancingId={advancingId}
+                  onAdvanceEpisode={handleAdvanceEpisode}
+                  onOpenDetails={(series) => setDetailState({ kind: 'saved', itemId: series.id })}
+                />
+              ) : null}
+            </>
           ) : null}
         </>
       ) : null}
@@ -1037,11 +1055,20 @@ export default function MediaTabScreen() {
   return (
     <Screen>
       <View style={{ flex: 1 }}>
-        {viewMode === 'explore' ? (
+        {viewMode === 'rankings' ? (
+          <ScreenList
+            data={[]}
+            keyExtractor={(item: MediaItem) => item.id}
+            renderItem={renderSavedMedia}
+            ListHeaderComponent={listHeader}
+          />
+        ) : viewMode === 'explore' ? (
           <ScreenList
             data={queryLength === 1 ? [] : (currentResult?.items ?? [])}
             initialNumToRender={6}
             windowSize={5}
+            refreshing={false}
+            onRefresh={() => setReloadNonce((value) => value + 1)}
             keyExtractor={(item) => item.id}
             renderItem={renderLiveItem}
             ListHeaderComponent={listHeader}
@@ -1089,6 +1116,10 @@ export default function MediaTabScreen() {
             data={mediaItems}
             initialNumToRender={6}
             windowSize={5}
+            refreshing={mediaLoading && mediaItems.length > 0}
+            onRefresh={() => {
+              void retryMedia();
+            }}
             keyExtractor={(item) => item.id}
             renderItem={renderSavedMedia}
             ListHeaderComponent={

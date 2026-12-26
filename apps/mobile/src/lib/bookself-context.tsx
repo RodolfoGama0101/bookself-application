@@ -97,6 +97,7 @@ import {
   type UpdateMediaItemInput,
   type UpsertReadingGoalInput,
 } from '@bookself/shared';
+import NetInfo from '@react-native-community/netinfo';
 import {
   createContext,
   useCallback,
@@ -106,6 +107,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { AppState, Platform } from 'react-native';
 import { createMobileApiClient } from './api';
 import { mobilePersistence } from './async-storage';
 import { useMobileAuth } from './auth-context';
@@ -299,6 +301,10 @@ interface BookselfContextValue {
     bookId: string,
     params?: { limit?: number; cursor?: string | null },
   ) => Promise<{ items: BookQuote[]; nextCursor: string | null }>;
+  listBookReadingSessions: (
+    bookId: string,
+    params?: { limit?: number; cursor?: string | null },
+  ) => Promise<{ items: ReadingSession[]; nextCursor: string | null }>;
   createBookQuote: (bookId: string, input: CreateBookQuoteInput) => Promise<BookQuote | null>;
   deleteBookQuote: (bookId: string, quoteId: string) => Promise<void>;
   searchExternalBooks: (
@@ -2146,6 +2152,46 @@ function SessionBookselfProvider({
     }
     await syncFromApi();
   }, [authMode, getAuthToken, syncFromApi]);
+
+  useEffect(() => {
+    if (authMode !== 'firebase' || !hydrated) return;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleAutoSync = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (queueRef.current.length > 0 || connectivityRef.current === 'offline') {
+          void syncNow();
+        }
+      }, 600);
+    };
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        scheduleAutoSync();
+      }
+    });
+
+    let wasConnected = true;
+    const netUnsub =
+      Platform.OS !== 'web'
+        ? NetInfo.addEventListener((netState) => {
+            const connected = Boolean(
+              netState.isConnected && netState.isInternetReachable !== false,
+            );
+            if (connected && !wasConnected) {
+              scheduleAutoSync();
+            }
+            wasConnected = connected;
+          })
+        : undefined;
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      appStateSub.remove();
+      netUnsub?.();
+    };
+  }, [authMode, hydrated, syncNow]);
 
   const retryDashboard = useCallback(async () => {
     if (authMode !== 'firebase') return;
@@ -4082,6 +4128,43 @@ function SessionBookselfProvider({
     [authMode, beginSaving, executeRemoteOperation, invalidateDomains],
   );
 
+  const listBookReadingSessions = useCallback(
+    async (
+      bookId: string,
+      params?: { limit?: number; cursor?: string | null },
+    ): Promise<{ items: ReadingSession[]; nextCursor: string | null }> => {
+      if (isPendingEntityId(bookId) || authMode !== 'firebase') {
+        const local = stateRef.current.readingSessions.filter((s) => s.bookId === bookId);
+        return { items: local.slice(0, params?.limit ?? 10), nextCursor: null };
+      }
+      const res = await client.GET('/v1/reading/sessions', {
+        params: {
+          query: {
+            bookId,
+            limit: params?.limit ?? 10,
+            ...(params?.cursor ? { cursor: params.cursor } : {}),
+          },
+        },
+      });
+      if (res.error || !res.response.ok || !res.data) {
+        const classified = classifyHttpError({
+          status: res.response.status,
+          error: res.error,
+          responseHeaders: res.response.headers,
+          fallbackMessage: 'Não foi possível carregar as sessões de leitura deste livro.',
+        });
+        if (classified.kind === 'auth') setAuthState('expired');
+        throw classified;
+      }
+      setAuthState('authenticated');
+      return {
+        items: res.data.items,
+        nextCursor: res.data.nextCursor ?? null,
+      };
+    },
+    [authMode, client],
+  );
+
   const listBookQuotes = useCallback(
     async (
       bookId: string,
@@ -5301,6 +5384,7 @@ function SessionBookselfProvider({
       markCompleted,
       deleteBook,
       listBookQuotes,
+      listBookReadingSessions,
       createBookQuote,
       deleteBookQuote,
       searchExternalBooks,
@@ -5393,6 +5477,7 @@ function SessionBookselfProvider({
       loadMoreMedia,
       loadMoreReadingSessions,
       listBookQuotes,
+      listBookReadingSessions,
       logReadingSession,
       markCompleted,
       markMediaCompleted,
@@ -5520,6 +5605,7 @@ export function useMobileBooks() {
       markCompleted: ctx.markCompleted,
       deleteBook: ctx.deleteBook,
       listBookQuotes: ctx.listBookQuotes,
+      listBookReadingSessions: ctx.listBookReadingSessions,
       createBookQuote: ctx.createBookQuote,
       deleteBookQuote: ctx.deleteBookQuote,
       searchExternalBooks: ctx.searchExternalBooks,
@@ -5539,6 +5625,7 @@ export function useMobileBooks() {
       ctx.deleteBookQuote,
       ctx.ensureBooksLoaded,
       ctx.listBookQuotes,
+      ctx.listBookReadingSessions,
       ctx.loadMoreBooks,
       ctx.markCompleted,
       ctx.readBooksForImport,
