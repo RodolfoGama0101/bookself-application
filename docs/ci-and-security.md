@@ -49,7 +49,7 @@ Executado em Chromium (Playwright) contra a API Go e Next.js `standalone` ligado
 
 A plataforma Android foi priorizada pelo risco nativo de autenticação, armazenamento offline (`AsyncStorage`) e build Gradle/Expo (o smoke iOS foi removido no PR `#55`). O workflow sob demanda [`.github/workflows/android-smoke.yml`](../.github/workflows/android-smoke.yml) compila o APK release com variáveis apontando para o host do emulador Android (`10.0.2.2`) e executa os fluxos Maestro [`register.yml`](../scripts/mobile-smoke/register.yml) e [`library.yml`](../scripts/mobile-smoke/library.yml):
 
-- Cadastro em `/auth` usando os `testID`s do redesenho Editorial Cobalt (`auth-mode-sign-up`, `auth-email`, `auth-password`, `auth-password-confirmation`, `auth-submit-button`).
+- Cadastro em `/auth` usando os `testID`s padronizados (`auth-mode-sign-up`, `auth-email`, `auth-password`, `auth-password-confirmation`, `auth-submit-button`).
 - Criação de livro, incremento `+10 págs` (`10 / 250 págs`), reinicialização completa do app (`stopApp`/`launchApp`) confirmando persistência.
 - Criação de plano bíblico e marcação de capítulo (`bible-book-GEN`, `bible-chapter-1`), salvamento de mídia pelo catálogo sintético (`catalog-fixture.mjs`).
 - Saída da conta, cadastro da segunda conta sintética e confirmação de isolamento (`Nenhum livro encontrado`).
@@ -83,31 +83,19 @@ Configurado com varredura semanal (segundas-feiras) para os três ecossistemas d
 - `gomod` em `/apps/api` (`chore(api)`)
 - `github-actions` em `/` (`chore(repo)`)
 
-### Relatórios no CI
+### Relatórios e Scanners no CI / Segurança
 
-- **JS/TS (`js-workspace`)**: `pnpm audit --audit-level high` (informativo com `continue-on-error: true`).
-- **Go (`go-api`)**: `go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...` (informativo com `continue-on-error: true`).
+- **JS/TS (`js-workspace`)**: `pnpm audit --audit-level critical` (bloqueante) e `pnpm audit --audit-level high` (informativo).
+- **Go (`go-api`)**: `golangci-lint` (com `bodyclose`, `gosec`, `errorlint`, `noctx`, `nilerr`) e `govulncheck ./...` (informativo).
+- **Análise estática e segredos (`.github/workflows/security.yml`)**: `CodeQL` (`go` e `javascript-typescript`) e `gitleaks`.
+- **Container (`deploy-api.yml`)**: `trivy` antes da publicação da imagem no Artifact Registry.
 
-### Triagem JS/TS (`pnpm audit --audit-level high`)
+### Triagem JS/TS (`pnpm audit`)
 
-Remediações aplicadas nesta entrega (redução de **45** avisos totais / **30** `high` para **35** totais / **25** `high`, **10** `moderate`, **0** `critical`):
-
-- Removida dependência direta não utilizada `zod` de `apps/web/package.json` (todos os schemas ficam centralizados em `@bookself/shared`).
-- Mantida `query-string` (`^7.1.3`) em `apps/mobile/package.json`, pois `expo-router` requer o módulo em tempo de execução no empacotamento Metro (`getPathFromState`).
-- Aplicados `pnpm.overrides` compatíveis (sem quebra de API major) na raiz para `postcss >= 8.5.18` e `@grpc/grpc-js >= 1.13.6`.
-
-Avisos `high` remanescentes triados (sem risco explorável no runtime atual ou bloqueados por fronteira major de framework):
-
-| Pacote                 | Qtd (`high`) | Cadeia                                                  | Motivo da retenção e condição de atualização                                                                                                                      |
-| :--------------------- | :----------- | :------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tar`                  | 21           | `apps/mobile > expo > @expo/cli > tar`                  | Ferramenta de empacotamento/CLI em tempo de desenvolvimento (não embarcada no bundle runtime); correção exige `tar >= 8` via upgrade do SDK Expo                  |
-| `image-size`           | 2            | `apps/mobile > react-native > ... > metro > image-size` | Leitor de dimensões de assets locais no bundler Metro (não exposto a uploads de usuários); atualização via upgrade do Metro / Expo SDK                            |
-| `zod`                  | 1            | `packages/shared > zod` (`< 4.6.6`)                     | Migração major `v3 -> v4` quebra contratos de validação; risco mitigado por limites rígidos de tamanho por campo e `MaxBodyBytes` (`16 KiB` / `64 KiB`) na API Go |
-| `decode-uri-component` | 1            | `apps/mobile > query-string > decode-uri-component`     | Dependência transitiva de `query-string@^7.1.3` exigida por `expo-router` (`getPathFromState`); usada apenas com rotas internas do app e sem entrada HTML externa |
+- `zod` foi migrado para **v4** (`^4.6.7`) em `@bookself/shared`, centralizando todos os schemas (removido de `apps/web/package.json`).
+- Dependências transitivas de tooling/CLI do ecossistema Expo/Metro (ex.: `tar`, `image-size`, `decode-uri-component`) não são embarcadas no bundle runtime de produção e são acompanhadas via PRs semanais do Dependabot.
+- `pnpm.overrides` na raiz mantém versões seguras compatíveis de `postcss` e `@grpc/grpc-js`.
 
 ### Triagem Go (`govulncheck ./...`)
 
-A execução local em Go `1.24.3` reportou **58** vulnerabilidades com traço de chamada na biblioteca padrão e em 3 módulos transitivos/diretos:
-
-- **Biblioteca padrão Go (`go1.24.3`)**: avisos em `net/http`, `net/url`, `crypto/x509`, `crypto/tls`, `encoding/asn1`, `encoding/pem`, `html/template`, `mime/multipart`, `net/textproto`, `net`, `os/exec` e `syscall` (este último específico de Windows). Mitigados ao compilar imagens de produção/CI com a patch release mais recente da série Go (`setup-go` `1.24` no CI e imagem base `golang:1.24` atualizada no `apps/api/Dockerfile`).
-- **Módulos Go**: `golang.org/x/net@v0.33.0`, `golang.org/x/text@v0.21.0`, `google.golang.org/grpc@v1.67.3` e `go.opentelemetry.io/otel/sdk@v1.29.0` (trazidos principalmente pelo SDK oficial `cloud.google.com/go/firestore` e `firebase.google.com/go/v4`), acompanhados via PRs semanais do Dependabot em `/apps/api` após validação da suíte `go test -p 1 -race ./...` com emuladores.
+A API Go utiliza **Go 1.26+** (`apps/api/go.mod`) com imagens Docker base atualizadas (`golang:1.27-alpine` e `distroless/static-debian12:nonroot`). Os módulos oficiais do Google Cloud/Firebase (`cloud.google.com/go/firestore`, `firebase.google.com/go/v4`, `golang.org/x/*`, `google.golang.org/grpc`) são mantidos atualizados via PRs semanais do Dependabot em `/apps/api`, sempre validados com `go test -p 1 -race ./...` contra emuladores.
