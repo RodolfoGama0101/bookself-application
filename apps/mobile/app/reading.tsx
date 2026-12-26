@@ -4,7 +4,6 @@ import {
   buildReadingHeatmapWeeks,
   createReadingSessionSchema,
   deriveReadingMilestones,
-  DESIGN_TOKENS,
   extractApiErrorMessage,
   getReadingPeriodPreset,
   READING_GOAL_METRIC_LABELS,
@@ -21,9 +20,9 @@ import {
   upsertReadingGoalSchema,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MobileConsistencyHeatmap } from '../src/components/reading/mobile-consistency-heatmap';
 import { MobileFocusTimer } from '../src/components/reading/mobile-focus-timer';
 import { MobileItemSyncBadge } from '../src/components/sync-status-card';
@@ -36,7 +35,6 @@ import {
   FilterChip,
   FilterList,
   InputField,
-  PageHeader,
   ProgressBar,
   Screen,
   ScreenList,
@@ -138,6 +136,7 @@ export default function ReadingScreen() {
   const todayStr = readingSummary?.today ?? toCivilDateIso();
 
   const [showForm, setShowForm] = useState(openManualForm);
+  const [showBookFilterSheet, setShowBookFilterSheet] = useState(false);
   const [selectedBookId, setSelectedBookId] = useState(initialBookId);
   const [kind, setKind] = useState<ReadingSessionKind>('reading');
   const [pagesInput, setPagesInput] = useState('20');
@@ -182,6 +181,12 @@ export default function ReadingScreen() {
   const selectedBook = useMemo(
     () => books.find((b) => b.id === selectedBookId) ?? null,
     [books, selectedBookId],
+  );
+
+  const activeFilterBook = useMemo(
+    () =>
+      readingFilter.bookId ? (books.find((b) => b.id === readingFilter.bookId) ?? null) : null,
+    [books, readingFilter.bookId],
   );
 
   useEffect(() => {
@@ -388,7 +393,7 @@ export default function ReadingScreen() {
         ? `Edição ${item.fromTotalPages ?? '?'}→${item.toTotalPages ?? '?'}`
         : `${item.amount > 0 ? `+${item.amount}` : item.amount} pág.`;
     return (
-      <Card style={{ marginBottom: 10, gap: 8 }}>
+      <Card style={{ marginBottom: 10, gap: 6, padding: 14 }}>
         <View
           style={{
             flexDirection: 'row',
@@ -397,15 +402,10 @@ export default function ReadingScreen() {
             gap: 8,
           }}
         >
-          <View style={{ flex: 1, gap: 6 }}>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.foreground }}>
               {item.bookTitle}
             </Text>
-            {item.bookAuthor ? (
-              <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
-                {item.bookAuthor}
-              </Text>
-            ) : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               <Badge label={READING_SESSION_KIND_LABELS[item.kind]} tone={KIND_TONE[item.kind]} />
               <Badge
@@ -441,8 +441,25 @@ export default function ReadingScreen() {
     );
   }
 
+  const goalActionLabel = readingGoal ? 'Editar meta' : 'Definir meta';
+
   return (
     <Screen pushed>
+      <Stack.Screen
+        options={{
+          title: 'Leitura',
+          headerRight: () => (
+            <Button
+              accessibilityLabel="Registrar sessão manual"
+              icon="add"
+              size="icon"
+              variant="ghost"
+              onPress={() => setShowForm(true)}
+            />
+          ),
+        }}
+      />
+
       <ScreenList
         refreshing={readingSessionsLoading && readingSessions.length > 0}
         onRefresh={() => {
@@ -454,20 +471,7 @@ export default function ReadingScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
-          <View style={{ gap: 14, marginBottom: 14 }}>
-            <PageHeader
-              title="Leitura e metas"
-              description="Cronômetro de foco, metas ativas, constância e linha do tempo."
-              action={
-                <Button
-                  label={showForm ? 'Fechar registro' : 'Registrar'}
-                  icon={showForm ? 'close' : 'add'}
-                  variant={showForm ? 'outline' : 'primary'}
-                  onPress={() => setShowForm((prev) => !prev)}
-                />
-              }
-            />
-
+          <View style={{ gap: 16, marginBottom: 14 }}>
             {banner ? (
               <AlertBanner
                 tone={banner.tone === 'destructive' ? 'error' : banner.tone}
@@ -490,16 +494,18 @@ export default function ReadingScreen() {
               onFeedback={setBanner}
             />
 
-            {/* 2. Active Goals Horizontal Cards + Goal Editor */}
+            {/* 2. Active Goals Horizontal Cards */}
             <View style={{ gap: 10 }}>
               <View
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  paddingHorizontal: 2,
                 }}
               >
                 <Text
+                  accessibilityRole="header"
                   style={{
                     fontSize: 16,
                     fontWeight: '600',
@@ -508,28 +514,34 @@ export default function ReadingScreen() {
                 >
                   Metas ativas
                 </Text>
-                <Button
-                  label={showGoalEditor ? 'Cancelar' : readingGoal ? 'Editar meta' : 'Definir meta'}
-                  variant="ghost"
-                  onPress={() => setShowGoalEditor((prev) => !prev)}
-                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={goalActionLabel}
+                  onPress={() => setShowGoalEditor(true)}
+                  hitSlop={8}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '500', color: colors.mutedForeground }}>
+                    {goalActionLabel}
+                  </Text>
+                </Pressable>
               </View>
 
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 12 }}
+                contentContainerStyle={{ gap: 10, paddingEnd: 4 }}
               >
                 {activeGoals.map((goal) => (
                   <Card
                     key={goal.id}
                     style={{
-                      width: 248,
+                      width: 244,
                       gap: 10,
+                      padding: 14,
                       justifyContent: 'space-between',
                     }}
                   >
-                    <View style={{ gap: 6 }}>
+                    <View style={{ gap: 4 }}>
                       <View
                         style={{
                           flexDirection: 'row',
@@ -542,8 +554,8 @@ export default function ReadingScreen() {
                           numberOfLines={1}
                           style={{
                             flex: 1,
-                            fontSize: 13,
-                            fontWeight: '700',
+                            fontSize: 14,
+                            fontWeight: '600',
                             color: colors.foreground,
                           }}
                         >
@@ -551,7 +563,7 @@ export default function ReadingScreen() {
                         </Text>
                         <Text
                           style={{
-                            fontSize: 12,
+                            fontSize: 13,
                             fontWeight: '700',
                             color: goal.achieved ? colors.success : colors.foreground,
                             fontVariant: ['tabular-nums'],
@@ -577,6 +589,7 @@ export default function ReadingScreen() {
                         label={goal.title}
                         valueText={`${goal.current} de ${goal.target}`}
                         tone="success"
+                        height={5}
                       />
                       <View
                         style={{
@@ -586,11 +599,16 @@ export default function ReadingScreen() {
                           gap: 6,
                         }}
                       >
-                        <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
-                          {goal.subtitle}
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: 11, color: colors.mutedForeground, flex: 1 }}
+                        >
+                          {goal.subtitle === 'Configure sua meta em Editar meta'
+                            ? `Toque em ${goalActionLabel}`
+                            : goal.subtitle}
                         </Text>
                         {goal.achieved ? (
-                          <Badge label="Meta atingida!" tone="success" />
+                          <Badge label="Atingida" tone="success" />
                         ) : goal.isCustom && readingGoal && !readingGoal.active ? (
                           <Badge label="Pausada" tone="warning" />
                         ) : null}
@@ -599,91 +617,46 @@ export default function ReadingScreen() {
                   </Card>
                 ))}
               </ScrollView>
-
-              {showGoalEditor ? (
-                <Card style={{ gap: 10 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: colors.foreground }}>
-                    Configurar meta personalizada
-                  </Text>
-                  <FilterList>
-                    {(['pages', 'sessions', 'books_completed'] as const).map((m) => (
-                      <FilterChip
-                        key={m}
-                        label={READING_GOAL_METRIC_LABELS[m]}
-                        active={goalMetric === m}
-                        onPress={() => setGoalMetric(m)}
-                      />
-                    ))}
-                  </FilterList>
-                  <FilterList>
-                    {(['daily', 'weekly', 'monthly'] as const).map((p) => (
-                      <FilterChip
-                        key={p}
-                        label={READING_GOAL_PERIOD_LABELS[p]}
-                        active={goalPeriod === p}
-                        onPress={() => setGoalPeriod(p)}
-                      />
-                    ))}
-                  </FilterList>
-                  <InputField
-                    label="Alvo"
-                    keyboardType="numeric"
-                    value={goalTarget}
-                    onChangeText={setGoalTarget}
-                  />
-                  <SwitchField
-                    label="Meta ativa"
-                    checked={goalActive}
-                    onCheckedChange={setGoalActive}
-                  />
-                  {goalError ? (
-                    <Text style={{ fontSize: 12, color: colors.destructive }}>{goalError}</Text>
-                  ) : null}
-                  <Button
-                    label={savingGoal ? 'Salvando...' : 'Salvar meta'}
-                    disabled={savingGoal}
-                    onPress={() => void handleSaveGoal()}
-                  />
-                </Card>
-              ) : null}
             </View>
 
-            {/* 3. 12-Week Consistency Heatmap */}
+            {/* 3. Responsive 12-Week Consistency Heatmap */}
             <MobileConsistencyHeatmap daily={heatmapDaily} todayStr={todayStr} />
 
             {/* 4. Reading Milestones */}
-            <Card style={{ gap: 10 }}>
+            <View style={{ gap: 10 }}>
               <View
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  paddingHorizontal: 2,
                 }}
               >
                 <Text
+                  accessibilityRole="header"
                   style={{
                     fontSize: 16,
                     fontWeight: '600',
                     color: colors.foreground,
                   }}
                 >
-                  Marcos de leitura
+                  Marcos
                 </Text>
                 <Text
                   style={{
-                    fontSize: 11,
+                    fontSize: 12,
                     color: colors.mutedForeground,
                     fontVariant: ['tabular-nums'],
                   }}
                 >
-                  {milestones.filter((m) => m.unlocked).length}/{milestones.length} conquistas
+                  {milestones.filter((m) => m.unlocked).length}/{milestones.length}
                 </Text>
               </View>
 
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 10 }}
+                contentContainerStyle={{ gap: 10, paddingEnd: 4 }}
               >
                 {milestones.map((milestone) => {
                   const iconBg = !milestone.unlocked
@@ -700,25 +673,21 @@ export default function ReadingScreen() {
                       : colors.foreground;
 
                   return (
-                    <View
+                    <Card
                       key={milestone.id}
                       style={{
-                        width: 215,
-                        borderRadius: DESIGN_TOKENS.radius.lg,
-                        borderWidth: 1,
-                        borderColor: colors.border,
-                        backgroundColor: colors.surfaceSubtle,
+                        width: 204,
                         padding: 12,
                         gap: 8,
-                        opacity: milestone.unlocked ? 1 : 0.78,
+                        opacity: milestone.unlocked ? 1 : 0.72,
                       }}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                         <View
                           style={{
-                            width: 32,
-                            height: 32,
-                            borderRadius: 9999,
+                            width: 30,
+                            height: 30,
+                            borderRadius: 15,
                             backgroundColor: iconBg,
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -726,7 +695,7 @@ export default function ReadingScreen() {
                         >
                           <Ionicons
                             name={milestoneIconName(milestone.icon)}
-                            size={16}
+                            size={15}
                             color={iconColor}
                           />
                         </View>
@@ -737,56 +706,57 @@ export default function ReadingScreen() {
                       </View>
                       <Text
                         numberOfLines={1}
-                        style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}
+                        style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}
                       >
                         {milestone.title}
                       </Text>
                       <Text
                         numberOfLines={2}
-                        style={{ fontSize: 11, color: colors.mutedForeground }}
+                        style={{ fontSize: 11, lineHeight: 16, color: colors.mutedForeground }}
                       >
                         {milestone.description}
                       </Text>
-                    </View>
+                    </Card>
                   );
                 })}
               </ScrollView>
-            </Card>
+            </View>
 
-            {/* 5. Period & Book Filters + Weekly Evolution */}
-            <FilterList>
-              {PERIOD_PRESETS.map((preset) => (
-                <FilterChip
-                  key={preset}
-                  label={READING_PERIOD_PRESET_LABELS[preset]}
-                  active={activePreset === preset}
-                  onPress={() => {
-                    const range = getReadingPeriodPreset(preset, todayStr);
-                    setReadingFilter({ from: range.from, to: range.to });
-                  }}
+            {/* 5. Streamlined Period & Book Filter Row */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <FilterList>
+                  {PERIOD_PRESETS.map((preset) => (
+                    <FilterChip
+                      key={preset}
+                      label={READING_PERIOD_PRESET_LABELS[preset]}
+                      active={activePreset === preset}
+                      onPress={() => {
+                        const range = getReadingPeriodPreset(preset, todayStr);
+                        setReadingFilter({ from: range.from, to: range.to });
+                      }}
+                    />
+                  ))}
+                </FilterList>
+              </View>
+              {books.length > 0 ? (
+                <Button
+                  accessibilityLabel={
+                    activeFilterBook
+                      ? `Filtrando por ${activeFilterBook.title}`
+                      : 'Filtrar por livro'
+                  }
+                  icon="book-outline"
+                  size="icon"
+                  variant={activeFilterBook ? 'primary' : 'outline'}
+                  onPress={() => setShowBookFilterSheet(true)}
                 />
-              ))}
-            </FilterList>
-
-            <FilterList>
-              <FilterChip
-                label="Todos os livros"
-                active={readingFilter.bookId === ''}
-                onPress={() => setReadingFilter({ bookId: '' })}
-              />
-              {books.map((b) => (
-                <FilterChip
-                  key={b.id}
-                  label={b.title}
-                  active={readingFilter.bookId === b.id}
-                  onPress={() => setReadingFilter({ bookId: b.id })}
-                />
-              ))}
-            </FilterList>
+              ) : null}
+            </View>
 
             <Card style={{ gap: 8 }}>
-              <Text style={{ fontSize: 14, fontWeight: '700', color: colors.foreground }}>
-                Resumo do período ({readingFilter.from} a {readingFilter.to})
+              <Text style={{ fontSize: 14, fontWeight: '600', color: colors.foreground }}>
+                Resumo ({readingFilter.from} a {readingFilter.to})
               </Text>
               <Text
                 style={{
@@ -832,6 +802,7 @@ export default function ReadingScreen() {
                     label={`Leitura da semana ${week.label}`}
                     valueText={`${week.pagesRead} páginas`}
                     tone={week.pagesRead < 0 ? 'warning' : 'success'}
+                    height={5}
                   />
                 </View>
               ))}
@@ -853,12 +824,12 @@ export default function ReadingScreen() {
             />
 
             {readingSummaryError || readingSessionsError ? (
-              <Card style={{ gap: 8 }}>
-                <Text style={{ fontSize: 12, color: colors.destructive }}>
-                  {readingSessionsError ?? readingSummaryError}
-                </Text>
-                <Button label="Tentar novamente" variant="outline" onPress={retryReading} />
-              </Card>
+              <AlertBanner
+                tone="error"
+                message={readingSessionsError ?? readingSummaryError ?? ''}
+                actionLabel="Tentar novamente"
+                onAction={retryReading}
+              />
             ) : null}
           </View>
         }
@@ -872,9 +843,7 @@ export default function ReadingScreen() {
             <EmptyState
               icon="calendar-outline"
               title="Nenhuma sessão neste período"
-              description="Use o Cronômetro de Foco acima ou registre uma sessão manual."
-              actionLabel="Registrar sessão"
-              onAction={() => setShowForm(true)}
+              description="Use o cronômetro acima ou toque no botão + para registrar uma leitura."
             />
           )
         }
@@ -892,6 +861,156 @@ export default function ReadingScreen() {
         }
       />
 
+      {/* Goal Editor Sheet */}
+      <Sheet open={showGoalEditor} onClose={() => setShowGoalEditor(false)}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: 14, paddingBottom: 14 }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Text style={{ fontSize: 18, fontWeight: '700', color: colors.foreground }}>
+              Meta personalizada
+            </Text>
+            <Button
+              accessibilityLabel="Fechar meta"
+              variant="ghost"
+              size="icon"
+              icon="close"
+              onPress={() => setShowGoalEditor(false)}
+            />
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
+              Métrica
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {(['pages', 'sessions', 'books_completed'] as const).map((m) => (
+                <FilterChip
+                  key={m}
+                  label={READING_GOAL_METRIC_LABELS[m]}
+                  active={goalMetric === m}
+                  onPress={() => setGoalMetric(m)}
+                />
+              ))}
+            </View>
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
+              Período
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {(['daily', 'weekly', 'monthly'] as const).map((p) => (
+                <FilterChip
+                  key={p}
+                  label={READING_GOAL_PERIOD_LABELS[p]}
+                  active={goalPeriod === p}
+                  onPress={() => setGoalPeriod(p)}
+                />
+              ))}
+            </View>
+          </View>
+
+          <InputField
+            label="Alvo"
+            keyboardType="numeric"
+            value={goalTarget}
+            onChangeText={setGoalTarget}
+          />
+          <SwitchField label="Meta ativa" checked={goalActive} onCheckedChange={setGoalActive} />
+          {goalError ? <AlertBanner tone="error" message={goalError} /> : null}
+          <Button
+            label={savingGoal ? 'Salvando...' : 'Salvar meta'}
+            size="md"
+            fullWidth
+            disabled={savingGoal}
+            onPress={() => void handleSaveGoal()}
+          />
+        </ScrollView>
+      </Sheet>
+
+      {/* Book Filter Sheet */}
+      <Sheet open={showBookFilterSheet} onClose={() => setShowBookFilterSheet(false)}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ gap: 10, paddingBottom: 14 }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Text style={{ fontSize: 18, fontWeight: '700', color: colors.foreground }}>
+              Filtrar por livro
+            </Text>
+            <Button
+              accessibilityLabel="Fechar filtro de livro"
+              variant="ghost"
+              size="icon"
+              icon="close"
+              onPress={() => setShowBookFilterSheet(false)}
+            />
+          </View>
+          <View
+            style={{
+              borderRadius: 14,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: colors.border,
+              overflow: 'hidden',
+            }}
+          >
+            {[{ id: '', title: 'Todos os livros' }, ...books].map((b, idx) => {
+              const active = readingFilter.bookId === b.id;
+              return (
+                <Pressable
+                  key={b.id || '__all__'}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    setReadingFilter({ bookId: b.id });
+                    setShowBookFilterSheet(false);
+                  }}
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    minHeight: 46,
+                    paddingHorizontal: 14,
+                    borderTopWidth: idx > 0 ? StyleSheet.hairlineWidth : 0,
+                    borderTopColor: colors.border,
+                    backgroundColor: active || pressed ? colors.surfaceSubtle : colors.card,
+                  })}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flex: 1,
+                      fontSize: 14,
+                      fontWeight: active ? '600' : '400',
+                      color: colors.foreground,
+                    }}
+                  >
+                    {b.title}
+                  </Text>
+                  {active ? <Ionicons name="checkmark" size={16} color={colors.primary} /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </ScrollView>
+      </Sheet>
+
+      {/* Manual Reading Session Sheet */}
       <Sheet
         open={showForm}
         onClose={() => {
@@ -901,110 +1020,110 @@ export default function ReadingScreen() {
           }
         }}
       >
-        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <View style={{ gap: 12 }}>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.foreground }}>
-                Registrar sessão de leitura
-              </Text>
-              <Button
-                label="Fechar"
-                variant="ghost"
-                disabled={savingSession}
-                onPress={() => setShowForm(false)}
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ gap: 12, paddingBottom: 14 }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <Text style={{ fontSize: 18, fontWeight: '700', color: colors.foreground }}>
+              Registrar sessão
+            </Text>
+            <Button
+              accessibilityLabel="Fechar registro"
+              variant="ghost"
+              size="icon"
+              icon="close"
+              disabled={savingSession}
+              onPress={() => setShowForm(false)}
+            />
+          </View>
+          <FilterList>
+            {books.map((b) => (
+              <FilterChip
+                key={b.id}
+                label={b.title}
+                active={selectedBookId === b.id}
+                onPress={() => setSelectedBookId(b.id)}
               />
-            </View>
-            <FilterList>
-              {books.map((b) => (
-                <FilterChip
-                  key={b.id}
-                  label={b.title}
-                  active={selectedBookId === b.id}
-                  onPress={() => setSelectedBookId(b.id)}
-                />
-              ))}
-            </FilterList>
-            <FilterList>
-              {(['reading', 'reread', 'correction', 'edition_change'] as const).map((k) => (
-                <FilterChip
-                  key={k}
-                  label={READING_SESSION_KIND_LABELS[k]}
-                  active={kind === k}
-                  onPress={() => setKind(k)}
-                />
-              ))}
-            </FilterList>
+            ))}
+          </FilterList>
+          <FilterList>
+            {(['reading', 'reread', 'correction', 'edition_change'] as const).map((k) => (
+              <FilterChip
+                key={k}
+                label={READING_SESSION_KIND_LABELS[k]}
+                active={kind === k}
+                onPress={() => setKind(k)}
+              />
+            ))}
+          </FilterList>
 
-            {kind === 'edition_change' ? (
-              <>
-                <InputField
-                  label="Novo total de páginas"
-                  keyboardType="numeric"
-                  value={toTotalPagesInput}
-                  onChangeText={setToTotalPagesInput}
-                />
-                <InputField
-                  label="Página equivalente atual"
-                  keyboardType="numeric"
-                  value={toPageInput}
-                  onChangeText={setToPageInput}
-                />
-              </>
-            ) : kind === 'correction' ? (
+          {kind === 'edition_change' ? (
+            <>
               <InputField
-                label={`Nova página atual (antes: ${selectedBook?.details.currentPage ?? 0})`}
+                label="Novo total de páginas"
+                keyboardType="numeric"
+                value={toTotalPagesInput}
+                onChangeText={setToTotalPagesInput}
+              />
+              <InputField
+                label="Página equivalente atual"
                 keyboardType="numeric"
                 value={toPageInput}
                 onChangeText={setToPageInput}
               />
-            ) : (
-              <InputField
-                label="Páginas lidas"
-                keyboardType="numeric"
-                value={pagesInput}
-                onChangeText={setPagesInput}
-              />
-            )}
-
+            </>
+          ) : kind === 'correction' ? (
             <InputField
-              label="Data (YYYY-MM-DD)"
-              value={loggedDateInput}
-              onChangeText={setLoggedDateInput}
-            />
-            <InputField
-              label="Duração em minutos (opcional)"
+              label={`Nova página atual (antes: ${selectedBook?.details.currentPage ?? 0})`}
               keyboardType="numeric"
-              value={durationInput}
-              onChangeText={setDurationInput}
+              value={toPageInput}
+              onChangeText={setToPageInput}
             />
+          ) : (
             <InputField
-              label="Observação (opcional)"
-              value={noteInput}
-              onChangeText={setNoteInput}
+              label="Páginas lidas"
+              keyboardType="numeric"
+              value={pagesInput}
+              onChangeText={setPagesInput}
             />
-            {kind !== 'edition_change' ? (
-              <SwitchField
-                label="Atualizar página do livro"
-                checked={syncBookProgress}
-                onCheckedChange={setSyncBookProgress}
-              />
-            ) : null}
-            {formError ? (
-              <Text style={{ fontSize: 12, color: colors.destructive }}>{formError}</Text>
-            ) : null}
-            <Button
-              label={savingSession ? 'Salvando...' : 'Salvar registro'}
-              disabled={savingSession}
-              onPress={() => void handleCreateSession()}
+          )}
+
+          <InputField
+            label="Data (YYYY-MM-DD)"
+            value={loggedDateInput}
+            onChangeText={setLoggedDateInput}
+          />
+          <InputField
+            label="Duração em minutos (opcional)"
+            keyboardType="numeric"
+            value={durationInput}
+            onChangeText={setDurationInput}
+          />
+          <InputField label="Observação (opcional)" value={noteInput} onChangeText={setNoteInput} />
+          {kind !== 'edition_change' ? (
+            <SwitchField
+              label="Atualizar página do livro"
+              checked={syncBookProgress}
+              onCheckedChange={setSyncBookProgress}
             />
-          </View>
+          ) : null}
+          {formError ? <AlertBanner tone="error" message={formError} /> : null}
+          <Button
+            label={savingSession ? 'Salvando...' : 'Salvar registro'}
+            size="md"
+            fullWidth
+            disabled={savingSession}
+            onPress={() => void handleCreateSession()}
+          />
         </ScrollView>
       </Sheet>
     </Screen>

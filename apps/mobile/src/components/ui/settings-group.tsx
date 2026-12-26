@@ -33,11 +33,9 @@ export function SettingsSection({
             <Text
               accessibilityRole="header"
               style={{
-                fontSize: scaleFont(11),
-                lineHeight: scaleLineHeight(15),
-                fontWeight: '700',
-                letterSpacing: 0.7,
-                textTransform: 'uppercase',
+                fontSize: scaleFont(13),
+                lineHeight: scaleLineHeight(17),
+                fontWeight: '600',
                 color: colors.mutedForeground,
                 flex: 1,
               }}
@@ -55,7 +53,7 @@ export function SettingsSection({
         style={{
           backgroundColor: colors.card,
           borderColor: colors.border,
-          borderWidth: 1,
+          borderWidth: StyleSheet.hairlineWidth,
           borderRadius: DESIGN_TOKENS.radius.xl,
           overflow: 'hidden',
         }}
@@ -132,7 +130,7 @@ export function SettingsRow({
         gap: DESIGN_TOKENS.spacing.md,
         paddingHorizontal: DESIGN_TOKENS.spacing.lg,
         paddingVertical: 12,
-        minHeight: 54,
+        minHeight: 52,
         borderBottomWidth: isLast ? 0 : StyleSheet.hairlineWidth,
         borderBottomColor: colors.border,
         opacity: disabled ? 0.55 : 1,

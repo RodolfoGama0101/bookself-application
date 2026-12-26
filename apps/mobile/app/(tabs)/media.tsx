@@ -5,7 +5,6 @@ import {
   type CatalogMediaType,
   computeMediaTypeCounts,
   computeNextEpisodeUpdate,
-  DESIGN_TOKENS,
   extractApiErrorMessage,
   formatSeriesPosition,
   getExternalMediaKey,
@@ -21,10 +20,17 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { MobileAddMediaSheet } from '../../src/components/mobile-add-media-sheet';
 import { MobileCover } from '../../src/components/mobile-cover';
-import { MobileItemCollections } from '../../src/components/mobile-item-collections';
 import { MobileJsonImportSheet } from '../../src/components/mobile-json-import-sheet';
 import { MobileMediaDetailSheet } from '../../src/components/mobile-media-detail-sheet';
 import { MobileMediaDiscoveries } from '../../src/components/mobile-media-discoveries';
@@ -35,7 +41,6 @@ import {
   AlertBanner,
   Badge,
   Button,
-  Card,
   EmptyState,
   FilterChip,
   FilterList,
@@ -45,6 +50,7 @@ import {
   Screen,
   ScreenList,
   SegmentedControl,
+  Sheet,
   showAlertDialog,
   SkeletonBox,
 } from '../../src/components/ui';
@@ -131,8 +137,10 @@ export default function MediaTabScreen() {
       setDetailState({ kind: 'saved', itemId: params.item });
     }
   }, [params.item]);
+
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [showImportSheet, setShowImportSheet] = useState(false);
+  const [showFiltersSheet, setShowFiltersSheet] = useState(false);
 
   const [exploreType, setExploreType] = useState<ExploreTypeFilter>('all');
   const [exploreQuery, setExploreQuery] = useState('');
@@ -353,14 +361,14 @@ export default function MediaTabScreen() {
   const totalCount = mediaSummary?.total ?? mediaItems.length;
   const inProgressCount =
     mediaSummary?.inProgress ?? mediaItems.filter((item) => item.status === 'in_progress').length;
-  const completedCount =
-    mediaSummary?.completed ?? mediaItems.filter((item) => item.status === 'completed').length;
 
   const hasSavedFilter =
     mediaFilter.type !== 'all' ||
     mediaFilter.status !== 'all' ||
     mediaFilter.query.trim().length > 0 ||
     mediaFilter.collectionId.trim().length > 0;
+
+  const hasExtraSavedFilter = mediaFilter.status !== 'all' || mediaFilter.collectionId !== '';
 
   const discoverContext = useMemo(
     () =>
@@ -462,148 +470,103 @@ export default function MediaTabScreen() {
     const isSaving = savingLiveId === item.id;
 
     return (
-      <Card style={{ marginBottom: 12, gap: 10 }}>
+      <View
+        style={{
+          marginBottom: 10,
+          borderRadius: 16,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: colors.border,
+          backgroundColor: colors.card,
+          padding: 12,
+          gap: 10,
+        }}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Ver detalhes de ${item.title}`}
           onPress={() => setDetailState({ kind: 'catalog', item })}
-          style={{
+          style={({ pressed }) => ({
             flexDirection: 'row',
             alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: 10,
-          }}
+            gap: 12,
+            opacity: pressed ? 0.78 : 1,
+          })}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, flex: 1 }}>
-            <MobileCover
-              type={item.type}
-              title={item.title}
-              coverUrl={item.coverUrl}
-              width={64}
-              height={96}
-            />
+          <MobileCover
+            type={item.type}
+            title={item.title}
+            coverUrl={item.coverUrl}
+            width={58}
+            height={87}
+          />
 
-            <View style={{ flex: 1, gap: 3 }}>
-              <View
-                style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}
-              >
-                <Badge label={TYPE_LABELS[item.type]} tone="muted" />
-                {item.externalRating ? (
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              <Badge label={TYPE_LABELS[item.type]} tone="muted" />
+              {item.externalRating ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                  <Ionicons name="star" size={12} color={colors.warning} accessible={false} />
                   <Text
                     style={{
-                      fontSize: 11,
-                      fontWeight: '700',
-                      color: colors.warning,
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: colors.foreground,
                       fontVariant: ['tabular-nums'],
                     }}
                   >
-                    ★ {item.externalRating.toFixed(1)}
+                    {item.externalRating.toFixed(1)}
                   </Text>
-                ) : null}
-              </View>
+                </View>
+              ) : null}
+              {saved && tone ? <Badge label={STATUS_LABELS[saved.status]} tone={tone} /> : null}
+              {saved ? <MobileItemSyncBadge state={getItemSyncState('media', saved.id)} /> : null}
+            </View>
 
+            <Text
+              numberOfLines={2}
+              style={{ fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.foreground }}
+            >
+              {item.title}
+            </Text>
+
+            <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
+              {[
+                item.creator ?? MEDIA_SEARCH_SOURCE_LABELS[item.source],
+                item.releaseYear ? String(item.releaseYear) : null,
+                item.runtimeMinutes ? `${item.runtimeMinutes} min` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+
+            {item.description ? (
               <Text
                 numberOfLines={2}
-                style={{
-                  fontSize: 16,
-                  fontWeight: '600',
-                  color: colors.foreground,
-                }}
+                style={{ fontSize: 12, lineHeight: 17, color: colors.mutedForeground }}
               >
-                {item.title}
+                {item.description}
               </Text>
-
-              {item.originalTitle &&
-              item.originalTitle.toLowerCase() !== item.title.toLowerCase() ? (
-                <Text numberOfLines={1} style={{ fontSize: 11, color: colors.mutedForeground }}>
-                  {item.originalTitle}
-                </Text>
-              ) : null}
-
-              <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
-                {item.creator ?? TYPE_LABELS[item.type]}
-              </Text>
-
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
-                {item.releaseYear ? (
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      color: colors.mutedForeground,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {item.releaseYear}
-                  </Text>
-                ) : null}
-                {item.runtimeMinutes ? (
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      color: colors.mutedForeground,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {item.runtimeMinutes} min
-                  </Text>
-                ) : null}
-              </View>
-            </View>
+            ) : null}
           </View>
-
-          {saved && tone ? (
-            <View style={{ alignItems: 'flex-end', gap: 4 }}>
-              <Badge label={STATUS_LABELS[saved.status]} tone={tone} />
-              <MobileItemSyncBadge state={getItemSyncState('media', saved.id)} />
-            </View>
-          ) : null}
         </Pressable>
 
-        <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
-          Fonte: {MEDIA_SEARCH_SOURCE_LABELS[item.source]}
-        </Text>
-
-        {item.description ? (
-          <Text numberOfLines={2} style={{ fontSize: 12, color: colors.mutedForeground }}>
-            {item.description}
-          </Text>
-        ) : null}
-
-        {saved ? (
-          <MobileItemCollections
-            itemId={saved.id}
-            itemTitle={saved.title}
-            itemType={saved.type}
-            collectionIds={saved.collectionIds}
-            closedLabel="+ Coleção"
-            openLabel="Fechar"
-            onBanner={setActionBanner}
-          />
-        ) : null}
-
-        <View
-          style={{
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: 8,
-            borderTopWidth: 1,
-            borderTopColor: colors.border,
-            paddingTop: 10,
-          }}
-        >
+        <View style={{ flexDirection: 'row', gap: 8 }}>
           {!saved ? (
             <>
               <Button
-                label={isSaving ? 'Salvando...' : 'Salvar na lista'}
+                label={isSaving ? 'Salvando...' : 'Salvar'}
                 testID="media-save-catalog-item"
                 variant="primary"
+                size="sm"
                 icon="add"
                 disabled={isSaving}
+                style={{ flex: 1 }}
                 onPress={() => void handleSaveFromLive(item, 'planned')}
               />
               <Button
                 label="Concluído"
-                variant="secondary"
+                variant="outline"
+                size="sm"
                 icon="checkmark-circle-outline"
                 disabled={isSaving}
                 onPress={() => void handleSaveFromLive(item, 'completed')}
@@ -615,7 +578,9 @@ export default function MediaTabScreen() {
                 <Button
                   label="Concluir"
                   variant="secondary"
+                  size="sm"
                   icon="checkmark-circle-outline"
+                  style={{ flex: 1 }}
                   onPress={() =>
                     void runMediaAction(`Conclusão de "${saved.title}"`, () =>
                       markMediaCompleted(saved.id),
@@ -626,6 +591,7 @@ export default function MediaTabScreen() {
               <Button
                 label={deletingMediaId === saved.id ? 'Removendo...' : 'Remover'}
                 variant="destructive"
+                size="sm"
                 icon="trash-outline"
                 disabled={deletingMediaId === saved.id}
                 onPress={() => confirmDeleteMedia(saved)}
@@ -633,7 +599,7 @@ export default function MediaTabScreen() {
             </>
           )}
         </View>
-      </Card>
+      </View>
     );
   }
 
@@ -644,189 +610,137 @@ export default function MediaTabScreen() {
     const isAdvancing = advancingId === item.id;
 
     return (
-      <Card style={{ marginBottom: 12, gap: 12 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          marginBottom: 10,
+          borderRadius: 16,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: colors.border,
+          backgroundColor: colors.card,
+          padding: 12,
+          gap: 12,
+        }}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Ver detalhes de ${item.title}`}
           onPress={() => setDetailState({ kind: 'saved', itemId: item.id })}
-          style={{
+          style={({ pressed }) => ({
+            flex: 1,
             flexDirection: 'row',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: 10,
-          }}
+            alignItems: 'center',
+            gap: 12,
+            minWidth: 0,
+            opacity: pressed ? 0.78 : 1,
+          })}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, flex: 1 }}>
-            <MobileCover
-              type={item.type}
-              title={item.title}
-              coverUrl={item.coverUrl}
-              width={64}
-              height={96}
-            />
+          <MobileCover
+            type={item.type}
+            title={item.title}
+            coverUrl={item.coverUrl}
+            width={58}
+            height={87}
+          />
 
-            <View style={{ flex: 1, gap: 3 }}>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                <Badge label={TYPE_LABELS[item.type]} tone="muted" />
-                <Badge label={STATUS_LABELS[item.status]} tone={tone} />
-                {item.type === 'series' && position.badge ? (
-                  <Badge label={position.badge} tone="secondary" />
-                ) : null}
-                {item.rating ? (
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <Text
+              numberOfLines={2}
+              style={{
+                fontSize: 15,
+                lineHeight: 20,
+                fontWeight: '600',
+                color: colors.foreground,
+              }}
+            >
+              {item.title}
+            </Text>
+
+            <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
+              {[
+                item.details.creator || TYPE_LABELS[item.type],
+                item.details.releaseYear ? String(item.details.releaseYear) : null,
+                item.type === 'movie' && item.details.runtimeMinutes
+                  ? `${item.details.runtimeMinutes} min`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              <Badge label={STATUS_LABELS[item.status]} tone={tone} />
+              {item.type === 'series' && position.badge ? (
+                <Badge label={position.badge} tone="secondary" />
+              ) : null}
+              {item.rating ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                  <Ionicons name="star" size={12} color={colors.warning} accessible={false} />
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: colors.foreground,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {item.rating.toFixed(1)}
+                  </Text>
+                </View>
+              ) : null}
+              <MobileItemSyncBadge state={getItemSyncState('media', item.id)} />
+            </View>
+
+            {item.type === 'series' &&
+            position.progressLabel !== null &&
+            position.percentage !== null ? (
+              <View style={{ gap: 3, marginTop: 2 }}>
+                <ProgressBar
+                  value={position.percentage}
+                  label={`Progresso em ${item.title}`}
+                  valueText={`${position.progressLabel} (${position.percentage}%)`}
+                  tone="success"
+                  height={5}
+                />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                   <Text
                     style={{
                       fontSize: 11,
-                      fontWeight: '700',
-                      color: colors.warning,
+                      color: colors.mutedForeground,
                       fontVariant: ['tabular-nums'],
-                      alignSelf: 'center',
                     }}
                   >
-                    ★ {item.rating.toFixed(1)}
+                    {position.progressLabel}
                   </Text>
-                ) : null}
-              </View>
-
-              <Text
-                numberOfLines={2}
-                style={{
-                  fontSize: 16,
-                  fontWeight: '600',
-                  color: colors.foreground,
-                }}
-              >
-                {item.title}
-              </Text>
-
-              {item.details.originalTitle &&
-              item.details.originalTitle.toLowerCase() !== item.title.toLowerCase() ? (
-                <Text numberOfLines={1} style={{ fontSize: 11, color: colors.mutedForeground }}>
-                  {item.details.originalTitle}
-                </Text>
-              ) : null}
-
-              <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
-                {item.details.creator || TYPE_LABELS[item.type]}
-                {item.details.releaseYear ? ` · ${item.details.releaseYear}` : ''}
-                {item.type === 'movie' && item.details.runtimeMinutes
-                  ? ` · ${item.details.runtimeMinutes} min`
-                  : ''}
-              </Text>
-
-              {item.tags.length > 0 ? (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
-                  {item.tags.slice(0, 3).map((tag) => (
-                    <Badge key={tag} label={tag} tone="secondary" />
-                  ))}
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '600',
+                      color: colors.success,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {position.percentage}%
+                  </Text>
                 </View>
-              ) : null}
-
-              {item.notes.trim().length > 0 ? (
-                <Text
-                  numberOfLines={2}
-                  style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}
-                >
-                  {item.notes.trim()}
-                </Text>
-              ) : null}
-            </View>
+              </View>
+            ) : null}
           </View>
-
-          <MobileItemSyncBadge state={getItemSyncState('media', item.id)} />
         </Pressable>
 
-        {item.type === 'series' &&
-        position.progressLabel !== null &&
-        position.percentage !== null ? (
-          <View style={{ gap: 6 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text
-                style={{
-                  fontSize: 12,
-                  color: colors.mutedForeground,
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {position.progressLabel}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontWeight: '600',
-                  color: colors.success,
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {position.percentage}%
-              </Text>
-            </View>
-            <ProgressBar
-              value={position.percentage}
-              label={`Progresso em ${item.title}`}
-              valueText={`${position.progressLabel} (${position.percentage}%)`}
-              tone="success"
-            />
-          </View>
+        {item.type === 'series' && item.status !== 'completed' && nextEpisode ? (
+          <Button
+            label={isAdvancing ? '...' : '+1 ep'}
+            accessibilityLabel={`Avançar 1 episódio em ${item.title}`}
+            variant="secondary"
+            size="sm"
+            disabled={isAdvancing}
+            onPress={() => void handleAdvanceEpisode(item)}
+            style={{ paddingHorizontal: 10 }}
+          />
         ) : null}
-
-        <MobileItemCollections
-          itemId={item.id}
-          itemTitle={item.title}
-          itemType={item.type}
-          collectionIds={item.collectionIds}
-          closedLabel="+ Coleção"
-          openLabel="Fechar"
-          onBanner={setActionBanner}
-        />
-
-        <View
-          style={{
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: 8,
-            borderTopWidth: 1,
-            borderTopColor: colors.border,
-            paddingTop: 12,
-          }}
-        >
-          {item.type === 'series' && item.status !== 'completed' && nextEpisode ? (
-            <Button
-              label={isAdvancing ? 'Salvando...' : '+1 ep'}
-              icon="play-skip-forward-outline"
-              variant="secondary"
-              disabled={isAdvancing}
-              onPress={() => void handleAdvanceEpisode(item)}
-            />
-          ) : null}
-
-          {item.status !== 'completed' ? (
-            <Button
-              label="Concluir"
-              variant="outline"
-              icon="checkmark-circle-outline"
-              onPress={() =>
-                void runMediaAction(`Conclusão de "${item.title}"`, () =>
-                  markMediaCompleted(item.id),
-                )
-              }
-            />
-          ) : null}
-
-          <Button
-            label="Detalhes"
-            variant="ghost"
-            onPress={() => setDetailState({ kind: 'saved', itemId: item.id })}
-          />
-
-          <Button
-            label={deletingMediaId === item.id ? 'Removendo...' : 'Remover'}
-            variant="destructive"
-            icon="trash-outline"
-            disabled={deletingMediaId === item.id}
-            onPress={() => confirmDeleteMedia(item)}
-          />
-        </View>
-      </Card>
+      </View>
     );
   }
 
@@ -858,28 +772,29 @@ export default function MediaTabScreen() {
   );
 
   const listHeader = (
-    <View style={{ gap: 12, marginBottom: 12 }}>
+    <View style={{ gap: 12, marginBottom: 14 }}>
       <PageHeader
         title="Mídias"
-        description={`${totalCount} ${totalCount === 1 ? 'item' : 'itens'} · ${inProgressCount} em andamento · ${completedCount} concluídos`}
+        description={`${totalCount} ${totalCount === 1 ? 'item' : 'itens'} · ${inProgressCount} em andamento`}
         action={
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+          <>
             <Button
-              label="Importar"
+              accessibilityLabel="Importar filmes e séries"
               icon="cloud-upload-outline"
               variant="outline"
+              size="icon"
               testID="media-import"
-              accessibilityLabel="Importar filmes e séries"
               onPress={() => setShowImportSheet(true)}
             />
             <Button
-              label="Adicionar"
+              label="Nova"
               icon="add"
+              size="sm"
               testID="media-new"
               accessibilityLabel="Adicionar mídia"
               onPress={() => setShowAddSheet(true)}
             />
-          </View>
+          </>
         }
       />
 
@@ -946,56 +861,94 @@ export default function MediaTabScreen() {
             />
           ) : null}
 
-          <InputField
-            icon="search-outline"
-            placeholder={
-              viewMode === 'saved'
-                ? 'Buscar por título ou criador...'
-                : exploreType === 'all'
-                  ? 'Buscar filmes e séries...'
-                  : exploreType === 'movie'
-                    ? 'Buscar filmes ao vivo...'
-                    : 'Buscar séries ao vivo...'
-            }
-            maxLength={200}
-            value={searchValue}
-            onChangeText={(nextValue) => {
-              if (viewMode === 'saved') {
-                setSavedSearchInput(nextValue);
-              } else {
-                setExploreQuery(nextValue);
-              }
-            }}
-            rightAdornment={
-              searchValue ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Limpar busca"
-                  onPress={() => {
-                    if (viewMode === 'saved') {
-                      setSavedSearchInput('');
-                    } else {
-                      setExploreQuery('');
-                    }
-                  }}
-                  style={{
-                    minWidth: DESIGN_TOKENS.layout.minTouchTarget,
-                    minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    borderRadius: 8,
-                  }}
-                >
-                  <Ionicons
-                    name="close-circle"
-                    size={18}
-                    color={colors.mutedForeground}
-                    accessible={false}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <InputField
+                icon="search-outline"
+                placeholder={
+                  viewMode === 'saved'
+                    ? 'Buscar por título ou criador...'
+                    : exploreType === 'all'
+                      ? 'Buscar filmes e séries...'
+                      : exploreType === 'movie'
+                        ? 'Buscar filmes ao vivo...'
+                        : 'Buscar séries ao vivo...'
+                }
+                maxLength={200}
+                value={searchValue}
+                onChangeText={(nextValue) => {
+                  if (viewMode === 'saved') {
+                    setSavedSearchInput(nextValue);
+                  } else {
+                    setExploreQuery(nextValue);
+                  }
+                }}
+                rightAdornment={
+                  searchValue ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Limpar busca"
+                      onPress={() => {
+                        if (viewMode === 'saved') {
+                          setSavedSearchInput('');
+                        } else {
+                          setExploreQuery('');
+                        }
+                      }}
+                      style={{
+                        width: 38,
+                        height: 38,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: 10,
+                      }}
+                    >
+                      <Ionicons
+                        name="close-circle"
+                        size={18}
+                        color={colors.mutedForeground}
+                        accessible={false}
+                      />
+                    </Pressable>
+                  ) : null
+                }
+              />
+            </View>
+
+            {viewMode === 'saved' ? (
+              <View>
+                <Button
+                  accessibilityLabel="Filtrar por status ou coleção"
+                  icon="options-outline"
+                  size="icon"
+                  variant={hasExtraSavedFilter ? 'primary' : 'outline'}
+                  onPress={() => setShowFiltersSheet(true)}
+                />
+                {hasExtraSavedFilter ? (
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      top: 4,
+                      right: 4,
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: colors.success,
+                    }}
                   />
-                </Pressable>
-              ) : null
-            }
-          />
+                ) : null}
+              </View>
+            ) : (
+              <Button
+                accessibilityLabel="Atualizar catálogo"
+                icon="refresh-outline"
+                size="icon"
+                variant="outline"
+                onPress={() => setReloadNonce((value) => value + 1)}
+              />
+            )}
+          </View>
 
           <FilterList>
             {EXPLORE_CHIPS.map((chip) => {
@@ -1018,58 +971,6 @@ export default function MediaTabScreen() {
               );
             })}
           </FilterList>
-
-          {viewMode === 'explore' ? (
-            <Button
-              label="Atualizar catálogo"
-              icon="refresh-outline"
-              variant="outline"
-              size="sm"
-              onPress={() => setReloadNonce((value) => value + 1)}
-              style={{ alignSelf: 'flex-start' }}
-            />
-          ) : null}
-
-          {viewMode === 'saved' ? (
-            <>
-              <FilterList>
-                {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
-                  (status) => (
-                    <FilterChip
-                      key={status}
-                      label={status === 'all' ? 'Todos os status' : STATUS_LABELS[status]}
-                      active={mediaFilter.status === status}
-                      onPress={() => setMediaFilter({ status })}
-                    />
-                  ),
-                )}
-              </FilterList>
-
-              {collections.length > 0 ? (
-                <FilterList>
-                  <FilterChip
-                    label="Todas as coleções"
-                    icon="layers-outline"
-                    active={mediaFilter.collectionId === ''}
-                    onPress={() => setMediaFilter({ collectionId: '' })}
-                  />
-                  {collections
-                    .filter(
-                      (col) =>
-                        col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
-                    )
-                    .map((col) => (
-                      <FilterChip
-                        key={col.id}
-                        label={`${col.name} (${col.itemCount})`}
-                        active={mediaFilter.collectionId === col.id}
-                        onPress={() => setMediaFilter({ collectionId: col.id })}
-                      />
-                    ))}
-                </FilterList>
-              ) : null}
-            </>
-          ) : null}
         </>
       ) : null}
     </View>
@@ -1101,7 +1002,7 @@ export default function MediaTabScreen() {
         ) : viewMode === 'explore' ? (
           <ScreenList
             data={queryLength === 1 ? [] : (currentResult?.items ?? [])}
-            initialNumToRender={6}
+            initialNumToRender={8}
             windowSize={5}
             refreshing={!currentResult && queryLength !== 1 && liveResult !== null}
             onRefresh={() => setReloadNonce((value) => value + 1)}
@@ -1150,7 +1051,7 @@ export default function MediaTabScreen() {
         ) : (
           <ScreenList
             data={mediaItems}
-            initialNumToRender={6}
+            initialNumToRender={8}
             windowSize={5}
             refreshing={mediaLoading && mediaItems.length > 0}
             onRefresh={() => {
@@ -1175,9 +1076,9 @@ export default function MediaTabScreen() {
             }
             ListEmptyComponent={
               mediaLoading ? (
-                <View style={{ gap: 12, paddingVertical: 8 }}>
-                  <SkeletonBox height={124} borderRadius={DESIGN_TOKENS.radius.lg} />
-                  <SkeletonBox height={124} borderRadius={DESIGN_TOKENS.radius.lg} />
+                <View style={{ gap: 10, paddingVertical: 8 }}>
+                  <SkeletonBox height={108} borderRadius={16} />
+                  <SkeletonBox height={108} borderRadius={16} />
                 </View>
               ) : mediaError ? (
                 <EmptyState
@@ -1188,7 +1089,7 @@ export default function MediaTabScreen() {
                   onAction={retryMedia}
                 />
               ) : mediaHasMore ? (
-                <View style={{ gap: 16 }}>
+                <View style={{ gap: 20 }}>
                   <EmptyState
                     icon="bookmark-outline"
                     title="Nenhum item nesta fatia"
@@ -1199,7 +1100,7 @@ export default function MediaTabScreen() {
                   {discoveriesSection}
                 </View>
               ) : (
-                <View style={{ gap: 16 }}>
+                <View style={{ gap: 20 }}>
                   <EmptyState
                     icon="bookmark-outline"
                     title={
@@ -1207,7 +1108,7 @@ export default function MediaTabScreen() {
                         ? 'Sua lista está vazia'
                         : 'Nenhum item combina com os filtros'
                     }
-                    description="Salve sugestões recomendadas abaixo ou explore o catálogo ao vivo."
+                    description="Salve sugestões populares abaixo ou explore o catálogo ao vivo."
                     actionLabel={
                       !hasSavedFilter
                         ? 'Explorar catálogo'
@@ -1233,7 +1134,7 @@ export default function MediaTabScreen() {
             }
             ListFooterComponent={
               mediaItems.length > 0 ? (
-                <View style={{ paddingTop: 8, gap: 16 }}>
+                <View style={{ paddingTop: 12, gap: 20 }}>
                   <View style={{ alignItems: 'center', gap: 8 }}>
                     {mediaHasMore ? (
                       <Button
@@ -1250,8 +1151,8 @@ export default function MediaTabScreen() {
                           fontVariant: ['tabular-nums'],
                         }}
                       >
-                        Fim da lista • {mediaItems.length}{' '}
-                        {mediaItems.length === 1 ? 'item carregado' : 'itens carregados'}
+                        {mediaItems.length}{' '}
+                        {mediaItems.length === 1 ? 'item exibido' : 'itens exibidos'}
                       </Text>
                     )}
                   </View>
@@ -1262,6 +1163,95 @@ export default function MediaTabScreen() {
           />
         )}
       </View>
+
+      {/* Filters Sheet */}
+      <Sheet open={showFiltersSheet} onClose={() => setShowFiltersSheet(false)}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ gap: 16, paddingBottom: 12 }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Text style={{ fontSize: 18, fontWeight: '700', color: colors.foreground }}>
+              Filtrar mídias
+            </Text>
+            <Button
+              size="icon"
+              variant="ghost"
+              icon="close"
+              accessibilityLabel="Fechar filtros"
+              onPress={() => setShowFiltersSheet(false)}
+            />
+          </View>
+
+          <View style={{ gap: 8 }}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
+              Status
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {(['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
+                (status) => (
+                  <FilterChip
+                    key={status}
+                    label={status === 'all' ? 'Todos' : STATUS_LABELS[status]}
+                    active={mediaFilter.status === status}
+                    onPress={() => setMediaFilter({ status })}
+                  />
+                ),
+              )}
+            </View>
+          </View>
+
+          {collections.length > 0 ? (
+            <View style={{ gap: 8 }}>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
+                Coleção
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <FilterChip
+                  label="Todas"
+                  active={mediaFilter.collectionId === ''}
+                  onPress={() => setMediaFilter({ collectionId: '' })}
+                />
+                {collections
+                  .filter(
+                    (col) =>
+                      col.allowedTypes.length === 0 || col.allowedTypes.some((t) => t !== 'book'),
+                  )
+                  .map((col) => (
+                    <FilterChip
+                      key={col.id}
+                      label={`${col.name} (${col.itemCount})`}
+                      active={mediaFilter.collectionId === col.id}
+                      onPress={() => setMediaFilter({ collectionId: col.id })}
+                    />
+                  ))}
+              </View>
+            </View>
+          ) : null}
+
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {hasExtraSavedFilter ? (
+              <Button
+                label="Limpar"
+                variant="outline"
+                style={{ flex: 1 }}
+                onPress={() => setMediaFilter({ status: 'all', collectionId: '' })}
+              />
+            ) : null}
+            <Button
+              label="Aplicar"
+              style={{ flex: 1 }}
+              onPress={() => setShowFiltersSheet(false)}
+            />
+          </View>
+        </ScrollView>
+      </Sheet>
 
       <MobileMediaDetailSheet
         open={detailState !== null && (activeDetailSaved !== null || activeDetailCatalog !== null)}

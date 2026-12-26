@@ -4,16 +4,15 @@ import {
   DESIGN_TOKENS,
   extractApiErrorMessage,
   filterCollections,
-  formatCollectionTypeBreakdown,
   type CollectionComputedStats,
   type CollectionLibraryItemLike,
   type CollectionMediaTypeFilter,
   type MediaType,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { type Href, useRouter } from 'expo-router';
+import { type Href, Stack, useRouter } from 'expo-router';
 import { type ComponentProps, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MobileCollectionMosaic } from '../src/components/mobile-collection-mosaic';
 import {
   AlertBanner,
@@ -23,7 +22,6 @@ import {
   FilterChip,
   FilterList,
   InputField,
-  PageHeader,
   ProgressBar,
   ScreenScrollView,
   SegmentedControl,
@@ -197,7 +195,7 @@ export default function CollectionsScreen() {
         setMediaTypeFilter('all');
         setBanner({
           tone: 'success',
-          message: `Estante "${created.name}" criada. Adicione obras ou publique uma vitrine.`,
+          message: `Coleção "${created.name}" criada.`,
         });
         router.push({
           pathname: '/collection/[id]',
@@ -206,11 +204,11 @@ export default function CollectionsScreen() {
       } else {
         setBanner({
           tone: 'info',
-          message: 'Estante enfileirada para sincronização offline.',
+          message: 'Coleção enfileirada para sincronização offline.',
         });
       }
     } catch (err) {
-      setCreateError(extractApiErrorMessage(err, 'Não foi possível criar a estante.'));
+      setCreateError(extractApiErrorMessage(err, 'Não foi possível criar a coleção.'));
     } finally {
       setCreatePending(false);
     }
@@ -224,11 +222,21 @@ export default function CollectionsScreen() {
       onRefresh={() => {
         void retryCollections();
       }}
+      contentContainerStyle={{ gap: 14 }}
     >
-      <PageHeader
-        title="Coleções"
-        description="Organize livros, filmes e séries em coleções temáticas e vitrines compartilháveis."
-        action={<Button label="Nova coleção" icon="add" onPress={openCreateSheet} />}
+      <Stack.Screen
+        options={{
+          title: 'Coleções',
+          headerRight: () => (
+            <Button
+              accessibilityLabel="Nova coleção"
+              icon="add"
+              size="icon"
+              variant="ghost"
+              onPress={openCreateSheet}
+            />
+          ),
+        }}
       />
 
       {banner ? (
@@ -261,7 +269,6 @@ export default function CollectionsScreen() {
       />
 
       <InputField
-        label="Buscar coleções"
         icon="search-outline"
         placeholder="Buscar por nome, descrição ou formato..."
         value={searchQuery}
@@ -292,10 +299,10 @@ export default function CollectionsScreen() {
       </FilterList>
 
       {collectionsLoading && collections.length === 0 ? (
-        <View style={{ gap: DESIGN_TOKENS.spacing.md }}>
-          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.lg} />
-          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.lg} />
-          <SkeletonBox height={132} borderRadius={DESIGN_TOKENS.radius.lg} />
+        <View style={{ gap: 10 }}>
+          <SkeletonBox height={106} borderRadius={16} />
+          <SkeletonBox height={106} borderRadius={16} />
+          <SkeletonBox height={106} borderRadius={16} />
         </View>
       ) : collectionsError && collections.length === 0 ? (
         <AlertBanner
@@ -310,40 +317,40 @@ export default function CollectionsScreen() {
           icon="layers-outline"
           title={
             hasFilters
-              ? 'Nenhuma coleção encontrada para estes filtros'
+              ? 'Nenhuma coleção encontrada'
               : statusTab === 'active'
                 ? 'Nenhuma coleção ativa'
                 : 'Nenhuma coleção arquivada'
           }
           description={
             hasFilters
-              ? 'Ajuste a busca ou o filtro de mídia para visualizar suas coleções.'
+              ? 'Ajuste a busca ou o filtro de mídia.'
               : statusTab === 'active'
-                ? 'Crie uma coleção para reunir obras por tema, estudo ou maratona e gerar uma vitrine.'
-                : 'Coleções arquivadas ficam guardadas aqui sem excluir nenhum item da biblioteca.'
+                ? 'Reúna livros, filmes e séries por tema ou estudo e compartilhe uma vitrine.'
+                : 'Coleções arquivadas ficam guardadas aqui.'
           }
-          actionLabel={
-            hasFilters ? 'Limpar filtros' : statusTab === 'active' ? 'Nova coleção' : 'Ver ativas'
-          }
-          onAction={() => {
-            if (hasFilters) {
-              setSearchQuery('');
-              setMediaTypeFilter('all');
-            } else if (statusTab === 'active') {
-              openCreateSheet();
-            } else {
-              setStatusTab('active');
-            }
-          }}
+          {...(hasFilters
+            ? {
+                actionLabel: 'Limpar filtros',
+                onAction: () => {
+                  setSearchQuery('');
+                  setMediaTypeFilter('all');
+                },
+              }
+            : statusTab === 'archived'
+              ? {
+                  actionLabel: 'Ver ativas',
+                  onAction: () => setStatusTab('active'),
+                }
+              : {})}
         />
       ) : (
-        <View style={{ gap: DESIGN_TOKENS.spacing.md }}>
+        <View style={{ gap: 10 }}>
           {filteredCollections.map((col) => {
             const stats = statsById.get(col.id) ?? computeCollectionStats(col, libraryItems);
-            const breakdown = formatCollectionTypeBreakdown(stats.typeCounts);
             const itemCountText = `${stats.totalItems} ${stats.totalItems === 1 ? 'item' : 'itens'}`;
             const ratingText =
-              stats.averageRating !== null ? `★ ${stats.averageRating.toFixed(1)}` : 'Sem notas';
+              stats.averageRating !== null ? ` · ★ ${stats.averageRating.toFixed(1)}` : '';
             const cardA11yLabel = [
               col.name,
               itemCountText,
@@ -366,83 +373,23 @@ export default function CollectionsScreen() {
                   } as unknown as Href)
                 }
                 style={({ pressed }) => ({
-                  minHeight: 112,
-                  borderRadius: DESIGN_TOKENS.radius.lg,
-                  borderWidth: 1,
+                  borderRadius: 16,
+                  borderWidth: StyleSheet.hairlineWidth,
                   borderColor: colors.border,
-                  backgroundColor: pressed ? colors.surfaceSubtle : colors.card,
-                  padding: DESIGN_TOKENS.spacing.lg,
-                  opacity: pressed ? 0.92 : 1,
+                  backgroundColor: colors.card,
+                  padding: 12,
+                  opacity: pressed ? 0.78 : 1,
                 })}
               >
-                <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                   <MobileCollectionMosaic
                     items={stats.mosaicItems}
                     name={col.name}
                     totalCount={stats.totalItems}
-                    size={84}
+                    size={76}
                   />
 
-                  <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                      }}
-                    >
-                      <Text
-                        numberOfLines={2}
-                        style={{
-                          flex: 1,
-                          fontSize: 17,
-                          fontWeight: '600',
-                          color: colors.foreground,
-                        }}
-                      >
-                        {col.name}
-                      </Text>
-                      <Ionicons
-                        name="chevron-forward"
-                        size={18}
-                        color={colors.mutedForeground}
-                        accessible={false}
-                      />
-                    </View>
-
-                    {col.description ? (
-                      <Text
-                        numberOfLines={2}
-                        style={{ fontSize: 13, lineHeight: 18, color: colors.mutedForeground }}
-                      >
-                        {col.description}
-                      </Text>
-                    ) : null}
-
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                      <Badge label={itemCountText} tone="secondary" />
-                      {breakdown.map((entry) => (
-                        <Badge key={entry.type} label={entry.label} tone="muted" />
-                      ))}
-                      {col.shareId ? <Badge label="Vitrine" tone="success" /> : null}
-                      {col.status === 'archived' ? <Badge label="Arquivada" tone="muted" /> : null}
-                      {col.allowedTypes.length > 0 ? (
-                        <Badge
-                          label={col.allowedTypes.map((t) => MEDIA_TYPE_SINGULAR[t]).join(' • ')}
-                          tone="secondary"
-                        />
-                      ) : null}
-                    </View>
-
-                    <ProgressBar
-                      value={stats.completionPercent}
-                      label={`Progresso de conclusão de ${col.name}`}
-                      valueText={`${stats.completionPercent}%`}
-                      tone="success"
-                      height={6}
-                    />
-
+                  <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
                     <View
                       style={{
                         flexDirection: 'row',
@@ -455,31 +402,54 @@ export default function CollectionsScreen() {
                         numberOfLines={1}
                         style={{
                           flex: 1,
-                          fontSize: 12,
-                          color: colors.mutedForeground,
-                          fontVariant: ['tabular-nums'],
-                        }}
-                      >
-                        {stats.knownItemsCount > 0
-                          ? `${stats.completedCount}/${stats.knownItemsCount} concluídos${
-                              stats.isPartialSample ? ' (amostra)' : ''
-                            }`
-                          : 'Nenhum item catalogado'}
-                      </Text>
-                      <Text
-                        style={{
-                          fontSize: 12,
+                          fontSize: 16,
                           fontWeight: '600',
-                          color:
-                            stats.averageRating !== null
-                              ? colors.foreground
-                              : colors.mutedForeground,
-                          fontVariant: ['tabular-nums'],
+                          color: colors.foreground,
                         }}
                       >
-                        {ratingText}
+                        {col.name}
                       </Text>
+                      {col.shareId ? (
+                        <Badge label="Vitrine" tone="success" />
+                      ) : col.status === 'archived' ? (
+                        <Badge label="Arquivada" tone="muted" />
+                      ) : null}
+                      <Ionicons
+                        name="chevron-forward"
+                        size={16}
+                        color={colors.mutedForeground}
+                        accessible={false}
+                      />
                     </View>
+
+                    {col.description ? (
+                      <Text
+                        numberOfLines={1}
+                        style={{ fontSize: 12, color: colors.mutedForeground }}
+                      >
+                        {col.description}
+                      </Text>
+                    ) : null}
+
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 12,
+                        color: colors.mutedForeground,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {itemCountText}
+                      {ratingText}
+                    </Text>
+
+                    <ProgressBar
+                      value={stats.completionPercent}
+                      label={`Progresso de conclusão de ${col.name}`}
+                      valueText={`${stats.completionPercent}%`}
+                      tone="success"
+                      height={5}
+                    />
                   </View>
                 </View>
               </Pressable>
@@ -502,7 +472,7 @@ export default function CollectionsScreen() {
         <ScrollView
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md }}
+          contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 14 }}
         >
           <View
             style={{
@@ -516,27 +486,27 @@ export default function CollectionsScreen() {
               <Text
                 style={{
                   fontSize: 18,
-                  fontWeight: '600',
+                  fontWeight: '700',
                   color: colors.foreground,
                 }}
               >
-                Nova estante
+                Nova coleção
               </Text>
               <Text style={{ fontSize: 13, color: colors.mutedForeground }}>
-                Reúna obras de um tema e compartilhe uma vitrine pública quando quiser.
+                Reúna obras de um tema e publique uma vitrine quando quiser.
               </Text>
             </View>
             <Button
               variant="ghost"
               size="icon"
               icon="close"
-              accessibilityLabel="Fechar formulário de nova estante"
+              accessibilityLabel="Fechar formulário de nova coleção"
               onPress={closeCreateSheet}
             />
           </View>
 
           <InputField
-            label="Nome da estante"
+            label="Nome da coleção"
             placeholder="Ex.: Clássicos & Cinema 2026"
             maxLength={80}
             value={createName}
@@ -545,7 +515,7 @@ export default function CollectionsScreen() {
 
           <InputField
             label="Descrição (opcional)"
-            placeholder="Descreva o tema, meta ou critério desta coleção"
+            placeholder="Descreva o tema, meta ou critério"
             maxLength={300}
             multiline
             numberOfLines={3}
@@ -576,7 +546,7 @@ export default function CollectionsScreen() {
 
           {createError ? <AlertBanner tone="error" message={createError} /> : null}
 
-          <View style={{ flexDirection: 'row', gap: DESIGN_TOKENS.spacing.sm }}>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button
               label="Cancelar"
               variant="outline"
@@ -585,7 +555,7 @@ export default function CollectionsScreen() {
               onPress={closeCreateSheet}
             />
             <Button
-              label={createPending ? 'Criando...' : 'Criar estante'}
+              label={createPending ? 'Criando...' : 'Criar coleção'}
               style={{ flex: 1 }}
               disabled={createPending}
               onPress={() => void handleCreate()}

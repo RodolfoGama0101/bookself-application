@@ -7,6 +7,7 @@ import {
   KeyboardAvoidingView,
   Linking,
   Platform,
+  Pressable,
   ScrollView,
   Text,
   type TextInput,
@@ -19,7 +20,6 @@ import {
   AlertBanner,
   Badge,
   Button,
-  Card,
   InputField,
   SegmentedControl,
   Sheet,
@@ -158,15 +158,12 @@ export default function AuthScreen() {
     );
   }
 
-  const cardTitle =
-    mode === 'sign_in' ? 'Entrar' : mode === 'sign_up' ? 'Criar conta' : 'Recuperar acesso';
-
   const cardDescription =
     mode === 'sign_in'
-      ? 'Acesse sua biblioteca pessoal.'
+      ? 'Sua biblioteca pessoal em qualquer lugar.'
       : mode === 'sign_up'
         ? 'Crie sua conta para salvar seu progresso.'
-        : 'Informe seu e-mail para receber o link de recuperação.';
+        : 'Enviaremos um link de recuperação para o seu e-mail.';
 
   return (
     <SafeAreaView
@@ -178,12 +175,38 @@ export default function AuthScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        {/* Top utility row */}
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            paddingHorizontal: DESIGN_TOKENS.spacing.lg,
+            paddingTop: 8,
+            gap: 8,
+          }}
+        >
+          {emulatorMode ? <Badge label="Emulator" tone="muted" /> : null}
+          <Button
+            accessibilityLabel={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'}
+            variant="ghost"
+            size="icon"
+            onPress={toggleTheme}
+          >
+            <Ionicons
+              name={isDark ? 'sunny-outline' : 'moon-outline'}
+              size={20}
+              color={colors.mutedForeground}
+            />
+          </Button>
+        </View>
+
         <ScrollView
           contentContainerStyle={{
             flexGrow: 1,
             justifyContent: 'center',
-            paddingHorizontal: DESIGN_TOKENS.spacing.lg,
-            paddingVertical: DESIGN_TOKENS.spacing['2xl'],
+            paddingHorizontal: DESIGN_TOKENS.spacing.xl,
+            paddingBottom: DESIGN_TOKENS.spacing['2xl'],
           }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -193,55 +216,43 @@ export default function AuthScreen() {
               width: '100%',
               maxWidth: 400,
               alignSelf: 'center',
-              gap: 20,
+              gap: 24,
             }}
           >
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Image
-                  source={BOOKSELF_ICON}
+            {/* Centered Brand Hero */}
+            <View style={{ alignItems: 'center', gap: 10 }}>
+              <Image
+                source={BOOKSELF_ICON}
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: 15,
+                }}
+                accessibilityIgnoresInvertColors
+              />
+              <View style={{ alignItems: 'center', gap: 4 }}>
+                <Text
+                  accessibilityRole="header"
                   style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: DESIGN_TOKENS.radius.md,
+                    fontSize: scaleFont(26),
+                    lineHeight: scaleLineHeight(32),
+                    fontWeight: '700',
+                    color: colors.foreground,
+                    letterSpacing: -0.5,
                   }}
-                  accessibilityIgnoresInvertColors
-                />
+                >
+                  {mode === 'reset' ? 'Recuperar acesso' : 'Bookself'}
+                </Text>
                 <Text
                   style={{
-                    fontSize: scaleFont(17),
-                    fontWeight: '600',
-                    color: colors.foreground,
-                    letterSpacing: -0.3,
+                    fontSize: scaleFont(14),
+                    lineHeight: scaleLineHeight(20),
+                    color: colors.mutedForeground,
+                    textAlign: 'center',
                   }}
                 >
-                  Bookself
+                  {cardDescription}
                 </Text>
-              </View>
-
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                {emulatorMode ? (
-                  <Badge label="Emulator" tone="muted" style={{ alignSelf: 'center' }} />
-                ) : null}
-                <Button
-                  accessibilityLabel={isDark ? 'Ativar tema claro' : 'Ativar tema escuro'}
-                  variant="ghost"
-                  size="icon"
-                  onPress={toggleTheme}
-                >
-                  <Ionicons
-                    name={isDark ? 'sunny-outline' : 'moon-outline'}
-                    size={18}
-                    color={colors.mutedForeground}
-                  />
-                </Button>
               </View>
             </View>
 
@@ -273,37 +284,8 @@ export default function AuthScreen() {
               />
             ) : null}
 
-            <Card
-              style={{
-                borderRadius: DESIGN_TOKENS.radius.lg,
-                padding: 20,
-                gap: 16,
-              }}
-            >
-              <View style={{ gap: 4 }}>
-                <Text
-                  accessibilityRole="header"
-                  style={{
-                    fontSize: scaleFont(20),
-                    lineHeight: scaleLineHeight(26),
-                    fontWeight: '600',
-                    letterSpacing: -0.3,
-                    color: colors.foreground,
-                  }}
-                >
-                  {cardTitle}
-                </Text>
-                <Text
-                  style={{
-                    fontSize: scaleFont(14),
-                    lineHeight: scaleLineHeight(20),
-                    color: colors.mutedForeground,
-                  }}
-                >
-                  {cardDescription}
-                </Text>
-              </View>
-
+            {/* Clean borderless form directly on canvas */}
+            <View style={{ gap: 16 }}>
               {mode !== 'reset' ? (
                 <SegmentedControl<'sign_in' | 'sign_up'>
                   role="tab"
@@ -391,18 +373,21 @@ export default function AuthScreen() {
                         >
                           Senha
                         </Text>
-                        <Text
+                        <Pressable
                           accessibilityRole="link"
                           onPress={() => switchMode('reset', { focusEmail: true })}
-                          style={{
-                            fontSize: scaleFont(12),
-                            fontWeight: '500',
-                            color: colors.mutedForeground,
-                            textDecorationLine: 'underline',
-                          }}
+                          hitSlop={8}
                         >
-                          Esqueci minha senha
-                        </Text>
+                          <Text
+                            style={{
+                              fontSize: scaleFont(12),
+                              fontWeight: '500',
+                              color: colors.mutedForeground,
+                            }}
+                          >
+                            Esqueci minha senha
+                          </Text>
+                        </Pressable>
                       </View>
                     ) : null}
                     <InputField
@@ -496,7 +481,7 @@ export default function AuthScreen() {
                   fullWidth
                   disabled={submitting || !firebaseConfigured}
                   onPress={() => void handleSubmit()}
-                  style={{ minHeight: DESIGN_TOKENS.layout.minTouchTarget }}
+                  style={{ marginTop: 4 }}
                 />
               </View>
 
@@ -530,7 +515,7 @@ export default function AuthScreen() {
                   />
                 </>
               ) : null}
-            </Card>
+            </View>
 
             <Text
               style={{
@@ -587,7 +572,7 @@ export default function AuthScreen() {
               accessibilityRole="header"
               style={{
                 fontSize: scaleFont(18),
-                fontWeight: '600',
+                fontWeight: '700',
                 color: colors.foreground,
                 flex: 1,
               }}

@@ -1,17 +1,17 @@
 import {
   type CatalogMediaType,
-  DESIGN_TOKENS,
   type DiscoverRecommendationContext,
   filterRecommendedDiscoveries,
   getExternalMediaKey,
   type MediaSearchSuggestion,
 } from '@bookself/shared';
+import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { MediaItem } from '../lib/bookself-context';
 import { useMobileTheme } from '../lib/theme-provider';
 import { MobileCover } from './mobile-cover';
-import { AlertBanner, Badge, Button, Card, FilterChip, FilterList, SkeletonBox } from './ui';
+import { AlertBanner, Badge, Button, FilterChip, FilterList, SkeletonBox } from './ui';
 
 const TYPE_LABEL: Record<CatalogMediaType, string> = {
   movie: 'Filme',
@@ -75,33 +75,42 @@ export function MobileMediaDiscoveries({
   }
 
   return (
-    <Card style={{ gap: 12 }}>
+    <View style={{ gap: 12 }}>
       <View
         style={{
           flexDirection: 'row',
-          alignItems: 'flex-start',
+          alignItems: 'center',
           justifyContent: 'space-between',
           gap: 10,
+          paddingHorizontal: 2,
         }}
       >
-        <View style={{ flex: 1, gap: 2 }}>
+        <View style={{ flex: 1, gap: 1 }}>
           <Text
+            accessibilityRole="header"
             style={{
-              fontSize: 17,
+              fontSize: 16,
               fontWeight: '600',
               color: colors.foreground,
             }}
           >
             {context.title}
           </Text>
-          <Text style={{ fontSize: 12, color: colors.mutedForeground }}>{context.subtitle}</Text>
+          <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
+            {context.subtitle}
+          </Text>
         </View>
-        <Button
-          label="Explorar"
-          icon="compass-outline"
-          variant="ghost"
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Explorar catálogo completo"
           onPress={() => onOpenExplore(activeType)}
-        />
+          hitSlop={8}
+          style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+        >
+          <Text style={{ fontSize: 13, fontWeight: '500', color: colors.mutedForeground }}>
+            Ver tudo
+          </Text>
+        </Pressable>
       </View>
 
       <FilterList>
@@ -121,8 +130,9 @@ export function MobileMediaDiscoveries({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 12 }}
         >
-          <SkeletonBox width={172} height={268} borderRadius={DESIGN_TOKENS.radius.lg} />
-          <SkeletonBox width={172} height={268} borderRadius={DESIGN_TOKENS.radius.lg} />
+          <SkeletonBox width={136} height={240} borderRadius={14} />
+          <SkeletonBox width={136} height={240} borderRadius={14} />
+          <SkeletonBox width={136} height={240} borderRadius={14} />
         </ScrollView>
       ) : error ? (
         <AlertBanner
@@ -132,7 +142,7 @@ export function MobileMediaDiscoveries({
           onAction={onRetry}
         />
       ) : items.length === 0 ? (
-        <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+        <Text style={{ fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 2 }}>
           Nenhuma sugestão disponível nesta categoria no momento.
         </Text>
       ) : (
@@ -148,29 +158,31 @@ export function MobileMediaDiscoveries({
             const priority = idx < 3 ? 'high' : 'normal';
 
             return (
-              <Card
+              <View
                 key={key}
-                subtle
                 style={{
-                  width: 176,
-                  padding: 12,
-                  gap: 10,
-                  justifyContent: 'space-between',
+                  width: 136,
+                  gap: 8,
                 }}
               >
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Ver detalhes de ${item.title}`}
                   onPress={() => onOpenDetails?.(item)}
-                  style={{ gap: 8 }}
+                  style={({ pressed }) => ({
+                    gap: 6,
+                    opacity: pressed ? 0.8 : 1,
+                  })}
                 >
                   <View
                     style={{
-                      height: 156,
-                      borderRadius: DESIGN_TOKENS.radius.lg,
-                      backgroundColor: colors.card,
-                      borderWidth: 1,
+                      width: 136,
+                      height: 200,
+                      borderRadius: 14,
+                      overflow: 'hidden',
+                      borderWidth: StyleSheet.hairlineWidth,
                       borderColor: colors.border,
+                      backgroundColor: colors.surfaceSubtle,
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
@@ -179,73 +191,72 @@ export function MobileMediaDiscoveries({
                       type={item.type}
                       title={item.title}
                       coverUrl={item.coverUrl}
-                      width={96}
-                      height={144}
+                      width={136}
+                      height={200}
                       priority={priority}
                     />
                   </View>
 
-                  <View style={{ gap: 4 }}>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 6,
-                      }}
-                    >
-                      <Badge label={TYPE_LABEL[item.type]} tone="muted" />
-                      {item.externalRating ? (
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            fontWeight: '700',
-                            color: colors.warning,
-                            fontVariant: ['tabular-nums'],
-                          }}
-                        >
-                          ★ {item.externalRating.toFixed(1)}
-                        </Text>
-                      ) : null}
-                    </View>
-
+                  <View style={{ gap: 2 }}>
                     <Text
-                      numberOfLines={2}
+                      numberOfLines={1}
                       style={{
-                        fontSize: 14,
+                        fontSize: 13,
                         fontWeight: '600',
                         color: colors.foreground,
                       }}
                     >
                       {item.title}
                     </Text>
-
-                    <Text numberOfLines={1} style={{ fontSize: 11, color: colors.mutedForeground }}>
-                      {item.creator ?? TYPE_LABEL[item.type]}
-                      {item.releaseYear ? ` · ${item.releaseYear}` : ''}
-                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{ fontSize: 11, color: colors.mutedForeground }}
+                      >
+                        {item.releaseYear ?? TYPE_LABEL[item.type]}
+                      </Text>
+                      {item.externalRating ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                          <Ionicons
+                            name="star"
+                            size={10}
+                            color={colors.warning}
+                            accessible={false}
+                          />
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: '600',
+                              color: colors.foreground,
+                              fontVariant: ['tabular-nums'],
+                            }}
+                          >
+                            {item.externalRating.toFixed(1)}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
                   </View>
                 </Pressable>
 
                 {savedItem ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Badge label="Na lista" tone="success" style={{ alignSelf: 'flex-start' }} />
-                  </View>
+                  <Badge label="Na lista" tone="success" />
                 ) : (
                   <Button
-                    label={isSaving ? 'Salvando...' : 'Salvar na lista'}
+                    label={isSaving ? '...' : 'Salvar'}
                     icon="add"
-                    variant="outline"
+                    variant="secondary"
+                    size="sm"
                     fullWidth
                     disabled={isSaving}
                     onPress={() => void handleQuickSave(item)}
                   />
                 )}
-              </Card>
+              </View>
             );
           })}
         </ScrollView>
       )}
-    </Card>
+    </View>
   );
 }

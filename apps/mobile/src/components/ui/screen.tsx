@@ -25,7 +25,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: spacing.lg,
   },
-  content: { paddingTop: spacing.lg, paddingBottom: spacing['3xl'] },
+  content: { paddingTop: spacing.md, paddingBottom: spacing['3xl'] },
 });
 
 export function Screen({
@@ -41,11 +41,11 @@ export function Screen({
   return (
     <SafeAreaView
       edges={
-        standalone
-          ? ['top', 'bottom', 'left', 'right']
-          : pushed
-            ? ['bottom', 'left', 'right']
-            : ['left', 'right']
+        pushed
+          ? ['bottom', 'left', 'right']
+          : standalone
+            ? ['top', 'bottom', 'left', 'right']
+            : ['top', 'left', 'right']
       }
       style={[styles.screen, { backgroundColor: colors.background }]}
     >
@@ -63,6 +63,7 @@ export function ScreenScrollView({
   refreshing = false,
   onRefresh,
   refreshControl,
+  showsVerticalScrollIndicator = false,
   ...props
 }: ScrollViewProps & {
   standalone?: boolean;
@@ -87,6 +88,7 @@ export function ScreenScrollView({
   const scrollView = (
     <ScrollView
       style={[styles.screen, style]}
+      showsVerticalScrollIndicator={showsVerticalScrollIndicator}
       contentContainerStyle={[styles.content, { gap: spacing.lg }, contentContainerStyle]}
       keyboardShouldPersistTaps="handled"
       refreshControl={effectiveRefreshControl}
@@ -111,6 +113,7 @@ export function ScreenList<T>({
   refreshing = false,
   onRefresh,
   refreshControl,
+  showsVerticalScrollIndicator = false,
   ...props
 }: FlatListProps<T> & {
   refreshing?: boolean;
@@ -133,7 +136,7 @@ export function ScreenList<T>({
     <FlatList
       contentContainerStyle={[styles.content, contentContainerStyle]}
       keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
+      showsVerticalScrollIndicator={showsVerticalScrollIndicator}
       refreshControl={effectiveRefreshControl}
       {...props}
     />

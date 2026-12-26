@@ -218,10 +218,6 @@ export function MobileBookDetailSheet({
   return (
     <Sheet open={open} onClose={onClose}>
       <View style={styles.root}>
-        <View style={styles.handleRow}>
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-        </View>
-
         <View style={styles.topBar}>
           {editing ? (
             <Pressable

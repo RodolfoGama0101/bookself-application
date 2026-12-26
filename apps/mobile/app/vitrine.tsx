@@ -11,7 +11,7 @@ import {
 } from '@bookself/shared';
 import { type Href, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { MobileCollectionMosaic } from '../src/components/mobile-collection-mosaic';
 import { MobileCover } from '../src/components/mobile-cover';
 import {
@@ -228,7 +228,7 @@ export default function VitrineScreen() {
             <View
               style={{
                 flexDirection: 'row',
-                borderTopWidth: 1,
+                borderTopWidth: StyleSheet.hairlineWidth,
                 borderTopColor: colors.border,
                 paddingTop: 12,
                 gap: 12,

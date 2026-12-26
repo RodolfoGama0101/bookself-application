@@ -1,38 +1,53 @@
-import { DESIGN_TOKENS } from '@bookself/shared';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 
 export function PageHeader({
+  eyebrow,
   title,
   description,
   action,
 }: {
+  eyebrow?: string;
   title: string;
   description?: string;
   action?: ReactNode;
 }) {
   const { colors, scaleFont, scaleLineHeight } = useMobileTheme();
-  const titleScale = DESIGN_TOKENS.typography.scale.displayLgMobile;
-  const bodyScale = DESIGN_TOKENS.typography.scale.bodyMd;
 
   return (
     <View
       style={{
-        gap: DESIGN_TOKENS.spacing.md,
-        paddingBottom: DESIGN_TOKENS.spacing.lg,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.border,
+        flexDirection: 'row',
+        alignItems: eyebrow ? 'flex-end' : 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        paddingTop: 2,
+        paddingBottom: 4,
       }}
     >
-      <View style={{ gap: 6 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        {eyebrow ? (
+          <Text
+            numberOfLines={1}
+            style={{
+              fontSize: scaleFont(13),
+              lineHeight: scaleLineHeight(17),
+              fontWeight: '500',
+              color: colors.mutedForeground,
+            }}
+          >
+            {eyebrow}
+          </Text>
+        ) : null}
         <Text
           accessibilityRole="header"
+          numberOfLines={1}
           style={{
-            fontSize: scaleFont(titleScale.fontSize),
-            lineHeight: scaleLineHeight(titleScale.lineHeight),
-            fontWeight: titleScale.fontWeight,
-            letterSpacing: -0.4,
+            fontSize: scaleFont(26),
+            lineHeight: scaleLineHeight(32),
+            fontWeight: '700',
+            letterSpacing: -0.5,
             color: colors.foreground,
           }}
         >
@@ -40,9 +55,10 @@ export function PageHeader({
         </Text>
         {description ? (
           <Text
+            numberOfLines={2}
             style={{
-              fontSize: scaleFont(bodyScale.fontSize),
-              lineHeight: scaleLineHeight(bodyScale.lineHeight),
+              fontSize: scaleFont(13),
+              lineHeight: scaleLineHeight(18),
               color: colors.mutedForeground,
             }}
           >
@@ -50,7 +66,11 @@ export function PageHeader({
           </Text>
         ) : null}
       </View>
-      {action ? <View style={{ alignSelf: 'flex-start' }}>{action}</View> : null}
+      {action ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          {action}
+        </View>
+      ) : null}
     </View>
   );
 }

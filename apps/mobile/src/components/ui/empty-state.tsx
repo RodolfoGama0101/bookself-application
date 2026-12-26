@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import { Text, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
-import { Button } from './button';
+import { Button, type ButtonVariant } from './button';
 
 export interface EmptyStateProps {
   icon: ComponentProps<typeof Ionicons>['name'];
@@ -10,9 +10,17 @@ export interface EmptyStateProps {
   description: string;
   actionLabel?: string;
   onAction?: () => void;
+  actionVariant?: ButtonVariant;
 }
 
-export function EmptyState({ icon, title, description, actionLabel, onAction }: EmptyStateProps) {
+export function EmptyState({
+  icon,
+  title,
+  description,
+  actionLabel,
+  onAction,
+  actionVariant = 'secondary',
+}: EmptyStateProps) {
   const { colors } = useMobileTheme();
 
   return (
@@ -20,35 +28,28 @@ export function EmptyState({ icon, title, description, actionLabel, onAction }: 
       style={{
         alignItems: 'center',
         justifyContent: 'center',
-        borderRadius: 12,
-        borderWidth: 1,
-        borderStyle: 'dashed',
-        borderColor: colors.border,
-        backgroundColor: colors.card,
         paddingHorizontal: 24,
-        paddingVertical: 32,
-        gap: 8,
+        paddingVertical: 36,
+        gap: 10,
       }}
     >
       <View
         style={{
-          height: 44,
-          width: 44,
-          borderRadius: 10,
-          borderWidth: 1,
-          borderColor: colors.border,
+          height: 56,
+          width: 56,
+          borderRadius: 9999,
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: colors.surfaceSubtle,
-          marginBottom: 4,
+          marginBottom: 2,
         }}
       >
-        <Ionicons name={icon} size={20} color={colors.mutedForeground} />
+        <Ionicons name={icon} size={24} color={colors.mutedForeground} />
       </View>
       <Text
         style={{
-          fontSize: 15,
-          fontWeight: '700',
+          fontSize: 16,
+          fontWeight: '600',
           color: colors.foreground,
           textAlign: 'center',
         }}
@@ -57,11 +58,11 @@ export function EmptyState({ icon, title, description, actionLabel, onAction }: 
       </Text>
       <Text
         style={{
-          fontSize: 12,
-          lineHeight: 18,
+          fontSize: 13,
+          lineHeight: 19,
           color: colors.mutedForeground,
           textAlign: 'center',
-          maxWidth: 280,
+          maxWidth: 270,
         }}
       >
         {description}
@@ -70,8 +71,8 @@ export function EmptyState({ icon, title, description, actionLabel, onAction }: 
         <Button
           label={actionLabel}
           onPress={onAction}
-          variant="secondary"
-          style={{ marginTop: 8 }}
+          variant={actionVariant}
+          style={{ marginTop: 6 }}
         />
       ) : null}
     </View>

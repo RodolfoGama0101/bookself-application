@@ -33,6 +33,9 @@ export function Sheet({
             edges={['bottom', 'left', 'right']}
             style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}
           >
+            <View style={styles.handleRow} accessible={false}>
+              <View style={[styles.handle, { backgroundColor: colors.border }]} />
+            </View>
             {children}
           </SafeAreaView>
         </View>
@@ -41,18 +44,28 @@ export function Sheet({
   );
 }
 
-const { spacing, radius } = DESIGN_TOKENS;
+const { spacing } = DESIGN_TOKENS;
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
-  sheetContainer: { width: '100%', maxWidth: 760, maxHeight: '86%' },
+  sheetContainer: { width: '100%', maxWidth: 760, maxHeight: '90%' },
   sheet: {
     width: '100%',
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    borderTopWidth: 1,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.lg,
-    paddingTop: spacing.md,
+    paddingTop: 2,
+  },
+  handleRow: {
+    alignItems: 'center',
+    paddingTop: 8,
+    paddingBottom: 10,
+  },
+  handle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
   },
 });

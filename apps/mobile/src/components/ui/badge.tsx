@@ -31,8 +31,8 @@ export function Badge({ label, tone = 'secondary', style }: BadgeProps) {
         {
           backgroundColor: selected.bg,
           borderRadius: 9999,
-          paddingHorizontal: 10,
-          paddingVertical: 4,
+          paddingHorizontal: 8,
+          paddingVertical: 3,
           alignSelf: 'flex-start',
         },
         style,
