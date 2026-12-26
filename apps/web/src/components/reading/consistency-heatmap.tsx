@@ -189,7 +189,11 @@ export function ConsistencyHeatmap({ daily, todayStr, loading = false }: Consist
 
                       {week.days.map((cell, dayIndex) =>
                         cell.inRange ? (
-                          <div key={cell.date} role="gridcell" className="min-w-0">
+                          <div
+                            key={cell.date}
+                            role="gridcell"
+                            className="flex aspect-square w-full min-w-0"
+                          >
                             <Button
                               ref={(el) => {
                                 if (el) {
@@ -227,7 +231,7 @@ export function ConsistencyHeatmap({ daily, todayStr, loading = false }: Consist
                                 }
                               }}
                               className={cn(
-                                'aspect-square h-auto w-full min-h-0 min-w-0 rounded-[2px] p-0 transition-transform hover:z-10 hover:scale-125 hover:opacity-90 focus-visible:z-10 focus-visible:scale-125 sm:rounded-[3px]',
+                                'h-full w-full min-h-0 min-w-0 rounded-[2px] p-0 transition-transform hover:z-10 hover:scale-125 hover:opacity-90 focus-visible:z-10 focus-visible:scale-125 sm:rounded-[3px]',
                                 LEVEL_CLASSES[cell.level],
                                 cell.isToday &&
                                   'ring-1 ring-foreground ring-offset-1 ring-offset-card',
