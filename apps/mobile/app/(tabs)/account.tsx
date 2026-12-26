@@ -954,12 +954,22 @@ export default function AccountTabScreen() {
                       {USER_LOCALE_VALUES.map((loc) => (
                         <FilterChip
                           key={loc}
-                          label={USER_LOCALE_LABELS[loc]}
+                          label={
+                            loc === 'pt-BR'
+                              ? USER_LOCALE_LABELS[loc]
+                              : `${USER_LOCALE_LABELS[loc]} (Em breve)`
+                          }
                           active={localeInput === loc}
-                          onPress={() => setLocaleInput(loc)}
+                          disabled={loc !== 'pt-BR'}
+                          onPress={() => {
+                            if (loc === 'pt-BR') setLocaleInput(loc);
+                          }}
                         />
                       ))}
                     </View>
+                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                      A interface atualmente está disponível em Português (Brasil).
+                    </Text>
                   </View>
 
                   {profileError ? <AlertBanner tone="error" message={profileError} /> : null}
