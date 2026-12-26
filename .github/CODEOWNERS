@@ -1,0 +1,9 @@
+# Proprietário padrão do monorepo Bookself
+* @RodolfoGama0101
+
+# Áreas sensíveis de segurança e infraestrutura
+/infra/ @RodolfoGama0101
+/.github/ @RodolfoGama0101
+/apps/api/internal/platform/ @RodolfoGama0101
+/apps/api/openapi/ @RodolfoGama0101
+/SECURITY.md @RodolfoGama0101

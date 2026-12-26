@@ -9,13 +9,13 @@ Este documento descreve os padrões de acessibilidade adotados no Bookself com r
 ### Navegação e Foco (Web)
 
 - **Skip link**: [AppShell](../apps/web/src/components/app-shell.tsx) inclui o link `Pular para o conteúdo` apontando para `#conteudo-principal` no `<main tabIndex={-1}>`.
-- **Foco visível global**: [globals.css](../apps/web/src/app/globals.css) aplica contorno padrão `2px solid hsl(var(--ring))` com `outline-offset: 2px` em `:where(a, button, summary, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible`.
+- **Foco visível global**: [globals.css](../apps/web/src/app/globals.css) aplica contorno padrão `2px solid rgb(var(--ring))` com `outline-offset: 2px` em `:where(a, button, summary, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible`.
 - **Link de conta nomeado em qualquer largura**. A navegação apresenta o rótulo visual `Conta` e descreve a sessão com `getAccountLinkLabel` em desktop e viewports compactas.
 - **Ícones decorativos**: ícones de navegação e botões com texto usam `aria-hidden="true"`.
 
 ### Formulários, Filtros e Avaliações
 
-- **Painel de edição de livros**: em [books/page.tsx](../apps/web/src/app/books/page.tsx), a edição usa um painel inline (`<section tabIndex={-1} aria-labelledby="edit-book-heading">`) que recebe foco ao abrir, fecha com `Escape` (quando não está salvando) e devolve o foco ao botão `Editar` de origem (ou ao container da página se o item não existir mais).
+- **Painel de edição de livros**: em [books-page-client.tsx](../apps/web/src/components/books/books-page-client.tsx) e `BookDetailSheet`, a edição usa diálogo/gaveta Radix (`Dialog`) que recebe foco ao abrir, fecha com `Escape` (quando não está salvando) e devolve o foco ao acionador de origem (ou ao container da página se o item não existir mais).
 - **Diálogos de confirmação**: [ConfirmDialog](../apps/web/src/components/ui/confirm-dialog.tsx) usa `role="alertdialog"`, `aria-modal="true"`, trap de `Tab`/`Shift+Tab`, fechamento por `Escape` e devolução de foco ao acionador.
 - **Avaliação por estrelas**: [StarRating](../apps/web/src/components/ui/star-rating.tsx) expõe `role="group"` com resumo da nota atual (`Sem avaliação` ou `N de 5 estrelas`), `aria-pressed` por estrela, rótulo singular/plural via `getRatingStarLabel` e alvos de toque de `32×32px` (`h-8 w-8`, acima do mínimo de `24×24px` da WCAG 2.2 SC 2.5.8).
 - **Grupos de filtro e alternadores**: seletores de status, tipo, visualização e testamento usam `role="group"` com `aria-label` e `aria-pressed` nos botões.
@@ -34,8 +34,8 @@ Este documento descreve os padrões de acessibilidade adotados no Bookself com r
 
 ## 2. Contraste de Cores (Temas Claro e Escuro)
 
-- Todos os pares semânticos de texto (`>= 4.5:1`) e anel de foco não-textual (`>= 3.0:1`) definidos em `DESIGN_TOKENS` (`packages/shared/src/design-tokens.ts`) são verificados automaticamente para os temas `light` e `dark`.
-- No tema escuro, o texto `#081327` sobre a ação principal `#78AAFF` atinge contraste de `7,94:1`. Foco, bordas dos campos e pares do painel de destaque são verificados nos dois temas.
+- Todos os pares semânticos de texto (`>= 4.5:1`) e anel de foco não-textual (`>= 3.0:1`) definidos em `DESIGN_TOKENS` e nas 5 paletas curadas de `COLOR_THEMES` (`packages/shared/src/design-tokens.ts`) são verificados automaticamente para os temas `light` e `dark`.
+- No tema padrão **Papel Neutro**, a ação principal escura (`#18181B` com texto `#FFFFFF` no claro; `#FAFAFA` com texto `#09090B` no escuro), o destaque verde-musgo (`#15803D` / `#4ADE80`), o foco e as bordas dos campos cumprem contraste WCAG 2.2 AA nos dois temas.
 
 ---
 

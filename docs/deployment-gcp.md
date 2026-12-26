@@ -1,4 +1,4 @@
-# Guia de Deploy Free Tier — Google Cloud, Firebase, Vercel e Expo
+# Guia de Deploy Free Tier — Google Cloud, Firebase Hosting e Expo
 
 Este guia detalha como provisionar e publicar todo o monorepo **Bookself** operando dentro das cotas gratuitas.
 
@@ -12,7 +12,7 @@ Veja também o [guia de deploy de regras e índices do Firestore](./deployment-f
 # Habilitar pnpm via Corepack
 corepack enable
 
-# Instalar Go 1.24+ e Google Cloud CLI
+# Instalar Go 1.26+ e Google Cloud CLI
 winget install GoLang.Go
 winget install Google.CloudSDK
 ```
@@ -42,15 +42,17 @@ de runtime fornecidas pelo Cloud Run e modos firebase e firestore.
 
 ---
 
-## 4. Variáveis e Secrets no GitHub Actions
+## 4. Variáveis no GitHub Actions
 
-Os workflows ficam em `.github/workflows/deploy-api.yml` e `.github/workflows/deploy-firebase.yml`.
+Os workflows ficam em `.github/workflows/ci.yml`, `.github/workflows/deploy-api.yml` e `.github/workflows/deploy-firebase.yml`. Todos usam **Workload Identity Federation** (sem chaves JSON estáticas) e variáveis de ambiente/repositório (`vars.*`):
 
-- **GitHub Repository Variables**:
-  - `GCP_PROJECT_ID`: ID do projeto GCP/Firebase.
-- **GitHub Repository Secrets**:
-  - `GCP_WORKLOAD_IDENTITY_PROVIDER`: recurso completo do Workload Identity Pool/Provider.
-  - `GCP_SERVICE_ACCOUNT`: e-mail da Service Account autorizada a fazer push no Artifact Registry e deploy no Cloud Run.
+| Variável                           | Workflow(s)                     | Valor esperado                                                       |
+| :--------------------------------- | :------------------------------ | :------------------------------------------------------------------- |
+| `GCP_PROJECT_ID`                   | Todos                           | ID do projeto GCP/Firebase                                           |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER`   | Todos                           | Recurso completo do Workload Identity Pool/Provider                  |
+| `APP_DEPLOY_SERVICE_ACCOUNT`       | `deploy-api.yml`                | Conta de serviço com acesso a Artifact Registry, Cloud Run e Hosting |
+| `HOSTING_DEPLOY_SERVICE_ACCOUNT`   | `ci.yml` (`hosting-production`) | Conta dedicada ao Firebase Hosting                                   |
+| `FIRESTORE_DEPLOY_SERVICE_ACCOUNT` | `deploy-firebase.yml`           | Conta dedicada ao deploy de regras e índices do Firestore            |
 
 > **Dica Always Free**: O workflow de Cloud Run limita `--min-instances=0`, `--max-instances=2`, `--memory=256Mi` e `--cpu=1` na região `us-central1`. Lembre-se de definir uma política de limpeza no Artifact Registry mantendo apenas as 2–3 últimas imagens para ficar abaixo de 0,5 GB/mês.
 

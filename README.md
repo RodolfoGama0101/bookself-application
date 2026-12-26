@@ -1,18 +1,18 @@
 # Bookself — Gestão de Livros, Leitura Bíblica e Mídia Pessoal
 
-Monorepo para gerenciamento de biblioteca pessoal (**livros**, **filmes**, **séries** e **músicas**) e acompanhamento detalhado de leitura da **Bíblia**, com o design system **Editorial Cobalt**.
+Monorepo para gerenciamento de biblioteca pessoal (**livros**, **filmes** e **séries**), coleções, rankings, compartilhamento **Família** e acompanhamento detalhado de leitura da **Bíblia**, com o design system **Papel Neutro + Tinta & Verde-Musgo** e 5 paletas curadas.
 
-Projetado com foco em **custo zero de operação** utilizando o **Free Tier do Google Cloud e Firebase** (Cloud Run + Cloud Firestore + Firebase Auth).
+Projetado com foco em **custo zero de operação** utilizando o **Free Tier do Google Cloud e Firebase** (Cloud Run + Cloud Firestore + Firebase Auth + Firebase Hosting).
 
 ---
 
 ## Stack Principal
 
-- **Backend (`apps/api`)**: Go 1.24+, arquitetura modular por domínio, OpenAPI 3.1, deploy em **Google Cloud Run**.
-- **Banco e Auth (`infra/firebase`)**: **Cloud Firestore** + **Firebase Authentication** (acessados exclusivamente pela API Go).
-- **Web (`apps/web`)**: Next.js 15 (App Router) + Tailwind CSS + shadcn/ui + busca Open Library/Google Books + catálogo multi-mídia.
-- **Mobile (`apps/mobile`)**: React Native (Expo 53 + Expo Router) + NativeWind v4.
-- **Shared (`packages/*`)**: `@bookself/shared` (catálogo dos 66 livros da Bíblia, schemas Zod, progresso e streaks), `@bookself/api-client` (cliente gerado via OpenAPI) e `@bookself/config`.
+- **Backend (`apps/api`)**: Go 1.26+, arquitetura modular por domínio (`bible`, `books`, `catalog`, `collections`, `family`, `platform`, `rankings`, `reading`, `users`), OpenAPI 3.1, deploy em **Google Cloud Run**.
+- **Banco, Auth e Hosting (`infra/firebase`)**: **Cloud Firestore** + **Firebase Authentication** (acessados exclusivamente pela API Go) + **Firebase Hosting** (exportação estática da Web + PWA).
+- **Web (`apps/web`)**: Next.js 15 (App Router, static export, PWA) + Tailwind CSS + shadcn/ui + busca Open Library/Google Books + catálogo multi-mídia.
+- **Mobile (`apps/mobile`)**: React Native (Expo 53 + Expo Router) + `StyleSheet.create` (`useThemedStyles`).
+- **Shared (`packages/*`)**: `@bookself/shared` (catálogo dos 66 livros da Bíblia, schemas Zod v4, tokens de design, utilitários de progresso e streaks), `@bookself/api-client` (cliente gerado via OpenAPI) e `@bookself/config`.
 - **Qualidade & Governança**: pnpm workspaces, Turborepo, ESLint, Prettier, Lefthook e Commitlint (Conventional Commits).
 
 ---
@@ -23,7 +23,7 @@ Projetado com foco em **custo zero de operação** utilizando o **Free Tier do G
 | :-------------------------- | :-------------------- | :------------------------------------------------------ |
 | Node.js                     | 22+ (testado em 24.x) | Executa tooling do monorepo e testes nativos            |
 | pnpm                        | 10+                   | Gerenciador de pacotes do workspace (`corepack enable`) |
-| Go                          | 1.24+                 | Compilação e testes de `apps/api`                       |
+| Go                          | 1.26+                 | Compilação e testes de `apps/api`                       |
 | Docker                      | Atual                 | Build de container da API e testes locais               |
 | Firebase CLI                | Atual                 | Emuladores locais de Firestore e Auth                   |
 | Google Cloud CLI (`gcloud`) | Atual                 | Deploy no Cloud Run / Artifact Registry                 |
@@ -39,7 +39,7 @@ pnpm install
 # 2. Subir Web (Next.js) — conectada à API Go e Firebase (ou emuladores locais)
 pnpm web:dev
 
-# 3. Subir API Go (em outro terminal, requer Go 1.24+)
+# 3. Subir API Go (em outro terminal, requer Go 1.26+)
 cd apps/api && STORAGE_BACKEND=file go run ./cmd/server
 
 # 4. Subir Mobile (Expo)
@@ -110,11 +110,20 @@ cd apps/api && go test -race ./...
 ## Documentação
 
 - [AGENTS.md](./AGENTS.md) — Padrões de projeto, regras de arquitetura, Conventional Commits e checklist de qualidade.
-- [Design System do Bookself](./docs/design-system.md) documenta a paleta azul, os temas e os componentes Web e Mobile.
-- [Plano de redesenho](./docs/redesign-plan.md) reúne o diagnóstico e a proposta por tela.
+- [SECURITY.md](./SECURITY.md) — Política de reporte de vulnerabilidades e escopo de segurança.
+- [Design System do Bookself](./docs/design-system.md) — Paleta Papel Neutro + 5 temas curados, tipografia e componentes Web e Mobile.
+- [Plano de redesenho](./docs/redesign-plan.md) — Diagnóstico histórico e reconstrução por tela.
 - [docs/improvements-roadmap.md](./docs/improvements-roadmap.md) — Auditoria técnica do monorepo e especificação priorizada de melhorias propostas (`MEL-01` a `MEL-40`).
 - [docs/ci-and-security.md](./docs/ci-and-security.md) — Pipeline de CI, smoke tests com Firebase Emulators, proteção da `main` e triagem de dependências.
 - [docs/architecture.md](./docs/architecture.md) — Arquitetura do sistema, estratégia de Free Tier e evolução do sistema.
 - [docs/data-model.md](./docs/data-model.md) — Modelagem do Cloud Firestore e regras de acesso.
-- [docs/deployment-gcp.md](./docs/deployment-gcp.md) — Guia de provisionamento e deploy gratuito no Google Cloud / Firebase / Vercel / Expo.
-- [docs/adr/0001-tech-stack-and-monorepo.md](./docs/adr/0001-tech-stack-and-monorepo.md) — Registro da decisão arquitetural inicial.
+- [docs/deployment-gcp.md](./docs/deployment-gcp.md) — Guia de provisionamento e deploy gratuito no Google Cloud / Firebase Hosting / Expo.
+- **ADRs (Architecture Decision Records):**
+  - [0001 — Stack tecnológica e monorepo](./docs/adr/0001-tech-stack-and-monorepo.md)
+  - [0002 — Remoção do NativeWind e adoção de `StyleSheet.create` + `useThemedStyles` no Mobile](./docs/adr/0002-mobile-stylesheet-and-themed-styles.md)
+  - [0003 — Web estática no Firebase Hosting](./docs/adr/0003-static-web-firebase-hosting.md)
+  - [0004 — Design system Papel Neutro e paletas curadas](./docs/adr/0004-design-system-papel-neutro-and-themes.md)
+  - [0005 — Modelo bilateral de compartilhamento Família](./docs/adr/0005-family-sharing-bilateral-model.md)
+  - [0006 — Rankings em documento único e estratégia de `rankSummary`](./docs/adr/0006-rankings-single-document-and-summary-strategy.md)
+  - [0007 — Catálogo de mídias ao vivo com coalescing e fallback](./docs/adr/0007-live-media-catalog-coalescing-and-fallback.md)
+  - [0008 — Ambiente de desenvolvimento local em WSL2 + Docker](./docs/adr/0008-wsl2-docker-dev-environment.md)

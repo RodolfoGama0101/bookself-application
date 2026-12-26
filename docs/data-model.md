@@ -62,7 +62,7 @@ Documento único de contadores agregados para carregar o Dashboard em **1 read**
 
 ### `users/{uid}/mediaItems/{itemId}`
 
-Entidade polimórfica extensível para **livros** e futuras mídias (**filmes**, **séries**, **músicas**).
+Entidade polimórfica extensível para **livros**, **filmes** e **séries**.
 
 - Campos comuns:
   - `type`: `"book" | "movie" | "series"`
@@ -88,7 +88,7 @@ Entidade polimórfica extensível para **livros** e futuras mídias (**filmes**,
     - `totalPages`: `number`
     - `currentPage`: `number`
     - `format`: `"physical" | "ebook" | "audiobook"`
-  - Futuro `type === "movie"` / `"series"`: `director`, `releaseYear`, `runtimeMinutes`, `totalEpisodes`, `currentEpisode`, `externalId` (TMDB).
+  - Quando `type === "movie"` / `"series"`: `creator`, `originalTitle`, `releaseYear`, `runtimeMinutes`, `genres`, `totalSeasons`, `totalEpisodes`, `currentSeason`, `currentEpisode`, `externalId` (TMDB / Cinemeta / IMDb / iTunes / TVMaze).
 
 ### `users/{uid}/bookQuotes/{quoteId}`
 

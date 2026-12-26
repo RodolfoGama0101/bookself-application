@@ -151,7 +151,7 @@ export function AccountProfileTab({
               Idioma
             </Label>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Preferência de idioma para datas e futuras traduções.
+              A interface atualmente está disponível em Português (Brasil).
             </p>
           </div>
           <div className="max-w-md">
@@ -161,8 +161,10 @@ export function AccountProfileTab({
               </SelectTrigger>
               <SelectContent>
                 {USER_LOCALE_VALUES.map((loc) => (
-                  <SelectItem key={loc} value={loc}>
-                    {USER_LOCALE_LABELS[loc]}
+                  <SelectItem key={loc} value={loc} disabled={loc !== 'pt-BR'}>
+                    {loc === 'pt-BR'
+                      ? USER_LOCALE_LABELS[loc]
+                      : `${USER_LOCALE_LABELS[loc]} (Em breve)`}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -85,7 +85,7 @@ A v2 descarta o visual anterior e reconstrói a interface **uma tela por vez**, 
 - **Deduplicação e alertas responsivos:** deduplicado `<Alert>` superior em `apps/web/src/app/bible/page.tsx` quando `plans.length === 0 && queries.plans.status === 'error'`; wrappers flex movidos para dentro de `<Alert>` em `reading/page.tsx`, `collections/page.tsx`, `bible/page.tsx` (notas) e `book-quotes-panel.tsx` (garantindo ícone + espaçamento limpo entre texto e botão).
 - **Login:** altura mínima de toque de `"Esqueci minha senha"` elevada para `min-h-9` (`36px`) e padding uniforme `p-6` no card **Modo dev local** (`apps/web/src/app/login/page.tsx`).
 - **Componentes compartilhados:** removidos `font-serif`, `reading-feature`, `colors.feature`, `rgba(166, 198, 255, 0.25)` e `shadow-sm` legados em `progress-bar.tsx`, `confirm-dialog.tsx`, `book-quotes-panel.tsx`, `sync-status-banner.tsx`, `book-cover.tsx`, `media-cover.tsx`, `mobile-collection-mosaic.tsx` e `globals.css`.
-- **Preservações intencionais:** chaves `feature` em `packages/shared/src/design-tokens.ts` (exigidas por `accessibility.test.ts` e `design-tokens.test.ts`) e `apps/web/src/app/icon.png` (decisão de produto em aberto).
+- **Preservações intencionais:** chaves `feature` em `packages/shared/src/design-tokens.ts` (exigidas por `accessibility.test.ts` e `design-tokens.test.ts`). Os ícones Web/Mobile (`icon.png`, `apple-icon.png`, `favicon.ico`, `opengraph-image.png` e assets Expo) foram posteriormente atualizados para **Papel Neutro + Tinta & Verde-Musgo** na Onda 4 (`MEL-28`).
 
 ## Tamanhos de bundle Web (`pnpm web:build:hosting`)
 

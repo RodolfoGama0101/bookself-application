@@ -54,9 +54,9 @@ Uma única família tipográfica limpa em toda a aplicação, reduzindo ruído v
 
 ## Navegação unificada (Web Desktop = Web Mobile = Mobile Native)
 
-- **Web Desktop (`lg:` ≥ 1024 px):** barra lateral fixa de **224 px** com a marca Bookself no topo, 4 links principais (**Início**, **Bíblia**, **Livros**, **Mídias**), grupo secundário (**Coleções**, **Leitura**) após divisor e **Conta** no rodapé. Conteúdo centralizado em `max-w-4xl`.
-- **Web Mobile/Tablet (`< 1024 px`):** cabeçalho compacto `h-14` com marca e atalhos sutis para **Coleções** e **Leitura**, além de barra inferior fixa com 5 destinos (**Início**, **Bíblia**, **Livros**, **Mídias**, **Conta**) e alvos mínimos de `52 px` de altura.
-- **Mobile Native (Expo):** barra inferior nativa com as mesmas 5 abas (**Início**, **Bíblia**, **Livros**, **Mídias**, **Conta**), fundo limpo, alvos mínimos de **48 × 48 px** e navegação _push_ nativa para **Coleções** e **Leitura**.
+- **Web Desktop (`lg:` ≥ 1024 px):** barra lateral fixa de **224 px** com a marca Bookself no topo, 4 links principais (**Início**, **Bíblia**, **Livros**, **Mídias**), grupo secundário (**Coleções**, **Leitura**, **Família**) após divisor e **Conta** no rodapé. Conteúdo centralizado em `max-w-4xl`.
+- **Web Mobile/Tablet (`< 1024 px`):** cabeçalho compacto `h-14` com marca e atalhos sutis para **Coleções**, **Leitura** e **Família**, além de barra inferior fixa com 5 destinos (**Início**, **Bíblia**, **Livros**, **Mídias**, **Conta**) e alvos mínimos de `52 px` de altura.
+- **Mobile Native (Expo):** barra inferior nativa com as mesmas 5 abas (**Início**, **Bíblia**, **Livros**, **Mídias**, **Conta**), fundo limpo, alvos mínimos de **48 × 48 px** e navegação _push_ nativa para **Coleções**, **Leitura**, **Família** e **Vitrine**.
 
 ## Princípios de interface
 

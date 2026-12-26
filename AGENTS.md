@@ -6,15 +6,15 @@ Este arquivo define as regras arquiteturais, convenções de código, padrões d
 
 ## 1. Visão Geral e Stack Oficial
 
-Aplicação multiplataforma para **gestão de livros**, **progresso de leitura da Bíblia** e expansão futura para **filmes, séries e músicas**, projetada para operar dentro do **Free Tier do Google Cloud / Firebase**.
+Aplicação multiplataforma para **gestão de livros**, **progresso de leitura da Bíblia**, **filmes e séries**, **coleções/vitrines**, **rankings** e **Família**, projetada para operar dentro do **Free Tier do Google Cloud / Firebase**.
 
 | Camada                 | Tecnologia                                                                         | Hospedagem / Runtime                  |
 | :--------------------- | :--------------------------------------------------------------------------------- | :------------------------------------ |
-| **Backend API**        | Go 1.24+ (Monólito Modular em `internal/`)                                         | Google Cloud Run (Always Free)        |
+| **Backend API**        | Go 1.26+ (Monólito Modular em `internal/`)                                         | Google Cloud Run (Always Free)        |
 | **Banco de Dados**     | Cloud Firestore (Native Mode)                                                      | Google Cloud / Firebase (Always Free) |
 | **Autenticação**       | Firebase Authentication (ID Token JWT validado na API Go)                          | Firebase Auth (Free Tier)             |
-| **Web Frontend**       | Next.js (App Router) + Tailwind CSS + shadcn/ui                                    | Vercel Free Tier ou Cloud Run         |
-| **Mobile**             | React Native (Expo + Expo Router) + NativeWind                                     | Expo EAS (Free Tier)                  |
+| **Web Frontend**       | Next.js 15 (App Router, static export, PWA) + Tailwind CSS + shadcn/ui             | Firebase Hosting (Free Tier)          |
+| **Mobile**             | React Native (Expo 53 + Expo Router) + `StyleSheet.create` (`useThemedStyles`)     | Expo EAS (Free Tier)                  |
 | **Monorepo & Tooling** | pnpm workspaces + Turborepo + ESLint + Prettier + Lefthook + Commitlint            | Node.js 22+                           |
 | **Contrato API**       | OpenAPI 3.1 (`apps/api/openapi/openapi.yaml`) → TypeScript (`packages/api-client`) | API-First                             |
 
@@ -26,13 +26,14 @@ Aplicação multiplataforma para **gestão de livros**, **progresso de leitura d
 bookself-aplication/
 ├── AGENTS.md                  # Regras e padrões deste repositório
 ├── README.md                  # Documentação inicial e setup local
+├── SECURITY.md                # Política de reporte de vulnerabilidades
 ├── apps/
-│   ├── api/                   # Backend Go (cmd/server, internal/{platform,catalog,books,bible,users}, openapi/)
-│   ├── web/                   # Frontend Next.js + Tailwind + shadcn/ui
-│   └── mobile/                # App React Native (Expo + NativeWind)
+│   ├── api/                   # Backend Go (cmd/server, internal/{bible,books,catalog,collections,family,platform,rankings,reading,users}, openapi/)
+│   ├── web/                   # Frontend Next.js (static export + PWA) + Tailwind + shadcn/ui
+│   └── mobile/                # App React Native (Expo + StyleSheet/useThemedStyles)
 ├── packages/
 │   ├── api-client/            # Cliente HTTP e tipos TypeScript gerados a partir do OpenAPI (NÃO editar manualmente arquivos gerados)
-│   ├── shared/                # Schemas Zod, catálogo dos 66 livros da Bíblia e utilitários puros compartilhados
+│   ├── shared/                # Schemas Zod v4, tokens de design, catálogo dos 66 livros da Bíblia e utilitários puros compartilhados
 │   └── config/                # TSConfig base e presets compartilhados
 ├── infra/
 │   └── firebase/              # Emulators, firestore.rules e firestore.indexes.json
@@ -144,7 +145,7 @@ Crie sempre uma branch a partir de `origin/main` atualizado, usando o padrão:
    git push -u origin <type>/<issue>-<slug>
    ```
 5. **Abrir Pull Request para `main`:**
-   - Título claro seguindo Conventional Commits (ex.: `feat(repo): apply Editorial Cobalt design system (#40)`).
+   - Título claro seguindo Conventional Commits (ex.: `feat(repo): apply Papel Neutro design system (#92)`).
    - Descrição com: resumo objetivo das mudanças, referência à issue (`Closes #<numero>`) e evidências das validações locais.
 6. **Checks obrigatórios do CI (`.github/workflows/ci.yml`):**
    - `Conventional Commits` (`commitlint` em todos os commits do PR)
@@ -217,9 +218,9 @@ Crie sempre uma branch a partir de `origin/main` atualizado, usando o padrão:
   - **Mobile Native (Expo)**: fonte do sistema (`SF Pro` no iOS / `Roboto` no Android) com a mesma escala de tamanhos, pesos e `fontVariant: ['tabular-nums']`.
   - Evitar serifas decorativas, caixa alta (`ALL CAPS`) em rótulos e múltiplas fontes competindo na mesma tela.
 - **Navegação unificada (Web Desktop = Web Mobile = Mobile Native)**:
-  - **Web Desktop (`lg:` ≥ 1024 px)**: barra lateral fixa estreita de `224 px` com 4 links principais (**Início**, **Bíblia**, **Livros**, **Mídias**), grupo secundário (**Coleções**, **Leitura**) separado por divisor e acesso à **Conta** no rodapé; área de conteúdo centralizada em `max-w-4xl` (`960 px`).
-  - **Web Mobile (`< 1024 px`)**: cabeçalho compacto `h-14` com marca e atalhos sutis para **Coleções** e **Leitura**, mais barra inferior fixa com 5 destinos (**Início**, **Bíblia**, **Livros**, **Mídias**, **Conta**).
-  - **Mobile Native (Expo)**: mesmas 5 abas na barra inferior nativa e rotas secundárias (**Coleções**, **Leitura**) em navegação _push_.
+  - **Web Desktop (`lg:` ≥ 1024 px)**: barra lateral fixa estreita de `224 px` com 4 links principais (**Início**, **Bíblia**, **Livros**, **Mídias**), grupo secundário (**Coleções**, **Leitura**, **Família**) separado por divisor e acesso à **Conta** no rodapé; área de conteúdo centralizada em `max-w-4xl` (`960 px`).
+  - **Web Mobile (`< 1024 px`)**: cabeçalho compacto `h-14` com marca e atalhos sutis para **Coleções**, **Leitura** e **Família**, mais barra inferior fixa com 5 destinos (**Início**, **Bíblia**, **Livros**, **Mídias**, **Conta**).
+  - **Mobile Native (Expo)**: mesmas 5 abas na barra inferior nativa e rotas secundárias (**Coleções**, **Leitura**, **Família**, **Vitrine**) em navegação _push_.
 - **Simplicidade Progressiva**:
   - **1 foco principal por tela**: comece pelo essencial e direto ao ponto; recursos secundários ou avançados (importação, filtros extras, citações, compartilhamento) ficam em modais, gavetas ou abas sob demanda.
   - Priorize espaço em branco, alinhamento consistente e hierarquia tipográfica clara em vez de empilhar cartões.

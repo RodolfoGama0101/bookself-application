@@ -8,9 +8,10 @@ export interface FilterChipProps {
   active: boolean;
   onPress: () => void;
   icon?: ComponentProps<typeof Ionicons>['name'];
+  disabled?: boolean;
 }
 
-export function FilterChip({ label, active, onPress, icon }: FilterChipProps) {
+export function FilterChip({ label, active, onPress, icon, disabled = false }: FilterChipProps) {
   const { colors } = useMobileTheme();
 
   return (
@@ -18,8 +19,9 @@ export function FilterChip({ label, active, onPress, icon }: FilterChipProps) {
       label={label}
       icon={icon}
       variant={active ? 'secondary' : 'outline'}
+      disabled={disabled}
       onPress={onPress}
-      accessibilityState={{ selected: active }}
+      accessibilityState={{ selected: active, disabled }}
       style={{
         borderRadius: 9999,
         paddingHorizontal: 14,
@@ -27,6 +29,7 @@ export function FilterChip({ label, active, onPress, icon }: FilterChipProps) {
         borderColor: active ? colors.primary : colors.border,
         flexShrink: 0,
         maxWidth: '100%',
+        opacity: disabled ? 0.55 : 1,
       }}
     />
   );
