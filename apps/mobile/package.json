@@ -15,7 +15,7 @@
   "dependencies": {
     "@bookself/api-client": "workspace:*",
     "@bookself/shared": "workspace:*",
-    "@expo/metro-runtime": "~58.0.19",
+    "@expo/metro-runtime": "~5.0.5",
     "@react-native-async-storage/async-storage": "2.1.2",
     "@rn-primitives/checkbox": "^1.5.2",
     "@rn-primitives/switch": "^1.5.2",
@@ -23,7 +23,7 @@
     "expo-auth-session": "~6.2.0",
     "expo-camera": "~16.1.11",
     "expo-constants": "~17.1.0",
-    "expo-crypto": "~58.0.9",
+    "expo-crypto": "~14.1.5",
     "expo-image": "~2.4.1",
     "expo-linking": "~7.1.0",
     "expo-notifications": "~0.31.5",
