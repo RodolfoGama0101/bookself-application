@@ -116,13 +116,20 @@ export default function TabsLayout() {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          height: 64 + bottom,
-          paddingTop: 6,
-          paddingBottom: 8 + bottom,
+          height: 72 + bottom,
+          paddingTop: 8,
+          paddingBottom: 10 + bottom,
           paddingHorizontal: 4,
         },
         tabBarLabelPosition: 'below-icon',
         tabBarActiveBackgroundColor: 'transparent',
+        tabBarIconStyle: {
+          flexGrow: 0,
+          flexShrink: 0,
+          width: 44,
+          height: 26,
+          marginBottom: 2,
+        },
         tabBarItemStyle: {
           minHeight: minTouch,
           minWidth: minTouch,
@@ -130,12 +137,14 @@ export default function TabsLayout() {
           marginHorizontal: 2,
           paddingVertical: 2,
           justifyContent: 'center',
+          alignItems: 'center',
         },
         tabBarLabelStyle: {
           fontSize: 11,
           lineHeight: 14,
           fontWeight: '600',
-          marginTop: 2,
+          marginTop: 0,
+          marginBottom: 0,
         },
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.mutedForeground,
@@ -147,16 +156,18 @@ export default function TabsLayout() {
           title: 'Início',
           tabBarButtonTestID: 'nav-home',
           tabBarAccessibilityLabel: 'Início',
-          tabBarIcon: ({ color, size, focused }) => (
+          tabBarIcon: ({ color, focused }) => (
             <View
               style={{
-                paddingHorizontal: 12,
-                paddingVertical: 3,
+                width: 44,
+                height: 26,
+                alignItems: 'center',
+                justifyContent: 'center',
                 borderRadius: 9999,
                 backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
               }}
             >
-              <Ionicons name={focused ? 'home' : 'home-outline'} size={size - 3} color={color} />
+              <Ionicons name={focused ? 'home' : 'home-outline'} size={19} color={color} />
             </View>
           ),
         }}
@@ -167,16 +178,18 @@ export default function TabsLayout() {
           title: 'Bíblia',
           tabBarButtonTestID: 'nav-bible',
           tabBarAccessibilityLabel: 'Bíblia',
-          tabBarIcon: ({ color, size, focused }) => (
+          tabBarIcon: ({ color, focused }) => (
             <View
               style={{
-                paddingHorizontal: 12,
-                paddingVertical: 3,
+                width: 44,
+                height: 26,
+                alignItems: 'center',
+                justifyContent: 'center',
                 borderRadius: 9999,
                 backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
               }}
             >
-              <Ionicons name={focused ? 'book' : 'book-outline'} size={size - 3} color={color} />
+              <Ionicons name={focused ? 'book' : 'book-outline'} size={19} color={color} />
             </View>
           ),
         }}
@@ -187,20 +200,18 @@ export default function TabsLayout() {
           title: 'Livros',
           tabBarButtonTestID: 'nav-books',
           tabBarAccessibilityLabel: 'Livros',
-          tabBarIcon: ({ color, size, focused }) => (
+          tabBarIcon: ({ color, focused }) => (
             <View
               style={{
-                paddingHorizontal: 12,
-                paddingVertical: 3,
+                width: 44,
+                height: 26,
+                alignItems: 'center',
+                justifyContent: 'center',
                 borderRadius: 9999,
                 backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
               }}
             >
-              <Ionicons
-                name={focused ? 'library' : 'library-outline'}
-                size={size - 3}
-                color={color}
-              />
+              <Ionicons name={focused ? 'library' : 'library-outline'} size={19} color={color} />
             </View>
           ),
         }}
@@ -211,16 +222,18 @@ export default function TabsLayout() {
           title: 'Mídias',
           tabBarButtonTestID: 'nav-media',
           tabBarAccessibilityLabel: 'Mídias',
-          tabBarIcon: ({ color, size, focused }) => (
+          tabBarIcon: ({ color, focused }) => (
             <View
               style={{
-                paddingHorizontal: 12,
-                paddingVertical: 3,
+                width: 44,
+                height: 26,
+                alignItems: 'center',
+                justifyContent: 'center',
                 borderRadius: 9999,
                 backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
               }}
             >
-              <Ionicons name={focused ? 'film' : 'film-outline'} size={size - 3} color={color} />
+              <Ionicons name={focused ? 'film' : 'film-outline'} size={19} color={color} />
             </View>
           ),
         }}
@@ -231,20 +244,18 @@ export default function TabsLayout() {
           title: 'Conta',
           tabBarButtonTestID: 'nav-account',
           tabBarAccessibilityLabel: 'Conta',
-          tabBarIcon: ({ color, size, focused }) => (
+          tabBarIcon: ({ color, focused }) => (
             <View
               style={{
-                paddingHorizontal: 12,
-                paddingVertical: 3,
+                width: 44,
+                height: 26,
+                alignItems: 'center',
+                justifyContent: 'center',
                 borderRadius: 9999,
                 backgroundColor: focused ? colors.surfaceSubtle : 'transparent',
               }}
             >
-              <Ionicons
-                name={focused ? 'person' : 'person-outline'}
-                size={size - 3}
-                color={color}
-              />
+              <Ionicons name={focused ? 'person' : 'person-outline'} size={19} color={color} />
             </View>
           ),
         }}
