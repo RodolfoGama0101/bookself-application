@@ -12,7 +12,6 @@ import {
   COLOR_THEMES,
   type ColorThemeId,
   type CreateBookInput,
-  createBookSchema,
   DEFAULT_DAILY_REMINDER_TIME,
   DEFAULT_WEEKLY_SUMMARY_DAY,
   DEFAULT_WEEKLY_SUMMARY_TIME,
@@ -21,10 +20,13 @@ import {
   extractApiErrorMessage,
   formatReminderSummary,
   formatUserInitials,
+  importBookIdentity,
   isValidDeleteConfirmation,
   isValidReminderTime,
+  mapBookHeaders,
   normalizeUserPreferences,
-  parseLibraryCsvText,
+  parseBookCsvText,
+  prepareBookRow,
   REMINDER_TIME_PRESETS,
   resolveAuthProviderLabel,
   SyncMutationError,
@@ -146,50 +148,40 @@ interface ParsedMobileCsvRow {
   error?: string;
 }
 
-function normalizeCsvHeader(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '');
-}
-
 function parseMobileCsvBooks(rawText: string): ParsedMobileCsvRow[] {
-  const matrix = parseLibraryCsvText(rawText);
+  const matrix = parseBookCsvText(rawText);
   if (matrix.length < 2) {
     throw new Error('Inclua um cabeçalho e ao menos 1 livro abaixo dele.');
   }
-  const headers = (matrix[0] ?? []).map(normalizeCsvHeader);
-  const titleIdx = headers.findIndex((h) => h === 'titulo' || h === 'title');
-  const authorIdx = headers.findIndex((h) => h === 'autor' || h === 'author' || h === 'authors');
-  const pagesIdx = headers.findIndex(
-    (h) => h === 'paginas' || h === 'pages' || h === 'page count' || h === 'totalpages',
-  );
-  const isbnIdx = headers.findIndex((h) => h === 'isbn' || h === 'isbn13' || h === 'isbn10');
-
-  if (titleIdx < 0 || authorIdx < 0 || pagesIdx < 0) {
+  const mapping = mapBookHeaders(matrix[0] ?? []);
+  if (mapping.title < 0 || mapping.author < 0 || mapping.totalPages < 0) {
     throw new Error('Cabeçalho deve conter as colunas titulo, autor e paginas.');
   }
 
+  const seenIdentities = new Set<string>();
   return matrix.slice(1, 51).map((cols, index) => {
-    const rawIsbn = isbnIdx >= 0 ? (cols[isbnIdx]?.trim() ?? '') : '';
-    const cleanedIsbn = rawIsbn ? rawIsbn.replace(/[\s-]/g, '') : null;
-    const parsed = createBookSchema.safeParse({
-      title: cols[titleIdx]?.trim(),
-      author: cols[authorIdx]?.trim(),
-      totalPages: Number(cols[pagesIdx]?.trim()),
-      isbn: cleanedIsbn,
-      status: 'planned',
-    });
-    if (!parsed.success) {
+    const prepared = prepareBookRow(cols, mapping);
+    if ('error' in prepared) {
       return {
         lineNumber: index + 2,
-        error: 'Preencha título, autor e páginas válidos.',
+        error: prepared.error,
       };
     }
+    const identity = importBookIdentity(
+      prepared.book.title,
+      prepared.book.author,
+      prepared.book.isbn,
+    );
+    if (seenIdentities.has(identity)) {
+      return {
+        lineNumber: index + 2,
+        error: 'Livro duplicado neste arquivo CSV.',
+      };
+    }
+    seenIdentities.add(identity);
     return {
       lineNumber: index + 2,
-      book: parsed.data,
+      book: prepared.book,
     };
   });
 }

@@ -12,6 +12,7 @@ import {
   filterCollections,
   formatCollectionTypeBreakdown,
   getStatusTone,
+  MEDIA_STATUS_LABELS as STATUS_LABELS,
   type MediaStatus,
   type MediaType,
   updateCollectionSchema,
@@ -100,14 +101,6 @@ const MEDIA_TYPE_SINGULAR: Record<MediaType, string> = {
   book: 'Livro',
   movie: 'Filme',
   series: 'Série',
-};
-
-const STATUS_LABELS: Record<MediaStatus, string> = {
-  planned: 'Planejado',
-  in_progress: 'Em andamento',
-  completed: 'Concluído',
-  paused: 'Pausado',
-  dropped: 'Abandonado',
 };
 
 const BADGE_VARIANT_BY_TONE: Record<ReturnType<typeof getStatusTone>, BadgeProps['variant']> = {
