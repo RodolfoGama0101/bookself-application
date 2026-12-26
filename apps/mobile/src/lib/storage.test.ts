@@ -255,4 +255,55 @@ describe('Mobile AsyncStorage persistence', () => {
     assert.equal(loaded.snapshot.dashboardSummary?.media.total, 10);
     assert.equal(loaded.snapshot.recentBooks?.length, 1);
   });
+
+  it('reads legacy monolithic snapshots and migrates them to partitioned keys on write', async () => {
+    const backingStore = new Map<string, string>();
+    const keys = getMobileStorageKeys('firebase', 'mobile-uid-legacy');
+    const persistence = createMobilePersistence(createMemoryAsyncStorage(backingStore));
+
+    backingStore.set(
+      keys.libraryKey,
+      JSON.stringify({
+        plans: [
+          {
+            id: 'legacy-plan',
+            status: 'active',
+            translation: 'ARC',
+            startedAt: '2026-12-01T00:00:00Z',
+            updatedAt: '2026-12-01T00:00:00Z',
+          },
+        ],
+        activePlanId: 'legacy-plan',
+        activity: null,
+        books: [{ id: 'legacy-book', title: 'Legado' }],
+        mediaItems: [],
+      }),
+    );
+
+    const fallback = {
+      plans: [] as Array<BiblePlanLike & { translation?: string }>,
+      activePlanId: null as string | null,
+      activity: null,
+      books: [] as Array<{ id: string; title: string }>,
+      mediaItems: [] as unknown[],
+    };
+
+    const migrated = await persistence.readLibrary(keys.libraryKey, fallback, (p) => p);
+    assert.equal(migrated.hadPersistedData, true);
+    assert.equal(migrated.snapshot.books[0]?.title, 'Legado');
+
+    await persistence.writeLibrary(keys.libraryKey, migrated.snapshot);
+    assert.equal(backingStore.has(keys.libraryKey), false);
+    assert.equal(backingStore.has(`${keys.libraryKey}:books`), true);
+    assert.equal(backingStore.has(`${keys.libraryKey}:bible`), true);
+    assert.equal(backingStore.has(`${keys.libraryKey}:media`), true);
+    assert.equal(backingStore.has(`${keys.libraryKey}:reading`), true);
+    assert.equal(backingStore.has(`${keys.libraryKey}:collections`), true);
+    assert.equal(backingStore.has(`${keys.libraryKey}:meta`), true);
+
+    await persistence.clearSession(keys.libraryKey, keys.queueKey);
+    for (const suffix of ['meta', 'books', 'media', 'bible', 'reading', 'collections']) {
+      assert.equal(backingStore.has(`${keys.libraryKey}:${suffix}`), false);
+    }
+  });
 });

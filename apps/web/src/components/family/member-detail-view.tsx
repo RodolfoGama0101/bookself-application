@@ -6,6 +6,8 @@ import {
   formatRelationshipLabel,
   formatSeriesPosition,
   formatVisibilitySummary,
+  isAbortError,
+  MEDIA_STATUS_LABELS as STATUS_LABELS,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import {
@@ -36,14 +38,6 @@ type FamilyMemberOverview = components['schemas']['FamilyMemberOverview'];
 type SharedMediaItem = components['schemas']['SharedMediaItem'];
 type MediaType = components['schemas']['MediaType'];
 
-const STATUS_LABELS: Record<components['schemas']['MediaStatus'], string> = {
-  planned: 'Planejado',
-  in_progress: 'Em andamento',
-  completed: 'Concluído',
-  paused: 'Pausado',
-  dropped: 'Abandonado',
-};
-
 interface MemberDetailViewProps {
   member: FamilyMember;
   getToken: () => Promise<string | null>;
@@ -73,32 +67,40 @@ export function MemberDetailView({
   const [itemsLoading, setItemsLoading] = useState(false);
   const [itemsError, setItemsError] = useState<string | null>(null);
 
-  const loadOverview = useCallback(async () => {
-    setOverviewLoading(true);
-    setOverviewError(null);
-    try {
-      const api = createWebApiClient(getToken);
-      const { data, error } = await api.GET('/v1/family/members/{memberUid}/overview', {
-        params: { path: { memberUid: member.memberUid } },
-      });
-      if (error || !data) {
+  const loadOverview = useCallback(
+    async (signal?: AbortSignal) => {
+      setOverviewLoading(true);
+      setOverviewError(null);
+      try {
+        const api = createWebApiClient(getToken);
+        const { data, error } = await api.GET('/v1/family/members/{memberUid}/overview', {
+          params: { path: { memberUid: member.memberUid } },
+          ...(signal ? { signal } : {}),
+        });
+        if (signal?.aborted) return;
+        if (error || !data) {
+          setOverviewError(
+            extractApiErrorMessage(error, 'Não foi possível carregar o resumo do familiar.'),
+          );
+          return;
+        }
+        setOverview(data);
+      } catch (err) {
+        if (signal?.aborted || isAbortError(err)) return;
         setOverviewError(
-          extractApiErrorMessage(error, 'Não foi possível carregar o resumo do familiar.'),
+          err instanceof Error ? err.message : 'Não foi possível carregar o resumo do familiar.',
         );
-        return;
+      } finally {
+        if (!signal?.aborted) {
+          setOverviewLoading(false);
+        }
       }
-      setOverview(data);
-    } catch (err) {
-      setOverviewError(
-        err instanceof Error ? err.message : 'Não foi possível carregar o resumo do familiar.',
-      );
-    } finally {
-      setOverviewLoading(false);
-    }
-  }, [getToken, member.memberUid]);
+    },
+    [getToken, member.memberUid],
+  );
 
   const loadItems = useCallback(
-    async (type: MediaType, cursor?: string | null) => {
+    async (type: MediaType, cursor?: string | null, signal?: AbortSignal) => {
       const allowed =
         (type === 'book' && member.theirVisibility.shareBooks) ||
         (type === 'movie' && member.theirVisibility.shareMovies) ||
@@ -118,7 +120,9 @@ export function MemberDetailView({
               ...(cursor ? { cursor } : {}),
             },
           },
+          ...(signal ? { signal } : {}),
         });
+        if (signal?.aborted) return;
         if (error || !data) {
           setItemsError(
             extractApiErrorMessage(error, 'Não foi possível carregar os itens compartilhados.'),
@@ -131,24 +135,36 @@ export function MemberDetailView({
         }));
         setCursorByType((prev) => ({ ...prev, [type]: data.nextCursor }));
       } catch (err) {
+        if (signal?.aborted || isAbortError(err)) return;
         setItemsError(
           err instanceof Error ? err.message : 'Não foi possível carregar os itens compartilhados.',
         );
       } finally {
-        setItemsLoading(false);
+        if (!signal?.aborted) {
+          setItemsLoading(false);
+        }
       }
     },
     [getToken, member.memberUid, member.theirVisibility],
   );
 
   useEffect(() => {
-    void loadOverview();
+    const controller = new AbortController();
+    void loadOverview(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [loadOverview]);
 
   useEffect(() => {
     if (!itemsByType[activeType]) {
-      void loadItems(activeType);
+      const controller = new AbortController();
+      void loadItems(activeType, null, controller.signal);
+      return () => {
+        controller.abort();
+      };
     }
+    return undefined;
   }, [activeType, itemsByType, loadItems]);
 
   const resolvedMember = overview?.member ?? member;
@@ -201,7 +217,12 @@ export function MemberDetailView({
 
       {overviewError ? (
         <Alert tone="error">
-          <p>{overviewError}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p>{overviewError}</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void loadOverview()}>
+              Tentar novamente
+            </Button>
+          </div>
         </Alert>
       ) : null}
 
@@ -375,7 +396,17 @@ export function MemberDetailView({
             <TabsContent key={type} value={type} className="mt-4 space-y-3">
               {itemsError ? (
                 <Alert tone="error">
-                  <p>{itemsError}</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p>{itemsError}</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void loadItems(type)}
+                    >
+                      Tentar novamente
+                    </Button>
+                  </div>
                 </Alert>
               ) : null}
 

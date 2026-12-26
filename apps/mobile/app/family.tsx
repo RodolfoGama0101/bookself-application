@@ -16,6 +16,7 @@ import {
   formatSeriesPosition,
   formatUserInitials,
   formatVisibilitySummary,
+  isAbortError,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import { useLocalSearchParams } from 'expo-router';
@@ -162,40 +163,51 @@ export default function FamilyScreen() {
   const [detailItems, setDetailItems] = useState<SharedMediaItem[]>([]);
   const [detailItemsLoading, setDetailItemsLoading] = useState(false);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const api = createMobileApiClient(getAuthToken);
-      const [membersRes, invitesRes] = await Promise.all([
-        api.GET('/v1/family/members'),
-        api.GET('/v1/family/invites'),
-      ]);
-      if (membersRes.error || !membersRes.data) {
+  const loadAll = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const api = createMobileApiClient(getAuthToken);
+        const [membersRes, invitesRes] = await Promise.all([
+          api.GET('/v1/family/members', { ...(signal ? { signal } : {}) }),
+          api.GET('/v1/family/invites', { ...(signal ? { signal } : {}) }),
+        ]);
+        if (signal?.aborted) return;
+        if (membersRes.error || !membersRes.data) {
+          setLoadError(
+            extractApiErrorMessage(membersRes.error, 'Não foi possível carregar os familiares.'),
+          );
+          return;
+        }
+        if (invitesRes.error || !invitesRes.data) {
+          setLoadError(
+            extractApiErrorMessage(invitesRes.error, 'Não foi possível carregar os convites.'),
+          );
+          return;
+        }
+        setMembers(membersRes.data.items);
+        setInvites(invitesRes.data.items);
+      } catch (err) {
+        if (signal?.aborted || isAbortError(err)) return;
         setLoadError(
-          extractApiErrorMessage(membersRes.error, 'Não foi possível carregar os familiares.'),
+          err instanceof Error ? err.message : 'Não foi possível carregar os dados da família.',
         );
-        return;
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
-      if (invitesRes.error || !invitesRes.data) {
-        setLoadError(
-          extractApiErrorMessage(invitesRes.error, 'Não foi possível carregar os convites.'),
-        );
-        return;
-      }
-      setMembers(membersRes.data.items);
-      setInvites(invitesRes.data.items);
-    } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : 'Não foi possível carregar os dados da família.',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [getAuthToken]);
+    },
+    [getAuthToken],
+  );
 
   useEffect(() => {
-    void loadAll();
+    const controller = new AbortController();
+    void loadAll(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [loadAll]);
 
   const loadPreview = useCallback(
