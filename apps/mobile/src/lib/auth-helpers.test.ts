@@ -144,6 +144,33 @@ describe('resolveMobileAuthRouteDecision', () => {
       }),
       'allow',
     );
+    assert.equal(
+      resolveMobileAuthRouteDecision({
+        authReady: true,
+        userUid: null,
+        currentSegment: 'welcome',
+        onboardingSeen: false,
+      }),
+      'allow',
+    );
+    assert.equal(
+      resolveMobileAuthRouteDecision({
+        authReady: true,
+        userUid: null,
+        currentSegment: '(tabs)',
+        onboardingSeen: false,
+      }),
+      'redirect_to_welcome',
+    );
+    assert.equal(
+      resolveMobileAuthRouteDecision({
+        authReady: true,
+        userUid: 'uid-123',
+        currentSegment: 'welcome',
+        onboardingSeen: true,
+      }),
+      'allow',
+    );
   });
 
   it('redirects authenticated users away from /auth to tabs', () => {

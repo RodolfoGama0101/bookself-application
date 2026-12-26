@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { type Href, Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SkeletonBox } from '../src/components/ui';
@@ -9,6 +9,7 @@ import { MobileAccountProfileProvider } from '../src/lib/account-profile-context
 import { MobileAuthProvider, useMobileAuth } from '../src/lib/auth-context';
 import { resolveMobileAuthRouteDecision } from '../src/lib/auth-helpers';
 import { BookselfProvider } from '../src/lib/bookself-context';
+import { readOnboardingSeen, readSyncOnboardingSeen } from '../src/lib/onboarding';
 import { MobileThemeProvider, useMobileTheme } from '../src/lib/theme-provider';
 
 const ALLOWED_NOTIFICATION_ROUTES = new Set(['/(tabs)/bible', '/reading']);
@@ -33,17 +34,33 @@ function AuthNavigationGate() {
   const pathname = usePathname();
   const router = useRouter();
   const pendingDeepLinkRef = useRef<string | null>(null);
+  const [onboardingSeen, setOnboardingSeen] = useState<boolean | null>(() =>
+    readSyncOnboardingSeen(),
+  );
+
+  useEffect(() => {
+    let active = true;
+    void readOnboardingSeen().then((seen) => {
+      if (active) setOnboardingSeen(seen);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const currentSegment = segments[0];
   const decision = resolveMobileAuthRouteDecision({
-    authReady,
+    authReady: authReady && onboardingSeen !== null,
     userUid: user?.uid ?? null,
     currentSegment,
+    onboardingSeen: onboardingSeen ?? true,
   });
 
   useEffect(() => {
-    if (decision === 'redirect_to_auth') {
-      if (pathname && pathname !== '/auth' && pathname !== '/') {
+    if (decision === 'redirect_to_welcome') {
+      router.replace('/welcome' as unknown as Href);
+    } else if (decision === 'redirect_to_auth') {
+      if (pathname && pathname !== '/auth' && pathname !== '/' && pathname !== '/welcome') {
         pendingDeepLinkRef.current = pathname;
       }
       router.replace('/auth' as unknown as Href);
@@ -182,6 +199,7 @@ function AuthNavigationGate() {
   const pushHeaderOptions = {
     headerShown: true,
     headerBackTitle: 'Voltar',
+    headerBackTitleVisible: false,
     animation: 'slide_from_right' as const,
     headerStyle: {
       backgroundColor: colors.background,
@@ -189,7 +207,7 @@ function AuthNavigationGate() {
     headerShadowVisible: false,
     headerTintColor: colors.foreground,
     headerTitleStyle: {
-      fontWeight: '600' as const,
+      fontWeight: '700' as const,
       fontSize: 17,
       letterSpacing: -0.3,
     },
@@ -205,6 +223,7 @@ function AuthNavigationGate() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="welcome" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="auth" options={{ headerShown: false }} />
         <Stack.Screen name="collections" options={{ ...pushHeaderOptions, title: 'Coleções' }} />
         <Stack.Screen name="collection/[id]" options={{ ...pushHeaderOptions, title: 'Coleção' }} />

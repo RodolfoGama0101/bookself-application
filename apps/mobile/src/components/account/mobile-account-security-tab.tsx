@@ -14,7 +14,7 @@ import {
 import { useMobileTheme } from '../../lib/theme-provider';
 import { AlertBanner, Button, Card, InputField, SettingsRow, SettingsSection } from '../ui';
 
-function NativeGoogleReauthDeleteButton({
+export function NativeGoogleReauthDeleteButton({
   disabled,
   deleting,
   onConfirmWithIdToken,

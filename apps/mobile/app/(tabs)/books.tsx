@@ -8,7 +8,6 @@ import {
   buildDeleteBookCopy,
   calculateBookProgress,
   createBookSchema,
-  DESIGN_TOKENS,
   extractApiErrorMessage,
   getStatusTone,
   type GoogleBookSuggestion,
@@ -18,19 +17,17 @@ import {
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MobileBookDetailSheet } from '../../src/components/mobile-book-detail-sheet';
 import { MobileBookQuotesModal } from '../../src/components/mobile-book-quotes-modal';
-import { MobileJsonImportSheet } from '../../src/components/mobile-json-import-sheet';
 import { MobileCover } from '../../src/components/mobile-cover';
-import { MobileItemCollections } from '../../src/components/mobile-item-collections';
+import { MobileJsonImportSheet } from '../../src/components/mobile-json-import-sheet';
 import { MobileRankingView } from '../../src/components/mobile-ranking-view';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
   AlertBanner,
   Badge,
   Button,
-  Card,
   EmptyState,
   FilterChip,
   FilterList,
@@ -99,6 +96,7 @@ export default function BooksTabScreen() {
   const [searchInput, setSearchInput] = useState(booksFilter.query);
   const [viewMode, setViewMode] = useState<'shelf' | 'rankings'>('shelf');
   const [sortBy, setSortBy] = useState<BookShelfSort>('updated_desc');
+  const [showFiltersSheet, setShowFiltersSheet] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showImportSheet, setShowImportSheet] = useState(false);
   const [detailBookId, setDetailBookId] = useState<string | null>(null);
@@ -154,7 +152,6 @@ export default function BooksTabScreen() {
     tone: 'success' | 'warning' | 'destructive';
     message: string;
   } | null>(null);
-  const [deletingBookId, setDeletingBookId] = useState<string | null>(null);
   const deletingBookRef = useRef<string | null>(null);
 
   const detailBook = useMemo(
@@ -170,7 +167,6 @@ export default function BooksTabScreen() {
   async function executeDeleteBook(bookId: string) {
     if (deletingBookRef.current === bookId) return;
     deletingBookRef.current = bookId;
-    setDeletingBookId(bookId);
     try {
       const outcome = await deleteBook(bookId);
       if (detailBookId === bookId) {
@@ -192,7 +188,6 @@ export default function BooksTabScreen() {
       if (deletingBookRef.current === bookId) {
         deletingBookRef.current = null;
       }
-      setDeletingBookId((current) => (current === bookId ? null : current));
     }
   }
 
@@ -277,6 +272,8 @@ export default function BooksTabScreen() {
     booksFilter.query.trim().length > 0 ||
     booksFilter.tag.trim().length > 0 ||
     booksFilter.collectionId.trim().length > 0;
+
+  const hasExtraSheetFilter = sortBy !== 'updated_desc' || booksFilter.collectionId !== '';
 
   async function openScannerFromSearchOrForm() {
     if (showScanner) {
@@ -405,14 +402,34 @@ export default function BooksTabScreen() {
   function renderBook({ item }: { item: BookItem }) {
     const progress = calculateBookProgress(item.details.currentPage, item.details.totalPages);
     const tone = getStatusTone(item.status);
+    const syncState = getItemSyncState('book', item.id);
 
     return (
-      <Card style={{ marginBottom: 12, gap: 12 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          marginBottom: 10,
+          borderRadius: 16,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: colors.border,
+          backgroundColor: colors.card,
+          padding: 12,
+          gap: 12,
+        }}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Ver detalhes de ${item.title}`}
           onPress={() => setDetailBookId(item.id)}
-          style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}
+          style={({ pressed }) => ({
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            minWidth: 0,
+            opacity: pressed ? 0.78 : 1,
+          })}
         >
           <MobileCover
             type="book"
@@ -422,67 +439,62 @@ export default function BooksTabScreen() {
             height={84}
           />
 
-          <View style={{ flex: 1, gap: 6 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+            <Text
+              numberOfLines={2}
+              style={{
+                fontSize: 15,
+                lineHeight: 20,
+                fontWeight: '600',
+                color: colors.foreground,
+              }}
+            >
+              {item.title}
+            </Text>
+
+            <Text numberOfLines={1} style={{ fontSize: 13, color: colors.mutedForeground }}>
+              {item.details.author}
+            </Text>
+
             <View
               style={{
                 flexDirection: 'row',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-                gap: 8,
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 6,
               }}
             >
-              <View style={{ flex: 1 }}>
-                <Text
-                  numberOfLines={2}
-                  style={{ fontSize: 15, fontWeight: '600', color: colors.foreground }}
-                >
-                  {item.title}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}
-                >
-                  {item.details.author}
-                  {item.details.publisher ? ` · ${item.details.publisher}` : ''}
-                </Text>
-              </View>
-
-              <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                <Badge label={STATUS_LABELS[item.status]} tone={tone} />
-                <MobileItemSyncBadge state={getItemSyncState('book', item.id)} />
-              </View>
+              <Badge label={STATUS_LABELS[item.status]} tone={tone} />
+              {item.rating ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                  <Ionicons name="star" size={12} color={colors.warning} accessible={false} />
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: colors.foreground,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {item.rating}
+                  </Text>
+                </View>
+              ) : null}
+              <MobileItemSyncBadge state={syncState} />
             </View>
 
-            {item.rating ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <Ionicons
-                    key={star}
-                    name={star <= (item.rating ?? 0) ? 'star' : 'star-outline'}
-                    size={13}
-                    color={star <= (item.rating ?? 0) ? colors.warning : colors.mutedForeground}
-                    accessible={false}
-                  />
-                ))}
+            <View style={{ gap: 4, marginTop: 2 }}>
+              <ProgressBar
+                value={progress.percentage}
+                label={`Progresso de ${item.title}`}
+                valueText={`Página ${progress.currentPage} de ${progress.totalPages} (${progress.percentage}%)`}
+                tone="success"
+                height={5}
+              />
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
                 <Text
                   style={{
                     fontSize: 11,
-                    fontWeight: '500',
-                    color: colors.mutedForeground,
-                    marginLeft: 2,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {item.rating}/5
-                </Text>
-              </View>
-            ) : null}
-
-            <View style={{ gap: 5, marginTop: 2 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text
-                  style={{
-                    fontSize: 12,
                     color: colors.mutedForeground,
                     fontVariant: ['tabular-nums'],
                   }}
@@ -491,7 +503,7 @@ export default function BooksTabScreen() {
                 </Text>
                 <Text
                   style={{
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: '600',
                     color: item.status === 'completed' ? colors.success : colors.foreground,
                     fontVariant: ['tabular-nums'],
@@ -500,79 +512,22 @@ export default function BooksTabScreen() {
                   {progress.percentage}%
                 </Text>
               </View>
-              <ProgressBar
-                value={progress.percentage}
-                label={`Progresso de ${item.title}`}
-                valueText={`Página ${progress.currentPage} de ${progress.totalPages} (${progress.percentage}%)`}
-                tone="success"
-                height={6}
-              />
             </View>
           </View>
         </Pressable>
 
-        <MobileItemCollections
-          itemId={item.id}
-          itemTitle={item.title}
-          itemType="book"
-          collectionIds={item.collectionIds}
-          onBanner={setActionBanner}
-        />
-
-        <View
-          style={{
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            gap: 8,
-            borderTopWidth: 1,
-            borderTopColor: colors.border,
-            paddingTop: 12,
-          }}
-        >
-          {item.status !== 'completed' ? (
-            <Button
-              label="+10 págs"
-              testID="book-advance-pages"
-              icon="add-circle-outline"
-              variant="outline"
-              onPress={() =>
-                void runBookAction('Avanço de páginas', () => advancePages(item.id, 10))
-              }
-            />
-          ) : null}
-
+        {item.status !== 'completed' ? (
           <Button
-            label={`Citações (${item.quotesCount})`}
-            icon="chatbox-ellipses-outline"
+            label="+10 págs"
+            testID="book-advance-pages"
+            accessibilityLabel={`Avançar 10 páginas em ${item.title}`}
             variant="secondary"
-            onPress={() => setQuotesBookId(item.id)}
+            size="sm"
+            onPress={() => void runBookAction('Avanço de páginas', () => advancePages(item.id, 10))}
+            style={{ paddingHorizontal: 10 }}
           />
-
-          {item.status !== 'completed' ? (
-            <Button
-              label="Concluir"
-              variant="outline"
-              icon="checkmark-circle-outline"
-              onPress={() => void runBookAction('Conclusão do livro', () => markCompleted(item.id))}
-            />
-          ) : null}
-
-          <Button
-            label="Sessão"
-            variant="ghost"
-            icon="calendar-outline"
-            onPress={() => router.push(`/reading?bookId=${item.id}` as unknown as Href)}
-          />
-
-          <Button
-            label={deletingBookId === item.id ? 'Excluindo...' : 'Excluir'}
-            variant="destructive"
-            icon="trash-outline"
-            disabled={deletingBookId === item.id}
-            onPress={() => confirmDeleteBook(item)}
-          />
-        </View>
-      </Card>
+        ) : null}
+      </View>
     );
   }
 
@@ -595,7 +550,7 @@ export default function BooksTabScreen() {
       <View style={{ flex: 1 }}>
         <ScreenList
           data={viewMode === 'rankings' ? [] : displayedBooks}
-          initialNumToRender={6}
+          initialNumToRender={8}
           windowSize={5}
           refreshing={booksLoading && books.length > 0}
           onRefresh={() => {
@@ -608,27 +563,30 @@ export default function BooksTabScreen() {
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
           ListHeaderComponent={
-            <View style={{ gap: 12, marginBottom: 12 }}>
+            <View style={{ gap: 12, marginBottom: 14 }}>
               <PageHeader
                 title="Livros"
-                description={`${totalBooksCount} ${totalBooksCount === 1 ? 'livro' : 'livros'} · ${readingBooksCount} lendo · ${completedBooksCount} concluídos`}
+                description={`${totalBooksCount} ${totalBooksCount === 1 ? 'livro' : 'livros'} · ${readingBooksCount} lendo`}
                 action={
-                  <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                  <>
                     <Button
-                      label="Importar"
+                      accessibilityLabel="Importar livros"
                       testID="book-import"
                       icon="cloud-upload-outline"
+                      size="icon"
                       variant="outline"
                       onPress={() => setShowImportSheet(true)}
                     />
                     <Button
-                      label="Novo livro"
+                      label="Novo"
                       testID="book-new"
+                      accessibilityLabel="Novo livro"
                       icon="add"
+                      size="sm"
                       variant="primary"
                       onPress={() => setShowForm(true)}
                     />
-                  </View>
+                  </>
                 }
               />
 
@@ -663,94 +621,89 @@ export default function BooksTabScreen() {
 
                   <SyncStatusCard compact />
 
-                  <InputField
-                    icon="search-outline"
-                    placeholder="Buscar por título ou autor..."
-                    value={searchInput}
-                    onChangeText={setSearchInput}
-                    rightAdornment={
-                      Platform.OS !== 'web' ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Escanear código de barras ISBN"
-                          onPress={() => void openScannerFromSearchOrForm()}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <InputField
+                        icon="search-outline"
+                        placeholder="Buscar por título ou autor..."
+                        value={searchInput}
+                        onChangeText={setSearchInput}
+                        rightAdornment={
+                          Platform.OS !== 'web' ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="Escanear código de barras ISBN"
+                              onPress={() => void openScannerFromSearchOrForm()}
+                              style={{
+                                width: 38,
+                                height: 38,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                borderRadius: 10,
+                              }}
+                            >
+                              <Ionicons
+                                name="barcode-outline"
+                                size={20}
+                                color={colors.mutedForeground}
+                                accessible={false}
+                              />
+                            </Pressable>
+                          ) : null
+                        }
+                      />
+                    </View>
+
+                    <View>
+                      <Button
+                        accessibilityLabel="Ordenar e filtrar por coleção"
+                        icon="options-outline"
+                        size="icon"
+                        variant={hasExtraSheetFilter ? 'primary' : 'outline'}
+                        onPress={() => setShowFiltersSheet(true)}
+                      />
+                      {hasExtraSheetFilter ? (
+                        <View
+                          pointerEvents="none"
                           style={{
-                            minWidth: DESIGN_TOKENS.layout.minTouchTarget,
-                            minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            borderRadius: 8,
+                            position: 'absolute',
+                            top: 4,
+                            right: 4,
+                            width: 8,
+                            height: 8,
+                            borderRadius: 4,
+                            backgroundColor: colors.success,
                           }}
-                        >
-                          <Ionicons
-                            name="barcode-outline"
-                            size={20}
-                            color={colors.mutedForeground}
-                            accessible={false}
-                          />
-                        </Pressable>
-                      ) : null
-                    }
-                  />
+                        />
+                      ) : null}
+                    </View>
+                  </View>
 
                   <FilterList>
                     {(
                       ['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const
-                    ).map((status) => {
-                      const count = statusCounts[status];
-                      const baseLabel = FILTER_STATUS_LABELS[status];
+                    ).map((s) => {
+                      const count = statusCounts[s];
+                      const baseLabel = FILTER_STATUS_LABELS[s];
                       const chipLabel = count !== null ? `${baseLabel} (${count})` : baseLabel;
                       return (
                         <FilterChip
-                          key={status}
+                          key={s}
                           label={chipLabel}
-                          active={booksFilter.status === status}
-                          onPress={() => setBooksFilter({ status })}
+                          active={booksFilter.status === s}
+                          onPress={() => setBooksFilter({ status: s })}
                         />
                       );
                     })}
                   </FilterList>
 
-                  {collections.length > 0 ? (
-                    <FilterList>
-                      <FilterChip
-                        label="Todas as coleções"
-                        icon="layers-outline"
-                        active={booksFilter.collectionId === ''}
-                        onPress={() => setBooksFilter({ collectionId: '' })}
-                      />
-                      {collections
-                        .filter(
-                          (col) =>
-                            col.allowedTypes.length === 0 || col.allowedTypes.includes('book'),
-                        )
-                        .map((col) => (
-                          <FilterChip
-                            key={col.id}
-                            label={`${col.name} (${col.itemCount})`}
-                            active={booksFilter.collectionId === col.id}
-                            onPress={() => setBooksFilter({ collectionId: col.id })}
-                          />
-                        ))}
-                    </FilterList>
-                  ) : null}
-
-                  <FilterList>
-                    {(Object.keys(BOOK_SHELF_SORT_LABELS) as BookShelfSort[]).map((option) => (
-                      <FilterChip
-                        key={option}
-                        label={BOOK_SHELF_SORT_LABELS[option]}
-                        active={sortBy === option}
-                        onPress={() => setSortBy(option)}
-                      />
-                    ))}
-                  </FilterList>
-
                   {booksError && books.length > 0 ? (
-                    <Card style={{ marginBottom: 12, gap: 10 }}>
-                      <Text style={{ fontSize: 13, color: colors.destructive }}>{booksError}</Text>
-                      <Button label="Tentar novamente" variant="outline" onPress={retryBooks} />
-                    </Card>
+                    <AlertBanner
+                      tone="error"
+                      message={booksError}
+                      actionLabel="Tentar novamente"
+                      onAction={retryBooks}
+                    />
                   ) : null}
                 </>
               ) : null}
@@ -758,9 +711,10 @@ export default function BooksTabScreen() {
           }
           ListEmptyComponent={
             viewMode === 'rankings' ? null : booksLoading ? (
-              <View style={{ gap: 12, paddingVertical: 8 }}>
-                <SkeletonBox height={128} borderRadius={16} />
-                <SkeletonBox height={128} borderRadius={16} />
+              <View style={{ gap: 10, paddingVertical: 8 }}>
+                <SkeletonBox height={108} borderRadius={16} />
+                <SkeletonBox height={108} borderRadius={16} />
+                <SkeletonBox height={108} borderRadius={16} />
               </View>
             ) : booksError ? (
               <EmptyState
@@ -782,16 +736,20 @@ export default function BooksTabScreen() {
               <EmptyState
                 icon="library-outline"
                 title="Nenhum livro encontrado"
-                description="Ajuste os filtros ou adicione um novo livro usando o Google Books ou código ISBN."
-                actionLabel={!hasActiveFilter ? 'Adicionar livro' : 'Limpar filtros'}
-                onAction={() => {
-                  if (!hasActiveFilter) {
-                    setShowForm(true);
-                  } else {
-                    setSearchInput('');
-                    setBooksFilter({ status: 'all', query: '', tag: '', collectionId: '' });
-                  }
-                }}
+                description={
+                  hasActiveFilter
+                    ? 'Ajuste sua busca ou os filtros para ver mais livros.'
+                    : 'Adicione um livro pelo botão Novo usando o Google Books ou código ISBN.'
+                }
+                {...(hasActiveFilter
+                  ? {
+                      actionLabel: 'Limpar filtros',
+                      onAction: () => {
+                        setSearchInput('');
+                        setBooksFilter({ status: 'all', query: '', tag: '', collectionId: '' });
+                      },
+                    }
+                  : {})}
               />
             )
           }
@@ -813,8 +771,7 @@ export default function BooksTabScreen() {
                       fontVariant: ['tabular-nums'],
                     }}
                   >
-                    Fim da estante • {books.length}{' '}
-                    {books.length === 1 ? 'livro carregado' : 'livros carregados'}
+                    {books.length} {books.length === 1 ? 'livro exibido' : 'livros exibidos'}
                   </Text>
                 )}
               </View>
@@ -822,6 +779,95 @@ export default function BooksTabScreen() {
           }
         />
       </View>
+
+      {/* Sort & Collection Filter Sheet */}
+      <Sheet open={showFiltersSheet} onClose={() => setShowFiltersSheet(false)}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ gap: 16, paddingBottom: 12 }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Text style={{ fontSize: 18, fontWeight: '700', color: colors.foreground }}>
+              Ordenar e filtrar
+            </Text>
+            <Button
+              size="icon"
+              variant="ghost"
+              icon="close"
+              accessibilityLabel="Fechar filtros"
+              onPress={() => setShowFiltersSheet(false)}
+            />
+          </View>
+
+          <View style={{ gap: 8 }}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
+              Ordenação
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {(Object.keys(BOOK_SHELF_SORT_LABELS) as BookShelfSort[]).map((option) => (
+                <FilterChip
+                  key={option}
+                  label={BOOK_SHELF_SORT_LABELS[option]}
+                  active={sortBy === option}
+                  onPress={() => setSortBy(option)}
+                />
+              ))}
+            </View>
+          </View>
+
+          {collections.length > 0 ? (
+            <View style={{ gap: 8 }}>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
+                Coleção
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <FilterChip
+                  label="Todas"
+                  active={booksFilter.collectionId === ''}
+                  onPress={() => setBooksFilter({ collectionId: '' })}
+                />
+                {collections
+                  .filter(
+                    (col) => col.allowedTypes.length === 0 || col.allowedTypes.includes('book'),
+                  )
+                  .map((col) => (
+                    <FilterChip
+                      key={col.id}
+                      label={`${col.name} (${col.itemCount})`}
+                      active={booksFilter.collectionId === col.id}
+                      onPress={() => setBooksFilter({ collectionId: col.id })}
+                    />
+                  ))}
+              </View>
+            </View>
+          ) : null}
+
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {hasExtraSheetFilter ? (
+              <Button
+                label="Limpar"
+                variant="outline"
+                style={{ flex: 1 }}
+                onPress={() => {
+                  setSortBy('updated_desc');
+                  setBooksFilter({ collectionId: '' });
+                }}
+              />
+            ) : null}
+            <Button
+              label="Aplicar"
+              style={{ flex: 1 }}
+              onPress={() => setShowFiltersSheet(false)}
+            />
+          </View>
+        </ScrollView>
+      </Sheet>
 
       <MobileBookDetailSheet
         book={detailBook}
@@ -882,18 +928,18 @@ export default function BooksTabScreen() {
               <View
                 style={{
                   gap: 8,
-                  borderRadius: 12,
-                  borderWidth: 1,
+                  borderRadius: 14,
+                  borderWidth: StyleSheet.hairlineWidth,
                   borderColor: colors.border,
                   backgroundColor: colors.surfaceSubtle,
                   padding: 12,
                 }}
               >
-                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
                   Buscar no Google Books ou ISBN
                 </Text>
 
-                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                   <View style={{ flex: 1 }}>
                     <InputField
                       icon="search-outline"
@@ -947,24 +993,23 @@ export default function BooksTabScreen() {
                   >
                     <View style={{ gap: 8 }}>
                       {gbResults.map((item) => (
-                        <Button
-                          variant="outline"
-                          size="bare"
+                        <Pressable
                           key={item.id}
                           accessibilityRole="button"
                           accessibilityLabel={`${item.title}, ${item.author}`}
                           accessibilityHint="Preenche o formulário com este livro"
                           onPress={() => applySuggestion(item)}
-                          style={{
+                          style={({ pressed }) => ({
                             flexDirection: 'row',
                             alignItems: 'center',
                             gap: 10,
-                            borderRadius: 10,
-                            borderWidth: 1,
+                            borderRadius: 12,
+                            borderWidth: StyleSheet.hairlineWidth,
                             borderColor: colors.border,
                             backgroundColor: colors.card,
                             padding: 8,
-                          }}
+                            opacity: pressed ? 0.78 : 1,
+                          })}
                         >
                           <MobileCover
                             type="book"
@@ -978,7 +1023,7 @@ export default function BooksTabScreen() {
                               numberOfLines={1}
                               style={{
                                 fontSize: 13,
-                                fontWeight: '700',
+                                fontWeight: '600',
                                 color: colors.foreground,
                               }}
                             >
@@ -986,7 +1031,7 @@ export default function BooksTabScreen() {
                             </Text>
                             <Text
                               numberOfLines={1}
-                              style={{ fontSize: 11, color: colors.mutedForeground }}
+                              style={{ fontSize: 12, color: colors.mutedForeground }}
                             >
                               {item.author}
                             </Text>
@@ -1003,7 +1048,7 @@ export default function BooksTabScreen() {
                               </Text>
                             ) : null}
                           </View>
-                        </Button>
+                        </Pressable>
                       ))}
                     </View>
                   </ScrollView>
@@ -1045,7 +1090,7 @@ export default function BooksTabScreen() {
                 </View>
               </View>
               <View style={{ gap: 6 }}>
-                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
                   Status
                 </Text>
                 <FilterList>
@@ -1062,7 +1107,7 @@ export default function BooksTabScreen() {
                 </FilterList>
               </View>
               <View style={{ gap: 6 }}>
-                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.foreground }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
                   Formato
                 </Text>
                 <FilterList>

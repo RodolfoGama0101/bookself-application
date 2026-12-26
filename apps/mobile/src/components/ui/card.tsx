@@ -1,6 +1,6 @@
 import { DESIGN_TOKENS } from '@bookself/shared';
 import type { ReactNode } from 'react';
-import { type StyleProp, View, type ViewStyle } from 'react-native';
+import { type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 
 export interface CardProps {
@@ -17,8 +17,8 @@ export function Card({ children, style, subtle = false }: CardProps) {
         {
           backgroundColor: subtle ? colors.surfaceSubtle : colors.card,
           borderColor: colors.border,
-          borderWidth: 1,
-          borderRadius: DESIGN_TOKENS.radius.lg,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderRadius: DESIGN_TOKENS.radius.xl,
           padding: DESIGN_TOKENS.spacing.lg,
         },
         style,

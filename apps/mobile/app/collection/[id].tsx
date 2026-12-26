@@ -16,7 +16,16 @@ import {
 } from '@bookself/shared';
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import {
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { MobileCollectionMosaic } from '../../src/components/mobile-collection-mosaic';
 import { MobileCover } from '../../src/components/mobile-cover';
 import {
@@ -30,6 +39,7 @@ import {
   InputField,
   ProgressBar,
   ScreenScrollView,
+  SettingsRow,
   Sheet,
   showAlertDialog,
   SkeletonBox,
@@ -147,6 +157,7 @@ export default function CollectionDetailScreen() {
   const [editPending, setEditPending] = useState(false);
 
   const [showShare, setShowShare] = useState(false);
+  const [showActions, setShowActions] = useState(false);
   const [sharePending, setSharePending] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
 
@@ -533,7 +544,22 @@ export default function CollectionDetailScreen() {
 
   return (
     <ScreenScrollView pushed avoidKeyboard>
-      <Stack.Screen options={{ title: collection?.name || 'Coleção' }} />
+      <Stack.Screen
+        options={{
+          title: collection?.name || 'Coleção',
+          headerRight: collection
+            ? () => (
+                <Button
+                  accessibilityLabel="Opções da coleção"
+                  icon="ellipsis-horizontal"
+                  size="icon"
+                  variant="ghost"
+                  onPress={() => setShowActions(true)}
+                />
+              )
+            : undefined,
+        }}
+      />
 
       {!collection && (collectionsLoading || memberLoading) ? (
         <View style={{ gap: DESIGN_TOKENS.spacing.md }}>
@@ -561,19 +587,19 @@ export default function CollectionDetailScreen() {
             />
           ) : null}
 
-          <Card style={{ gap: DESIGN_TOKENS.spacing.md }}>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
+          <Card style={{ gap: 14 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
               <MobileCollectionMosaic
                 items={stats.mosaicItems}
                 name={collection.name}
                 totalCount={stats.totalItems}
-                size={96}
+                size={84}
               />
-              <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
                 <Text
                   style={{
-                    fontSize: 20,
-                    fontWeight: '600',
+                    fontSize: 19,
+                    fontWeight: '700',
                     color: colors.foreground,
                   }}
                 >
@@ -581,7 +607,7 @@ export default function CollectionDetailScreen() {
                 </Text>
 
                 {collection.description ? (
-                  <Text style={{ fontSize: 13, lineHeight: 19, color: colors.mutedForeground }}>
+                  <Text style={{ fontSize: 13, lineHeight: 18, color: colors.mutedForeground }}>
                     {collection.description}
                   </Text>
                 ) : null}
@@ -591,36 +617,26 @@ export default function CollectionDetailScreen() {
                     label={collection.status === 'active' ? 'Ativa' : 'Arquivada'}
                     tone={collection.status === 'active' ? 'success' : 'muted'}
                   />
-                  {collection.shareId ? <Badge label="Vitrine pública" tone="success" /> : null}
-                  {collection.allowedTypes.length > 0 ? (
-                    <Badge
-                      label={collection.allowedTypes.map((t) => MEDIA_TYPE_SINGULAR[t]).join(' • ')}
-                      tone="secondary"
-                    />
-                  ) : (
-                    <Badge label="Todos os formatos" tone="secondary" />
-                  )}
+                  {collection.shareId ? <Badge label="Vitrine" tone="info" /> : null}
                 </View>
               </View>
             </View>
 
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <View
-                style={{
-                  flex: 1,
-                  borderRadius: DESIGN_TOKENS.radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  backgroundColor: colors.surfaceSubtle,
-                  padding: 10,
-                  gap: 2,
-                }}
-              >
+            <View
+              style={{
+                flexDirection: 'row',
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: colors.border,
+                paddingTop: 12,
+                gap: 12,
+              }}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Itens</Text>
                 <Text
                   style={{
                     fontSize: 18,
-                    fontWeight: '600',
+                    fontWeight: '700',
                     color: colors.foreground,
                     fontVariant: ['tabular-nums'],
                   }}
@@ -632,19 +648,17 @@ export default function CollectionDetailScreen() {
               <View
                 style={{
                   flex: 1,
-                  borderRadius: DESIGN_TOKENS.radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  backgroundColor: colors.surfaceSubtle,
-                  padding: 10,
                   gap: 2,
+                  borderLeftWidth: StyleSheet.hairlineWidth,
+                  borderLeftColor: colors.border,
+                  paddingLeft: 12,
                 }}
               >
                 <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Concluídos</Text>
                 <Text
                   style={{
                     fontSize: 18,
-                    fontWeight: '600',
+                    fontWeight: '700',
                     color: colors.success,
                     fontVariant: ['tabular-nums'],
                   }}
@@ -656,19 +670,17 @@ export default function CollectionDetailScreen() {
               <View
                 style={{
                   flex: 1,
-                  borderRadius: DESIGN_TOKENS.radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  backgroundColor: colors.surfaceSubtle,
-                  padding: 10,
                   gap: 2,
+                  borderLeftWidth: StyleSheet.hairlineWidth,
+                  borderLeftColor: colors.border,
+                  paddingLeft: 12,
                 }}
               >
                 <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Nota média</Text>
                 <Text
                   style={{
                     fontSize: 18,
-                    fontWeight: '600',
+                    fontWeight: '700',
                     color: colors.foreground,
                     fontVariant: ['tabular-nums'],
                   }}
@@ -687,21 +699,20 @@ export default function CollectionDetailScreen() {
                   : `${stats.completionPercent}%`
               }
               tone="success"
-              height={8}
+              height={6}
             />
 
             {breakdown.length > 0 ? (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                {breakdown.map((entry) => (
-                  <Badge key={entry.type} label={entry.label} tone="secondary" />
-                ))}
-              </View>
+              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                {breakdown.map((entry) => entry.label).join(' · ')}
+              </Text>
             ) : null}
 
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
               <Button
                 label="Adicionar itens"
                 icon="add"
+                style={{ flex: 1 }}
                 disabled={collection.status === 'archived'}
                 onPress={() => {
                   setPickerQuery('');
@@ -712,31 +723,77 @@ export default function CollectionDetailScreen() {
                 label="Vitrine"
                 variant="outline"
                 icon="share-social-outline"
+                style={{ flex: 1 }}
                 onPress={() => {
                   setShareError(null);
                   setShowShare(true);
                 }}
               />
-              <Button
-                label="Editar"
-                variant="outline"
-                icon="create-outline"
-                onPress={openEditSheet}
-              />
-              <Button
-                label={collection.status === 'active' ? 'Arquivar' : 'Restaurar'}
-                variant="outline"
-                icon={collection.status === 'active' ? 'archive-outline' : 'refresh-outline'}
-                onPress={handleArchiveOrRestore}
-              />
-              <Button
-                label="Excluir"
-                variant="destructive"
-                icon="trash-outline"
-                onPress={confirmDelete}
-              />
             </View>
           </Card>
+
+          <Sheet open={showActions} onClose={() => setShowActions(false)}>
+            <View style={{ gap: 10, paddingBottom: 10 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={{ flex: 1, fontSize: 17, fontWeight: '700', color: colors.foreground }}
+                >
+                  {collection.name}
+                </Text>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  icon="close"
+                  accessibilityLabel="Fechar opções"
+                  onPress={() => setShowActions(false)}
+                />
+              </View>
+              <View
+                style={{
+                  borderRadius: 16,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  borderColor: colors.border,
+                  backgroundColor: colors.card,
+                  overflow: 'hidden',
+                }}
+              >
+                <SettingsRow
+                  icon="create-outline"
+                  title="Editar coleção"
+                  onPress={() => {
+                    setShowActions(false);
+                    openEditSheet();
+                  }}
+                />
+                <SettingsRow
+                  icon={collection.status === 'active' ? 'archive-outline' : 'refresh-outline'}
+                  iconTone="muted"
+                  title={collection.status === 'active' ? 'Arquivar coleção' : 'Restaurar coleção'}
+                  onPress={() => {
+                    setShowActions(false);
+                    handleArchiveOrRestore();
+                  }}
+                />
+                <SettingsRow
+                  icon="trash-outline"
+                  title="Excluir coleção"
+                  destructive
+                  isLast
+                  onPress={() => {
+                    setShowActions(false);
+                    confirmDelete();
+                  }}
+                />
+              </View>
+            </View>
+          </Sheet>
 
           <View style={{ gap: DESIGN_TOKENS.spacing.sm }}>
             <View

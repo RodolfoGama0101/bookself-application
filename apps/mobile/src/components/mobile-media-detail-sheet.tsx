@@ -126,10 +126,6 @@ export function MobileMediaDetailSheet({
     return (
       <Sheet open={open} onClose={onClose}>
         <View style={styles.root}>
-          <View style={styles.handleRow}>
-            <View style={[styles.handle, { backgroundColor: colors.border }]} />
-          </View>
-
           <View style={[styles.topBar, { justifyContent: 'flex-end' }]}>
             <Pressable
               accessibilityRole="button"
@@ -428,10 +424,6 @@ export function MobileMediaDetailSheet({
   return (
     <Sheet open={open} onClose={onClose}>
       <View style={styles.root}>
-        <View style={styles.handleRow}>
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-        </View>
-
         <View style={styles.topBar}>
           {editing ? (
             <Pressable

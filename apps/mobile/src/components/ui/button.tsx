@@ -1,7 +1,14 @@
 import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps, ReactNode } from 'react';
-import { Pressable, type PressableProps, type StyleProp, Text, type ViewStyle } from 'react-native';
+import {
+  Pressable,
+  type PressableProps,
+  type StyleProp,
+  StyleSheet,
+  Text,
+  type ViewStyle,
+} from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'destructive' | 'link';
@@ -27,6 +34,7 @@ export function Button({
   disabled = false,
   fullWidth = false,
   style,
+  hitSlop,
   accessibilityRole = 'button',
   accessibilityLabel,
   accessibilityState,
@@ -47,9 +55,21 @@ export function Button({
     },
   }[variant];
 
+  const resolvedHitSlop = hitSlop ?? (size === 'sm' ? 5 : size === 'icon' ? 4 : undefined);
+  const minHeight =
+    size === 'md'
+      ? DESIGN_TOKENS.layout.minTouchTarget
+      : size === 'sm'
+        ? 38
+        : size === 'icon'
+          ? 40
+          : 0;
+  const borderRadius = size === 'md' ? 12 : size === 'icon' ? 12 : 10;
+
   return (
     <Pressable
       {...props}
+      hitSlop={resolvedHitSlop}
       disabled={disabled}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
@@ -61,20 +81,19 @@ export function Button({
         {
           flexDirection: 'row',
           flexShrink: 1,
-          minWidth: size === 'icon' ? DESIGN_TOKENS.layout.minTouchTarget : 0,
+          minWidth: size === 'icon' ? 40 : 0,
           alignItems: 'center',
           justifyContent: 'center',
-          gap: DESIGN_TOKENS.spacing.sm,
+          gap: 6,
           backgroundColor: palette.bg,
           borderColor: palette.border,
-          borderWidth: variant === 'outline' ? 1 : 0,
-          borderRadius: DESIGN_TOKENS.radius.md,
-          paddingHorizontal: size === 'sm' ? 12 : size === 'md' ? 16 : 0,
+          borderWidth: variant === 'outline' ? StyleSheet.hairlineWidth : 0,
+          borderRadius,
+          paddingHorizontal: size === 'sm' ? 14 : size === 'md' ? 18 : 0,
           paddingVertical: size === 'md' ? 11 : size === 'sm' ? 8 : 0,
-          minHeight: DESIGN_TOKENS.layout.minTouchTarget,
-          opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
-          width:
-            size === 'icon' ? DESIGN_TOKENS.layout.minTouchTarget : fullWidth ? '100%' : undefined,
+          minHeight,
+          opacity: disabled ? 0.42 : pressed ? 0.78 : 1,
+          width: size === 'icon' ? 40 : fullWidth ? '100%' : undefined,
         },
         style,
       ]}
@@ -83,15 +102,16 @@ export function Button({
         <Ionicons
           accessible={false}
           name={icon}
-          size={size === 'icon' ? 18 : size === 'sm' ? 14 : 16}
+          size={size === 'icon' ? 19 : size === 'sm' ? 15 : 17}
           color={palette.text}
         />
       ) : null}
       {label ? (
         <Text
+          numberOfLines={1}
           style={{
             color: palette.text,
-            fontSize: size === 'md' ? 14 : 12,
+            fontSize: size === 'md' ? 15 : 13,
             fontWeight: '600',
             flexShrink: 1,
             textAlign: 'center',

@@ -19,9 +19,19 @@ import {
   isAbortError,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
-import { useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Platform, ScrollView, Share, Text, View } from 'react-native';
+import {
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { MobileCover } from '../src/components/mobile-cover';
 import {
   AlertBanner,
@@ -32,10 +42,10 @@ import {
   FilterChip,
   FilterList,
   InputField,
-  PageHeader,
   ProgressBar,
   ScreenScrollView,
   SegmentedControl,
+  SettingsRow,
   Sheet,
   showAlertDialog,
   SkeletonBox,
@@ -154,6 +164,7 @@ export default function FamilyScreen() {
 
   // Edit permissions sheet
   const [editingMember, setEditingMember] = useState<FamilyMember | null>(null);
+  const [actionMember, setActionMember] = useState<FamilyMember | null>(null);
   const [editRel, setEditRel] = useState<FamilyRelationship>('relative');
   const [editLabel, setEditLabel] = useState('');
   const [editVis, setEditVis] = useState<FamilyVisibility>(DEFAULT_FAMILY_VISIBILITY);
@@ -547,6 +558,16 @@ export default function FamilyScreen() {
 
   const pendingCount = invites.filter((i) => i.status === 'pending').length;
 
+  const openCreateInvite = () => {
+    setCreateRel('spouse');
+    setCreateLabel('');
+    setCreateNote('');
+    setCreateVis(DEFAULT_FAMILY_VISIBILITY);
+    setCreateError(null);
+    setCreatedInvite(null);
+    setCreateOpen(true);
+  };
+
   return (
     <ScreenScrollView
       pushed
@@ -555,45 +576,22 @@ export default function FamilyScreen() {
       onRefresh={() => {
         void loadAll();
       }}
-      contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.lg }}
+      contentContainerStyle={{ gap: 16 }}
     >
-      <PageHeader
-        title="Família"
-        description="Compartilhe leitura, Bíblia, filmes e séries apenas com quem você convidar. Sem perfis públicos nem feed."
+      <Stack.Screen
+        options={{
+          title: 'Família',
+          headerRight: () => (
+            <Button
+              accessibilityLabel="Convidar familiar"
+              icon="person-add-outline"
+              size="icon"
+              variant="ghost"
+              onPress={openCreateInvite}
+            />
+          ),
+        }}
       />
-
-      <View style={{ flexDirection: 'row', gap: DESIGN_TOKENS.spacing.sm }}>
-        <View style={{ flex: 1 }}>
-          <Button
-            label="Convidar"
-            icon="person-add-outline"
-            variant="primary"
-            fullWidth
-            onPress={() => {
-              setCreateRel('spouse');
-              setCreateLabel('');
-              setCreateNote('');
-              setCreateVis(DEFAULT_FAMILY_VISIBILITY);
-              setCreateError(null);
-              setCreatedInvite(null);
-              setCreateOpen(true);
-            }}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            label="Usar código"
-            icon="link-outline"
-            variant="outline"
-            fullWidth
-            onPress={() => {
-              setAcceptError(null);
-              setAcceptPreview(null);
-              setAcceptOpen(true);
-            }}
-          />
-        </View>
-      </View>
 
       {banner ? (
         <AlertBanner
@@ -627,92 +625,130 @@ export default function FamilyScreen() {
         ]}
       />
 
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Inserir código de convite recebido"
+        onPress={() => {
+          setAcceptError(null);
+          setAcceptPreview(null);
+          setAcceptOpen(true);
+        }}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          borderRadius: 14,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: colors.border,
+          backgroundColor: colors.card,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+          opacity: pressed ? 0.78 : 1,
+        })}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+          <View
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 10,
+              backgroundColor: colors.surfaceSubtle,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="link-outline" size={17} color={colors.foreground} />
+          </View>
+          <View style={{ flex: 1, gap: 1 }}>
+            <Text style={{ fontSize: 14, fontWeight: '600', color: colors.foreground }}>
+              Recebeu um convite?
+            </Text>
+            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+              Toque para inserir o código ou link
+            </Text>
+          </View>
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+      </Pressable>
+
       {loading ? (
         <View style={{ gap: DESIGN_TOKENS.spacing.sm }}>
-          <SkeletonBox height={96} />
-          <SkeletonBox height={96} />
+          <SkeletonBox height={86} borderRadius={16} />
+          <SkeletonBox height={86} borderRadius={16} />
         </View>
       ) : tab === 'members' ? (
         members.length === 0 ? (
           <EmptyState
             icon="people-outline"
             title="Nenhum familiar conectado"
-            description="Gere um convite único com grau de parentesco e escolha exatamente o que deseja compartilhar. Notas pessoais nunca são expostas."
+            description="Toque no ícone de convite acima para compartilhar seu progresso com privacidade."
           />
         ) : (
-          <View style={{ gap: DESIGN_TOKENS.spacing.sm }}>
+          <View style={{ gap: 10 }}>
             {members.map((member) => (
-              <Card key={member.memberUid} style={{ gap: DESIGN_TOKENS.spacing.sm }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Pressable
+                key={member.memberUid}
+                accessibilityRole="button"
+                accessibilityLabel={`Ver progresso de ${member.displayName}`}
+                onPress={() => void openDetail(member)}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  borderRadius: 16,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  borderColor: colors.border,
+                  backgroundColor: colors.card,
+                  padding: 14,
+                  opacity: pressed ? 0.78 : 1,
+                })}
+              >
+                <View
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 22,
+                    backgroundColor: colors.secondary,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: colors.foreground }}>
+                    {formatUserInitials(member.displayName, member.memberUid)}
+                  </Text>
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                   <View
                     style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 999,
-                      backgroundColor: colors.secondary,
+                      flexDirection: 'row',
+                      flexWrap: 'wrap',
                       alignItems: 'center',
-                      justifyContent: 'center',
+                      gap: 6,
                     }}
                   >
-                    <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
-                      {formatUserInitials(member.displayName, member.memberUid)}
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        gap: 8,
-                      }}
+                    <Text
+                      numberOfLines={1}
+                      style={{ fontSize: 15, fontWeight: '600', color: colors.foreground }}
                     >
-                      <Text style={{ fontSize: 15, fontWeight: '600', color: colors.foreground }}>
-                        {member.displayName}
-                      </Text>
-                      <Badge
-                        label={formatRelationshipLabel(
-                          member.relationship,
-                          member.relationshipLabel,
-                        )}
-                        tone="secondary"
-                      />
-                    </View>
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                      Você compartilha: {formatVisibilitySummary(member.myVisibility)}
+                      {member.displayName}
                     </Text>
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                      Recebe: {formatVisibilitySummary(member.theirVisibility)}
-                    </Text>
+                    <Badge
+                      label={formatRelationshipLabel(member.relationship, member.relationshipLabel)}
+                      tone="secondary"
+                    />
                   </View>
+                  <Text numberOfLines={1} style={{ fontSize: 12, color: colors.mutedForeground }}>
+                    Recebe: {formatVisibilitySummary(member.theirVisibility)}
+                  </Text>
                 </View>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  <Button
-                    label="Ver progresso"
-                    icon="eye-outline"
-                    variant="primary"
-                    onPress={() => void openDetail(member)}
-                  />
-                  <Button
-                    label="Permissões"
-                    icon="options-outline"
-                    variant="outline"
-                    onPress={() => {
-                      setEditingMember(member);
-                      setEditRel(member.relationship);
-                      setEditLabel(member.relationshipLabel ?? '');
-                      setEditVis(member.myVisibility);
-                      setEditError(null);
-                    }}
-                  />
-                  <Button
-                    label="Remover"
-                    icon="trash-outline"
-                    variant="ghost"
-                    onPress={() => confirmRemoveMember(member)}
-                  />
-                </View>
-              </Card>
+                <Button
+                  accessibilityLabel={`Opções de ${member.displayName}`}
+                  icon="ellipsis-horizontal"
+                  variant="ghost"
+                  size="icon"
+                  onPress={() => setActionMember(member)}
+                />
+              </Pressable>
             ))}
           </View>
         )
@@ -964,6 +1000,79 @@ export default function FamilyScreen() {
           ) : null}
           <Button label="Fechar" variant="ghost" fullWidth onPress={() => setAcceptOpen(false)} />
         </ScrollView>
+      </Sheet>
+
+      {/* Member action sheet */}
+      <Sheet open={actionMember !== null} onClose={() => setActionMember(null)}>
+        {actionMember ? (
+          <View style={{ gap: 10, paddingBottom: 10 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{ flex: 1, fontSize: 17, fontWeight: '700', color: colors.foreground }}
+              >
+                {actionMember.displayName}
+              </Text>
+              <Button
+                size="icon"
+                variant="ghost"
+                icon="close"
+                accessibilityLabel="Fechar opções do familiar"
+                onPress={() => setActionMember(null)}
+              />
+            </View>
+            <View
+              style={{
+                borderRadius: 16,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.border,
+                backgroundColor: colors.card,
+                overflow: 'hidden',
+              }}
+            >
+              <SettingsRow
+                icon="eye-outline"
+                title="Ver progresso"
+                onPress={() => {
+                  const target = actionMember;
+                  setActionMember(null);
+                  void openDetail(target);
+                }}
+              />
+              <SettingsRow
+                icon="options-outline"
+                title="Editar permissões"
+                subtitle={`Compartilha: ${formatVisibilitySummary(actionMember.myVisibility)}`}
+                onPress={() => {
+                  const target = actionMember;
+                  setActionMember(null);
+                  setEditingMember(target);
+                  setEditRel(target.relationship);
+                  setEditLabel(target.relationshipLabel ?? '');
+                  setEditVis(target.myVisibility);
+                  setEditError(null);
+                }}
+              />
+              <SettingsRow
+                icon="trash-outline"
+                title="Remover familiar"
+                destructive
+                isLast
+                onPress={() => {
+                  const target = actionMember;
+                  setActionMember(null);
+                  confirmRemoveMember(target);
+                }}
+              />
+            </View>
+          </View>
+        ) : null}
       </Sheet>
 
       {/* Edit permissions sheet */}

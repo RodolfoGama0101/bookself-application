@@ -1,4 +1,3 @@
-import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import {
   type ComponentProps,
@@ -7,7 +6,7 @@ import {
   type RefObject,
   useState,
 } from 'react';
-import { Text, TextInput, type TextInputProps, View } from 'react-native';
+import { StyleSheet, Text, TextInput, type TextInputProps, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 import { Field, FieldLabel } from './field';
 
@@ -35,7 +34,7 @@ export function InputField({
 }: InputFieldProps) {
   const { colors } = useMobileTheme();
   const [focused, setFocused] = useState(false);
-  const borderColor = error ? colors.destructive : focused ? colors.ring : colors.input;
+  const borderColor = error ? colors.destructive : focused ? colors.ring : colors.border;
 
   return (
     <Field>
@@ -45,16 +44,16 @@ export function InputField({
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,
-          backgroundColor: colors.card,
+          backgroundColor: colors.surfaceSubtle,
           borderColor,
-          borderWidth: 1,
-          borderRadius: DESIGN_TOKENS.radius.md,
+          borderWidth: focused || error ? 1.5 : StyleSheet.hairlineWidth,
+          borderRadius: 12,
           paddingStart: 12,
           paddingEnd: rightAdornment ? 4 : 12,
-          minHeight: DESIGN_TOKENS.layout.minTouchTarget,
+          minHeight: 44,
         }}
       >
-        {icon ? <Ionicons name={icon} size={16} color={colors.mutedForeground} /> : null}
+        {icon ? <Ionicons name={icon} size={17} color={colors.mutedForeground} /> : null}
         <TextInput
           ref={inputRef}
           placeholderTextColor={colors.mutedForeground}
@@ -72,9 +71,9 @@ export function InputField({
               flex: 1,
               minWidth: 0,
               color: colors.foreground,
-              fontSize: 16,
+              fontSize: 15,
               paddingVertical: 10,
-              minHeight: props.multiline ? 88 : DESIGN_TOKENS.layout.minTouchTarget,
+              minHeight: props.multiline ? 88 : 44,
               textAlignVertical: props.multiline ? 'top' : 'center',
             },
             style,
@@ -87,12 +86,12 @@ export function InputField({
         <Text
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
-          style={{ fontSize: 11, fontWeight: '600', color: colors.destructive }}
+          style={{ fontSize: 12, fontWeight: '600', color: colors.destructive }}
         >
           {error}
         </Text>
       ) : helperText ? (
-        <Text style={{ fontSize: 11, color: colors.mutedForeground }}>{helperText}</Text>
+        <Text style={{ fontSize: 12, color: colors.mutedForeground }}>{helperText}</Text>
       ) : null}
     </Field>
   );
