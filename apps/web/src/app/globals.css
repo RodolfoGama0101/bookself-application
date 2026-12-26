@@ -26,7 +26,6 @@
       var(--ambient-glow, transparent) 0%,
       transparent 72%
     );
-    background-attachment: fixed;
     background-repeat: no-repeat;
   }
 
