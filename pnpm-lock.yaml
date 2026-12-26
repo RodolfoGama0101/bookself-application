@@ -88,8 +88,8 @@ importers:
         specifier: ~17.1.0
         version: 17.1.8(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))
       expo-crypto:
-        specifier: ~14.1.5
-        version: 14.1.5(expo@53.0.27)
+        specifier: ~58.0.9
+        version: 58.0.9(expo@53.0.27)
       expo-image:
         specifier: ~2.4.1
         version: 2.4.1(expo@53.0.27)(react-native-web@0.20.0(react-dom@19.0.0(react@19.0.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
@@ -3551,6 +3551,11 @@ packages:
 
   expo-crypto@14.1.5:
     resolution: {integrity: sha512-ZXJoUMoUeiMNEoSD4itItFFz3cKrit6YJ/BR0hjuwNC+NczbV9rorvhvmeJmrU9O2cFQHhJQQR1fjQnt45Vu4Q==}
+    peerDependencies:
+      expo: '*'
+
+  expo-crypto@58.0.9:
+    resolution: {integrity: sha512-+3IFQfHZKpGBxdtKQuCGB24HfnL7ZPq1HAVTjlO5LXwu+cqt4dvgRIDrCs07HPMj+a+ZRQnVrKDbXoo1Yq+PxQ==}
     peerDependencies:
       expo: '*'
 
@@ -9602,6 +9607,10 @@ snapshots:
   expo-crypto@14.1.5(expo@53.0.27):
     dependencies:
       base64-js: 1.5.1
+      expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
+
+  expo-crypto@58.0.9(expo@53.0.27):
+    dependencies:
       expo: 53.0.27(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@5.0.5(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)))(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0))(react@19.0.0)
 
   expo-file-system@18.1.11(expo@53.0.27)(react-native@0.79.2(@babel/core@7.29.21)(@types/react@19.3.3)(react@19.0.0)):
