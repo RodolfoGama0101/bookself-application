@@ -60,7 +60,7 @@ export function getDashboardResume(
           remainingMinutes !== null ? formatRemainingReadingTime(remainingMinutes) : undefined,
         percentage: progress.percentage,
         href: bookResumeHref(book.id),
-        focusHref: `/reading?book=${encodeURIComponent(book.id)}&log=1`,
+        focusHref: bookResumeHref(book.id),
         switchLabel: book.title,
         coverUrl: book.coverUrl ?? null,
       };
@@ -102,7 +102,7 @@ export function getDashboardResume(
         remainingLabel: formatRemainingReadingTime(bibleMinutes),
         percentage: Number(((plan.completedCount / TOTAL_BIBLE_CHAPTERS) * 100).toFixed(1)),
         href: `/bible?${params}`,
-        focusHref: '/reading?log=1',
+        focusHref: `/bible?${params}`,
         switchLabel: shortBibleLabel,
       });
     }
@@ -124,7 +124,7 @@ export function getDashboardResume(
       ...(total === 0 || current < total ? { next: `Próximo episódio: ${next}` } : {}),
       percentage: total ? Math.round((current / total) * 100) : null,
       href: `/media?item=${encodeURIComponent(series.id)}`,
-      focusHref: '/reading?log=1',
+      focusHref: `/media?item=${encodeURIComponent(series.id)}`,
       switchLabel: series.title,
       coverUrl: series.coverUrl ?? null,
     });

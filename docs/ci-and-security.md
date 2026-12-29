@@ -32,7 +32,7 @@ As regras em [`infra/firebase/firestore.rules`](../infra/firebase/firestore.rule
 
 Quando `FIRESTORE_EMULATOR_HOST` e `FIREBASE_AUTH_EMULATOR_HOST` estão definidos, `go test -p 1 -race -count=1 ./...` executa as suítes reais contra os emuladores (com `-p 1` para evitar contenção de lock transacional entre pacotes no emulador):
 
-- **Regras de negócio, paginação por cursor, concorrência, idempotência e custo constante em leituras**: `internal/books`, `internal/bible`, `internal/catalog`, `internal/collections`, `internal/reading` e `internal/users`.
+- **Regras de negócio, paginação por cursor, concorrência, idempotência e custo constante em leituras**: `internal/books`, `internal/bible`, `internal/catalog`, `internal/collections` e `internal/users`.
 - **Ciclo completo de conta e isolamento entre contas**: `cmd/server/account_emulator_test.go` valida criação de duas contas, recuperação de senha, verificação de e-mail, isolamento HTTP (`404` entre usuários para livros, planos bíblicos, mídias e coleções), exportação JSON e exclusão completa em Firestore + Firebase Auth.
 
 ### Smoke Web E2E (`scripts/web-smoke.mjs`)

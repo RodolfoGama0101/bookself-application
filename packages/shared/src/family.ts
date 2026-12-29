@@ -42,7 +42,6 @@ export interface FamilyVisibility {
   shareBooks: boolean;
   shareMovies: boolean;
   shareSeries: boolean;
-  shareReadingActivity: boolean;
 }
 
 export const DEFAULT_FAMILY_VISIBILITY: FamilyVisibility = {
@@ -50,7 +49,6 @@ export const DEFAULT_FAMILY_VISIBILITY: FamilyVisibility = {
   shareBooks: true,
   shareMovies: true,
   shareSeries: true,
-  shareReadingActivity: true,
 };
 
 export const FAMILY_VISIBILITY_FIELDS: ReadonlyArray<{
@@ -83,12 +81,6 @@ export const FAMILY_VISIBILITY_FIELDS: ReadonlyArray<{
     shortLabel: 'Séries',
     description: 'Lista de séries, episódio atual e avaliações.',
   },
-  {
-    key: 'shareReadingActivity',
-    label: 'Atividade de leitura',
-    shortLabel: 'Atividade',
-    description: 'Sequência diária de leitura e resumo dos últimos 7 dias.',
-  },
 ];
 
 export const familyRelationshipSchema = z.enum(FAMILY_RELATIONSHIPS);
@@ -99,7 +91,6 @@ export const familyVisibilitySchema = z
     shareBooks: z.boolean(),
     shareMovies: z.boolean(),
     shareSeries: z.boolean(),
-    shareReadingActivity: z.boolean(),
   })
   .strict();
 
@@ -186,7 +177,6 @@ export function countEnabledVisibilityScopes(visibility: FamilyVisibility): numb
   if (visibility.shareBooks) count += 1;
   if (visibility.shareMovies) count += 1;
   if (visibility.shareSeries) count += 1;
-  if (visibility.shareReadingActivity) count += 1;
   return count;
 }
 

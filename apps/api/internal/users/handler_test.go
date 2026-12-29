@@ -16,7 +16,6 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/catalog"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/collections"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
-	"github.com/rodolfo/bookself-aplication/apps/api/internal/reading"
 )
 
 func TestProfileTimezone(t *testing.T) {
@@ -125,28 +124,10 @@ func TestDashboardSummaryOver50Items(t *testing.T) {
 		t.Fatalf("toggle JHN: %v", err)
 	}
 
-	readingRepo := reading.NewMemoryRepository()
-	readingRepo.SetBookStore(&testReadingBookStore{books: booksRepo})
-	readingRepo.SetTimezoneReader(bibleRepo)
-	booksList, err := booksRepo.List(ctx, uid, books.ListParams{Limit: 1})
-	if err != nil || len(booksList.Items) == 0 {
-		t.Fatalf("list books for reading session: %v", err)
-	}
-	delta := 10
-	if _, err := readingRepo.CreateSession(ctx, uid, reading.CreateSessionInput{
-		BookID:     booksList.Items[0].ID,
-		Kind:       reading.KindReading,
-		Source:     reading.SourceManual,
-		PagesDelta: &delta,
-		Note:       "A humildade não é pensar menos de si mesmo.",
-	}); err != nil {
-		t.Fatalf("create reading session: %v", err)
-	}
-
 	handler := NewHandlerWithSummaryReader(
 		booksRepo,
 		bibleRepo,
-		NewCompositeSummaryReader(booksRepo, bibleRepo, mediaRepo, readingRepo),
+		NewCompositeSummaryReader(booksRepo, bibleRepo, mediaRepo),
 	)
 	req := httptest.NewRequest(http.MethodGet, "/v1/dashboard/summary", nil)
 	req = req.WithContext(httpapi.WithUserID(req.Context(), uid))
@@ -163,7 +144,7 @@ func TestDashboardSummaryOver50Items(t *testing.T) {
 
 	if resp.Books.Total != 55 || resp.Books.InProgress != expectedInProgress ||
 		resp.Books.Completed != expectedCompleted || resp.Books.Planned != expectedPlanned ||
-		resp.Books.PagesReadTotal != expectedPages+delta {
+		resp.Books.PagesReadTotal != expectedPages {
 		t.Fatalf("unexpected books summary: %+v", resp.Books)
 	}
 	if resp.Media.Total != 55 || resp.Media.Movies != 28 || resp.Media.Series != 27 {
@@ -175,11 +156,6 @@ func TestDashboardSummaryOver50Items(t *testing.T) {
 		resp.Bible.OldTestamentChaptersRead != 1 || resp.Bible.NewTestamentChaptersRead != 2 ||
 		resp.Bible.BookChapterCounts["OBA"] != 1 || resp.Bible.BookChapterCounts["JHN"] != 2 {
 		t.Fatalf("unexpected bible summary: %+v", resp.Bible)
-	}
-	if resp.Reading.CurrentStreakDays != 1 || resp.Reading.LongestStreakDays != 1 ||
-		resp.Reading.WeeklyPagesRead != 10 || len(resp.Reading.RecentActivity) != 1 ||
-		resp.Reading.FeaturedQuote == nil || resp.Reading.FeaturedQuote.Text != "A humildade não é pensar menos de si mesmo." {
-		t.Fatalf("unexpected reading summary: %+v", resp.Reading)
 	}
 }
 
@@ -205,21 +181,6 @@ func (f *fakeAuthAdmin) DeleteUser(_ context.Context, uid string) error {
 	return nil
 }
 
-type testReadingBookStore struct {
-	books *books.MemoryRepository
-}
-
-func (s *testReadingBookStore) GetByID(ctx context.Context, uid, bookID string) (catalog.BookItem, error) {
-	return s.books.GetByID(ctx, uid, bookID)
-}
-
-func (s *testReadingBookStore) ApplyProgressUpdate(
-	uid, bookID string,
-	mutate func(catalog.BookItem) (catalog.BookItem, error),
-) (catalog.BookItem, error) {
-	return s.books.ApplyProgressUpdate(uid, bookID, mutate)
-}
-
 func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 	ctx := t.Context()
 	now := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
@@ -228,9 +189,6 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 	bibleRepo := bible.NewMemoryRepository()
 	mediaRepo := catalog.NewMemoryRepository()
 	collectionsRepo := collections.NewMemoryRepository()
-	readingRepo := reading.NewMemoryRepository()
-	readingRepo.SetBookStore(&testReadingBookStore{books: booksRepo})
-	readingRepo.SetTimezoneReader(bibleRepo)
 	authAdmin := &fakeAuthAdmin{}
 
 	handler := NewHandlerWithDependencies(HandlerDeps{
@@ -238,7 +196,6 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 		BibleRepo:       bibleRepo,
 		CatalogRepo:     mediaRepo,
 		CollectionsRepo: collectionsRepo,
-		ReadingRepo:     readingRepo,
 		AuthAdmin:       authAdmin,
 		Now:             func() time.Time { return now },
 		ReauthMaxAge:    5 * time.Minute,
@@ -290,27 +247,27 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 	if profile.Email != "alice@example.com" || !profile.EmailVerified || profile.AuthProvider != "password" ||
 		profile.DisplayName != "Alice" || profile.Preferences.BibleTranslation != "ARC" ||
 		profile.Preferences.ComfortableReading || !profile.Preferences.ShowHomeStreak ||
-		profile.Preferences.DailyBibleReminderEnabled || profile.Preferences.DailyBibleReminderTime != "08:00" ||
-		profile.Preferences.WeeklyGoalsSummaryEnabled || profile.Preferences.WeeklyGoalsSummaryDay != 0 ||
-		profile.Preferences.WeeklyGoalsSummaryTime != "19:00" {
+		profile.Preferences.ReadingAlerts == nil || len(profile.Preferences.ReadingAlerts) != 0 {
 		t.Fatalf("unexpected initial profile: %+v", profile)
 	}
 	if strings.Contains(profile.Email, "local.bookself.dev") {
 		t.Fatalf("unexpected synthetic email: %s", profile.Email)
 	}
 
-	// 2. Reject invalid preference or unknown field
+	// 2. Reject invalid preference, reading alert validation errors, or unknown field
 	for _, badBody := range []string{
 		`{}`,
 		`{"preferences":{}}`,
 		`{"preferences":{"bibleTranslation":"KJV"}}`,
 		`{"preferences":{"theme":"neon"}}`,
-		`{"preferences":{"dailyBibleReminderTime":"25:00"}}`,
-		`{"preferences":{"dailyBibleReminderTime":"8:00"}}`,
-		`{"preferences":{"dailyBibleReminderTime":"bad"}}`,
-		`{"preferences":{"weeklyGoalsSummaryTime":"19:99"}}`,
-		`{"preferences":{"weeklyGoalsSummaryDay":-1}}`,
-		`{"preferences":{"weeklyGoalsSummaryDay":7}}`,
+		`{"preferences":{"readingAlerts":[{"id":"a1","target":"movie","label":"Inválido","time":"08:00","daysOfWeek":[1],"enabled":true}]}}`,
+		`{"preferences":{"readingAlerts":[{"id":"a1","target":"bible","label":"Hora ruim","time":"25:00","daysOfWeek":[1],"enabled":true}]}}`,
+		`{"preferences":{"readingAlerts":[{"id":"a1","target":"bible","label":"Sem dias","time":"08:00","daysOfWeek":[],"enabled":true}]}}`,
+		`{"preferences":{"readingAlerts":[{"id":"a1","target":"bible","label":"Dias dup","time":"08:00","daysOfWeek":[1,1],"enabled":true}]}}`,
+		`{"preferences":{"readingAlerts":[{"id":"a1","target":"bible","label":"Dia inválido","time":"08:00","daysOfWeek":[7],"enabled":true}]}}`,
+		`{"preferences":{"readingAlerts":[{"id":"a1","target":"bible","label":"Livro em biblia","time":"08:00","daysOfWeek":[0],"enabled":true,"bookId":"book-1"}]}}`,
+		`{"preferences":{"readingAlerts":[{"id":"dup","target":"bible","label":"Um","time":"08:00","daysOfWeek":[1],"enabled":true},{"id":"dup","target":"books","label":"Dois","time":"21:00","daysOfWeek":[2],"enabled":true}]}}`,
+		`{"preferences":{"readingAlerts":[{"id":"1","target":"bible","label":"A","time":"08:00","daysOfWeek":[1],"enabled":true},{"id":"2","target":"bible","label":"B","time":"08:00","daysOfWeek":[1],"enabled":true},{"id":"3","target":"bible","label":"C","time":"08:00","daysOfWeek":[1],"enabled":true},{"id":"4","target":"bible","label":"D","time":"08:00","daysOfWeek":[1],"enabled":true},{"id":"5","target":"bible","label":"E","time":"08:00","daysOfWeek":[1],"enabled":true},{"id":"6","target":"bible","label":"F","time":"08:00","daysOfWeek":[1],"enabled":true},{"id":"7","target":"bible","label":"G","time":"08:00","daysOfWeek":[1],"enabled":true}]}}`,
 		`{"unknownField":"x"}`,
 		`{"timezone":null}`,
 	} {
@@ -320,7 +277,7 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 		}
 	}
 
-	// 3. Partial profile + preferences update with idempotency
+	// 3. Partial profile + preferences update with idempotency and readingAlerts
 	comfortOnlyRec := call(http.MethodPatch, "/v1/me", userA, `{"preferences":{"comfortableReading":true}}`, "")
 	if comfortOnlyRec.Code != http.StatusOK {
 		t.Fatalf("PATCH comfortableReading status = %d: %s", comfortOnlyRec.Code, comfortOnlyRec.Body.String())
@@ -331,7 +288,7 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 		t.Fatalf("partial comfortableReading update should keep showHomeStreak=true: %+v", comfortOnlyProfile.Preferences)
 	}
 
-	patchBody := `{"displayName":"Alice Gomes","timezone":"America/Recife","preferences":{"theme":"dark","locale":"en-US","bibleTranslation":"NVI","showHomeStreak":false,"dailyBibleReminderEnabled":true,"dailyBibleReminderTime":"07:30","weeklyGoalsSummaryEnabled":true,"weeklyGoalsSummaryDay":5,"weeklyGoalsSummaryTime":"20:15"}}`
+	patchBody := `{"displayName":"Alice Gomes","timezone":"America/Recife","preferences":{"theme":"dark","locale":"en-US","bibleTranslation":"NVI","showHomeStreak":false,"readingAlerts":[{"id":"bible-morning","target":"bible","label":"Devocional","time":"07:30","daysOfWeek":[5,1,3],"enabled":true,"message":"Ler Salmos"},{"id":"books-night","target":"books","label":"Antes de dormir","time":"21:30","daysOfWeek":[0,1,2,3,4,5,6],"enabled":true,"bookId":"book-123"}]}}`
 	patchRec := call(http.MethodPatch, "/v1/me", userA, patchBody, "profile-upd-1")
 	if patchRec.Code != http.StatusOK {
 		t.Fatalf("PATCH /v1/me status = %d: %s", patchRec.Code, patchRec.Body.String())
@@ -342,10 +299,19 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 		updated.Preferences.Theme != "dark" || updated.Preferences.Locale != "en-US" ||
 		updated.Preferences.BibleTranslation != "NVI" ||
 		!updated.Preferences.ComfortableReading || updated.Preferences.ShowHomeStreak ||
-		!updated.Preferences.DailyBibleReminderEnabled || updated.Preferences.DailyBibleReminderTime != "07:30" ||
-		!updated.Preferences.WeeklyGoalsSummaryEnabled || updated.Preferences.WeeklyGoalsSummaryDay != 5 ||
-		updated.Preferences.WeeklyGoalsSummaryTime != "20:15" {
+		len(updated.Preferences.ReadingAlerts) != 2 {
 		t.Fatalf("unexpected updated profile: %+v", updated)
+	}
+	firstAlert := updated.Preferences.ReadingAlerts[0]
+	if firstAlert.ID != "bible-morning" || firstAlert.Time != "07:30" ||
+		len(firstAlert.DaysOfWeek) != 3 || firstAlert.DaysOfWeek[0] != 1 || firstAlert.DaysOfWeek[1] != 3 || firstAlert.DaysOfWeek[2] != 5 ||
+		firstAlert.Message == nil || *firstAlert.Message != "Ler Salmos" {
+		t.Fatalf("expected sorted normalized first alert, got %+v", firstAlert)
+	}
+	secondAlert := updated.Preferences.ReadingAlerts[1]
+	if secondAlert.ID != "books-night" || secondAlert.Target != "books" ||
+		secondAlert.BookID == nil || *secondAlert.BookID != "book-123" {
+		t.Fatalf("unexpected second alert: %+v", secondAlert)
 	}
 	if authAdmin.updatedNames["user-a"] != "Alice Gomes" {
 		t.Fatalf("expected authAdmin displayName sync, got %+v", authAdmin.updatedNames)
@@ -356,7 +322,7 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 		t.Fatalf("expected 409 idempotency conflict, got %d", conflictRec.Code)
 	}
 
-	// Clear displayName explicitly with null and verify it stays empty instead of reverting to JWT name
+	// Clear displayName explicitly with null and verify alerts stay intact
 	clearRec := call(http.MethodPatch, "/v1/me", userA, `{"displayName":null}`, "")
 	if clearRec.Code != http.StatusOK {
 		t.Fatalf("clear displayName status = %d: %s", clearRec.Code, clearRec.Body.String())
@@ -364,20 +330,20 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 	afterClear := call(http.MethodGet, "/v1/me", userA, "", "")
 	var cleared UserProfile
 	_ = json.NewDecoder(afterClear.Body).Decode(&cleared)
-	if cleared.DisplayName != "" || cleared.Preferences.ShowHomeStreak || !cleared.Preferences.ComfortableReading {
+	if cleared.DisplayName != "" || cleared.Preferences.ShowHomeStreak || !cleared.Preferences.ComfortableReading ||
+		len(cleared.Preferences.ReadingAlerts) != 2 {
 		t.Fatalf("expected cleared displayName and preserved preferences, got %+v", cleared)
 	}
 
 	// 4. Seed data for both User A and User B, then verify export isolation
-	bookA, err := booksRepo.Create(ctx, userA.UID, books.CreateInput{
+	if _, err := booksRepo.Create(ctx, userA.UID, books.CreateInput{
 		Title:       "Livro da Alice",
 		Author:      "Autor A",
 		TotalPages:  300,
 		CurrentPage: 50,
 		Status:      catalog.StatusInProgress,
 		Format:      catalog.FormatPhysical,
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := booksRepo.Create(ctx, userB.UID, books.CreateInput{
@@ -398,22 +364,6 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 	}
 	if _, err := collectionsRepo.Create(ctx, userA.UID, collections.CreateInput{
 		Name: "Estante A",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readingRepo.CreateSession(ctx, userA.UID, reading.CreateSessionInput{
-		BookID:     bookA.ID,
-		Kind:       reading.KindReading,
-		Source:     reading.SourceManual,
-		PagesDelta: intPtr(20),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readingRepo.UpsertGoal(ctx, userA.UID, reading.UpsertGoalInput{
-		Metric: reading.MetricPages,
-		Period: reading.PeriodWeekly,
-		Target: 150,
-		Active: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -439,22 +389,29 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 	if err := json.NewDecoder(exportRec.Body).Decode(&exported); err != nil {
 		t.Fatalf("decode export: %v", err)
 	}
-	if exported.SchemaVersion != AccountExportSchemaVersion ||
+	if exported.SchemaVersion != "1.2.0" ||
 		exported.Counts.Books != 1 || exported.Counts.MediaItems != 1 ||
-		exported.Counts.Collections != 1 || exported.Counts.ReadingSessions != 1 ||
+		exported.Counts.Collections != 1 ||
 		exported.Counts.BiblePlans != 1 || exported.Counts.BibleActivityMonths == 0 ||
-		exported.Account.ReadingGoal == nil || exported.Account.ActiveBiblePlanID == nil ||
+		exported.Account.ActiveBiblePlanID == nil ||
 		!exported.Account.Preferences.ComfortableReading ||
 		exported.Account.Preferences.ShowHomeStreak ||
-		!exported.Account.Preferences.DailyBibleReminderEnabled ||
-		exported.Account.Preferences.DailyBibleReminderTime != "07:30" ||
-		!exported.Account.Preferences.WeeklyGoalsSummaryEnabled ||
-		exported.Account.Preferences.WeeklyGoalsSummaryDay != 5 ||
-		exported.Account.Preferences.WeeklyGoalsSummaryTime != "20:15" {
+		len(exported.Account.Preferences.ReadingAlerts) != 2 {
 		t.Fatalf("unexpected export payload: %+v / %+v", exported.Counts, exported.Account.Preferences)
 	}
 
-	// 5. Account deletion guardrails: bad confirmation, stale auth_time, retry after transient auth error
+	// Clearing alerts with empty array [] works cleanly
+	clearAlertsRec := call(http.MethodPatch, "/v1/me", userA, `{"preferences":{"readingAlerts":[]}}`, "")
+	if clearAlertsRec.Code != http.StatusOK {
+		t.Fatalf("clear readingAlerts status = %d: %s", clearAlertsRec.Code, clearAlertsRec.Body.String())
+	}
+	var clearedAlertsProfile UserProfile
+	_ = json.NewDecoder(clearAlertsRec.Body).Decode(&clearedAlertsProfile)
+	if len(clearedAlertsProfile.Preferences.ReadingAlerts) != 0 {
+		t.Fatalf("expected empty readingAlerts, got %+v", clearedAlertsProfile.Preferences.ReadingAlerts)
+	}
+
+	// 5. Account deletion guardrails
 	badConfirm := call(http.MethodDelete, "/v1/me", userA, `{"confirmation":"apagar"}`, "")
 	if badConfirm.Code != http.StatusBadRequest {
 		t.Fatalf("bad confirmation status = %d, want 400", badConfirm.Code)
@@ -473,7 +430,6 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 		t.Fatalf("expected 500 on auth delete failure, got %d", retryFailRec.Code)
 	}
 
-	// Retry succeeds idempotently and verifies User B remains untouched
 	authAdmin.failDelete = false
 	delRec := call(http.MethodDelete, "/v1/me", userA, `{"confirmation":"EXCLUIR"}`, "")
 	if delRec.Code != http.StatusOK {
@@ -490,7 +446,6 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 		t.Fatalf("unexpected deletedUIDs: %+v", authAdmin.deletedUIDs)
 	}
 
-	// Verify User A's books/plans are empty and User B's book is intact
 	userABooks, err := booksRepo.List(ctx, userA.UID, books.ListParams{Limit: 10})
 	if err != nil || len(userABooks.Items) != 0 {
 		t.Fatalf("expected 0 books for deleted user A, got %d (err=%v)", len(userABooks.Items), err)
@@ -501,42 +456,57 @@ func TestProfilePreferencesExportAndDeletion(t *testing.T) {
 	}
 }
 
-func TestDecodeFirestorePreferencesLegacyDefaults(t *testing.T) {
+func TestDecodeFirestorePreferencesLegacyMigration(t *testing.T) {
 	legacy := decodeFirestorePreferences(&fsUserPreferences{
 		Theme:            "dark",
 		Locale:           "pt-BR",
 		BibleTranslation: "NVI",
 	})
-	if !legacy.ShowHomeStreak || legacy.ComfortableReading ||
-		legacy.DailyBibleReminderEnabled || legacy.DailyBibleReminderTime != "08:00" ||
-		legacy.WeeklyGoalsSummaryEnabled || legacy.WeeklyGoalsSummaryDay != 0 ||
-		legacy.WeeklyGoalsSummaryTime != "19:00" {
-		t.Fatalf("expected legacy Firestore preferences to preserve ShowHomeStreak=true and defaults, got %+v", legacy)
+	if !legacy.ShowHomeStreak || legacy.ComfortableReading || len(legacy.ReadingAlerts) != 0 {
+		t.Fatalf("expected legacy Firestore preferences to preserve ShowHomeStreak=true and empty alerts, got %+v", legacy)
 	}
 
-	falseVal := false
 	trueVal := true
-	day := 6
-	explicit := decodeFirestorePreferences(&fsUserPreferences{
+	falseVal := false
+	migrated := decodeFirestorePreferences(&fsUserPreferences{
 		Theme:                     "light",
-		Locale:                    "en-US",
+		Locale:                    "pt-BR",
 		BibleTranslation:          "ARC",
 		ComfortableReading:        &trueVal,
 		ShowHomeStreak:            &falseVal,
 		DailyBibleReminderEnabled: &trueVal,
 		DailyBibleReminderTime:    "06:45",
-		WeeklyGoalsSummaryEnabled: &trueVal,
-		WeeklyGoalsSummaryDay:     &day,
-		WeeklyGoalsSummaryTime:    "21:30",
 	})
-	if !explicit.ComfortableReading || explicit.ShowHomeStreak ||
-		!explicit.DailyBibleReminderEnabled || explicit.DailyBibleReminderTime != "06:45" ||
-		!explicit.WeeklyGoalsSummaryEnabled || explicit.WeeklyGoalsSummaryDay != 6 ||
-		explicit.WeeklyGoalsSummaryTime != "21:30" {
-		t.Fatalf("unexpected explicit Firestore preferences decode: %+v", explicit)
+	if !migrated.ComfortableReading || migrated.ShowHomeStreak || len(migrated.ReadingAlerts) != 1 {
+		t.Fatalf("expected 1 migrated reading alert, got %+v", migrated)
 	}
-}
+	if migrated.ReadingAlerts[0].ID != "legacy-daily-bible" ||
+		migrated.ReadingAlerts[0].Target != "bible" ||
+		migrated.ReadingAlerts[0].Time != "06:45" ||
+		len(migrated.ReadingAlerts[0].DaysOfWeek) != 7 ||
+		!migrated.ReadingAlerts[0].Enabled {
+		t.Fatalf("unexpected migrated alert: %+v", migrated.ReadingAlerts[0])
+	}
 
-func intPtr(v int) *int {
-	return &v
+	explicitList := []ReadingAlert{
+		{
+			ID:         "custom-1",
+			Target:     "books",
+			Label:      "Leitura noturna",
+			Time:       "22:00",
+			DaysOfWeek: []int{1, 2, 3, 4, 5},
+			Enabled:    true,
+		},
+	}
+	explicit := decodeFirestorePreferences(&fsUserPreferences{
+		Theme:                     "dark",
+		Locale:                    "pt-BR",
+		BibleTranslation:          "NVI",
+		ReadingAlerts:             &explicitList,
+		DailyBibleReminderEnabled: &trueVal,
+		DailyBibleReminderTime:    "06:45",
+	})
+	if len(explicit.ReadingAlerts) != 1 || explicit.ReadingAlerts[0].ID != "custom-1" {
+		t.Fatalf("expected explicit readingAlerts to take precedence over legacy fields, got %+v", explicit.ReadingAlerts)
+	}
 }

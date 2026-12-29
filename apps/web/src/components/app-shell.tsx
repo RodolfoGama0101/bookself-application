@@ -3,13 +3,13 @@
 import { formatUserInitials, getAccountLinkLabel } from '@bookself/shared';
 import {
   BookOpen,
-  CalendarRange,
   Clapperboard,
   Layers,
   LayoutDashboard,
   Library,
   PanelLeftClose,
   PanelLeftOpen,
+  Trophy,
   UserRound,
   Users,
 } from 'lucide-react';
@@ -23,6 +23,7 @@ import { Separator } from '@/components/ui/separator';
 import { useAccountProfile } from '@/lib/account-profile-provider';
 import { useAuth } from '@/lib/auth-provider';
 import { cn } from '@/lib/utils';
+import { useWebReadingAlertsScheduler } from '@/lib/web-reading-alerts';
 
 const PRIMARY_NAV_ITEMS = [
   { href: '/', label: 'Início', icon: LayoutDashboard },
@@ -33,7 +34,7 @@ const PRIMARY_NAV_ITEMS = [
 
 const SECONDARY_NAV_ITEMS = [
   { href: '/collections', label: 'Coleções', icon: Layers },
-  { href: '/reading', label: 'Leitura', icon: CalendarRange },
+  { href: '/achievements', label: 'Conquistas', icon: Trophy },
   { href: '/family', label: 'Família', icon: Users },
 ] as const;
 
@@ -76,6 +77,7 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
   const pathname = usePathname();
   const { user, authMode, devUid } = useAuth();
   const { profile } = useAccountProfile();
+  useWebReadingAlertsScheduler();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const previousPathnameRef = useRef(pathname);
 
@@ -303,13 +305,16 @@ export function AppShell({ children }: Readonly<{ children: React.ReactNode }>) 
             <Button
               asChild
               size="icon"
-              variant={pathname === '/reading' ? 'secondary' : 'ghost'}
-              aria-label="Leitura"
-              title="Leitura"
+              variant={pathname === '/achievements' ? 'secondary' : 'ghost'}
+              aria-label="Conquistas"
+              title="Conquistas"
               className="h-10 w-10 rounded-lg"
             >
-              <Link href="/reading" aria-current={pathname === '/reading' ? 'page' : undefined}>
-                <CalendarRange aria-hidden="true" className="h-4 w-4" />
+              <Link
+                href="/achievements"
+                aria-current={pathname === '/achievements' ? 'page' : undefined}
+              >
+                <Trophy aria-hidden="true" className="h-4 w-4" />
               </Link>
             </Button>
             <Button

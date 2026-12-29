@@ -19,8 +19,6 @@ export interface PersistedLibrarySnapshot<
   TMedia,
   TSummary = unknown,
   TCollection = unknown,
-  TReadingSession = unknown,
-  TReadingGoal = unknown,
 > {
   plans: TPlan[];
   activePlanId: string | null;
@@ -28,8 +26,6 @@ export interface PersistedLibrarySnapshot<
   books: TBook[];
   mediaItems: TMedia[];
   collections?: TCollection[];
-  readingSessions?: TReadingSession[];
-  readingGoal?: TReadingGoal | null;
   dashboardSummary?: TSummary | null;
   recentBooks?: TBook[];
 }
@@ -41,36 +37,16 @@ export function readPersistedLibrary<
   TMedia,
   TSummary = unknown,
   TCollection = unknown,
-  TReadingSession = unknown,
-  TReadingGoal = unknown,
 >(
   storage: StorageLike | null | undefined,
   libraryKey: string,
-  fallback: PersistedLibrarySnapshot<
-    TPlan,
-    TActivity,
-    TBook,
-    TMedia,
-    TSummary,
-    TCollection,
-    TReadingSession,
-    TReadingGoal
-  >,
+  fallback: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>,
   normalizePlan: (plan: TPlan) => TPlan,
   legacyActivityFallback?: (
     activePlanId: string | null,
     activityDays: Record<string, number>,
   ) => TActivity | null,
-): PersistedLibrarySnapshot<
-  TPlan,
-  TActivity,
-  TBook,
-  TMedia,
-  TSummary,
-  TCollection,
-  TReadingSession,
-  TReadingGoal
-> {
+): PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection> {
   if (!storage) return fallback;
   try {
     const raw = storage.getItem(libraryKey);
@@ -78,16 +54,7 @@ export function readPersistedLibrary<
 
     const parsed = JSON.parse(raw) as
       | (Partial<
-          PersistedLibrarySnapshot<
-            TPlan,
-            TActivity,
-            TBook,
-            TMedia,
-            TSummary,
-            TCollection,
-            TReadingSession,
-            TReadingGoal
-          >
+          PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>
         > & {
           activityDays?: Record<string, number>;
         })
@@ -112,11 +79,6 @@ export function readPersistedLibrary<
       collections: Array.isArray(parsed.collections)
         ? parsed.collections
         : (fallback.collections ?? []),
-      readingSessions: Array.isArray(parsed.readingSessions)
-        ? parsed.readingSessions
-        : (fallback.readingSessions ?? []),
-      readingGoal:
-        parsed.readingGoal !== undefined ? parsed.readingGoal : (fallback.readingGoal ?? null),
       dashboardSummary:
         parsed.dashboardSummary !== undefined
           ? parsed.dashboardSummary
@@ -137,21 +99,10 @@ export function writePersistedLibrary<
   TMedia,
   TSummary = unknown,
   TCollection = unknown,
-  TReadingSession = unknown,
-  TReadingGoal = unknown,
 >(
   storage: StorageLike | null | undefined,
   libraryKey: string,
-  state: PersistedLibrarySnapshot<
-    TPlan,
-    TActivity,
-    TBook,
-    TMedia,
-    TSummary,
-    TCollection,
-    TReadingSession,
-    TReadingGoal
-  >,
+  state: PersistedLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>,
 ): void {
   if (!storage) return;
   try {
@@ -214,11 +165,6 @@ export function clearPersistedSession(
 }
 
 export const FOCUS_TIMER_STORAGE_PREFIX = 'bookself.reading.focusTimer.v1';
-
-export function getFocusTimerStorageKey(uid?: string | null): string {
-  const trimmed = typeof uid === 'string' ? uid.trim() : '';
-  return trimmed ? `${FOCUS_TIMER_STORAGE_PREFIX}:${trimmed}` : FOCUS_TIMER_STORAGE_PREFIX;
-}
 
 export function clearAllFocusTimerStorage(
   storage: Pick<Storage, 'length' | 'key' | 'removeItem'> | null | undefined,

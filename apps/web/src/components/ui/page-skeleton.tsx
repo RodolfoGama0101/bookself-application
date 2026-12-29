@@ -10,7 +10,7 @@ export type PageSkeletonVariant =
   | 'books'
   | 'media'
   | 'bible'
-  | 'reading'
+  | 'achievements'
   | 'collections'
   | 'family'
   | 'account'
@@ -29,7 +29,7 @@ const ROUTE_VARIANT_MAP: Record<string, PageSkeletonVariant> = {
   '/books': 'books',
   '/media': 'media',
   '/bible': 'bible',
-  '/reading': 'reading',
+  '/achievements': 'achievements',
   '/collections': 'collections',
   '/family': 'family',
   '/account': 'account',
@@ -303,28 +303,6 @@ export function AccountProfileFormSkeleton() {
   );
 }
 
-export function ReadingSessionsSkeleton({ count = 3 }: Readonly<{ count?: number }>) {
-  return (
-    <div className="divide-y divide-border/70" aria-hidden="true">
-      {Array.from({ length: count }, (_, idx) => (
-        <div
-          key={idx}
-          className="flex items-center justify-between gap-4 py-3.5 first:pt-0 last:pb-0"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <Skeleton className="h-9 w-9 shrink-0 rounded-lg" />
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <Skeleton className="h-4 w-48 max-w-full rounded-md" />
-              <Skeleton className="h-3 w-36 max-w-full rounded-md" />
-            </div>
-          </div>
-          <Skeleton className="h-6 w-16 shrink-0 rounded-full" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function PageSkeleton({
   variant = 'shell',
   label = 'Carregando conteúdo…',
@@ -403,7 +381,7 @@ export function PageSkeleton({
             variant === 'bible' ||
             variant === 'collections' ||
             variant === 'family' ||
-            variant === 'reading'
+            variant === 'achievements'
           }
         />
       ) : null}
@@ -507,38 +485,44 @@ export function PageSkeleton({
 
       {variant === 'bible' ? <BibleSplitSkeleton /> : null}
 
-      {variant === 'reading' ? (
+      {variant === 'achievements' ? (
         <div className="space-y-5" aria-hidden="true">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            {Array.from({ length: 3 }, (_, idx) => (
-              <Card key={idx}>
-                <CardContent className="space-y-2 p-4">
-                  <Skeleton className="h-3.5 w-24 rounded-md" />
-                  <Skeleton className="h-7 w-16 rounded-md" />
-                  <Skeleton className="h-3 w-28 rounded-md" />
-                </CardContent>
-              </Card>
-            ))}
-          </div>
           <Card>
             <CardContent className="space-y-4 p-5">
               <div className="flex items-center justify-between gap-3">
-                <Skeleton className="h-5 w-44 rounded-md" />
-                <Skeleton className="h-8 w-24 rounded-lg" />
+                <div className="space-y-1.5">
+                  <Skeleton className="h-5 w-44 rounded-md" />
+                  <Skeleton className="h-3.5 w-60 max-w-full rounded-md" />
+                </div>
+                <Skeleton className="h-7 w-20 rounded-full" />
               </div>
-              <div className="grid grid-cols-7 gap-1.5 sm:grid-cols-[repeat(14,minmax(0,1fr))]">
-                {Array.from({ length: 28 }, (_, idx) => (
-                  <Skeleton key={idx} className="aspect-square w-full rounded-sm" />
+              <Skeleton className="h-2.5 w-full rounded-full" />
+              <div className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-4">
+                {Array.from({ length: 4 }, (_, idx) => (
+                  <div key={idx} className="space-y-1.5">
+                    <Skeleton className="h-3 w-20 rounded-md" />
+                    <Skeleton className="h-6 w-16 rounded-md" />
+                  </div>
                 ))}
               </div>
             </CardContent>
           </Card>
-          <Card>
-            <CardContent className="space-y-4 p-5">
-              <Skeleton className="h-5 w-36 rounded-md" />
-              <ReadingSessionsSkeleton count={3} />
-            </CardContent>
-          </Card>
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 6 }, (_, idx) => (
+              <Card key={idx}>
+                <CardContent className="space-y-3 p-4">
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="h-10 w-10 rounded-full" />
+                    <div className="flex-1 space-y-1.5">
+                      <Skeleton className="h-4 w-3/4 rounded-md" />
+                      <Skeleton className="h-3 w-1/2 rounded-md" />
+                    </div>
+                  </div>
+                  <Skeleton className="h-1.5 w-full rounded-full" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
         </div>
       ) : null}
 

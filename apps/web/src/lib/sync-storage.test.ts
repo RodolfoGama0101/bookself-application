@@ -10,7 +10,6 @@ import {
   clearAllFocusTimerStorage,
   clearPersistedSession,
   FOCUS_TIMER_STORAGE_PREFIX,
-  getFocusTimerStorageKey,
   getWebStorageKeys,
   readPersistedLibrary,
   readPersistedQueue,
@@ -175,8 +174,6 @@ describe('Web sync storage', () => {
       mediaItems: [],
       dashboardSummary: summarySnapshot,
       recentBooks: [{ id: 'book-1', title: 'Confissões' }],
-      readingSessions: [{ id: 'rsess-1', bookId: 'book-1', amount: 25 }],
-      readingGoal: { metric: 'pages', period: 'weekly', target: 100, active: true },
     });
 
     const loaded = readPersistedLibrary(
@@ -188,13 +185,6 @@ describe('Web sync storage', () => {
         activity: null,
         books: [] as Array<{ id: string; title: string }>,
         mediaItems: [] as unknown[],
-        readingSessions: [] as Array<{ id: string; bookId: string; amount: number }>,
-        readingGoal: null as {
-          metric: string;
-          period: string;
-          target: number;
-          active: boolean;
-        } | null,
         dashboardSummary: null as typeof summarySnapshot | null,
         recentBooks: [] as Array<{ id: string; title: string }>,
       },
@@ -204,11 +194,9 @@ describe('Web sync storage', () => {
     assert.equal(loaded.dashboardSummary?.books.total, 60);
     assert.equal(loaded.dashboardSummary?.media.total, 9);
     assert.equal(loaded.recentBooks?.length, 1);
-    assert.equal(loaded.readingSessions?.length, 1);
-    assert.equal(loaded.readingGoal?.target, 100);
   });
 
-  it('scopes focus timer keys by uid and clears persisted session and focus timer caches', () => {
+  it('clears persisted session and legacy focus timer caches on logout', () => {
     const storage = createMemoryStorage();
     const keys = getWebStorageKeys('firebase', 'user-logout');
     storage.setItem(keys.libraryKey, '{"books":[]}');
@@ -219,10 +207,6 @@ describe('Web sync storage', () => {
     assert.equal(storage.getItem(keys.libraryKey), null);
     assert.equal(storage.getItem(keys.queueKey), null);
     assert.equal(storage.getItem('unrelated-key'), 'keep-me');
-
-    assert.equal(getFocusTimerStorageKey(), FOCUS_TIMER_STORAGE_PREFIX);
-    assert.equal(getFocusTimerStorageKey('   '), FOCUS_TIMER_STORAGE_PREFIX);
-    assert.equal(getFocusTimerStorageKey(' user-1 '), `${FOCUS_TIMER_STORAGE_PREFIX}:user-1`);
 
     const sessionMap = new Map<string, string>([
       [FOCUS_TIMER_STORAGE_PREFIX, '{"status":"running"}'],

@@ -6,7 +6,6 @@ import {
   calculateMediaSummaryFromItems,
   combineDashboardStreaks,
   type DashboardBibleSummaryData,
-  type DashboardReadingSummaryData,
   type DashboardSummaryData,
   estimateBibleRemainingMinutes,
   estimateBookRemainingMinutes,
@@ -126,13 +125,6 @@ describe('dashboard summary helpers', () => {
       'books',
       'media',
     ]);
-    assert.deepEqual(getInvalidatedDomainsForMutation('reading:session_change'), [
-      'summary',
-      'recentBooks',
-      'books',
-      'reading',
-    ]);
-    assert.deepEqual(getInvalidatedDomainsForMutation('reading:goal_change'), ['reading']);
   });
 
   it('estimates remaining reading time for books and bible chapters', () => {
@@ -149,19 +141,7 @@ describe('dashboard summary helpers', () => {
     assert.equal(estimateBibleRemainingMinutes(0), 0);
   });
 
-  it('combines reading and bible streaks across the 7-day window', () => {
-    const reading: DashboardReadingSummaryData = {
-      currentStreakDays: 2,
-      longestStreakDays: 5,
-      today: '2026-12-14',
-      recentDays: {
-        '2026-12-13': 15,
-        '2026-12-14': 20,
-      },
-      weeklyPagesRead: 35,
-      recentActivity: [],
-      featuredQuote: null,
-    };
+  it('computes bible streak across the 7-day window', () => {
     const bible: DashboardBibleSummaryData = {
       activePlanId: 'p1',
       activePlanName: 'Anual',
@@ -171,15 +151,17 @@ describe('dashboard summary helpers', () => {
       oldTestamentChaptersRead: 10,
       newTestamentChaptersRead: 0,
       bookChapterCounts: { GEN: 10 },
-      currentStreakDays: 1,
+      currentStreakDays: 2,
       longestStreakDays: 6,
       today: '2026-12-14',
       recentDays: {
         '2026-12-12': 3,
+        '2026-12-13': 1,
+        '2026-12-14': 2,
       },
     };
 
-    const combined = combineDashboardStreaks(reading, bible);
+    const combined = combineDashboardStreaks(bible);
     assert.equal(combined.currentStreakDays, 3);
     assert.equal(combined.longestStreakDays, 6);
     assert.equal(combined.weekDays.length, 7);

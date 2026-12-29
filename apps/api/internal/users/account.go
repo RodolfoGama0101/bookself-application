@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,18 +16,21 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/family"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/rankings"
-	"github.com/rodolfo/bookself-aplication/apps/api/internal/reading"
 )
 
 const (
-	AccountExportSchemaVersion    = "1.1.0"
-	DefaultColorTheme             = "papel"
-	AccountDeleteConfirmation     = "EXCLUIR"
-	DefaultReauthMaxAge           = 5 * time.Minute
-	maxDisplayNameRunes           = 80
+	AccountExportSchemaVersion = "1.2.0"
+	DefaultColorTheme          = "papel"
+	AccountDeleteConfirmation  = "EXCLUIR"
+	DefaultReauthMaxAge        = 5 * time.Minute
+	maxDisplayNameRunes        = 80
+
 	DefaultDailyBibleReminderTime = "08:00"
-	DefaultWeeklyGoalsSummaryDay  = 0
-	DefaultWeeklyGoalsSummaryTime = "19:00"
+	MaxReadingAlerts              = 6
+	maxAlertLabelRunes            = 60
+	maxAlertMessageRunes          = 120
+	maxAlertIDLen                 = 64
+	maxAlertBookIDLen             = 128
 )
 
 var (
@@ -37,33 +41,36 @@ var (
 	ErrReauthenticationRequired = errors.New("recent reauthentication required")
 )
 
+type ReadingAlert struct {
+	ID         string  `json:"id" firestore:"id"`
+	Target     string  `json:"target" firestore:"target"`
+	Label      string  `json:"label" firestore:"label"`
+	Time       string  `json:"time" firestore:"time"`
+	DaysOfWeek []int   `json:"daysOfWeek" firestore:"daysOfWeek"`
+	Enabled    bool    `json:"enabled" firestore:"enabled"`
+	BookID     *string `json:"bookId,omitempty" firestore:"bookId,omitempty"`
+	Message    *string `json:"message,omitempty" firestore:"message,omitempty"`
+}
+
 type UserPreferences struct {
-	Theme                     string `json:"theme" firestore:"theme"`
-	ColorTheme                string `json:"colorTheme,omitempty" firestore:"colorTheme,omitempty"`
-	Locale                    string `json:"locale" firestore:"locale"`
-	BibleTranslation          string `json:"bibleTranslation" firestore:"bibleTranslation"`
-	ComfortableReading        bool   `json:"comfortableReading" firestore:"comfortableReading"`
-	ShowHomeStreak            bool   `json:"showHomeStreak" firestore:"showHomeStreak"`
-	DailyBibleReminderEnabled bool   `json:"dailyBibleReminderEnabled" firestore:"dailyBibleReminderEnabled"`
-	DailyBibleReminderTime    string `json:"dailyBibleReminderTime" firestore:"dailyBibleReminderTime"`
-	WeeklyGoalsSummaryEnabled bool   `json:"weeklyGoalsSummaryEnabled" firestore:"weeklyGoalsSummaryEnabled"`
-	WeeklyGoalsSummaryDay     int    `json:"weeklyGoalsSummaryDay" firestore:"weeklyGoalsSummaryDay"`
-	WeeklyGoalsSummaryTime    string `json:"weeklyGoalsSummaryTime" firestore:"weeklyGoalsSummaryTime"`
+	Theme              string         `json:"theme" firestore:"theme"`
+	ColorTheme         string         `json:"colorTheme,omitempty" firestore:"colorTheme,omitempty"`
+	Locale             string         `json:"locale" firestore:"locale"`
+	BibleTranslation   string         `json:"bibleTranslation" firestore:"bibleTranslation"`
+	ComfortableReading bool           `json:"comfortableReading" firestore:"comfortableReading"`
+	ShowHomeStreak     bool           `json:"showHomeStreak" firestore:"showHomeStreak"`
+	ReadingAlerts      []ReadingAlert `json:"readingAlerts" firestore:"readingAlerts"`
 }
 
 func DefaultPreferences() UserPreferences {
 	return UserPreferences{
-		Theme:                     "system",
-		ColorTheme:                DefaultColorTheme,
-		Locale:                    "pt-BR",
-		BibleTranslation:          bible.TranslationCode,
-		ComfortableReading:        false,
-		ShowHomeStreak:            true,
-		DailyBibleReminderEnabled: false,
-		DailyBibleReminderTime:    DefaultDailyBibleReminderTime,
-		WeeklyGoalsSummaryEnabled: false,
-		WeeklyGoalsSummaryDay:     DefaultWeeklyGoalsSummaryDay,
-		WeeklyGoalsSummaryTime:    DefaultWeeklyGoalsSummaryTime,
+		Theme:              "system",
+		ColorTheme:         DefaultColorTheme,
+		Locale:             "pt-BR",
+		BibleTranslation:   bible.TranslationCode,
+		ComfortableReading: false,
+		ShowHomeStreak:     true,
+		ReadingAlerts:      []ReadingAlert{},
 	}
 }
 
@@ -81,14 +88,26 @@ func normalizePreferences(p UserPreferences) UserPreferences {
 	if !isValidBibleTranslation(p.BibleTranslation) {
 		p.BibleTranslation = def.BibleTranslation
 	}
-	if !isValidReminderTime(p.DailyBibleReminderTime) {
-		p.DailyBibleReminderTime = def.DailyBibleReminderTime
-	}
-	if !isValidWeekday(p.WeeklyGoalsSummaryDay) {
-		p.WeeklyGoalsSummaryDay = def.WeeklyGoalsSummaryDay
-	}
-	if !isValidReminderTime(p.WeeklyGoalsSummaryTime) {
-		p.WeeklyGoalsSummaryTime = def.WeeklyGoalsSummaryTime
+	if p.ReadingAlerts == nil {
+		p.ReadingAlerts = []ReadingAlert{}
+	} else {
+		cleaned := make([]ReadingAlert, 0, len(p.ReadingAlerts))
+		seenIDs := make(map[string]struct{}, len(p.ReadingAlerts))
+		for _, alert := range p.ReadingAlerts {
+			if len(cleaned) >= MaxReadingAlerts {
+				break
+			}
+			norm, err := validateSingleReadingAlert(alert)
+			if err != nil {
+				continue
+			}
+			if _, dup := seenIDs[norm.ID]; dup {
+				continue
+			}
+			seenIDs[norm.ID] = struct{}{}
+			cleaned = append(cleaned, norm)
+		}
+		p.ReadingAlerts = cleaned
 	}
 	return p
 }
@@ -123,8 +142,146 @@ func isValidReminderTime(v string) bool {
 	return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
 }
 
-func isValidWeekday(v int) bool {
-	return v >= 0 && v <= 6
+func isValidAlertID(v string) bool {
+	if v == "" || len(v) > maxAlertIDLen {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !isAlphaNum && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func hasControlChars(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func validateSingleReadingAlert(a ReadingAlert) (ReadingAlert, error) {
+	id := strings.TrimSpace(a.ID)
+	if !isValidAlertID(id) {
+		return ReadingAlert{}, fmt.Errorf("%w: readingAlerts id must be 1-%d alphanumeric, '-' or '_' characters", ErrInvalidPreference, maxAlertIDLen)
+	}
+	target := strings.TrimSpace(a.Target)
+	if target != "bible" && target != "books" {
+		return ReadingAlert{}, fmt.Errorf("%w: readingAlerts target must be bible or books", ErrInvalidPreference)
+	}
+	label := strings.TrimSpace(a.Label)
+	labelLen := utf8.RuneCountInString(label)
+	if labelLen == 0 || labelLen > maxAlertLabelRunes || hasControlChars(label) {
+		return ReadingAlert{}, fmt.Errorf("%w: readingAlerts label must be 1-%d printable characters", ErrInvalidPreference, maxAlertLabelRunes)
+	}
+	tm := strings.TrimSpace(a.Time)
+	if !isValidReminderTime(tm) {
+		return ReadingAlert{}, fmt.Errorf("%w: readingAlerts time must be HH:MM (00:00-23:59)", ErrInvalidPreference)
+	}
+	if len(a.DaysOfWeek) == 0 || len(a.DaysOfWeek) > 7 {
+		return ReadingAlert{}, fmt.Errorf("%w: readingAlerts daysOfWeek must have 1-7 entries", ErrInvalidPreference)
+	}
+	seenDays := make(map[int]struct{}, len(a.DaysOfWeek))
+	days := make([]int, 0, len(a.DaysOfWeek))
+	for _, d := range a.DaysOfWeek {
+		if d < 0 || d > 6 {
+			return ReadingAlert{}, fmt.Errorf("%w: readingAlerts daysOfWeek entries must be between 0 and 6", ErrInvalidPreference)
+		}
+		if _, dup := seenDays[d]; dup {
+			return ReadingAlert{}, fmt.Errorf("%w: readingAlerts daysOfWeek must not contain duplicates", ErrInvalidPreference)
+		}
+		seenDays[d] = struct{}{}
+		days = append(days, d)
+	}
+	sort.Ints(days)
+
+	var bookID *string
+	if a.BookID != nil {
+		trimmed := strings.TrimSpace(*a.BookID)
+		if trimmed != "" {
+			if target != "books" {
+				return ReadingAlert{}, fmt.Errorf("%w: readingAlerts bookId is only allowed for books target", ErrInvalidPreference)
+			}
+			if len(trimmed) > maxAlertBookIDLen || hasControlChars(trimmed) {
+				return ReadingAlert{}, fmt.Errorf("%w: readingAlerts bookId is invalid", ErrInvalidPreference)
+			}
+			bookID = &trimmed
+		}
+	}
+
+	var message *string
+	if a.Message != nil {
+		trimmed := strings.TrimSpace(*a.Message)
+		if trimmed != "" {
+			if utf8.RuneCountInString(trimmed) > maxAlertMessageRunes || hasControlChars(trimmed) {
+				return ReadingAlert{}, fmt.Errorf("%w: readingAlerts message must be at most %d printable characters", ErrInvalidPreference, maxAlertMessageRunes)
+			}
+			message = &trimmed
+		}
+	}
+
+	return ReadingAlert{
+		ID:         id,
+		Target:     target,
+		Label:      label,
+		Time:       tm,
+		DaysOfWeek: days,
+		Enabled:    a.Enabled,
+		BookID:     bookID,
+		Message:    message,
+	}, nil
+}
+
+func validateReadingAlerts(alerts []ReadingAlert) ([]ReadingAlert, error) {
+	if len(alerts) > MaxReadingAlerts {
+		return nil, fmt.Errorf("%w: readingAlerts cannot exceed %d items", ErrInvalidPreference, MaxReadingAlerts)
+	}
+	out := make([]ReadingAlert, 0, len(alerts))
+	seenIDs := make(map[string]struct{}, len(alerts))
+	for _, a := range alerts {
+		norm, err := validateSingleReadingAlert(a)
+		if err != nil {
+			return nil, err
+		}
+		if _, dup := seenIDs[norm.ID]; dup {
+			return nil, fmt.Errorf("%w: readingAlerts contains duplicate id %q", ErrInvalidPreference, norm.ID)
+		}
+		seenIDs[norm.ID] = struct{}{}
+		out = append(out, norm)
+	}
+	return out, nil
+}
+
+func cloneReadingAlerts(alerts []ReadingAlert) []ReadingAlert {
+	if alerts == nil {
+		return []ReadingAlert{}
+	}
+	out := make([]ReadingAlert, len(alerts))
+	for i, a := range alerts {
+		cp := ReadingAlert{
+			ID:         a.ID,
+			Target:     a.Target,
+			Label:      a.Label,
+			Time:       a.Time,
+			DaysOfWeek: append([]int(nil), a.DaysOfWeek...),
+			Enabled:    a.Enabled,
+		}
+		if a.BookID != nil {
+			v := *a.BookID
+			cp.BookID = &v
+		}
+		if a.Message != nil {
+			v := *a.Message
+			cp.Message = &v
+		}
+		out[i] = cp
+	}
+	return out
 }
 
 func ValidateDisplayName(raw string) (string, error) {
@@ -153,17 +310,13 @@ type UserProfile struct {
 }
 
 type UpdatePreferencesInput struct {
-	Theme                     *string `json:"theme"`
-	ColorTheme                *string `json:"colorTheme"`
-	Locale                    *string `json:"locale"`
-	BibleTranslation          *string `json:"bibleTranslation"`
-	ComfortableReading        *bool   `json:"comfortableReading"`
-	ShowHomeStreak            *bool   `json:"showHomeStreak"`
-	DailyBibleReminderEnabled *bool   `json:"dailyBibleReminderEnabled"`
-	DailyBibleReminderTime    *string `json:"dailyBibleReminderTime"`
-	WeeklyGoalsSummaryEnabled *bool   `json:"weeklyGoalsSummaryEnabled"`
-	WeeklyGoalsSummaryDay     *int    `json:"weeklyGoalsSummaryDay"`
-	WeeklyGoalsSummaryTime    *string `json:"weeklyGoalsSummaryTime"`
+	Theme              *string         `json:"theme"`
+	ColorTheme         *string         `json:"colorTheme"`
+	Locale             *string         `json:"locale"`
+	BibleTranslation   *string         `json:"bibleTranslation"`
+	ComfortableReading *bool           `json:"comfortableReading"`
+	ShowHomeStreak     *bool           `json:"showHomeStreak"`
+	ReadingAlerts      *[]ReadingAlert `json:"readingAlerts"`
 }
 
 func (u *UpdatePreferencesInput) HasChanges() bool {
@@ -176,11 +329,7 @@ func (u *UpdatePreferencesInput) HasChanges() bool {
 		u.BibleTranslation != nil ||
 		u.ComfortableReading != nil ||
 		u.ShowHomeStreak != nil ||
-		u.DailyBibleReminderEnabled != nil ||
-		u.DailyBibleReminderTime != nil ||
-		u.WeeklyGoalsSummaryEnabled != nil ||
-		u.WeeklyGoalsSummaryDay != nil ||
-		u.WeeklyGoalsSummaryTime != nil
+		u.ReadingAlerts != nil
 }
 
 type UpdateProfileInput struct {
@@ -221,14 +370,10 @@ func ValidateUpdateProfileInput(input UpdateProfileInput) error {
 		if input.Preferences.BibleTranslation != nil && !isValidBibleTranslation(strings.TrimSpace(*input.Preferences.BibleTranslation)) {
 			return fmt.Errorf("%w: bibleTranslation must be ARC, ARA, NVI, or NTLH", ErrInvalidPreference)
 		}
-		if input.Preferences.DailyBibleReminderTime != nil && !isValidReminderTime(strings.TrimSpace(*input.Preferences.DailyBibleReminderTime)) {
-			return fmt.Errorf("%w: dailyBibleReminderTime must be HH:MM (00:00-23:59)", ErrInvalidPreference)
-		}
-		if input.Preferences.WeeklyGoalsSummaryDay != nil && !isValidWeekday(*input.Preferences.WeeklyGoalsSummaryDay) {
-			return fmt.Errorf("%w: weeklyGoalsSummaryDay must be between 0 and 6", ErrInvalidPreference)
-		}
-		if input.Preferences.WeeklyGoalsSummaryTime != nil && !isValidReminderTime(strings.TrimSpace(*input.Preferences.WeeklyGoalsSummaryTime)) {
-			return fmt.Errorf("%w: weeklyGoalsSummaryTime must be HH:MM (00:00-23:59)", ErrInvalidPreference)
+		if input.Preferences.ReadingAlerts != nil {
+			if _, err := validateReadingAlerts(*input.Preferences.ReadingAlerts); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -245,7 +390,6 @@ type AccountExportProfile struct {
 	CreatedAt         *time.Time      `json:"createdAt"`
 	UpdatedAt         *time.Time      `json:"updatedAt"`
 	ActiveBiblePlanID *string         `json:"activeBiblePlanId"`
-	ReadingGoal       *reading.Goal   `json:"readingGoal"`
 }
 
 type AccountExportCounts struct {
@@ -253,7 +397,6 @@ type AccountExportCounts struct {
 	BookQuotes          int `json:"bookQuotes"`
 	MediaItems          int `json:"mediaItems"`
 	Collections         int `json:"collections"`
-	ReadingSessions     int `json:"readingSessions"`
 	BiblePlans          int `json:"biblePlans"`
 	BibleActivityMonths int `json:"bibleActivityMonths"`
 	BibleNotes          int `json:"bibleNotes"`
@@ -263,22 +406,21 @@ type AccountExportCounts struct {
 }
 
 type AccountExport struct {
-	SchemaVersion   string                   `json:"schemaVersion"`
-	ExportedAt      time.Time                `json:"exportedAt"`
-	Account         AccountExportProfile     `json:"account"`
-	Summary         DashboardSummary         `json:"summary"`
-	Books           []catalog.BookItem       `json:"books"`
-	BookQuotes      []books.BookQuote        `json:"bookQuotes"`
-	MediaItems      []catalog.MediaItem      `json:"mediaItems"`
-	Collections     []collections.Collection `json:"collections"`
-	ReadingSessions []reading.Session        `json:"readingSessions"`
-	BiblePlans      []bible.Plan             `json:"biblePlans"`
-	BibleActivity   []bible.ActivityMonth    `json:"bibleActivity"`
-	BibleNotes      []bible.Note             `json:"bibleNotes"`
-	Rankings        []rankings.Ranking       `json:"rankings"`
-	FamilyMembers   []family.Member          `json:"familyMembers"`
-	FamilyInvites   []family.Invite          `json:"familyInvites"`
-	Counts          AccountExportCounts      `json:"counts"`
+	SchemaVersion string                   `json:"schemaVersion"`
+	ExportedAt    time.Time                `json:"exportedAt"`
+	Account       AccountExportProfile     `json:"account"`
+	Summary       DashboardSummary         `json:"summary"`
+	Books         []catalog.BookItem       `json:"books"`
+	BookQuotes    []books.BookQuote        `json:"bookQuotes"`
+	MediaItems    []catalog.MediaItem      `json:"mediaItems"`
+	Collections   []collections.Collection `json:"collections"`
+	BiblePlans    []bible.Plan             `json:"biblePlans"`
+	BibleActivity []bible.ActivityMonth    `json:"bibleActivity"`
+	BibleNotes    []bible.Note             `json:"bibleNotes"`
+	Rankings      []rankings.Ranking       `json:"rankings"`
+	FamilyMembers []family.Member          `json:"familyMembers"`
+	FamilyInvites []family.Invite          `json:"familyInvites"`
+	Counts        AccountExportCounts      `json:"counts"`
 }
 
 type AccountDeletionCounts struct {
@@ -336,6 +478,7 @@ func normalizeProvider(provider string) string {
 
 func applyPreferencePatch(base UserPreferences, patch *UpdatePreferencesInput) UserPreferences {
 	out := normalizePreferences(base)
+	out.ReadingAlerts = cloneReadingAlerts(out.ReadingAlerts)
 	if patch == nil {
 		return out
 	}
@@ -357,20 +500,10 @@ func applyPreferencePatch(base UserPreferences, patch *UpdatePreferencesInput) U
 	if patch.ShowHomeStreak != nil {
 		out.ShowHomeStreak = *patch.ShowHomeStreak
 	}
-	if patch.DailyBibleReminderEnabled != nil {
-		out.DailyBibleReminderEnabled = *patch.DailyBibleReminderEnabled
-	}
-	if patch.DailyBibleReminderTime != nil {
-		out.DailyBibleReminderTime = strings.TrimSpace(*patch.DailyBibleReminderTime)
-	}
-	if patch.WeeklyGoalsSummaryEnabled != nil {
-		out.WeeklyGoalsSummaryEnabled = *patch.WeeklyGoalsSummaryEnabled
-	}
-	if patch.WeeklyGoalsSummaryDay != nil {
-		out.WeeklyGoalsSummaryDay = *patch.WeeklyGoalsSummaryDay
-	}
-	if patch.WeeklyGoalsSummaryTime != nil {
-		out.WeeklyGoalsSummaryTime = strings.TrimSpace(*patch.WeeklyGoalsSummaryTime)
+	if patch.ReadingAlerts != nil {
+		if validated, err := validateReadingAlerts(*patch.ReadingAlerts); err == nil {
+			out.ReadingAlerts = validated
+		}
 	}
 	return normalizePreferences(out)
 }

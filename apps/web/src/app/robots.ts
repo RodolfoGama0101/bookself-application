@@ -12,7 +12,15 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: ['/login', '/privacidade', '/termos'],
-        disallow: ['/books', '/media', '/bible', '/collections', '/reading', '/family', '/account'],
+        disallow: [
+          '/books',
+          '/media',
+          '/bible',
+          '/collections',
+          '/achievements',
+          '/family',
+          '/account',
+        ],
       },
     ],
     sitemap: `${SITE_ORIGIN}/sitemap.xml`,

@@ -19,8 +19,6 @@ export interface MobileLibrarySnapshot<
   TMedia,
   TSummary = unknown,
   TCollection = unknown,
-  TReadingSession = unknown,
-  TReadingGoal = unknown,
 > {
   plans: TPlan[];
   activePlanId: string | null;
@@ -28,8 +26,6 @@ export interface MobileLibrarySnapshot<
   books: TBook[];
   mediaItems: TMedia[];
   collections?: TCollection[];
-  readingSessions?: TReadingSession[];
-  readingGoal?: TReadingGoal | null;
   dashboardSummary?: TSummary | null;
   recentBooks?: TBook[];
 }
@@ -83,7 +79,7 @@ export function getMobileStorageKeys(authMode: string, identity: string) {
   return buildIdentityStorageKeys('mobile', authMode, identity);
 }
 
-const PARTITION_SUFFIXES = ['meta', 'books', 'media', 'bible', 'reading', 'collections'] as const;
+const PARTITION_SUFFIXES = ['meta', 'books', 'media', 'bible', 'collections'] as const;
 
 export function getMobilePartitionKeys(libraryKey: string) {
   return {
@@ -91,7 +87,6 @@ export function getMobilePartitionKeys(libraryKey: string) {
     books: `${libraryKey}:books`,
     media: `${libraryKey}:media`,
     bible: `${libraryKey}:bible`,
-    reading: `${libraryKey}:reading`,
     collections: `${libraryKey}:collections`,
   };
 }
@@ -105,45 +100,23 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
       TMedia,
       TSummary = unknown,
       TCollection = unknown,
-      TReadingSession = unknown,
-      TReadingGoal = unknown,
     >(
       libraryKey: string,
-      fallback: MobileLibrarySnapshot<
-        TPlan,
-        TActivity,
-        TBook,
-        TMedia,
-        TSummary,
-        TCollection,
-        TReadingSession,
-        TReadingGoal
-      >,
+      fallback: MobileLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>,
       normalizePlan: (plan: TPlan) => TPlan,
     ): Promise<{
-      snapshot: MobileLibrarySnapshot<
-        TPlan,
-        TActivity,
-        TBook,
-        TMedia,
-        TSummary,
-        TCollection,
-        TReadingSession,
-        TReadingGoal
-      >;
+      snapshot: MobileLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>;
       hadPersistedData: boolean;
     }> {
       try {
         const pKeys = getMobilePartitionKeys(libraryKey);
-        const [metaRaw, booksRaw, mediaRaw, bibleRaw, readingRaw, collectionsRaw] =
-          await Promise.all([
-            storage.getItem(pKeys.meta),
-            storage.getItem(pKeys.books),
-            storage.getItem(pKeys.media),
-            storage.getItem(pKeys.bible),
-            storage.getItem(pKeys.reading),
-            storage.getItem(pKeys.collections),
-          ]);
+        const [metaRaw, booksRaw, mediaRaw, bibleRaw, collectionsRaw] = await Promise.all([
+          storage.getItem(pKeys.meta),
+          storage.getItem(pKeys.books),
+          storage.getItem(pKeys.media),
+          storage.getItem(pKeys.bible),
+          storage.getItem(pKeys.collections),
+        ]);
 
         if (metaRaw || booksRaw || bibleRaw) {
           const meta = metaRaw
@@ -159,12 +132,6 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
                 plans?: TPlan[];
                 activePlanId?: string | null;
                 activity?: TActivity | null;
-              } | null)
-            : null;
-          const reading = readingRaw
-            ? (JSON.parse(readingRaw) as {
-                readingSessions?: TReadingSession[];
-                readingGoal?: TReadingGoal | null;
               } | null)
             : null;
           const collections = collectionsRaw ? (JSON.parse(collectionsRaw) as unknown) : [];
@@ -188,13 +155,6 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
               collections: Array.isArray(collections)
                 ? (collections as TCollection[])
                 : (fallback.collections ?? []),
-              readingSessions: Array.isArray(reading?.readingSessions)
-                ? reading.readingSessions
-                : (fallback.readingSessions ?? []),
-              readingGoal:
-                reading?.readingGoal !== undefined
-                  ? reading.readingGoal
-                  : (fallback.readingGoal ?? null),
               dashboardSummary:
                 meta?.dashboardSummary !== undefined
                   ? meta.dashboardSummary
@@ -213,16 +173,7 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
           return { snapshot: fallback, hadPersistedData: false };
         }
         const parsed = JSON.parse(raw) as Partial<
-          MobileLibrarySnapshot<
-            TPlan,
-            TActivity,
-            TBook,
-            TMedia,
-            TSummary,
-            TCollection,
-            TReadingSession,
-            TReadingGoal
-          >
+          MobileLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>
         > | null;
         if (!parsed || !Array.isArray(parsed.plans) || !Array.isArray(parsed.books)) {
           return { snapshot: fallback, hadPersistedData: false };
@@ -240,13 +191,6 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
             collections: Array.isArray(parsed.collections)
               ? parsed.collections
               : (fallback.collections ?? []),
-            readingSessions: Array.isArray(parsed.readingSessions)
-              ? parsed.readingSessions
-              : (fallback.readingSessions ?? []),
-            readingGoal:
-              parsed.readingGoal !== undefined
-                ? parsed.readingGoal
-                : (fallback.readingGoal ?? null),
             dashboardSummary:
               parsed.dashboardSummary !== undefined
                 ? parsed.dashboardSummary
@@ -262,27 +206,9 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
       }
     },
 
-    async writeLibrary<
-      TPlan,
-      TActivity,
-      TBook,
-      TMedia,
-      TSummary = unknown,
-      TCollection = unknown,
-      TReadingSession = unknown,
-      TReadingGoal = unknown,
-    >(
+    async writeLibrary<TPlan, TActivity, TBook, TMedia, TSummary = unknown, TCollection = unknown>(
       libraryKey: string,
-      snapshot: MobileLibrarySnapshot<
-        TPlan,
-        TActivity,
-        TBook,
-        TMedia,
-        TSummary,
-        TCollection,
-        TReadingSession,
-        TReadingGoal
-      >,
+      snapshot: MobileLibrarySnapshot<TPlan, TActivity, TBook, TMedia, TSummary, TCollection>,
     ): Promise<void> {
       try {
         const pKeys = getMobilePartitionKeys(libraryKey);
@@ -304,14 +230,8 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
               activity: snapshot.activity,
             }),
           ),
-          storage.setItem(
-            pKeys.reading,
-            JSON.stringify({
-              readingSessions: snapshot.readingSessions ?? [],
-              readingGoal: snapshot.readingGoal ?? null,
-            }),
-          ),
           storage.setItem(pKeys.collections, JSON.stringify(snapshot.collections ?? [])),
+          storage.removeItem(`${libraryKey}:reading`),
           storage.removeItem(libraryKey),
         ]);
       } catch {
@@ -344,6 +264,7 @@ export function createMobilePersistence(storage: AsyncKeyValueStorage) {
         await Promise.all([
           storage.removeItem(libraryKey),
           storage.removeItem(queueKey),
+          storage.removeItem(`${libraryKey}:reading`),
           ...PARTITION_SUFFIXES.map((suffix) => storage.removeItem(`${libraryKey}:${suffix}`)),
         ]);
       } catch {

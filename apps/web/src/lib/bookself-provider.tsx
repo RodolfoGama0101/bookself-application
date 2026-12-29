@@ -10,7 +10,6 @@ import {
   applyBookPatchLocally,
   applyMediaPatchLocally,
   applyPendingChaptersToMap,
-  applyReadingSessionToBookLocally,
   BIBLE_BOOKS,
   BIBLE_TOGGLE_DEBOUNCE_MS,
   type BiblePlanSchedule,
@@ -19,7 +18,6 @@ import {
   buildChapterToggleChunks,
   buildLocalBook,
   buildLocalMediaItem,
-  buildReadingSummaryFromSessions,
   calculateBibleProgress,
   calculateBooksSummaryFromItems,
   calculateMediaSummaryFromItems,
@@ -38,7 +36,6 @@ import {
   createInitialQueriesState,
   type CreateMediaItemInput,
   createPendingEntityId,
-  type CreateReadingSessionInput,
   DASHBOARD_RECENT_BOOKS_LIMIT,
   type DashboardSummaryData,
   DEFAULT_BOOKS_FILTER,
@@ -48,7 +45,6 @@ import {
   enqueueOfflineOperation,
   flushOfflineQueue,
   generateIdempotencyKey,
-  getDefaultReadingFilter,
   getInvalidatedDomainsForMutation,
   getItemSyncState as computeItemSyncState,
   type GoogleBookSuggestion,
@@ -58,7 +54,6 @@ import {
   type ItemSyncState,
   matchesBookFilter,
   matchesMediaFilter,
-  matchesReadingFilter,
   type MediaFilter,
   type MediaSearchSuggestion,
   type MediaStatus,
@@ -76,20 +71,13 @@ import {
   prepareOperationForRetry,
   type QueriesState,
   type QueryDomain,
-  type ReadingFilter,
-  type ReadingGoalMetric,
-  type ReadingGoalPeriod,
-  type ReadingSessionKind,
-  type ReadingSessionSource,
   recordChapterToggles,
   removeQueueOperation,
   resolveActiveBiblePlanId,
   selectFallbackActiveBiblePlan,
   type SessionAuthState,
-  shiftCivilDateIso,
   shouldLoadDashboardRecentBooks,
   shouldQueueOfflineError,
-  sortReadingSessionsDesc,
   type SyncEntityKind,
   type SyncMode,
   SyncMutationError,
@@ -99,7 +87,6 @@ import {
   type UpdateBookInput,
   type UpdateCollectionInput,
   type UpdateMediaItemInput,
-  type UpsertReadingGoalInput,
 } from '@bookself/shared';
 import { usePathname } from 'next/navigation';
 import {
@@ -141,13 +128,8 @@ export type BooksSummary = components['schemas']['DashboardBooksSummary'];
 export type MediaSummary = components['schemas']['DashboardMediaSummary'];
 export type BibleSummary = components['schemas']['DashboardBibleSummary'];
 export type DashboardSummary = components['schemas']['DashboardSummary'];
-export type ReadingSession = components['schemas']['ReadingSession'];
-export type ReadingGoal = components['schemas']['ReadingGoal'];
-export type ReadingSummary = components['schemas']['ReadingSummaryResponse'];
-export type CreateReadingSessionResult = components['schemas']['CreateReadingSessionResponse'];
-export type { ReadingGoalMetric, ReadingGoalPeriod, ReadingSessionKind, ReadingSessionSource };
 
-export type { BooksFilter, MediaFilter, ReadingFilter };
+export type { BooksFilter, MediaFilter };
 
 interface PersistedState {
   plans: BiblePlan[];
@@ -156,8 +138,6 @@ interface PersistedState {
   books: BookItem[];
   mediaItems: MediaItem[];
   collections: Collection[];
-  readingSessions: ReadingSession[];
-  readingGoal: ReadingGoal | null;
   dashboardSummary: DashboardSummary | null;
   recentBooks: BookItem[];
 }
@@ -169,8 +149,6 @@ const EMPTY_LIBRARY: PersistedState = {
   books: [],
   mediaItems: [],
   collections: [],
-  readingSessions: [],
-  readingGoal: null,
   dashboardSummary: null,
   recentBooks: [],
 };
@@ -191,7 +169,6 @@ interface BookselfContextValue {
   ensureBooksLoaded: () => Promise<void>;
   ensureMediaLoaded: () => Promise<void>;
   ensureCollectionsLoaded: () => Promise<void>;
-  ensureReadingLoaded: () => Promise<void>;
   ensurePlansLoaded: () => Promise<void>;
   ensureActivityLoaded: (planId?: string) => Promise<void>;
   retryDashboard: () => Promise<void>;
@@ -323,10 +300,6 @@ interface BookselfContextValue {
     bookId: string,
     params?: { limit?: number; cursor?: string | null },
   ) => Promise<{ items: BookQuote[]; nextCursor: string | null }>;
-  listBookReadingSessions: (
-    bookId: string,
-    params?: { limit?: number; cursor?: string | null },
-  ) => Promise<{ items: ReadingSession[]; nextCursor: string | null }>;
   createBookQuote: (bookId: string, input: CreateBookQuoteInput) => Promise<BookQuote | null>;
   deleteBookQuote: (bookId: string, quoteId: string) => Promise<void>;
   searchExternalBooks: (
@@ -352,26 +325,6 @@ interface BookselfContextValue {
     patch: UpdateMediaItemInput,
   ) => Promise<MutationOutcome<MediaItem>>;
   deleteMediaItem: (itemId: string) => Promise<MutationOutcome>;
-  readingSessions: ReadingSession[];
-  readingFilter: ReadingFilter;
-  readingSessionsHasMore: boolean;
-  readingSessionsLoading: boolean;
-  readingSessionsLoadingMore: boolean;
-  readingSessionsError: string | null;
-  readingSummary: ReadingSummary | null;
-  readingSummaryLoading: boolean;
-  readingSummaryError: string | null;
-  readingHeatmapSummary: ReadingSummary | null;
-  readingHeatmapLoading: boolean;
-  readingGoal: ReadingGoal | null;
-  setReadingFilter: (next: Partial<ReadingFilter>) => void;
-  loadMoreReadingSessions: () => Promise<void>;
-  retryReading: () => void;
-  logReadingSession: (
-    input: CreateReadingSessionInput,
-  ) => Promise<MutationOutcome<CreateReadingSessionResult>>;
-  deleteReadingSession: (sessionId: string, revertProgress?: boolean) => Promise<MutationOutcome>;
-  saveReadingGoal: (input: UpsertReadingGoalInput) => Promise<ReadingGoal | null>;
 }
 
 const BookselfContext = createContext<BookselfContextValue | null>(null);
@@ -420,7 +373,6 @@ export type BooksContextValue = Pick<
   | 'updateBook'
   | 'deleteBook'
   | 'listBookQuotes'
-  | 'listBookReadingSessions'
   | 'createBookQuote'
   | 'deleteBookQuote'
   | 'searchExternalBooks'
@@ -490,28 +442,6 @@ export type CollectionsContextValue = Pick<
   | 'publishCollectionShare'
   | 'revokeCollectionShare'
 >;
-export type ReadingContextValue = Pick<
-  BookselfContextValue,
-  | 'readingSessions'
-  | 'readingFilter'
-  | 'readingSessionsHasMore'
-  | 'readingSessionsLoading'
-  | 'readingSessionsLoadingMore'
-  | 'readingSessionsError'
-  | 'readingSummary'
-  | 'readingSummaryLoading'
-  | 'readingSummaryError'
-  | 'readingHeatmapSummary'
-  | 'readingHeatmapLoading'
-  | 'readingGoal'
-  | 'ensureReadingLoaded'
-  | 'setReadingFilter'
-  | 'loadMoreReadingSessions'
-  | 'retryReading'
-  | 'logReadingSession'
-  | 'deleteReadingSession'
-  | 'saveReadingGoal'
->;
 
 const SyncContext = createContext<SyncContextValue | null>(null);
 const DashboardContext = createContext<DashboardContextValue | null>(null);
@@ -519,7 +449,6 @@ const BooksContext = createContext<BooksContextValue | null>(null);
 const MediaContext = createContext<MediaContextValue | null>(null);
 const BibleContext = createContext<BibleContextValue | null>(null);
 const CollectionsContext = createContext<CollectionsContextValue | null>(null);
-const ReadingContext = createContext<ReadingContextValue | null>(null);
 
 const bookChapterCountMap = new Map(BIBLE_BOOKS.map((book) => [book.code, book.chapters]));
 
@@ -572,9 +501,7 @@ function loadInitialSessionSnapshot(
     BookItem,
     MediaItem,
     DashboardSummary,
-    Collection,
-    ReadingSession,
-    ReadingGoal
+    Collection
   >(storage, libraryKey, EMPTY_LIBRARY, (plan) => ({
     ...plan,
     translation: plan.translation ?? 'ARC',
@@ -582,8 +509,6 @@ function loadInitialSessionSnapshot(
   const nextState: PersistedState = {
     ...loaded,
     collections: loaded.collections ?? [],
-    readingSessions: loaded.readingSessions ?? [],
-    readingGoal: loaded.readingGoal !== undefined ? loaded.readingGoal : null,
     dashboardSummary: loaded.dashboardSummary ?? null,
     recentBooks: loaded.recentBooks ?? [],
   };
@@ -651,7 +576,6 @@ function SessionLibrary({
   const booksLoadedOnceRef = useRef(false);
   const mediaLoadedOnceRef = useRef(false);
   const collectionsLoadedOnceRef = useRef(false);
-  const readingLoadedOnceRef = useRef(false);
 
   const chapterPendingByPlanRef = useRef<Map<string, PendingChapterMap>>(new Map());
   const chapterInFlightByPlanRef = useRef<Map<string, PendingChapterMap>>(new Map());
@@ -710,24 +634,6 @@ function SessionLibrary({
   const collectionsSeqRef = useRef(0);
   const collectionsAbortRef = useRef<AbortController | null>(null);
 
-  const [readingFilter, setReadingFilterState] = useState<ReadingFilter>(getDefaultReadingFilter);
-  const [readingNextCursor, setReadingNextCursor] = useState<string | null>(null);
-  const [readingHasMore, setReadingHasMore] = useState(false);
-  const [readingSessionsLoading, setReadingSessionsLoading] = useState(false);
-  const [readingSessionsLoadingMore, setReadingSessionsLoadingMore] = useState(false);
-  const [readingSessionsError, setReadingSessionsError] = useState<string | null>(null);
-  const [readingSummaryRemote, setReadingSummaryRemote] = useState<ReadingSummary | null>(null);
-  const [readingSummaryLoading, setReadingSummaryLoading] = useState(false);
-  const [readingSummaryError, setReadingSummaryError] = useState<string | null>(null);
-  const [readingHeatmapRemote, setReadingHeatmapRemote] = useState<ReadingSummary | null>(null);
-  const [readingHeatmapLoading, setReadingHeatmapLoading] = useState(false);
-  const [readingReloadNonce, setReadingReloadNonce] = useState(0);
-  const [localReadingPages, setLocalReadingPages] = useState(1);
-  const readingSeqRef = useRef(0);
-  const readingSummarySeqRef = useRef(0);
-  const readingHeatmapSeqRef = useRef(0);
-  const readingAbortRef = useRef<AbortController | null>(null);
-
   const client = useMemo(() => createWebApiClient(getToken), [getToken]);
 
   const apiOnline: boolean | null = connectivity === 'checking' ? null : connectivity === 'online';
@@ -770,7 +676,6 @@ function SessionLibrary({
       booksAbortRef.current?.abort();
       mediaAbortRef.current?.abort();
       collectionsAbortRef.current?.abort();
-      readingAbortRef.current?.abort();
     };
   }, []);
 
@@ -891,8 +796,6 @@ function SessionLibrary({
       book?: BookItem;
       media?: MediaItem;
       plan?: BiblePlan;
-      readingSession?: ReadingSession;
-      tempReadingSessionId?: string;
       remappedId?: { entityKind: 'book' | 'media'; tempId: string; serverId: string };
     }> => {
       switch (payload.type) {
@@ -1066,26 +969,6 @@ function SessionLibrary({
             });
           }
           return {};
-        }
-        case 'reading_session:create': {
-          const res = await client.POST('/v1/reading/sessions', {
-            params: { header: { 'Idempotency-Key': idempotencyKey } },
-            body: payload.input,
-            signal,
-          });
-          if (res.error || !res.response.ok || !res.data) {
-            throw classifyHttpError({
-              status: res.response.status,
-              error: res.error,
-              responseHeaders: res.response.headers,
-              fallbackMessage: 'Não foi possível registrar a sessão de leitura na API.',
-            });
-          }
-          return {
-            readingSession: res.data.session,
-            book: res.data.book,
-            tempReadingSessionId: payload.tempId,
-          };
         }
       }
     },
@@ -1525,21 +1408,6 @@ function SessionLibrary({
                 touchedDomains.add(d);
               }
             }
-            if (exec.readingSession) {
-              const serverSession = exec.readingSession;
-              const tempId = exec.tempReadingSessionId;
-              setState((prev) => ({
-                ...prev,
-                readingSessions: sortReadingSessionsDesc(
-                  tempId && prev.readingSessions.some((s) => s.id === tempId)
-                    ? prev.readingSessions.map((s) => (s.id === tempId ? serverSession : s))
-                    : mergeUniqueById([serverSession], prev.readingSessions),
-                ),
-              }));
-              for (const d of getInvalidatedDomainsForMutation('reading:session_change')) {
-                touchedDomains.add(d);
-              }
-            }
             return exec.remappedId ? { remappedId: exec.remappedId } : {};
           },
           {
@@ -1928,219 +1796,6 @@ function SessionLibrary({
     [client, setQueryState],
   );
 
-  const fetchReadingSummaryInternal = useCallback(
-    async (filter: ReadingFilter, signal: AbortSignal) => {
-      const seq = ++readingSummarySeqRef.current;
-      setReadingSummaryLoading(true);
-      setReadingSummaryError(null);
-      try {
-        const res = await client.GET('/v1/reading/summary', {
-          params: {
-            query: {
-              ...(filter.from ? { from: filter.from } : {}),
-              ...(filter.to ? { to: filter.to } : {}),
-              ...(filter.bookId ? { bookId: filter.bookId } : {}),
-              compare: true,
-            },
-          },
-          signal,
-        });
-        if (signal.aborted || seq !== readingSummarySeqRef.current) return;
-        if (res.error || !res.response.ok || !res.data) {
-          const classified = classifyHttpError({
-            status: res.response.status,
-            error: res.error,
-            responseHeaders: res.response.headers,
-            fallbackMessage: 'Não foi possível carregar o resumo de leituras.',
-          });
-          if (classified.kind === 'auth') {
-            setConnectivity('online');
-            setAuthState('expired');
-          } else if (classified.kind === 'network') {
-            setConnectivity('offline');
-          }
-          setReadingSummaryError(classified.message);
-          return;
-        }
-        const summary = res.data;
-        setConnectivity('online');
-        setAuthState('authenticated');
-        setReadingSummaryRemote(summary);
-        setState((prev) => ({
-          ...prev,
-          readingGoal: summary.goal?.goal ?? null,
-        }));
-      } catch (err) {
-        if (signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
-        const classified = classifyThrownError(
-          err,
-          'Não foi possível carregar o resumo de leituras.',
-        );
-        if (classified.kind === 'auth') setAuthState('expired');
-        else if (classified.kind === 'network') setConnectivity('offline');
-        setReadingSummaryError(classified.message);
-      } finally {
-        if (seq === readingSummarySeqRef.current) {
-          setReadingSummaryLoading(false);
-        }
-      }
-    },
-    [client],
-  );
-
-  const fetchReadingHeatmapInternal = useCallback(
-    async (signal: AbortSignal) => {
-      const seq = ++readingHeatmapSeqRef.current;
-      setReadingHeatmapLoading(true);
-      try {
-        const to = todayIso();
-        const from = shiftCivilDateIso(to, -364);
-        const res = await client.GET('/v1/reading/summary', {
-          params: {
-            query: {
-              from,
-              to,
-              compare: false,
-            },
-          },
-          signal,
-        });
-        if (signal.aborted || seq !== readingHeatmapSeqRef.current) return;
-        if (!res.error && res.response.ok && res.data) {
-          setReadingHeatmapRemote(res.data);
-        }
-      } catch {
-        // Heatmap gracefully falls back to cached/local sessions when unavailable.
-      } finally {
-        if (seq === readingHeatmapSeqRef.current) {
-          setReadingHeatmapLoading(false);
-        }
-      }
-    },
-    [client],
-  );
-
-  const fetchReadingSessionsPage = useCallback(
-    async (filter: ReadingFilter, cursor: string | null, append: boolean) => {
-      const sessionSignal = session.current?.signal;
-      if (!sessionSignal || sessionSignal.aborted) return;
-
-      if (!append) {
-        readingAbortRef.current?.abort();
-      }
-      const controller = new AbortController();
-      readingAbortRef.current = controller;
-      const onSessionAbort = () => controller.abort();
-      sessionSignal.addEventListener('abort', onSessionAbort, { once: true });
-
-      const seq = ++readingSeqRef.current;
-      if (append) {
-        setReadingSessionsLoadingMore(true);
-      } else {
-        setReadingSessionsLoading(true);
-      }
-      setReadingSessionsError(null);
-      setQueryState('reading', { status: 'loading', error: null, errorKind: null });
-
-      try {
-        const res = await client.GET('/v1/reading/sessions', {
-          params: {
-            query: {
-              limit: DEFAULT_LIBRARY_PAGE_SIZE,
-              ...(filter.bookId ? { bookId: filter.bookId } : {}),
-              ...(filter.kind !== 'all' ? { kind: filter.kind } : {}),
-              ...(filter.from ? { from: filter.from } : {}),
-              ...(filter.to ? { to: filter.to } : {}),
-              ...(cursor ? { cursor } : {}),
-            },
-          },
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted || seq !== readingSeqRef.current) return;
-        if (res.error || !res.response.ok || !res.data) {
-          const classified = classifyHttpError({
-            status: res.response.status,
-            error: res.error,
-            responseHeaders: res.response.headers,
-            fallbackMessage: 'Não foi possível carregar o histórico de leitura.',
-          });
-          if (classified.kind === 'auth') {
-            setConnectivity('online');
-            setAuthState('expired');
-          } else if (classified.kind === 'network') {
-            setConnectivity('offline');
-          }
-          setReadingSessionsError(classified.message);
-          setQueryState('reading', {
-            status: 'error',
-            error: classified.message,
-            errorKind: classified.kind,
-            fromCache: stateRef.current.readingSessions.length > 0,
-          });
-          return;
-        }
-        const nextItems = res.data.items;
-        const nextCur = res.data.nextCursor ?? null;
-        invalidatedDomainsRef.current.delete('reading');
-        readingLoadedOnceRef.current = true;
-        setConnectivity('online');
-        setAuthState('authenticated');
-        setState((prev) => {
-          const pendingLocal = prev.readingSessions.filter(
-            (s) =>
-              isPendingEntityId(s.id) &&
-              queueRef.current.some(
-                (op) => op.entityKind === 'reading_session' && op.entityId === s.id,
-              ),
-          );
-          const merged = append
-            ? mergeUniqueById(prev.readingSessions, nextItems)
-            : mergeUniqueById(pendingLocal, nextItems);
-          return {
-            ...prev,
-            readingSessions: sortReadingSessionsDesc(merged),
-          };
-        });
-        setReadingNextCursor(nextCur);
-        setReadingHasMore(Boolean(nextCur));
-        setQueryState('reading', {
-          status: 'ready',
-          error: null,
-          errorKind: null,
-          fromCache: false,
-          lastSyncedAt: new Date().toISOString(),
-        });
-      } catch (err) {
-        if (controller.signal.aborted || seq !== readingSeqRef.current) return;
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        const classified = classifyThrownError(
-          err,
-          'Não foi possível carregar o histórico de leitura.',
-        );
-        if (classified.kind === 'auth') {
-          setConnectivity('online');
-          setAuthState('expired');
-        } else if (classified.kind === 'network') {
-          setConnectivity('offline');
-        }
-        setReadingSessionsError(classified.message);
-        setQueryState('reading', {
-          status: 'error',
-          error: classified.message,
-          errorKind: classified.kind,
-          fromCache: stateRef.current.readingSessions.length > 0,
-        });
-      } finally {
-        sessionSignal.removeEventListener('abort', onSessionAbort);
-        if (seq === readingSeqRef.current) {
-          setReadingSessionsLoading(false);
-          setReadingSessionsLoadingMore(false);
-        }
-      }
-    },
-    [client, setQueryState],
-  );
-
   const flushIfNeeded = useCallback(
     async (signal: AbortSignal): Promise<boolean> => {
       if (queueRef.current.length === 0) return true;
@@ -2191,11 +1846,6 @@ function SessionLibrary({
       if (set.has('collections') && (force || requestedDomainsRef.current.has('collections'))) {
         tasks.push(fetchCollectionsPage(null, false));
       }
-      if (set.has('reading') && (force || requestedDomainsRef.current.has('reading'))) {
-        tasks.push(fetchReadingSessionsPage(readingFilter, null, false));
-        tasks.push(fetchReadingSummaryInternal(readingFilter, requestSignal));
-        tasks.push(fetchReadingHeatmapInternal(requestSignal));
-      }
       if (set.has('activity') && (force || requestedDomainsRef.current.has('activity'))) {
         const targetPlanId = stateRef.current.activePlanId ?? activityLoadedPlanIdRef.current;
         if (targetPlanId) {
@@ -2212,14 +1862,10 @@ function SessionLibrary({
       fetchCollectionsPage,
       fetchMediaPage,
       fetchPlansInternal,
-      fetchReadingHeatmapInternal,
-      fetchReadingSessionsPage,
-      fetchReadingSummaryInternal,
       fetchRecentBooksInternal,
       fetchSummaryInternal,
       hydrated,
       mediaFilter,
-      readingFilter,
     ],
   );
 
@@ -2358,37 +2004,6 @@ function SessionLibrary({
     if (!ok || requestSignal.aborted) return;
     await fetchCollectionsPage(null, false);
   }, [fetchCollectionsPage, flushIfNeeded, hydrated]);
-
-  const ensureReadingLoaded = useCallback(async () => {
-    const requestSignal = session.current?.signal;
-    if (!hydrated || !requestSignal || requestSignal.aborted) return;
-
-    const firstRequest = !requestedDomainsRef.current.has('reading');
-    requestedDomainsRef.current.add('reading');
-    if (
-      !firstRequest &&
-      readingLoadedOnceRef.current &&
-      !invalidatedDomainsRef.current.has('reading')
-    ) {
-      return;
-    }
-
-    const ok = await flushIfNeeded(requestSignal);
-    if (!ok || requestSignal.aborted) return;
-
-    await Promise.all([
-      fetchReadingSessionsPage(readingFilter, null, false),
-      fetchReadingSummaryInternal(readingFilter, requestSignal),
-      fetchReadingHeatmapInternal(requestSignal),
-    ]);
-  }, [
-    fetchReadingHeatmapInternal,
-    fetchReadingSessionsPage,
-    fetchReadingSummaryInternal,
-    flushIfNeeded,
-    hydrated,
-    readingFilter,
-  ]);
 
   const ensurePlansLoaded = useCallback(async () => {
     const requestSignal = session.current?.signal;
@@ -2546,15 +2161,6 @@ function SessionLibrary({
         }));
         return;
       }
-      if (target?.payload.type === 'reading_session:create') {
-        const tempId = target.payload.tempId;
-        setState((prev) => ({
-          ...prev,
-          readingSessions: prev.readingSessions.filter((item) => item.id !== tempId),
-        }));
-        return;
-      }
-
       await syncFromApi();
     },
     [syncFromApi],
@@ -2573,21 +2179,6 @@ function SessionLibrary({
     if (!mediaLoadedOnceRef.current && mediaReloadNonce === 0) return;
     void fetchMediaPage(mediaFilter, null, false);
   }, [fetchMediaPage, hydrated, mediaFilter, mediaReloadNonce]);
-
-  useEffect(() => {
-    const requestSignal = session.current?.signal;
-    if (!hydrated || !requestSignal || requestSignal.aborted) return;
-    if (!requestedDomainsRef.current.has('reading')) return;
-    if (!readingLoadedOnceRef.current && readingReloadNonce === 0) return;
-    void fetchReadingSessionsPage(readingFilter, null, false);
-    void fetchReadingSummaryInternal(readingFilter, requestSignal);
-  }, [
-    fetchReadingSessionsPage,
-    fetchReadingSummaryInternal,
-    hydrated,
-    readingFilter,
-    readingReloadNonce,
-  ]);
 
   const setBooksFilter = useCallback((next: Partial<BooksFilter>) => {
     const prev = booksFilterRef.current;
@@ -2700,66 +2291,6 @@ function SessionLibrary({
     }
     void fetchCollectionsPage(null, false);
   }, [collectionsNextCursor, fetchCollectionsPage, state.collections.length]);
-
-  const setReadingFilter = useCallback((next: Partial<ReadingFilter>) => {
-    setReadingFilterState((prev) => {
-      const merged: ReadingFilter = {
-        bookId: next.bookId ?? prev.bookId,
-        kind: next.kind ?? prev.kind,
-        from: next.from ?? prev.from,
-        to: next.to ?? prev.to,
-      };
-      if (
-        merged.bookId === prev.bookId &&
-        merged.kind === prev.kind &&
-        merged.from === prev.from &&
-        merged.to === prev.to
-      ) {
-        return prev;
-      }
-      setLocalReadingPages(1);
-      setReadingNextCursor(null);
-      setReadingSessionsError(null);
-      setReadingSummaryError(null);
-      return merged;
-    });
-  }, []);
-
-  const loadMoreReadingSessions = useCallback(async () => {
-    if (connectivity !== 'offline') {
-      if (!readingNextCursor || readingSessionsLoading || readingSessionsLoadingMore) return;
-      await fetchReadingSessionsPage(readingFilter, readingNextCursor, true);
-      return;
-    }
-    setLocalReadingPages((prev) => prev + 1);
-  }, [
-    connectivity,
-    fetchReadingSessionsPage,
-    readingFilter,
-    readingNextCursor,
-    readingSessionsLoading,
-    readingSessionsLoadingMore,
-  ]);
-
-  const retryReading = useCallback(() => {
-    requestedDomainsRef.current.add('reading');
-    invalidatedDomainsRef.current.add('reading');
-    if (readingNextCursor && state.readingSessions.length > 0) {
-      void fetchReadingSessionsPage(readingFilter, readingNextCursor, true);
-      return;
-    }
-    const signal = session.current?.signal;
-    if (signal && !signal.aborted) {
-      void fetchReadingHeatmapInternal(signal);
-    }
-    setReadingReloadNonce((n) => n + 1);
-  }, [
-    fetchReadingHeatmapInternal,
-    fetchReadingSessionsPage,
-    readingFilter,
-    readingNextCursor,
-    state.readingSessions.length,
-  ]);
 
   const activePlan = useMemo(
     () =>
@@ -4016,12 +3547,47 @@ function SessionLibrary({
         );
       }
 
-      const existingBook = stateRef.current.books.find((book) => book.id === bookId);
+      const existingBook =
+        stateRef.current.books.find((book) => book.id === bookId) ??
+        stateRef.current.recentBooks.find((book) => book.id === bookId);
       const idempotencyKey = generateIdempotencyKey('book-patch');
       const payload: OfflineOperationPayload = {
         type: 'book:update',
         bookId,
         patch,
+      };
+
+      const applySummaryDelta = (
+        prevSummary: DashboardSummary | null,
+        before: BookItem | undefined,
+        after: BookItem,
+      ): DashboardSummary | null => {
+        if (!prevSummary || !before) return prevSummary;
+        const statusCounts = {
+          planned: prevSummary.books.planned,
+          inProgress: prevSummary.books.inProgress,
+          completed: prevSummary.books.completed,
+        };
+        if (before.status !== after.status) {
+          if (before.status === 'planned')
+            statusCounts.planned = Math.max(0, statusCounts.planned - 1);
+          if (before.status === 'in_progress')
+            statusCounts.inProgress = Math.max(0, statusCounts.inProgress - 1);
+          if (before.status === 'completed')
+            statusCounts.completed = Math.max(0, statusCounts.completed - 1);
+          if (after.status === 'planned') statusCounts.planned += 1;
+          if (after.status === 'in_progress') statusCounts.inProgress += 1;
+          if (after.status === 'completed') statusCounts.completed += 1;
+        }
+        const pageDelta = after.details.currentPage - before.details.currentPage;
+        return {
+          ...prevSummary,
+          books: {
+            ...prevSummary.books,
+            ...statusCounts,
+            pagesReadTotal: Math.max(0, prevSummary.books.pagesReadTotal + pageDelta),
+          },
+        };
       };
 
       const queueOffline = () => {
@@ -4035,7 +3601,9 @@ function SessionLibrary({
         });
         queueRef.current = enq.queue;
         setQueue(enq.queue);
-        let updatedLocal: BookItem | undefined;
+        let updatedLocal: BookItem | undefined = existingBook
+          ? applyBookPatchLocally(existingBook, patch, now)
+          : undefined;
         setState((prev) => ({
           ...prev,
           books: prev.books.map((book) => {
@@ -4043,6 +3611,13 @@ function SessionLibrary({
             updatedLocal = applyBookPatchLocally(book, patch, now);
             return updatedLocal;
           }),
+          recentBooks: prev.recentBooks.map((book) => {
+            if (book.id !== bookId) return book;
+            return updatedLocal ?? applyBookPatchLocally(book, patch, now);
+          }),
+          dashboardSummary: updatedLocal
+            ? applySummaryDelta(prev.dashboardSummary, existingBook, updatedLocal)
+            : prev.dashboardSummary,
         }));
         return {
           status: 'queued' as const,
@@ -4076,6 +3651,13 @@ function SessionLibrary({
               ? prev.books.map((book) => (book.id === bookId ? savedBook : book))
               : mergeUniqueById([savedBook], prev.books)
             : prev.books.filter((book) => book.id !== bookId),
+          recentBooks:
+            savedBook.status === 'in_progress'
+              ? prev.recentBooks.some((book) => book.id === bookId)
+                ? prev.recentBooks.map((book) => (book.id === bookId ? savedBook : book))
+                : prev.recentBooks
+              : prev.recentBooks.filter((book) => book.id !== bookId),
+          dashboardSummary: applySummaryDelta(prev.dashboardSummary, existingBook, savedBook),
         }));
         void invalidateDomains('book:update');
         return { status: 'saved', data: savedBook };
@@ -4211,52 +3793,6 @@ function SessionLibrary({
           error: res.error,
           responseHeaders: res.response.headers,
           fallbackMessage: 'Não foi possível carregar as citações do livro.',
-        });
-        if (classified.kind === 'auth') setAuthState('expired');
-        throw classified;
-      }
-      setAuthState('authenticated');
-      return {
-        items: res.data.items,
-        nextCursor: res.data.nextCursor ?? null,
-      };
-    },
-    [client, requestForSession],
-  );
-
-  const listBookReadingSessions = useCallback(
-    async (
-      bookId: string,
-      params?: { limit?: number; cursor?: string | null },
-    ): Promise<{ items: ReadingSession[]; nextCursor: string | null }> => {
-      if (isPendingEntityId(bookId)) {
-        const local = sortReadingSessionsDesc(
-          stateRef.current.readingSessions.filter((session) => session.bookId === bookId),
-        );
-        return { items: local, nextCursor: null };
-      }
-      const limit = params?.limit ?? 10;
-      const res = await requestForSession((signal) =>
-        client.GET('/v1/reading/sessions', {
-          params: {
-            query: {
-              bookId,
-              limit,
-              ...(params?.cursor ? { cursor: params.cursor } : {}),
-            },
-          },
-          signal,
-        }),
-      );
-      if (!res) {
-        return { items: [], nextCursor: null };
-      }
-      if (res.error || !res.response.ok || !res.data) {
-        const classified = classifyHttpError({
-          status: res.response.status,
-          error: res.error,
-          responseHeaders: res.response.headers,
-          fallbackMessage: 'Não foi possível carregar as sessões de leitura deste livro.',
         });
         if (classified.kind === 'auth') setAuthState('expired');
         throw classified;
@@ -5228,270 +4764,6 @@ function SessionLibrary({
     [client, requestForSession, requireRemoteOnline],
   );
 
-  const logReadingSession = useCallback(
-    async (
-      input: CreateReadingSessionInput,
-    ): Promise<MutationOutcome<CreateReadingSessionResult>> => {
-      const now = new Date().toISOString();
-      const targetBook =
-        stateRef.current.books.find((book) => book.id === input.bookId) ??
-        stateRef.current.recentBooks.find((book) => book.id === input.bookId);
-
-      if (authStateRef.current === 'expired') {
-        throw new SyncMutationError(
-          'Sessão expirada. Entre novamente para registrar a sessão de leitura.',
-          { kind: 'auth', status: 401, recoverable: true },
-        );
-      }
-
-      const idempotencyKey = generateIdempotencyKey('rsess-create');
-      const tempId = createPendingEntityId('reading_session');
-      const payload: OfflineOperationPayload = {
-        type: 'reading_session:create',
-        tempId,
-        input,
-      };
-
-      const queueOffline = (): MutationOutcome<CreateReadingSessionResult> => {
-        const enq = enqueueOfflineOperation(queueRef.current, {
-          idempotencyKey,
-          entityKind: 'reading_session',
-          entityId: tempId,
-          label: `Sessão em "${targetBook?.title ?? 'livro'}"`,
-          payload,
-          nowIso: now,
-        });
-        queueRef.current = enq.queue;
-        setQueue(enq.queue);
-
-        if (targetBook) {
-          const applied = applyReadingSessionToBookLocally(targetBook, input, tempId, now);
-          setState((prev) => ({
-            ...prev,
-            books: prev.books.map((b) => (b.id === applied.book.id ? applied.book : b)),
-            recentBooks: prev.recentBooks.map((b) => (b.id === applied.book.id ? applied.book : b)),
-            readingSessions: sortReadingSessionsDesc([applied.session, ...prev.readingSessions]),
-          }));
-          return {
-            status: 'queued',
-            data: { session: applied.session, book: applied.book },
-            ...(enq.operation ? { operationId: enq.operation.id } : {}),
-          };
-        }
-
-        return {
-          status: 'queued',
-          ...(enq.operation ? { operationId: enq.operation.id } : {}),
-        };
-      };
-
-      const browserOffline =
-        connectivityRef.current === 'offline' ||
-        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
-        isPendingEntityId(input.bookId);
-      if (browserOffline) {
-        return queueOffline();
-      }
-
-      const endSaving = beginSaving('reading_session', tempId);
-      try {
-        const result = await requestForSession((signal) =>
-          executeRemoteOperation(payload, idempotencyKey, signal),
-        );
-        if (!result?.readingSession || !result.book) {
-          return { status: 'saved' };
-        }
-        const savedSession = result.readingSession;
-        const savedBook = result.book;
-        setAuthState('authenticated');
-        setState((prev) => ({
-          ...prev,
-          books: prev.books.some((b) => b.id === savedBook.id)
-            ? prev.books.map((b) => (b.id === savedBook.id ? savedBook : b))
-            : prev.books,
-          recentBooks: prev.recentBooks.some((b) => b.id === savedBook.id)
-            ? prev.recentBooks.map((b) => (b.id === savedBook.id ? savedBook : b))
-            : prev.recentBooks,
-          readingSessions: sortReadingSessionsDesc(
-            matchesReadingFilter(savedSession, readingFilter)
-              ? mergeUniqueById([savedSession], prev.readingSessions)
-              : prev.readingSessions,
-          ),
-        }));
-        void invalidateDomains('reading:session_change');
-        if (requestedDomainsRef.current.has('reading')) {
-          const signal = session.current?.signal;
-          if (signal && !signal.aborted) {
-            void fetchReadingSummaryInternal(readingFilter, signal);
-            void fetchReadingHeatmapInternal(signal);
-          }
-        }
-        return {
-          status: 'saved',
-          data: { session: savedSession, book: savedBook },
-        };
-      } catch (err) {
-        const classified = classifyThrownError(
-          err,
-          'Não foi possível registrar a sessão de leitura na API.',
-        );
-        if (classified.kind === 'auth') {
-          setAuthState('expired');
-          throw classified;
-        }
-        if (shouldQueueOfflineError(classified)) {
-          setConnectivity('offline');
-          return queueOffline();
-        }
-        throw classified;
-      } finally {
-        endSaving();
-      }
-    },
-    [
-      beginSaving,
-      executeRemoteOperation,
-      fetchReadingHeatmapInternal,
-      fetchReadingSummaryInternal,
-      invalidateDomains,
-      readingFilter,
-      requestForSession,
-    ],
-  );
-
-  const deleteReadingSession = useCallback(
-    async (sessionId: string, revertProgress = false): Promise<MutationOutcome> => {
-      if (isPendingEntityId(sessionId)) {
-        const nextQueue = queueRef.current.filter((op) => op.entityId !== sessionId);
-        queueRef.current = nextQueue;
-        setQueue(nextQueue);
-        setState((prev) => ({
-          ...prev,
-          readingSessions: prev.readingSessions.filter((s) => s.id !== sessionId),
-        }));
-        return { status: 'saved' };
-      }
-
-      requireRemoteOnline('remover registro de leitura');
-      const idempotencyKey = generateIdempotencyKey('rsess-del');
-      const endSaving = beginSaving('reading_session', sessionId);
-      try {
-        const res = await requestForSession((signal) =>
-          client.DELETE('/v1/reading/sessions/{sessionId}', {
-            params: {
-              path: { sessionId },
-              query: { revertProgress },
-              header: { 'Idempotency-Key': idempotencyKey },
-            },
-            signal,
-          }),
-        );
-        if (!res) return { status: 'saved' };
-        if (res.error || !res.response.ok) {
-          const err = classifyHttpError({
-            status: res.response.status,
-            error: res.error,
-            responseHeaders: res.response.headers,
-            fallbackMessage: 'Não foi possível remover o registro de leitura.',
-            isUpdateOrDelete: true,
-          });
-          if (err.kind === 'auth') setAuthState('expired');
-          throw err;
-        }
-        setAuthState('authenticated');
-        setState((prev) => ({
-          ...prev,
-          readingSessions: prev.readingSessions.filter((s) => s.id !== sessionId),
-        }));
-        void invalidateDomains('reading:session_change');
-        if (revertProgress) {
-          void fetchBooksPage(booksFilter, null, false);
-        }
-        if (requestedDomainsRef.current.has('reading')) {
-          const signal = session.current?.signal;
-          if (signal && !signal.aborted) {
-            void fetchReadingSummaryInternal(readingFilter, signal);
-            void fetchReadingHeatmapInternal(signal);
-          }
-        }
-        return { status: 'saved' };
-      } catch (err) {
-        const classified = classifyThrownError(
-          err,
-          'Não foi possível remover o registro de leitura.',
-        );
-        if (classified.kind === 'auth') setAuthState('expired');
-        if (classified.kind === 'network') setConnectivity('offline');
-        throw classified;
-      } finally {
-        endSaving();
-      }
-    },
-    [
-      beginSaving,
-      booksFilter,
-      client,
-      fetchBooksPage,
-      fetchReadingHeatmapInternal,
-      fetchReadingSummaryInternal,
-      invalidateDomains,
-      readingFilter,
-      requestForSession,
-      requireRemoteOnline,
-    ],
-  );
-
-  const saveReadingGoal = useCallback(
-    async (input: UpsertReadingGoalInput): Promise<ReadingGoal | null> => {
-      requireRemoteOnline('salvar a meta de leitura');
-      const idempotencyKey = generateIdempotencyKey('rgoal-put');
-      try {
-        const res = await requestForSession((signal) =>
-          client.PUT('/v1/reading/goal', {
-            params: { header: { 'Idempotency-Key': idempotencyKey } },
-            body: input,
-            signal,
-          }),
-        );
-        if (!res) return null;
-        if (res.error || !res.response.ok || !res.data) {
-          const err = classifyHttpError({
-            status: res.response.status,
-            error: res.error,
-            responseHeaders: res.response.headers,
-            fallbackMessage: 'Não foi possível salvar a meta de leitura.',
-          });
-          if (err.kind === 'auth') setAuthState('expired');
-          throw err;
-        }
-        const saved = res.data.goal ?? null;
-        setAuthState('authenticated');
-        setState((prev) => ({ ...prev, readingGoal: saved }));
-        void invalidateDomains('reading:goal_change');
-        if (requestedDomainsRef.current.has('reading')) {
-          const signal = session.current?.signal;
-          if (signal && !signal.aborted) {
-            void fetchReadingSummaryInternal(readingFilter, signal);
-          }
-        }
-        return saved;
-      } catch (err) {
-        const classified = classifyThrownError(err, 'Não foi possível salvar a meta de leitura.');
-        if (classified.kind === 'auth') setAuthState('expired');
-        if (classified.kind === 'network') setConnectivity('offline');
-        throw classified;
-      }
-    },
-    [
-      client,
-      fetchReadingSummaryInternal,
-      invalidateDomains,
-      readingFilter,
-      requestForSession,
-      requireRemoteOnline,
-    ],
-  );
-
   const localBooksPage = useMemo(() => {
     if (connectivity === 'online') return null;
     const filtered = state.books.filter((book) => matchesBookFilter(book, booksFilter));
@@ -5503,58 +4775,6 @@ function SessionLibrary({
     const filtered = state.mediaItems.filter((item) => matchesMediaFilter(item, mediaFilter));
     return paginateAccumulatedLocal(filtered, localMediaPages);
   }, [connectivity, localMediaPages, mediaFilter, state.mediaItems]);
-
-  const localReadingPage = useMemo(() => {
-    if (connectivity === 'online') return null;
-    const filtered = sortReadingSessionsDesc(
-      state.readingSessions.filter((s) => matchesReadingFilter(s, readingFilter)),
-    );
-    const totalShown = localReadingPages * DEFAULT_LIBRARY_PAGE_SIZE;
-    return {
-      items: filtered.slice(0, totalShown),
-      hasMore: filtered.length > totalShown,
-    };
-  }, [connectivity, localReadingPages, readingFilter, state.readingSessions]);
-
-  const effectiveReadingSummary = useMemo<ReadingSummary | null>(() => {
-    if (connectivity === 'online' && readingSummaryRemote) {
-      return readingSummaryRemote;
-    }
-    return buildReadingSummaryFromSessions({
-      sessions: state.readingSessions,
-      goal: state.readingGoal,
-      today: todayIso(),
-      from: readingFilter.from,
-      to: readingFilter.to,
-      bookId: readingFilter.bookId || null,
-      compare: true,
-    });
-  }, [
-    connectivity,
-    readingFilter.bookId,
-    readingFilter.from,
-    readingFilter.to,
-    readingSummaryRemote,
-    state.readingGoal,
-    state.readingSessions,
-  ]);
-
-  const effectiveReadingHeatmapSummary = useMemo<ReadingSummary | null>(() => {
-    if (connectivity === 'online' && readingHeatmapRemote) {
-      return readingHeatmapRemote;
-    }
-    const to = todayIso();
-    const from = shiftCivilDateIso(to, -364);
-    return buildReadingSummaryFromSessions({
-      sessions: state.readingSessions,
-      goal: state.readingGoal,
-      today: to,
-      from,
-      to,
-      bookId: null,
-      compare: false,
-    });
-  }, [connectivity, readingHeatmapRemote, state.readingGoal, state.readingSessions]);
 
   const hasPendingBookQueue = useMemo(() => queue.some((op) => op.entityKind === 'book'), [queue]);
   const hasPendingMediaQueue = useMemo(
@@ -5698,8 +4918,6 @@ function SessionLibrary({
       ? filteredMediaItems
       : state.mediaItems;
   const effectiveMediaHasMore = localMediaPage ? localMediaPage.hasMore : mediaHasMore;
-  const visibleReadingSessions = localReadingPage ? localReadingPage.items : state.readingSessions;
-  const effectiveReadingHasMore = localReadingPage ? localReadingPage.hasMore : readingHasMore;
 
   const syncValue = useMemo<SyncContextValue>(
     () => ({
@@ -5773,7 +4991,6 @@ function SessionLibrary({
       updateBook,
       deleteBook,
       listBookQuotes,
-      listBookReadingSessions,
       createBookQuote,
       deleteBookQuote,
       searchExternalBooks,
@@ -5791,7 +5008,6 @@ function SessionLibrary({
       ensureBooksLoaded,
       findCachedBook,
       listBookQuotes,
-      listBookReadingSessions,
       loadMoreBooks,
       readBooksForImport,
       retryBooks,
@@ -5936,51 +5152,6 @@ function SessionLibrary({
     ],
   );
 
-  const readingValue = useMemo<ReadingContextValue>(
-    () => ({
-      readingSessions: visibleReadingSessions,
-      readingFilter,
-      readingSessionsHasMore: effectiveReadingHasMore,
-      readingSessionsLoading,
-      readingSessionsLoadingMore,
-      readingSessionsError,
-      readingSummary: effectiveReadingSummary,
-      readingSummaryLoading,
-      readingSummaryError,
-      readingHeatmapSummary: effectiveReadingHeatmapSummary,
-      readingHeatmapLoading,
-      readingGoal: state.readingGoal,
-      ensureReadingLoaded,
-      setReadingFilter,
-      loadMoreReadingSessions,
-      retryReading,
-      logReadingSession,
-      deleteReadingSession,
-      saveReadingGoal,
-    }),
-    [
-      deleteReadingSession,
-      effectiveReadingHasMore,
-      effectiveReadingHeatmapSummary,
-      effectiveReadingSummary,
-      ensureReadingLoaded,
-      loadMoreReadingSessions,
-      logReadingSession,
-      readingFilter,
-      readingHeatmapLoading,
-      readingSessionsError,
-      readingSessionsLoading,
-      readingSessionsLoadingMore,
-      readingSummaryError,
-      readingSummaryLoading,
-      retryReading,
-      saveReadingGoal,
-      setReadingFilter,
-      state.readingGoal,
-      visibleReadingSessions,
-    ],
-  );
-
   const value = useMemo<BookselfContextValue>(
     () => ({
       ...syncValue,
@@ -5989,9 +5160,8 @@ function SessionLibrary({
       ...mediaValue,
       ...bibleValue,
       ...collectionsValue,
-      ...readingValue,
     }),
-    [bibleValue, booksValue, collectionsValue, dashboardValue, mediaValue, readingValue, syncValue],
+    [bibleValue, booksValue, collectionsValue, dashboardValue, mediaValue, syncValue],
   );
 
   if (!hydrated) {
@@ -6005,9 +5175,7 @@ function SessionLibrary({
           <MediaContext.Provider value={mediaValue}>
             <BibleContext.Provider value={bibleValue}>
               <CollectionsContext.Provider value={collectionsValue}>
-                <ReadingContext.Provider value={readingValue}>
-                  <BookselfContext.Provider value={value}>{children}</BookselfContext.Provider>
-                </ReadingContext.Provider>
+                <BookselfContext.Provider value={value}>{children}</BookselfContext.Provider>
               </CollectionsContext.Provider>
             </BibleContext.Provider>
           </MediaContext.Provider>
@@ -6061,14 +5229,6 @@ export function useCollections(): CollectionsContextValue {
   const ctx = useContext(CollectionsContext);
   if (!ctx) {
     throw new Error('useCollections must be used inside BookselfProvider');
-  }
-  return ctx;
-}
-
-export function useReading(): ReadingContextValue {
-  const ctx = useContext(ReadingContext);
-  if (!ctx) {
-    throw new Error('useReading must be used inside BookselfProvider');
   }
   return ctx;
 }

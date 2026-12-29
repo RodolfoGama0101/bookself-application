@@ -31,6 +31,7 @@ import {
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
+import { type Href, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
@@ -76,6 +77,7 @@ function formatNoteReference(bookName: string, chapter: number, verse: string | 
 }
 
 export default function BibleTabScreen() {
+  const router = useRouter();
   const {
     plans,
     activePlanId,
@@ -779,18 +781,29 @@ export default function BibleTabScreen() {
               title="Bíblia"
               description={translationDescription}
               action={
-                <Button
-                  label="Novo plano"
-                  testID="bible-new-plan"
-                  icon="add"
-                  size="sm"
-                  variant="primary"
-                  accessibilityLabel="Criar novo plano de leitura"
-                  onPress={() => {
-                    setPlanFormError(null);
-                    setShowPlanForm(true);
-                  }}
-                />
+                <>
+                  <Button
+                    accessibilityLabel="Programar alertas da Bíblia"
+                    icon="notifications-outline"
+                    size="icon"
+                    variant="outline"
+                    onPress={() =>
+                      router.navigate('/(tabs)/account?sheet=reminders' as unknown as Href)
+                    }
+                  />
+                  <Button
+                    label="Novo plano"
+                    testID="bible-new-plan"
+                    icon="add"
+                    size="sm"
+                    variant="primary"
+                    accessibilityLabel="Criar novo plano de leitura"
+                    onPress={() => {
+                      setPlanFormError(null);
+                      setShowPlanForm(true);
+                    }}
+                  />
+                </>
               }
             />
 

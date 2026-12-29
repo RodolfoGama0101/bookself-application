@@ -16,7 +16,6 @@ import {
   type OfflineQueueOperation,
   parsePersistedQueue,
   prepareOperationForRetry,
-  remapQueueEntityId,
   removeQueueOperation,
   shouldQueueOfflineError,
   SyncMutationError,
@@ -369,51 +368,44 @@ describe('Identity-scoped offline queue lifecycle', () => {
     assert.equal(initial.media.status, 'idle');
     assert.equal(initial.plans.status, 'idle');
     assert.equal(initial.activity.status, 'idle');
-    assert.equal(initial.reading.status, 'idle');
   });
 
-  it('remaps queued reading_session:create bookId when pending book is synced', () => {
-    const q1 = enqueueOfflineOperation([], {
-      entityKind: 'book',
-      entityId: 'pending-book-1',
-      label: 'Criar livro',
-      payload: {
-        type: 'book:create',
-        tempId: 'pending-book-1',
-        input: {
-          title: 'Confissões',
-          author: 'Agostinho',
-          totalPages: 400,
-          currentPage: 0,
-          status: 'in_progress',
-          format: 'physical',
-          tags: [],
-          notes: '',
+  it('drops legacy reading_session operations when parsing persisted queue', () => {
+    const restored = parsePersistedQueue(
+      JSON.stringify([
+        {
+          id: 'legacy-1',
+          idempotencyKey: 'k1',
+          entityKind: 'reading_session',
+          entityId: 'pending-reading_session-1',
+          label: 'Sessão antiga',
+          payload: { type: 'reading_session:create', tempId: 'pending-reading_session-1' },
+          status: 'pending',
+          attempts: 0,
+          createdAt: '2026-12-20T10:00:00Z',
+          updatedAt: '2026-12-20T10:00:00Z',
+          lastError: null,
+          errorKind: null,
+          recoverable: true,
         },
-      },
-    }).queue;
-    const q2 = enqueueOfflineOperation(q1, {
-      entityKind: 'reading_session',
-      entityId: 'pending-reading_session-1',
-      label: 'Sessão de leitura',
-      payload: {
-        type: 'reading_session:create',
-        tempId: 'pending-reading_session-1',
-        input: {
-          bookId: 'pending-book-1',
-          kind: 'reading',
-          source: 'manual',
-          pagesDelta: 20,
-          note: '',
-          syncBookProgress: true,
+        {
+          id: 'keep-1',
+          idempotencyKey: 'k2',
+          entityKind: 'book',
+          entityId: 'book-1',
+          label: 'Atualizar livro',
+          payload: { type: 'book:update', bookId: 'book-1', patch: { currentPage: 10 } },
+          status: 'pending',
+          attempts: 0,
+          createdAt: '2026-12-20T10:00:00Z',
+          updatedAt: '2026-12-20T10:00:00Z',
+          lastError: null,
+          errorKind: null,
+          recoverable: true,
         },
-      },
-    }).queue;
-
-    const remapped = remapQueueEntityId(q2, 'book', 'pending-book-1', 'server-book-9');
-    assert.equal(
-      remapped[1]?.payload.type === 'reading_session:create' && remapped[1].payload.input.bookId,
-      'server-book-9',
+      ]),
     );
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0]?.id, 'keep-1');
   });
 });

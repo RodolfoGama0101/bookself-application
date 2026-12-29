@@ -1,9 +1,14 @@
 import { z } from 'zod';
 import { toCivilDateIso } from './civil-date.ts';
 import type { ColorThemeId, ThemeMode } from './design-tokens.ts';
+import {
+  normalizeReadingAlerts,
+  type ReadingAlert,
+  readingAlertsListSchema,
+} from './reading-alerts.ts';
 
 export const ACCOUNT_DELETE_CONFIRMATION = 'EXCLUIR' as const;
-export const ACCOUNT_EXPORT_SCHEMA_VERSION = '1.1.0' as const;
+export const ACCOUNT_EXPORT_SCHEMA_VERSION = '1.2.0' as const;
 
 export const USER_COLOR_THEME_VALUES = ['papel', 'indigo', 'sage', 'amber', 'plum'] as const;
 
@@ -80,11 +85,7 @@ export const userPreferencesSchema = z
     bibleTranslation: z.enum(BIBLE_TRANSLATION_VALUES),
     comfortableReading: z.boolean().default(false),
     showHomeStreak: z.boolean().default(true),
-    dailyBibleReminderEnabled: z.boolean().default(false),
-    dailyBibleReminderTime: reminderTimeSchema.default(DEFAULT_DAILY_REMINDER_TIME),
-    weeklyGoalsSummaryEnabled: z.boolean().default(false),
-    weeklyGoalsSummaryDay: z.number().int().min(0).max(6).default(DEFAULT_WEEKLY_SUMMARY_DAY),
-    weeklyGoalsSummaryTime: reminderTimeSchema.default(DEFAULT_WEEKLY_SUMMARY_TIME),
+    readingAlerts: readingAlertsListSchema.default([]),
   })
   .strict();
 
@@ -97,11 +98,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferencesData = {
   bibleTranslation: 'ARC',
   comfortableReading: false,
   showHomeStreak: true,
-  dailyBibleReminderEnabled: false,
-  dailyBibleReminderTime: DEFAULT_DAILY_REMINDER_TIME,
-  weeklyGoalsSummaryEnabled: false,
-  weeklyGoalsSummaryDay: DEFAULT_WEEKLY_SUMMARY_DAY,
-  weeklyGoalsSummaryTime: DEFAULT_WEEKLY_SUMMARY_TIME,
+  readingAlerts: [],
 };
 
 export const updateUserPreferencesSchema = z
@@ -112,11 +109,7 @@ export const updateUserPreferencesSchema = z
     bibleTranslation: z.enum(BIBLE_TRANSLATION_VALUES).optional(),
     comfortableReading: z.boolean().optional(),
     showHomeStreak: z.boolean().optional(),
-    dailyBibleReminderEnabled: z.boolean().optional(),
-    dailyBibleReminderTime: reminderTimeSchema.optional(),
-    weeklyGoalsSummaryEnabled: z.boolean().optional(),
-    weeklyGoalsSummaryDay: z.number().int().min(0).max(6).optional(),
-    weeklyGoalsSummaryTime: reminderTimeSchema.optional(),
+    readingAlerts: readingAlertsListSchema.optional(),
   })
   .strict();
 
@@ -176,7 +169,6 @@ export const accountExportSchema = z
         createdAt: z.string().nullable(),
         updatedAt: z.string().nullable(),
         activeBiblePlanId: z.string().nullable(),
-        readingGoal: z.unknown().nullable(),
       })
       .passthrough(),
     summary: z.record(z.string(), z.unknown()),
@@ -184,7 +176,6 @@ export const accountExportSchema = z
     bookQuotes: z.array(z.unknown()).optional().default([]),
     mediaItems: z.array(z.unknown()),
     collections: z.array(z.unknown()),
-    readingSessions: z.array(z.unknown()),
     biblePlans: z.array(z.unknown()),
     bibleActivity: z.array(z.unknown()),
     bibleNotes: z.array(z.unknown()).optional().default([]),
@@ -197,7 +188,6 @@ export const accountExportSchema = z
         bookQuotes: z.number().int().nonnegative().optional().default(0),
         mediaItems: z.number().int().nonnegative(),
         collections: z.number().int().nonnegative(),
-        readingSessions: z.number().int().nonnegative(),
         biblePlans: z.number().int().nonnegative(),
         bibleActivityMonths: z.number().int().nonnegative(),
         bibleNotes: z.number().int().nonnegative().optional().default(0),
@@ -274,7 +264,12 @@ export function parseReminderTime(value: string): { hour: number; minute: number
 }
 
 export function normalizeUserPreferences(
-  input?: Partial<UserPreferencesData> | null,
+  input?:
+    | (Partial<UserPreferencesData> & {
+        dailyBibleReminderEnabled?: boolean;
+        dailyBibleReminderTime?: string;
+      })
+    | null,
 ): UserPreferencesData {
   const candidate = input ?? {};
   const theme = normalizeThemePreference(candidate.theme);
@@ -295,23 +290,26 @@ export function normalizeUserPreferences(
       ? candidate.bibleTranslation
       : DEFAULT_USER_PREFERENCES.bibleTranslation;
 
-  const dailyTime =
-    typeof candidate.dailyBibleReminderTime === 'string' &&
-    isValidReminderTime(candidate.dailyBibleReminderTime)
-      ? candidate.dailyBibleReminderTime.trim()
-      : DEFAULT_DAILY_REMINDER_TIME;
-  const weeklyTime =
-    typeof candidate.weeklyGoalsSummaryTime === 'string' &&
-    isValidReminderTime(candidate.weeklyGoalsSummaryTime)
-      ? candidate.weeklyGoalsSummaryTime.trim()
-      : DEFAULT_WEEKLY_SUMMARY_TIME;
-  const weeklyDay =
-    typeof candidate.weeklyGoalsSummaryDay === 'number' &&
-    Number.isInteger(candidate.weeklyGoalsSummaryDay) &&
-    candidate.weeklyGoalsSummaryDay >= 0 &&
-    candidate.weeklyGoalsSummaryDay <= 6
-      ? candidate.weeklyGoalsSummaryDay
-      : DEFAULT_WEEKLY_SUMMARY_DAY;
+  let readingAlerts: ReadingAlert[] = [];
+  if (Array.isArray(candidate.readingAlerts)) {
+    readingAlerts = normalizeReadingAlerts(candidate.readingAlerts);
+  } else if (candidate.dailyBibleReminderEnabled === true) {
+    const legacyTime =
+      typeof candidate.dailyBibleReminderTime === 'string' &&
+      isValidReminderTime(candidate.dailyBibleReminderTime)
+        ? candidate.dailyBibleReminderTime.trim()
+        : DEFAULT_DAILY_REMINDER_TIME;
+    readingAlerts = [
+      {
+        id: 'legacy-daily-bible',
+        target: 'bible',
+        label: 'Leitura bíblica diária',
+        time: legacyTime,
+        daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+        enabled: true,
+      },
+    ];
+  }
 
   return {
     theme,
@@ -326,17 +324,7 @@ export function normalizeUserPreferences(
       typeof candidate.showHomeStreak === 'boolean'
         ? candidate.showHomeStreak
         : DEFAULT_USER_PREFERENCES.showHomeStreak,
-    dailyBibleReminderEnabled:
-      typeof candidate.dailyBibleReminderEnabled === 'boolean'
-        ? candidate.dailyBibleReminderEnabled
-        : DEFAULT_USER_PREFERENCES.dailyBibleReminderEnabled,
-    dailyBibleReminderTime: dailyTime,
-    weeklyGoalsSummaryEnabled:
-      typeof candidate.weeklyGoalsSummaryEnabled === 'boolean'
-        ? candidate.weeklyGoalsSummaryEnabled
-        : DEFAULT_USER_PREFERENCES.weeklyGoalsSummaryEnabled,
-    weeklyGoalsSummaryDay: weeklyDay,
-    weeklyGoalsSummaryTime: weeklyTime,
+    readingAlerts,
   };
 }
 
@@ -375,30 +363,29 @@ export function formatUserInitials(displayName?: string | null, email?: string |
   return 'BS';
 }
 
-export function formatReminderSummary(
-  prefs: Pick<
-    UserPreferencesData,
-    | 'dailyBibleReminderEnabled'
-    | 'dailyBibleReminderTime'
-    | 'weeklyGoalsSummaryEnabled'
-    | 'weeklyGoalsSummaryDay'
-    | 'weeklyGoalsSummaryTime'
-  >,
-): string {
+export function formatReminderSummary(prefs: {
+  dailyBibleReminderEnabled?: boolean;
+  dailyBibleReminderTime?: string;
+  weeklyGoalsSummaryEnabled?: boolean;
+  weeklyGoalsSummaryDay?: number;
+  weeklyGoalsSummaryTime?: string;
+}): string {
   const parts: string[] = [];
   if (prefs.dailyBibleReminderEnabled) {
-    const time = isValidReminderTime(prefs.dailyBibleReminderTime)
-      ? prefs.dailyBibleReminderTime
-      : DEFAULT_DAILY_REMINDER_TIME;
+    const time =
+      prefs.dailyBibleReminderTime && isValidReminderTime(prefs.dailyBibleReminderTime)
+        ? prefs.dailyBibleReminderTime
+        : DEFAULT_DAILY_REMINDER_TIME;
     parts.push(`Bíblia diária às ${time}`);
   }
   if (prefs.weeklyGoalsSummaryEnabled) {
     const dayOpt =
       WEEKLY_SUMMARY_DAY_OPTIONS.find((item) => item.value === prefs.weeklyGoalsSummaryDay) ??
       WEEKLY_SUMMARY_DAY_OPTIONS[0];
-    const time = isValidReminderTime(prefs.weeklyGoalsSummaryTime)
-      ? prefs.weeklyGoalsSummaryTime
-      : DEFAULT_WEEKLY_SUMMARY_TIME;
+    const time =
+      prefs.weeklyGoalsSummaryTime && isValidReminderTime(prefs.weeklyGoalsSummaryTime)
+        ? prefs.weeklyGoalsSummaryTime
+        : DEFAULT_WEEKLY_SUMMARY_TIME;
     parts.push(
       prefs.dailyBibleReminderEnabled
         ? `Metas ${dayOpt.shortLabel} às ${time}`

@@ -1188,6 +1188,9 @@ export default function FamilyScreen() {
                         )}
                         tone="success"
                       />
+                      <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                        Sequência: {detailOverview.bible.currentStreakDays} dias
+                      </Text>
                     </Card>
                   ) : (
                     <Card subtle>
@@ -1233,23 +1236,6 @@ export default function FamilyScreen() {
                     <Card subtle>
                       <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
                         Filmes & Séries · Não compartilhado
-                      </Text>
-                    </Card>
-                  )}
-                  {detailOverview.reading ? (
-                    <Card>
-                      <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
-                        Sequência: {detailOverview.reading.currentStreakDays} dias
-                      </Text>
-                      <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}>
-                        Recorde: {detailOverview.reading.longestStreakDays} dias ·{' '}
-                        {detailOverview.reading.weeklyPagesRead} págs. na semana
-                      </Text>
-                    </Card>
-                  ) : (
-                    <Card subtle>
-                      <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                        Sequência de leitura · Não compartilhado
                       </Text>
                     </Card>
                   )}

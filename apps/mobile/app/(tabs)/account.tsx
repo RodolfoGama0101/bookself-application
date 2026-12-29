@@ -11,30 +11,28 @@ import {
   COLOR_THEMES,
   COMMON_TIMEZONES,
   type CreateBookInput,
-  DEFAULT_DAILY_REMINDER_TIME,
-  DEFAULT_WEEKLY_SUMMARY_DAY,
-  DEFAULT_WEEKLY_SUMMARY_TIME,
+  deriveAchievements,
   detectDeviceTimezone,
   extractApiErrorMessage,
-  formatReminderSummary,
+  formatReadingAlertsSummary,
   formatUserInitials,
   importBookIdentity,
   isValidDeleteConfirmation,
-  isValidReminderTime,
   mapBookHeaders,
+  normalizeReadingAlerts,
   normalizeUserPreferences,
   parseBookCsvText,
   prepareBookRow,
+  type ReadingAlert,
   resolveAuthProviderLabel,
   SyncMutationError,
   type ThemeMode,
   USER_LOCALE_LABELS,
   USER_LOCALE_VALUES,
   type UserLocale,
-  type WeeklySummaryDay,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { type Href, useRouter } from 'expo-router';
+import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -192,8 +190,11 @@ export default function AccountTabScreen() {
     books,
     mediaItems,
     collections,
-    readingSessions,
     plans,
+    activePlan,
+    bibleSummary,
+    booksSummary,
+    mediaSummary,
     dashboardSummary,
     addBook,
   } = useBookselfMobile();
@@ -216,7 +217,17 @@ export default function AccountTabScreen() {
     clearProfile,
   } = useMobileAccountProfile();
 
+  const params = useLocalSearchParams<{ sheet?: string | string[] }>();
+  const sheetParam = Array.isArray(params.sheet) ? params.sheet[0] : params.sheet;
   const [openSheet, setOpenSheet] = useState<AccountSheetId>(null);
+
+  useEffect(() => {
+    if (sheetParam === 'reminders') {
+      setRemindersError(null);
+      setRemindersSuccess(null);
+      setOpenSheet('reminders');
+    }
+  }, [sheetParam]);
   const [timezonePickerOpen, setTimezonePickerOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
@@ -234,13 +245,7 @@ export default function AccountTabScreen() {
     message: string;
   } | null>(null);
 
-  const [dailyEnabledInput, setDailyEnabledInput] = useState(false);
-  const [dailyTimeInput, setDailyTimeInput] = useState<string>(DEFAULT_DAILY_REMINDER_TIME);
-  const [weeklyEnabledInput, setWeeklyEnabledInput] = useState(false);
-  const [weeklyDayInput, setWeeklyDayInput] = useState<WeeklySummaryDay>(
-    DEFAULT_WEEKLY_SUMMARY_DAY,
-  );
-  const [weeklyTimeInput, setWeeklyTimeInput] = useState<string>(DEFAULT_WEEKLY_SUMMARY_TIME);
+  const [readingAlertsInput, setReadingAlertsInput] = useState<ReadingAlert[]>([]);
   const [remindersSaving, setRemindersSaving] = useState(false);
   const [remindersError, setRemindersError] = useState<string | null>(null);
   const [remindersSuccess, setRemindersSuccess] = useState<string | null>(null);
@@ -298,11 +303,7 @@ export default function AccountTabScreen() {
     setTimezoneInput(profile.timezone);
     setLocaleInput(normalized.locale);
     setTranslationInput(normalized.bibleTranslation);
-    setDailyEnabledInput(normalized.dailyBibleReminderEnabled);
-    setDailyTimeInput(normalized.dailyBibleReminderTime);
-    setWeeklyEnabledInput(normalized.weeklyGoalsSummaryEnabled);
-    setWeeklyDayInput(normalized.weeklyGoalsSummaryDay as WeeklySummaryDay);
-    setWeeklyTimeInput(normalized.weeklyGoalsSummaryTime);
+    setReadingAlertsInput(normalizeReadingAlerts(normalized.readingAlerts));
   }, [profile]);
 
   const timezoneChoices = useMemo(() => {
@@ -323,7 +324,6 @@ export default function AccountTabScreen() {
         booksCount: dashboardSummary?.books.total ?? books.length,
         mediaCount: dashboardSummary?.media.total ?? mediaItems.length,
         collectionsCount: collections.length,
-        readingSessionsCount: readingSessions.length,
         biblePlansCount: plans.length,
       }),
     [
@@ -334,9 +334,20 @@ export default function AccountTabScreen() {
       mediaItems.length,
       plans.length,
       profile?.email,
-      readingSessions.length,
       user?.email,
     ],
+  );
+
+  const achievementsOverview = useMemo(
+    () =>
+      deriveAchievements({
+        books: booksSummary,
+        media: mediaSummary,
+        bible: bibleSummary,
+        activePlanCompletedChapters: activePlan?.completedChapters,
+        collectionsCount: collections.length,
+      }),
+    [activePlan?.completedChapters, bibleSummary, booksSummary, collections.length, mediaSummary],
   );
 
   const isEmailVerified = profile?.emailVerified ?? user?.emailVerified ?? false;
@@ -352,13 +363,8 @@ export default function AccountTabScreen() {
     profile?.email || user?.email,
   );
   const providerLabel = resolveAuthProviderLabel(profile?.authProvider ?? 'password');
-  const reminderSummaryText = formatReminderSummary({
-    dailyBibleReminderEnabled: dailyEnabledInput,
-    dailyBibleReminderTime: dailyTimeInput,
-    weeklyGoalsSummaryEnabled: weeklyEnabledInput,
-    weeklyGoalsSummaryDay: weeklyDayInput,
-    weeklyGoalsSummaryTime: weeklyTimeInput,
-  });
+  const reminderSummaryText = formatReadingAlertsSummary(readingAlertsInput);
+  const hasEnabledAlerts = readingAlertsInput.some((item) => item.enabled);
 
   async function handleSaveProfile() {
     setProfileError(null);
@@ -452,55 +458,38 @@ export default function AccountTabScreen() {
     }
   }
 
-  async function persistReminders(overrides?: {
-    dailyEnabled?: boolean;
-    dailyTime?: string;
-    weeklyEnabled?: boolean;
-    weeklyDay?: WeeklySummaryDay;
-    weeklyTime?: string;
-  }) {
-    const nextDailyEnabled = overrides?.dailyEnabled ?? dailyEnabledInput;
-    const nextDailyTime = (overrides?.dailyTime ?? dailyTimeInput).trim();
-    const nextWeeklyEnabled = overrides?.weeklyEnabled ?? weeklyEnabledInput;
-    const nextWeeklyDay = overrides?.weeklyDay ?? weeklyDayInput;
-    const nextWeeklyTime = (overrides?.weeklyTime ?? weeklyTimeInput).trim();
-
-    if (!isValidReminderTime(nextDailyTime) || !isValidReminderTime(nextWeeklyTime)) {
-      setRemindersError('Informe horários válidos no formato HH:MM (ex.: 08:00).');
-      return;
-    }
-
+  async function persistReadingAlerts(nextAlerts: ReadingAlert[]): Promise<boolean> {
     setRemindersError(null);
     setRemindersSuccess(null);
     setRemindersSaving(true);
     try {
+      const normalizedNext = normalizeReadingAlerts(nextAlerts);
       const updated = await updateProfile({
         preferences: {
-          dailyBibleReminderEnabled: nextDailyEnabled,
-          dailyBibleReminderTime: nextDailyTime,
-          weeklyGoalsSummaryEnabled: nextWeeklyEnabled,
-          weeklyGoalsSummaryDay: nextWeeklyDay,
-          weeklyGoalsSummaryTime: nextWeeklyTime,
+          readingAlerts: normalizedNext,
         },
       });
-      const syncOutcome = await syncMobileReminderNotifications(
-        normalizeUserPreferences(updated.preferences),
-        { requestPermission: nextDailyEnabled || nextWeeklyEnabled },
-      );
+      const updatedPrefs = normalizeUserPreferences(updated.preferences);
+      setReadingAlertsInput(updatedPrefs.readingAlerts);
+      const hasAnyEnabled = updatedPrefs.readingAlerts.some((item) => item.enabled);
+      const syncOutcome = await syncMobileReminderNotifications(updatedPrefs, {
+        requestPermission: hasAnyEnabled,
+        books: books.map((book) => ({ id: book.id, title: book.title })),
+      });
       setReminderSyncResult(syncOutcome);
       if (syncOutcome.status === 'synced') {
-        setRemindersSuccess('Lembretes salvos e agendados neste aparelho.');
+        setRemindersSuccess('Alertas salvos e agendados neste aparelho.');
       } else if (syncOutcome.status === 'disabled') {
-        setRemindersSuccess('Lembretes desativados na sua conta.');
+        setRemindersSuccess('Alertas atualizados e desativados neste aparelho.');
       } else if (syncOutcome.status === 'unsupported') {
-        setRemindersSuccess('Preferências salvas na conta. Agendamento ativo no app iOS/Android.');
+        setRemindersSuccess('Alertas salvos na conta. Notificações nativas ativas no iOS/Android.');
       } else {
-        setRemindersSuccess('Preferências salvas na conta.');
+        setRemindersSuccess('Alertas salvos na sua conta.');
       }
+      return true;
     } catch (err) {
-      setRemindersError(
-        err instanceof Error ? err.message : 'Não foi possível salvar os lembretes.',
-      );
+      setRemindersError(err instanceof Error ? err.message : 'Não foi possível salvar os alertas.');
+      return false;
     } finally {
       setRemindersSaving(false);
     }
@@ -950,8 +939,8 @@ export default function AccountTabScreen() {
             />
             <SettingsRow
               icon="notifications-outline"
-              iconTone={dailyEnabledInput || weeklyEnabledInput ? 'success' : 'muted'}
-              title="Lembretes"
+              iconTone={hasEnabledAlerts ? 'success' : 'muted'}
+              title="Alertas de leitura"
               subtitle={reminderSummaryText}
               isLast
               onPress={() => {
@@ -972,12 +961,12 @@ export default function AccountTabScreen() {
               onPress={() => router.push('/collections')}
             />
             <SettingsRow
-              icon="timer-outline"
+              icon="trophy-outline"
               iconTone="success"
-              title="Leitura e metas"
-              subtitle="Cronômetro de foco e constância"
-              value={String(readingSessions.length)}
-              onPress={() => router.push('/reading')}
+              title="Conquistas"
+              subtitle="Badges temáticos, nível e marcos"
+              value={`${achievementsOverview.unlockedCount}/${achievementsOverview.totalCount}`}
+              onPress={() => router.push('/achievements' as unknown as Href)}
             />
             <SettingsRow
               icon="people-outline"
@@ -1343,30 +1332,16 @@ export default function AccountTabScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ gap: 16, paddingBottom: 16 }}
         >
-          <SheetHeader title="Lembretes" onClose={() => setOpenSheet(null)} />
+          <SheetHeader title="Alertas de leitura" onClose={() => setOpenSheet(null)} />
           <MobileAccountRemindersTab
-            reminderSummaryText={reminderSummaryText}
-            dailyEnabled={dailyEnabledInput}
-            dailyTime={dailyTimeInput}
-            weeklyEnabled={weeklyEnabledInput}
-            weeklyDay={weeklyDayInput}
-            weeklyTime={weeklyTimeInput}
+            alerts={readingAlertsInput}
+            bibleTranslation={translationInput}
+            books={books.map((book) => ({ id: book.id, title: book.title }))}
             saving={remindersSaving}
             error={remindersError}
             success={remindersSuccess}
             syncResult={reminderSyncResult}
-            onChangeDailyEnabled={(checked) => {
-              setDailyEnabledInput(checked);
-              void persistReminders({ dailyEnabled: checked });
-            }}
-            onChangeDailyTime={setDailyTimeInput}
-            onChangeWeeklyEnabled={(checked) => {
-              setWeeklyEnabledInput(checked);
-              void persistReminders({ weeklyEnabled: checked });
-            }}
-            onChangeWeeklyDay={setWeeklyDayInput}
-            onChangeWeeklyTime={setWeeklyTimeInput}
-            onSave={() => void persistReminders()}
+            onSaveAlerts={(nextAlerts) => persistReadingAlerts(nextAlerts)}
           />
         </ScrollView>
       </Sheet>

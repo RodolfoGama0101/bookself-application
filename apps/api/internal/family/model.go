@@ -146,11 +146,10 @@ const (
 )
 
 type Visibility struct {
-	ShareBible           bool `json:"shareBible" firestore:"shareBible"`
-	ShareBooks           bool `json:"shareBooks" firestore:"shareBooks"`
-	ShareMovies          bool `json:"shareMovies" firestore:"shareMovies"`
-	ShareSeries          bool `json:"shareSeries" firestore:"shareSeries"`
-	ShareReadingActivity bool `json:"shareReadingActivity" firestore:"shareReadingActivity"`
+	ShareBible  bool `json:"shareBible" firestore:"shareBible"`
+	ShareBooks  bool `json:"shareBooks" firestore:"shareBooks"`
+	ShareMovies bool `json:"shareMovies" firestore:"shareMovies"`
+	ShareSeries bool `json:"shareSeries" firestore:"shareSeries"`
 }
 
 func (v Visibility) AllowsMediaType(t catalog.MediaType) bool {
@@ -209,29 +208,19 @@ type FamilyMediaSummary struct {
 	Completed   *int `json:"completed"`
 }
 
-type FamilyReadingSummary struct {
-	CurrentStreakDays int            `json:"currentStreakDays"`
-	LongestStreakDays int            `json:"longestStreakDays"`
-	Today             string         `json:"today"`
-	RecentDays        map[string]int `json:"recentDays"`
-	WeeklyPagesRead   int            `json:"weeklyPagesRead"`
-}
-
 type RawSummary struct {
 	Books     books.Summary
 	Media     catalog.Summary
 	Bible     bible.Summary
-	Reading   FamilyReadingSummary
 	UpdatedAt time.Time
 }
 
 type MemberOverview struct {
-	Member    Member                `json:"member"`
-	Books     *books.Summary        `json:"books"`
-	Media     *FamilyMediaSummary   `json:"media"`
-	Bible     *bible.Summary        `json:"bible"`
-	Reading   *FamilyReadingSummary `json:"reading"`
-	UpdatedAt time.Time             `json:"updatedAt"`
+	Member    Member              `json:"member"`
+	Books     *books.Summary      `json:"books"`
+	Media     *FamilyMediaSummary `json:"media"`
+	Bible     *bible.Summary      `json:"bible"`
+	UpdatedAt time.Time           `json:"updatedAt"`
 }
 
 type SharedMediaItem struct {
@@ -287,13 +276,6 @@ func BuildMemberOverview(member Member, raw RawSummary) MemberOverview {
 			ms.Completed = &completed
 		}
 		out.Media = ms
-	}
-	if v.ShareReadingActivity {
-		rd := raw.Reading
-		if rd.RecentDays == nil {
-			rd.RecentDays = map[string]int{}
-		}
-		out.Reading = &rd
 	}
 	return out
 }

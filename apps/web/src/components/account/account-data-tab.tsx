@@ -366,7 +366,6 @@ export function AccountDataTab({
             <p className="font-metric">
               {lastExportSummary.counts.books} livros · {lastExportSummary.counts.mediaItems} mídias
               · {lastExportSummary.counts.collections} estantes ·{' '}
-              {lastExportSummary.counts.readingSessions} sessões ·{' '}
               {lastExportSummary.counts.biblePlans} planos.
             </p>
           </div>

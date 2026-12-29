@@ -47,7 +47,6 @@ type MemoryAccountStore struct {
 	booksPurger    UserPurger
 	mediaPurger    UserPurger
 	colPurger      UserPurger
-	readPurger     UserPurger
 	biblePurger    BibleUserPurger
 	familyPurger   UserPurger
 	rankingsPurger UserPurger
@@ -61,7 +60,6 @@ func NewMemoryAccountStore(
 	booksPurger UserPurger,
 	mediaPurger UserPurger,
 	colPurger UserPurger,
-	readPurger UserPurger,
 	biblePurger BibleUserPurger,
 ) *MemoryAccountStore {
 	return &MemoryAccountStore{
@@ -70,7 +68,6 @@ func NewMemoryAccountStore(
 		booksPurger: booksPurger,
 		mediaPurger: mediaPurger,
 		colPurger:   colPurger,
-		readPurger:  readPurger,
 		biblePurger: biblePurger,
 		idemp:       idempotency.NewMemoryStore(),
 		now:         func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
@@ -309,9 +306,6 @@ func (s *MemoryAccountStore) DeleteAccountData(_ context.Context, uid string) (A
 	if s.colPurger != nil {
 		counts.Collections = s.colPurger.PurgeUser(uid)
 	}
-	if s.readPurger != nil {
-		counts.ConsumptionLogs = s.readPurger.PurgeUser(uid)
-	}
 	if s.biblePurger != nil {
 		plans, activity := s.biblePurger.PurgeUser(uid)
 		counts.BiblePlans = plans
@@ -336,17 +330,15 @@ func (s *MemoryAccountStore) DeleteAccountData(_ context.Context, uid string) (A
 }
 
 type fsUserPreferences struct {
-	Theme                     string `firestore:"theme"`
-	ColorTheme                string `firestore:"colorTheme,omitempty"`
-	Locale                    string `firestore:"locale"`
-	BibleTranslation          string `firestore:"bibleTranslation"`
-	ComfortableReading        *bool  `firestore:"comfortableReading,omitempty"`
-	ShowHomeStreak            *bool  `firestore:"showHomeStreak,omitempty"`
-	DailyBibleReminderEnabled *bool  `firestore:"dailyBibleReminderEnabled,omitempty"`
-	DailyBibleReminderTime    string `firestore:"dailyBibleReminderTime,omitempty"`
-	WeeklyGoalsSummaryEnabled *bool  `firestore:"weeklyGoalsSummaryEnabled,omitempty"`
-	WeeklyGoalsSummaryDay     *int   `firestore:"weeklyGoalsSummaryDay,omitempty"`
-	WeeklyGoalsSummaryTime    string `firestore:"weeklyGoalsSummaryTime,omitempty"`
+	Theme                     string          `firestore:"theme"`
+	ColorTheme                string          `firestore:"colorTheme,omitempty"`
+	Locale                    string          `firestore:"locale"`
+	BibleTranslation          string          `firestore:"bibleTranslation"`
+	ComfortableReading        *bool           `firestore:"comfortableReading,omitempty"`
+	ShowHomeStreak            *bool           `firestore:"showHomeStreak,omitempty"`
+	ReadingAlerts             *[]ReadingAlert `firestore:"readingAlerts,omitempty"`
+	DailyBibleReminderEnabled *bool           `firestore:"dailyBibleReminderEnabled,omitempty"`
+	DailyBibleReminderTime    string          `firestore:"dailyBibleReminderTime,omitempty"`
 }
 
 func decodeFirestorePreferences(raw *fsUserPreferences) UserPreferences {
@@ -372,20 +364,23 @@ func decodeFirestorePreferences(raw *fsUserPreferences) UserPreferences {
 	if raw.ShowHomeStreak != nil {
 		prefs.ShowHomeStreak = *raw.ShowHomeStreak
 	}
-	if raw.DailyBibleReminderEnabled != nil {
-		prefs.DailyBibleReminderEnabled = *raw.DailyBibleReminderEnabled
-	}
-	if strings.TrimSpace(raw.DailyBibleReminderTime) != "" {
-		prefs.DailyBibleReminderTime = strings.TrimSpace(raw.DailyBibleReminderTime)
-	}
-	if raw.WeeklyGoalsSummaryEnabled != nil {
-		prefs.WeeklyGoalsSummaryEnabled = *raw.WeeklyGoalsSummaryEnabled
-	}
-	if raw.WeeklyGoalsSummaryDay != nil {
-		prefs.WeeklyGoalsSummaryDay = *raw.WeeklyGoalsSummaryDay
-	}
-	if strings.TrimSpace(raw.WeeklyGoalsSummaryTime) != "" {
-		prefs.WeeklyGoalsSummaryTime = strings.TrimSpace(raw.WeeklyGoalsSummaryTime)
+	if raw.ReadingAlerts != nil {
+		prefs.ReadingAlerts = cloneReadingAlerts(*raw.ReadingAlerts)
+	} else if raw.DailyBibleReminderEnabled != nil && *raw.DailyBibleReminderEnabled {
+		reminderTime := strings.TrimSpace(raw.DailyBibleReminderTime)
+		if !isValidReminderTime(reminderTime) {
+			reminderTime = DefaultDailyBibleReminderTime
+		}
+		prefs.ReadingAlerts = []ReadingAlert{
+			{
+				ID:         "legacy-daily-bible",
+				Target:     "bible",
+				Label:      "Leitura bíblica diária",
+				Time:       reminderTime,
+				DaysOfWeek: []int{0, 1, 2, 3, 4, 5, 6},
+				Enabled:    true,
+			},
+		}
 	}
 	return normalizePreferences(prefs)
 }

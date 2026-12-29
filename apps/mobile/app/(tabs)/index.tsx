@@ -3,6 +3,7 @@ import {
   calculateBibleSummaryMetrics,
   calculateBookProgress,
   combineDashboardStreaks,
+  deriveAchievements,
   extractApiErrorMessage,
   findNextUnreadChapterForPlan,
   formatBibleReadingBatchLabel,
@@ -47,7 +48,6 @@ export default function HomeTabScreen() {
     activePlan,
     bibleSummary,
     booksSummary,
-    dashboardSummary,
     mediaSummary,
     recentBooks,
     collections,
@@ -98,8 +98,20 @@ export default function HomeTabScreen() {
   );
 
   const combinedStreak = useMemo(
-    () => combineDashboardStreaks(dashboardSummary?.reading, bibleSummary, bibleSummary?.today),
-    [bibleSummary, dashboardSummary?.reading],
+    () => combineDashboardStreaks(bibleSummary, bibleSummary?.today),
+    [bibleSummary],
+  );
+
+  const achievementsOverview = useMemo(
+    () =>
+      deriveAchievements({
+        books: booksSummary,
+        media: mediaSummary,
+        bible: bibleSummary,
+        activePlanCompletedChapters: activePlan?.completedChapters,
+        collectionsCount: collections.length,
+      }),
+    [activePlan?.completedChapters, bibleSummary, booksSummary, collections.length, mediaSummary],
   );
 
   const booksStats = useMemo(
@@ -119,8 +131,8 @@ export default function HomeTabScreen() {
   );
 
   const headerDateLabel = useMemo(
-    () => formatTodayDateLabel(bibleSummary?.today ?? dashboardSummary?.reading?.today),
-    [bibleSummary?.today, dashboardSummary?.reading?.today],
+    () => formatTodayDateLabel(bibleSummary?.today),
+    [bibleSummary?.today],
   );
 
   const readingNowBooks = useMemo(
@@ -258,8 +270,8 @@ export default function HomeTabScreen() {
             {showHomeStreak ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Sequência: ${combinedStreak.currentStreakDays} dias. Abrir leitura`}
-                onPress={() => router.push('/reading')}
+                accessibilityLabel={`Sequência: ${combinedStreak.currentStreakDays} dias. Abrir conquistas`}
+                onPress={() => router.push('/achievements' as unknown as Href)}
                 hitSlop={4}
                 style={({ pressed }) => ({
                   height: 36,
@@ -993,8 +1005,8 @@ export default function HomeTabScreen() {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Abrir Leitura e metas"
-            onPress={() => router.push('/reading')}
+            accessibilityLabel="Abrir Conquistas e badges"
+            onPress={() => router.push('/achievements' as unknown as Href)}
             style={({ pressed }) => ({
               flex: 1,
               minWidth: 0,
@@ -1018,19 +1030,17 @@ export default function HomeTabScreen() {
                 justifyContent: 'center',
               }}
             >
-              <Ionicons name="timer-outline" size={18} color={colors.success} />
+              <Ionicons name="trophy-outline" size={18} color={colors.success} />
             </View>
             <View style={{ gap: 1 }}>
               <Text
                 numberOfLines={1}
                 style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}
               >
-                Leitura
+                Conquistas
               </Text>
               <Text numberOfLines={1} style={{ fontSize: 11, color: colors.mutedForeground }}>
-                {combinedStreak.currentStreakDays > 0
-                  ? `${combinedStreak.currentStreakDays}d seguidos`
-                  : 'Foco e metas'}
+                {achievementsOverview.unlockedCount}/{achievementsOverview.totalCount} badges
               </Text>
             </View>
           </Pressable>

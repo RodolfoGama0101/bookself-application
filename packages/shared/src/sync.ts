@@ -2,7 +2,6 @@ import { extractApiErrorMessage } from './destructive-actions.ts';
 import type {
   CreateBookInput,
   CreateMediaItemInput,
-  CreateReadingSessionInput,
   UpdateBookInput,
   UpdateMediaItemInput,
 } from './schemas.ts';
@@ -15,7 +14,7 @@ export type SyncErrorKind =
   'network' | 'auth' | 'validation' | 'conflict' | 'rate_limit' | 'server' | 'unknown';
 
 export type QueryDomain =
-  'plans' | 'activity' | 'summary' | 'recentBooks' | 'books' | 'media' | 'collections' | 'reading';
+  'plans' | 'activity' | 'summary' | 'recentBooks' | 'books' | 'media' | 'collections';
 export type QueryStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface QueryState {
@@ -38,7 +37,7 @@ export interface MutationOutcome<T = void> {
   message?: string;
 }
 
-export type SyncEntityKind = 'book' | 'media' | 'bible_plan' | 'collection' | 'reading_session';
+export type SyncEntityKind = 'book' | 'media' | 'bible_plan' | 'collection';
 export type OfflineOperationStatus = 'pending' | 'syncing' | 'failed' | 'conflict';
 
 export type OfflineOperationPayload =
@@ -60,8 +59,7 @@ export type OfflineOperationPayload =
     }
   | { type: 'media:create'; tempId: string; input: CreateMediaItemInput }
   | { type: 'media:update'; itemId: string; patch: UpdateMediaItemInput }
-  | { type: 'media:delete'; itemId: string }
-  | { type: 'reading_session:create'; tempId: string; input: CreateReadingSessionInput };
+  | { type: 'media:delete'; itemId: string };
 
 export interface OfflineQueueOperation {
   id: string;
@@ -155,7 +153,6 @@ export function createInitialQueriesState(): QueriesState {
     books: createInitialQueryState(),
     media: createInitialQueryState(),
     collections: createInitialQueryState(),
-    reading: createInitialQueryState(),
   };
 }
 
@@ -175,16 +172,12 @@ export function generateIdempotencyKey(prefix = 'op'): string {
   return key.slice(0, 128);
 }
 
-export function createPendingEntityId(kind: 'book' | 'media' | 'reading_session'): string {
+export function createPendingEntityId(kind: 'book' | 'media'): string {
   return `pending-${kind}-${nextUniqueSuffix()}`;
 }
 
 export function isPendingEntityId(id: string): boolean {
-  return (
-    id.startsWith('pending-book-') ||
-    id.startsWith('pending-media-') ||
-    id.startsWith('pending-reading_session-')
-  );
+  return id.startsWith('pending-book-') || id.startsWith('pending-media-');
 }
 
 export function buildIdentityStorageKeys(
@@ -446,23 +439,6 @@ export function remapQueueEntityId(
   serverId: string,
 ): OfflineQueueOperation[] {
   return queue.map((op) => {
-    if (
-      entityKind === 'book' &&
-      op.payload.type === 'reading_session:create' &&
-      op.payload.input.bookId === tempId
-    ) {
-      return {
-        ...op,
-        payload: {
-          ...op.payload,
-          input: {
-            ...op.payload.input,
-            bookId: serverId,
-          },
-        },
-      };
-    }
-
     if (op.entityKind !== entityKind || op.entityId !== tempId) {
       return op;
     }
@@ -544,10 +520,7 @@ export function removeQueueOperation(
   if (target.payload.type === 'book:create') {
     const tempId = target.payload.tempId;
     return queue.filter(
-      (op) =>
-        op.id !== opId &&
-        !(op.entityKind === 'book' && op.entityId === tempId) &&
-        !(op.payload.type === 'reading_session:create' && op.payload.input.bookId === tempId),
+      (op) => op.id !== opId && !(op.entityKind === 'book' && op.entityId === tempId),
     );
   }
   if (target.payload.type === 'media:create') {
@@ -563,16 +536,24 @@ export function removeQueueOperation(
 function isValidQueueOperation(value: unknown): value is OfflineQueueOperation {
   if (typeof value !== 'object' || value === null) return false;
   const op = value as Record<string, unknown>;
-  return (
-    typeof op.id === 'string' &&
-    typeof op.idempotencyKey === 'string' &&
-    typeof op.entityKind === 'string' &&
-    typeof op.entityId === 'string' &&
-    typeof op.label === 'string' &&
-    typeof op.payload === 'object' &&
-    op.payload !== null &&
-    typeof (op.payload as Record<string, unknown>).type === 'string'
-  );
+  if (
+    typeof op.id !== 'string' ||
+    typeof op.idempotencyKey !== 'string' ||
+    typeof op.entityKind !== 'string' ||
+    typeof op.entityId !== 'string' ||
+    typeof op.label !== 'string' ||
+    typeof op.payload !== 'object' ||
+    op.payload === null
+  ) {
+    return false;
+  }
+  const payloadType = (op.payload as Record<string, unknown>).type;
+  if (typeof payloadType !== 'string') return false;
+  // Drop legacy reading session operations on upgrade
+  if (op.entityKind === 'reading_session' || payloadType === 'reading_session:create') {
+    return false;
+  }
+  return true;
 }
 
 export function parsePersistedQueue(raw: string | null): OfflineQueueOperation[] {

@@ -13,7 +13,6 @@ import {
   matchesMediaFilter,
   mergeServerItemsWithPending,
   paginateAccumulatedLocal,
-  sortReadingSessionsDesc,
 } from './library-core.ts';
 import { createPendingEntityId, type OfflineQueueOperation } from './sync.ts';
 
@@ -174,35 +173,7 @@ describe('shared library-core helpers', () => {
     );
   });
 
-  it('sorts reading sessions descending and paginates accumulated local slices', () => {
-    const sorted = sortReadingSessionsDesc([
-      {
-        id: '1',
-        bookId: 'b1',
-        kind: 'reading',
-        loggedDate: '2026-12-20',
-        createdAt: '2026-12-20T10:00:00Z',
-      },
-      {
-        id: '2',
-        bookId: 'b1',
-        kind: 'reading',
-        loggedDate: '2026-12-22',
-        createdAt: '2026-12-22T09:00:00Z',
-      },
-      {
-        id: '3',
-        bookId: 'b1',
-        kind: 'reading',
-        loggedDate: '2026-12-22',
-        createdAt: '2026-12-22T12:00:00Z',
-      },
-    ]);
-    assert.deepEqual(
-      sorted.map((s) => s.id),
-      ['3', '2', '1'],
-    );
-
+  it('paginates accumulated local slices', () => {
     const items = Array.from({ length: 5 }, (_, i) => ({
       id: `item-${i}`,
       updatedAt: `2026-12-2${i}T12:00:00Z`,

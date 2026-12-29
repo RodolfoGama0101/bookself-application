@@ -32,6 +32,7 @@ import {
   ArchiveRestore,
   ArrowRight,
   BarChart3,
+  Bell,
   BookOpen,
   Calendar,
   Check,
@@ -42,6 +43,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BibleBookList, type BibleTestamentFilter } from '@/components/bible/bible-book-list';
@@ -1009,6 +1011,21 @@ function BibleReader({
                 </Select>
               </div>
             ) : null}
+            <Button
+              asChild
+              size="icon"
+              variant="outline"
+              className="h-9 w-9 shrink-0"
+              aria-label="Programar alertas da Bíblia"
+            >
+              <Link
+                href="/account?tab=lembretes"
+                aria-label="Programar alertas da Bíblia"
+                title="Alertas de leitura"
+              >
+                <Bell aria-hidden="true" className="h-4 w-4" />
+              </Link>
+            </Button>
             <Button size="sm" onClick={() => setShowPlanForm(true)} className="shrink-0">
               <Plus aria-hidden="true" className="h-4 w-4" />
               Novo ciclo
