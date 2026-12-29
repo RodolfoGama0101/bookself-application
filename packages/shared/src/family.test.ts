@@ -38,7 +38,7 @@ describe('family shared helpers', () => {
   });
 
   it('counts and summarizes visibility scopes', () => {
-    assert.equal(countEnabledVisibilityScopes(DEFAULT_FAMILY_VISIBILITY), 5);
+    assert.equal(countEnabledVisibilityScopes(DEFAULT_FAMILY_VISIBILITY), 4);
     assert.equal(formatVisibilitySummary(DEFAULT_FAMILY_VISIBILITY), 'Tudo compartilhado');
 
     const none = {
@@ -46,7 +46,6 @@ describe('family shared helpers', () => {
       shareBooks: false,
       shareMovies: false,
       shareSeries: false,
-      shareReadingActivity: false,
     };
     assert.equal(countEnabledVisibilityScopes(none), 0);
     assert.equal(formatVisibilitySummary(none), 'Nada compartilhado');

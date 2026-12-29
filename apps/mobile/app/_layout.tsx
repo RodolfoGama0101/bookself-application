@@ -13,15 +13,20 @@ import { readOnboardingSeen, readSyncOnboardingSeen } from '../src/lib/onboardin
 import { resolveSafeTopInset } from '../src/lib/safe-area-helpers';
 import { MobileThemeProvider, useMobileTheme } from '../src/lib/theme-provider';
 
-const ALLOWED_NOTIFICATION_ROUTES = new Set(['/(tabs)/bible', '/reading']);
+const ALLOWED_NOTIFICATION_ROUTES = new Set(['/(tabs)/bible', '/(tabs)/books', '/achievements']);
 
 function extractNotificationRoute(
   response: Notifications.NotificationResponse | null,
 ): string | null {
   const data = response?.notification.request.content.data;
   if (!data || typeof data !== 'object') return null;
-  const route = (data as Record<string, unknown>).route;
+  const record = data as Record<string, unknown>;
+  const route = record.route;
   if (typeof route === 'string' && ALLOWED_NOTIFICATION_ROUTES.has(route)) {
+    const bookId = record.bookId;
+    if (route === '/(tabs)/books' && typeof bookId === 'string' && bookId.trim()) {
+      return `/(tabs)/books?book=${encodeURIComponent(bookId.trim())}`;
+    }
     return route;
   }
   return null;
@@ -228,7 +233,7 @@ function AuthNavigationGate() {
         <Stack.Screen name="auth" options={{ headerShown: false }} />
         <Stack.Screen name="collections" options={{ ...pushHeaderOptions, title: 'Coleções' }} />
         <Stack.Screen name="collection/[id]" options={{ ...pushHeaderOptions, title: 'Coleção' }} />
-        <Stack.Screen name="reading" options={{ ...pushHeaderOptions, title: 'Leitura' }} />
+        <Stack.Screen name="achievements" options={{ ...pushHeaderOptions, title: 'Conquistas' }} />
         <Stack.Screen name="family" options={{ ...pushHeaderOptions, title: 'Família' }} />
         <Stack.Screen name="vitrine" options={{ ...pushHeaderOptions, title: 'Vitrine pública' }} />
       </Stack>

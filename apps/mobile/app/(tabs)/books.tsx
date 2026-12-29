@@ -597,6 +597,15 @@ export default function BooksTabScreen() {
                 action={
                   <>
                     <Button
+                      accessibilityLabel="Programar alertas de leitura"
+                      icon="notifications-outline"
+                      size="icon"
+                      variant="outline"
+                      onPress={() =>
+                        router.navigate('/(tabs)/account?sheet=reminders' as unknown as Href)
+                      }
+                    />
+                    <Button
                       accessibilityLabel="Importar livros"
                       testID="book-import"
                       icon="cloud-upload-outline"
@@ -912,7 +921,6 @@ export default function BooksTabScreen() {
           await runBookAction('Conclusão do livro', () => markCompleted(book.id));
         }}
         onOpenQuotes={(book) => setQuotesBookId(book.id)}
-        onOpenSession={(book) => router.push(`/reading?bookId=${book.id}` as unknown as Href)}
         onRequestDelete={(book) => {
           setDetailBookId(null);
           confirmDeleteBook(book);

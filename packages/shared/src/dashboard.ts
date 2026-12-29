@@ -45,35 +45,16 @@ export interface DashboardBibleSummaryData {
   recentDays: Record<string, number>;
 }
 
-export interface DashboardReadingActivityItem {
-  id: string;
-  kind: string;
-  title: string;
-  detail: string;
-  occurredAt: string;
-}
-
 export interface DashboardFeaturedQuote {
   text: string;
   sourceTitle: string;
   sourceAuthor: string;
 }
 
-export interface DashboardReadingSummaryData {
-  currentStreakDays: number;
-  longestStreakDays: number;
-  today: string;
-  recentDays: Record<string, number>;
-  weeklyPagesRead: number;
-  recentActivity: DashboardReadingActivityItem[];
-  featuredQuote: DashboardFeaturedQuote | null;
-}
-
 export interface DashboardSummaryData {
   books: DashboardBooksSummaryData;
   media: DashboardMediaSummaryData;
   bible: DashboardBibleSummaryData;
-  reading?: DashboardReadingSummaryData;
   updatedAt: string;
 }
 
@@ -242,19 +223,17 @@ export function formatRemainingReadingTime(minutes: number): string {
 }
 
 export function combineDashboardStreaks(
-  readingSummary: DashboardReadingSummaryData | null | undefined,
   bibleSummary: DashboardBibleSummaryData | null | undefined,
   fallbackToday?: string,
 ): CombinedDashboardStreak {
-  const todayStr =
-    readingSummary?.today || bibleSummary?.today || fallbackToday || toCivilDateIso();
+  const todayStr = bibleSummary?.today || fallbackToday || toCivilDateIso();
   const todayDate = new Date(`${todayStr}T00:00:00Z`);
 
   const weekDays: DashboardWeekDay[] = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(todayDate);
     date.setUTCDate(todayDate.getUTCDate() - (6 - index));
     const iso = formatUtcCivilDateIso(date);
-    const count = (readingSummary?.recentDays?.[iso] ?? 0) + (bibleSummary?.recentDays?.[iso] ?? 0);
+    const count = bibleSummary?.recentDays?.[iso] ?? 0;
     return {
       iso,
       label: WEEKDAY_INITIALS_PT[date.getUTCDay()] ?? 'D',
@@ -276,16 +255,8 @@ export function combineDashboardStreaks(
     }
   }
 
-  const currentStreakDays = Math.max(
-    readingSummary?.currentStreakDays ?? 0,
-    bibleSummary?.currentStreakDays ?? 0,
-    mergedTrailing,
-  );
-  const longestStreakDays = Math.max(
-    readingSummary?.longestStreakDays ?? 0,
-    bibleSummary?.longestStreakDays ?? 0,
-    currentStreakDays,
-  );
+  const currentStreakDays = Math.max(bibleSummary?.currentStreakDays ?? 0, mergedTrailing);
+  const longestStreakDays = Math.max(bibleSummary?.longestStreakDays ?? 0, currentStreakDays);
 
   return {
     currentStreakDays,
@@ -342,9 +313,7 @@ export type MutationInvalidationKind =
   | 'bible:plan_change'
   | 'bible:toggle_chapters'
   | 'collection:change'
-  | 'collection:membership'
-  | 'reading:session_change'
-  | 'reading:goal_change';
+  | 'collection:membership';
 
 export function getInvalidatedDomainsForMutation(kind: MutationInvalidationKind): QueryDomain[] {
   switch (kind) {
@@ -363,9 +332,5 @@ export function getInvalidatedDomainsForMutation(kind: MutationInvalidationKind)
       return ['collections'];
     case 'collection:membership':
       return ['collections', 'books', 'media'];
-    case 'reading:session_change':
-      return ['summary', 'recentBooks', 'books', 'reading'];
-    case 'reading:goal_change':
-      return ['reading'];
   }
 }

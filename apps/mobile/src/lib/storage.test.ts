@@ -297,12 +297,11 @@ describe('Mobile AsyncStorage persistence', () => {
     assert.equal(backingStore.has(`${keys.libraryKey}:books`), true);
     assert.equal(backingStore.has(`${keys.libraryKey}:bible`), true);
     assert.equal(backingStore.has(`${keys.libraryKey}:media`), true);
-    assert.equal(backingStore.has(`${keys.libraryKey}:reading`), true);
     assert.equal(backingStore.has(`${keys.libraryKey}:collections`), true);
     assert.equal(backingStore.has(`${keys.libraryKey}:meta`), true);
 
     await persistence.clearSession(keys.libraryKey, keys.queueKey);
-    for (const suffix of ['meta', 'books', 'media', 'bible', 'reading', 'collections']) {
+    for (const suffix of ['meta', 'books', 'media', 'bible', 'collections']) {
       assert.equal(backingStore.has(`${keys.libraryKey}:${suffix}`), false);
     }
   });

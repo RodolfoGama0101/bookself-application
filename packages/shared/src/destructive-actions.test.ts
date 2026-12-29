@@ -10,7 +10,6 @@ import {
   buildDeleteBookCopy,
   buildDeleteCollectionCopy,
   buildDeleteMediaCopy,
-  buildDeleteReadingSessionCopy,
   computeUnreadChapters,
   extractApiErrorMessage,
   shouldConfirmClearBibleBook,
@@ -210,28 +209,12 @@ describe('destructive impact copy builders', () => {
     assert.ok(deleteCopy.details.some((d) => d.includes('arquivada')));
   });
 
-  it('builds delete reading session copy with revert details', () => {
-    const copy = buildDeleteReadingSessionCopy({
-      bookTitle: 'Confissões',
-      kindLabel: 'Leitura',
-      amount: 25,
-      loggedDate: '2026-12-07',
-      fromPage: 40,
-      toPage: 65,
-      revertProgress: true,
-    });
-    assert.equal(copy.tone, 'destructive');
-    assert.ok(copy.details.some((d) => d.includes('+25 pág.')));
-    assert.ok(copy.details.some((d) => d.includes('voltará para a página 40')));
-  });
-
   it('builds delete account copy with permanent item counts and export warning', () => {
     const copy = buildDeleteAccountCopy({
       email: 'leitor@bookself.app',
       booksCount: 12,
       mediaCount: 4,
       collectionsCount: 2,
-      readingSessionsCount: 9,
       biblePlansCount: 1,
     });
     assert.equal(copy.tone, 'destructive');

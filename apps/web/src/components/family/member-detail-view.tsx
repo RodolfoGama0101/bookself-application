@@ -14,7 +14,6 @@ import {
   ArrowLeft,
   BookOpen,
   Clapperboard,
-  Flame,
   Library,
   Loader2,
   Lock,
@@ -227,14 +226,13 @@ export function MemberDetailView({
       ) : null}
 
       {overviewLoading ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Skeleton className="h-28 rounded-xl" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Skeleton className="h-28 rounded-xl" />
           <Skeleton className="h-28 rounded-xl" />
           <Skeleton className="h-28 rounded-xl" />
         </div>
       ) : overview ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Card className="border-border bg-card shadow-none">
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
@@ -265,6 +263,9 @@ export function MemberDetailView({
                   />
                   <p className="text-xs text-muted-foreground">
                     {bibleSummary.completedBooks} livros concluídos
+                    {bibleSummary.currentStreakDays > 0
+                      ? ` · ${bibleSummary.currentStreakDays}d seguidos`
+                      : ''}
                     {bibleSummary.activePlanName ? ` · ${bibleSummary.activePlanName}` : ''}
                   </p>
                 </>
@@ -328,34 +329,6 @@ export function MemberDetailView({
                     {overview.media.seriesCount !== null
                       ? `${overview.media.seriesCount} séries`
                       : 'Séries privadas'}
-                  </p>
-                </>
-              ) : (
-                <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
-                  <Lock aria-hidden="true" className="h-3.5 w-3.5" />
-                  <span>Não compartilhado</span>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="border-border bg-card shadow-none">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                <Flame aria-hidden="true" className="h-4 w-4 text-success" />
-                <span>Atividade de leitura</span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              {overview.reading ? (
-                <>
-                  <p className="font-metric text-2xl font-semibold text-foreground">
-                    {overview.reading.currentStreakDays}{' '}
-                    <span className="text-sm font-normal text-muted-foreground">dias seguidos</span>
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Recorde: {overview.reading.longestStreakDays} dias ·{' '}
-                    {overview.reading.weeklyPagesRead} págs. nos últimos 7 dias
                   </p>
                 </>
               ) : (

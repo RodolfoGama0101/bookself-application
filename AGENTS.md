@@ -28,7 +28,7 @@ bookself-aplication/
 ├── README.md                  # Documentação inicial e setup local
 ├── SECURITY.md                # Política de reporte de vulnerabilidades
 ├── apps/
-│   ├── api/                   # Backend Go (cmd/server, internal/{bible,books,catalog,collections,family,platform,rankings,reading,users}, openapi/)
+│   ├── api/                   # Backend Go (cmd/server, internal/{bible,books,catalog,collections,family,platform,rankings,users}, openapi/)
 │   ├── web/                   # Frontend Next.js (static export + PWA) + Tailwind + shadcn/ui
 │   └── mobile/                # App React Native (Expo + StyleSheet/useThemedStyles)
 ├── packages/
@@ -218,9 +218,9 @@ Crie sempre uma branch a partir de `origin/main` atualizado, usando o padrão:
   - **Mobile Native (Expo)**: fonte do sistema (`SF Pro` no iOS / `Roboto` no Android) com a mesma escala de tamanhos, pesos e `fontVariant: ['tabular-nums']`.
   - Evitar serifas decorativas, caixa alta (`ALL CAPS`) em rótulos e múltiplas fontes competindo na mesma tela.
 - **Navegação unificada (Web Desktop = Web Mobile = Mobile Native)**:
-  - **Web Desktop (`lg:` ≥ 1024 px)**: barra lateral fixa estreita de `224 px` com 4 links principais (**Início**, **Bíblia**, **Livros**, **Mídias**), grupo secundário (**Coleções**, **Leitura**, **Família**) separado por divisor e acesso à **Conta** no rodapé; área de conteúdo centralizada em `max-w-4xl` (`960 px`).
-  - **Web Mobile (`< 1024 px`)**: cabeçalho compacto `h-14` com marca e atalhos sutis para **Coleções**, **Leitura** e **Família**, mais barra inferior fixa com 5 destinos (**Início**, **Bíblia**, **Livros**, **Mídias**, **Conta**).
-  - **Mobile Native (Expo)**: mesmas 5 abas na barra inferior nativa e rotas secundárias (**Coleções**, **Leitura**, **Família**, **Vitrine**) em navegação _push_.
+  - **Web Desktop (`lg:` ≥ 1024 px)**: barra lateral fixa estreita de `224 px` com 4 links principais (**Início**, **Bíblia**, **Livros**, **Mídias**), grupo secundário (**Coleções**, **Conquistas**, **Família**) separado por divisor e acesso à **Conta** no rodapé; área de conteúdo centralizada em `max-w-4xl` (`960 px`).
+  - **Web Mobile (`< 1024 px`)**: cabeçalho compacto `h-14` com marca e atalhos sutis para **Coleções**, **Conquistas** e **Família**, mais barra inferior fixa com 5 destinos (**Início**, **Bíblia**, **Livros**, **Mídias**, **Conta**).
+  - **Mobile Native (Expo)**: mesmas 5 abas na barra inferior nativa e rotas secundárias (**Coleções**, **Conquistas**, **Família**, **Vitrine**) em navegação _push_.
 - **Simplicidade Progressiva**:
   - **1 foco principal por tela**: comece pelo essencial e direto ao ponto; recursos secundários ou avançados (importação, filtros extras, citações, compartilhamento) ficam em modais, gavetas ou abas sob demanda.
   - Priorize espaço em branco, alinhamento consistente e hierarquia tipográfica clara em vez de empilhar cartões.

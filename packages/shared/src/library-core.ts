@@ -1,4 +1,4 @@
-import { formatUtcCivilDateIso, toCivilDateIso } from './civil-date.ts';
+import { formatUtcCivilDateIso } from './civil-date.ts';
 import type { MediaStatus } from './media.ts';
 import {
   DEFAULT_LIBRARY_PAGE_SIZE,
@@ -7,23 +7,14 @@ import {
   paginateLocalSlice,
   tokenizeSearchQuery,
 } from './pagination.ts';
-import { getReadingPeriodPreset } from './reading.ts';
 import type {
   CatalogMediaType,
   CreateBookInput,
   CreateMediaItemInput,
-  ReadingSessionKind,
   UpdateBookInput,
   UpdateMediaItemInput,
 } from './schemas.ts';
 import { isPendingEntityId, type OfflineQueueOperation } from './sync.ts';
-
-export interface ReadingFilter {
-  bookId: string;
-  kind: 'all' | ReadingSessionKind;
-  from: string;
-  to: string;
-}
 
 export interface BooksFilter {
   status: 'all' | MediaStatus;
@@ -91,14 +82,6 @@ export interface FilterableMediaLike {
   };
 }
 
-export interface FilterableReadingSessionLike {
-  id: string;
-  bookId: string;
-  kind: ReadingSessionKind;
-  loggedDate: string;
-  createdAt: string;
-}
-
 export function matchesBookFilter(book: FilterableBookLike, filter: BooksFilter): boolean {
   if (filter.status !== 'all' && book.status !== filter.status) {
     return false;
@@ -141,50 +124,6 @@ export function shiftCivilDateIso(baseIso: string, deltaDays: number): string {
   const dt = new Date(Date.UTC(parts[0] ?? 2026, (parts[1] ?? 1) - 1, parts[2] ?? 1));
   dt.setUTCDate(dt.getUTCDate() + deltaDays);
   return formatUtcCivilDateIso(dt);
-}
-
-export function getDefaultReadingFilter(
-  referenceDateIso: string = toCivilDateIso(),
-): ReadingFilter {
-  const preset = getReadingPeriodPreset('28d', referenceDateIso);
-  return {
-    bookId: '',
-    kind: 'all',
-    from: preset.from,
-    to: preset.to,
-  };
-}
-
-export function sortReadingSessionsDesc<T extends FilterableReadingSessionLike>(
-  sessions: readonly T[],
-): T[] {
-  return [...sessions].sort((a, b) => {
-    if (a.loggedDate !== b.loggedDate) {
-      return b.loggedDate.localeCompare(a.loggedDate);
-    }
-    const timeDiff = Date.parse(b.createdAt) - Date.parse(a.createdAt);
-    if (timeDiff !== 0) return timeDiff;
-    return b.id.localeCompare(a.id);
-  });
-}
-
-export function matchesReadingFilter(
-  session: FilterableReadingSessionLike,
-  filter: ReadingFilter,
-): boolean {
-  if (filter.bookId && session.bookId !== filter.bookId) {
-    return false;
-  }
-  if (filter.kind !== 'all' && session.kind !== filter.kind) {
-    return false;
-  }
-  if (filter.from && session.loggedDate < filter.from) {
-    return false;
-  }
-  if (filter.to && session.loggedDate > filter.to) {
-    return false;
-  }
-  return true;
 }
 
 export function paginateAccumulatedLocal<T extends { id: string; updatedAt: string }>(

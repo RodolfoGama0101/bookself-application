@@ -37,7 +37,7 @@ describe('resolveWebAuthRouteDecision', () => {
       '/bible',
       '/media',
       '/collections',
-      '/reading',
+      '/achievements',
       '/account',
     ]) {
       assert.equal(
@@ -114,7 +114,7 @@ describe('resolveWebAuthRouteDecision', () => {
       '/collections',
       '/vitrine',
       '/vitrine/',
-      '/reading',
+      '/achievements',
       '/account',
       '/privacidade',
       '/privacidade/',

@@ -15,8 +15,8 @@ import {
   SyncMutationError,
 } from '@bookself/shared';
 import {
+  Bell,
   BookOpen,
-  CalendarRange,
   Layers,
   LayoutGrid,
   Library,
@@ -28,6 +28,7 @@ import {
   Upload,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
@@ -76,7 +77,7 @@ const BADGE_VARIANT_BY_TONE: Record<StatusTone, BadgeProps['variant']> = {
 };
 
 function parseDetailTabParam(raw: string | null): BookDetailTab {
-  if (raw === 'quotes' || raw === 'sessions') return raw;
+  if (raw === 'quotes') return raw;
   return 'overview';
 }
 
@@ -153,7 +154,6 @@ function BooksShelf({
     addBook,
     updateBook,
     deleteBook,
-    logReadingSession,
     getItemSyncState,
     searchExternalBooks,
     findCachedBook,
@@ -383,35 +383,6 @@ function BooksShelf({
     }
   }
 
-  async function runQuickProgressSession(book: BookItem, toPage: number, successLabel: string) {
-    try {
-      const outcome = await logReadingSession({
-        bookId: book.id,
-        kind: 'reading',
-        source: 'progress_advance',
-        toPage,
-        note: '',
-        syncBookProgress: true,
-      });
-      setFeedback({
-        tone: outcome.status === 'queued' ? 'warning' : 'success',
-        message:
-          outcome.status === 'queued'
-            ? `${successLabel} em "${book.title}" salvo como pendente (aguardando rede).`
-            : `${successLabel} e sessão de leitura confirmados para "${book.title}".`,
-      });
-    } catch (err) {
-      const recoverable = err instanceof SyncMutationError ? err.recoverable : true;
-      setFeedback({
-        tone: 'error',
-        message: extractApiErrorMessage(err, `Não foi possível atualizar "${book.title}".`),
-        ...(recoverable && !(err instanceof SyncMutationError && err.kind === 'auth')
-          ? { retry: () => runQuickProgressSession(book, toPage, successLabel) }
-          : {}),
-      });
-    }
-  }
-
   function handleAdvanceByDelta(book: BookItem, delta: number) {
     if (!Number.isFinite(delta) || delta < 1) return;
     const nextPage = Math.min(
@@ -419,7 +390,13 @@ function BooksShelf({
       book.details.currentPage + Math.trunc(delta),
     );
     if (nextPage <= book.details.currentPage) return;
-    void runQuickProgressSession(book, nextPage, `+${nextPage - book.details.currentPage} págs`);
+    const patch =
+      nextPage >= book.details.totalPages
+        ? { currentPage: nextPage, status: 'completed' as const }
+        : book.status === 'planned'
+          ? { currentPage: nextPage, status: 'in_progress' as const }
+          : { currentPage: nextPage };
+    void runQuickBookUpdate(book, patch, `+${nextPage - book.details.currentPage} págs`);
   }
 
   const completedBookOptions = useMemo(
@@ -483,6 +460,21 @@ function BooksShelf({
                 <span>Ranking</span>
               </Button>
             </div>
+            <Button
+              asChild
+              size="icon"
+              variant="outline"
+              className="h-9 w-9 shrink-0"
+              aria-label="Programar alertas de leitura"
+            >
+              <Link
+                href="/account?tab=lembretes"
+                aria-label="Programar alertas de leitura"
+                title="Alertas de leitura"
+              >
+                <Bell aria-hidden="true" className="h-4 w-4" />
+              </Link>
+            </Button>
             {section === 'shelf' ? (
               <>
                 <Button
@@ -964,20 +956,6 @@ function BooksShelf({
                           >
                             <Quote aria-hidden="true" className="h-3.5 w-3.5" />
                             <span>{book.quotesCount}</span>
-                          </Button>
-
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Ver sessões de leitura de ${book.title}`}
-                            onClick={(event) =>
-                              openBookDetails(book, 'sessions', event.currentTarget)
-                            }
-                            className="h-9 px-2.5 text-xs text-muted-foreground hover:text-foreground"
-                          >
-                            <CalendarRange aria-hidden="true" className="h-3.5 w-3.5" />
-                            <span>Sessões</span>
                           </Button>
                         </div>
 

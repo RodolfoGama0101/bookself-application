@@ -83,7 +83,7 @@ export function MobileAccountDataTab({
         <SettingsRow
           icon="download-outline"
           title={exportingJson ? 'Gerando JSON...' : 'Exportar conta (JSON)'}
-          subtitle="Livros, mídias, estantes, sessões e Bíblia"
+          subtitle="Livros, mídias, estantes e Bíblia"
           disabled={exportingJson}
           onPress={onExportJson}
         />
@@ -115,7 +115,7 @@ export function MobileAccountDataTab({
         <AlertBanner
           tone="success"
           title={`Exportação JSON v${lastExportSummary.schemaVersion}`}
-          message={`${lastExportSummary.counts.books} livros, ${lastExportSummary.counts.mediaItems} mídias, ${lastExportSummary.counts.collections} estantes, ${lastExportSummary.counts.readingSessions} sessões e ${lastExportSummary.counts.biblePlans} planos.`}
+          message={`${lastExportSummary.counts.books} livros, ${lastExportSummary.counts.mediaItems} mídias, ${lastExportSummary.counts.collections} estantes e ${lastExportSummary.counts.biblePlans} planos.`}
         />
       ) : null}
       {lastCsvSummary ? (

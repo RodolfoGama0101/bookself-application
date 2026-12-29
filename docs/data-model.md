@@ -37,14 +37,13 @@ Perfil e preferências básicas do usuário (`GET /v1/me` e `PATCH /v1/me`).
 - `displayName`: `string` (`0..80`, editável em `PATCH /v1/me`; quando omitido no perfil inicial, usa o nome do token Firebase verificado)
 - `email`: `string` (proveniente do token Firebase verificado; nunca sintetizado com domínio falso)
 - `timezone`: identificador IANA editável em `PATCH /v1/me`. Contas sem preferência usam `America/Sao_Paulo`.
-- `preferences`: `{ theme: "system" | "light" | "dark", locale: "pt-BR" | "en-US", bibleTranslation: "ARC" | "ARA" | "NVI" | "NTLH", comfortableReading: boolean, showHomeStreak: boolean, dailyBibleReminderEnabled: boolean, dailyBibleReminderTime: "HH:MM", weeklyGoalsSummaryEnabled: boolean, weeklyGoalsSummaryDay: 0..6, weeklyGoalsSummaryTime: "HH:MM" }` (padrões: `comfortableReading: false`, `showHomeStreak: true`, `dailyBibleReminderEnabled: false`, `dailyBibleReminderTime: "08:00"`, `weeklyGoalsSummaryEnabled: false`, `weeklyGoalsSummaryDay: 0`, `weeklyGoalsSummaryTime: "19:00"`)
+- `preferences`: `{ theme: "system" | "light" | "dark", locale: "pt-BR" | "en-US", bibleTranslation: "ARC" | "ARA" | "NVI" | "NTLH", comfortableReading: boolean, showHomeStreak: boolean, readingAlerts: Array<{ id: string, target: "bible" | "books", label: string, time: "HH:MM", daysOfWeek: number[], enabled: boolean, bookId?: string | null, message?: string | null }> }` (padrões: `comfortableReading: false`, `showHomeStreak: true`, `readingAlerts: []`, máximo de 6 alertas; campos legados `dailyBibleReminder*` são migrados em leitura para um alerta `legacy-daily-bible` quando `readingAlerts` ainda não existe)
 - `activeBiblePlanId`: `string | null` (plano bíblico ativo autoritativo da conta, mantido em sincronia transacional com `stats/summary.bible.activePlanId`)
-- `readingGoal` (opcional): `{ metric: "pages" | "sessions" | "books_completed", period: "daily" | "weekly" | "monthly", target: number, active: boolean, updatedAt: timestamp }` — meta simples de leitura persistida no documento raiz da conta (`GET/PUT /v1/reading/goal`) para leitura conjunta com `timezone` em **1 read**.
 - `createdAt`, `updatedAt`: `timestamp`
 
 > **Exportação e exclusão da conta**:
 >
-> - **Exportação versionada (`GET /v1/me/export`)**: consolida perfil, preferências, resumo, `mediaItems` (livros e mídias), `collections`, `consumptionLogs`, `biblePlans` e `bibleActivity` exclusivamente do `uid` autenticado em JSON com `schemaVersion: "1.0.0"`.
+> - **Exportação versionada (`GET /v1/me/export`)**: consolida perfil, preferências, resumo, `mediaItems` (livros e mídias), `collections`, `biblePlans` e `bibleActivity` exclusivamente do `uid` autenticado em JSON com `schemaVersion: "1.2.0"`.
 > - **Exclusão verificável (`DELETE /v1/me`)**: exige confirmação explícita (`EXCLUIR`) e reautenticação recente (`auth_time` <= 5 min). Remove em lotes todas as subcoleções associadas ao `uid` e o documento raiz `users/{uid}`, verifica que nenhuma coleção restante possui documentos antes de remover o usuário do Firebase Auth e suporta retentativas idempotentes caso a etapa final falhe.
 
 ### `users/{uid}/stats/summary`
@@ -54,7 +53,6 @@ Documento único de contadores agregados para carregar o Dashboard em **1 read**
 - `books`: `{ total: number, planned: number, inProgress: number, completed: number, pagesReadTotal: number }`
 - `media`: `{ total: number, movies: number, series: number, planned: number, inProgress: number, completed: number }`
 - `bible`: `{ activePlanId: string | null, activePlanName: string | null, chaptersRead: number, totalChapters: 1189, completedBooks: number, oldTestamentChaptersRead: number, newTestamentChaptersRead: number, bookChapterCounts: Record<string, number>, currentStreakDays: number, longestStreakDays: number, lastReadDate: string | null, recentDays: Record<string, number> }`
-- `reading`: `{ currentStreakDays: number, longestStreakDays: number, lastReadDate: string | null, recentDays: Record<string, number>, recentActivity: Array<{ id, kind, title, detail, occurredAt }>, featuredQuote: { text, sourceTitle, sourceAuthor } | null }` (mantido atomicamente em `POST /v1/reading/sessions` para alimentar a sequência diária, a janela de 7 dias, a linha do tempo e a citação em destaque no Início em **1 único read**)
 - `timezone`: cópia transacional da preferência da conta. A API usa esse fuso e `lastReadDate` para expirar a sequência no calendário local sem uma leitura adicional. Em disco, `currentStreakDays` guarda o comprimento da sequência até `lastReadDate`, e `recentDays` mantém os últimos dias (podados além de 14 dias) para montar a janela móvel de 7 dias no painel em 1 único read.
 - `updatedAt`: `timestamp`
 

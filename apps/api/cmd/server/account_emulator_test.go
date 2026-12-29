@@ -224,13 +224,13 @@ func TestAccountLifecycleFirebaseEmulator(t *testing.T) {
 		http.MethodPatch,
 		"/v1/me",
 		sessionA.IDToken,
-		`{"displayName":"Leitora Verificada","timezone":"America/Manaus","preferences":{"theme":"dark","locale":"pt-BR","bibleTranslation":"NVI","comfortableReading":true,"showHomeStreak":false,"dailyBibleReminderEnabled":true,"dailyBibleReminderTime":"07:15","weeklyGoalsSummaryEnabled":true,"weeklyGoalsSummaryDay":0,"weeklyGoalsSummaryTime":"18:30"}}`,
+		`{"displayName":"Leitora Verificada","timezone":"America/Manaus","preferences":{"theme":"dark","locale":"pt-BR","bibleTranslation":"NVI","comfortableReading":true,"showHomeStreak":false,"readingAlerts":[{"id":"bible-morning","target":"bible","label":"Devocional da manhã","time":"07:15","daysOfWeek":[0,1,2,3,4,5,6],"enabled":true}]}}`,
 	)
 	if patchRec.Code != http.StatusOK {
 		t.Fatalf("PATCH /v1/me failed (%d): %s", patchRec.Code, patchRec.Body.String())
 	}
 
-	// 5. Seed books, media, collections, reading sessions, reading goal, bible plan & chapters for User A and User B
+	// 5. Seed books, media, collections, bible plan & chapters for User A and User B
 	bookARec := apiCall(http.MethodPost, "/v1/books", sessionA.IDToken, `{"title":"Peregrino A","author":"Bunyan","totalPages":250,"currentPage":40,"status":"in_progress","format":"physical"}`)
 	if bookARec.Code != http.StatusCreated {
 		t.Fatalf("create book A failed (%d): %s", bookARec.Code, bookARec.Body.String())
@@ -258,12 +258,6 @@ func TestAccountLifecycleFirebaseEmulator(t *testing.T) {
 	}
 	_ = json.NewDecoder(colARec.Body).Decode(&colA)
 
-	if rec := apiCall(http.MethodPost, "/v1/reading/sessions", sessionA.IDToken, fmt.Sprintf(`{"bookId":%q,"kind":"reading","pagesDelta":15}`, bookA.ID)); rec.Code != http.StatusCreated {
-		t.Fatalf("create session A failed (%d): %s", rec.Code, rec.Body.String())
-	}
-	if rec := apiCall(http.MethodPut, "/v1/reading/goal", sessionA.IDToken, `{"metric":"pages","period":"weekly","target":100,"active":true}`); rec.Code != http.StatusOK {
-		t.Fatalf("upsert goal A failed (%d): %s", rec.Code, rec.Body.String())
-	}
 	planARec := apiCall(http.MethodPost, "/v1/bible/plans", sessionA.IDToken, `{"name":"Plano A","planType":"sequential"}`)
 	if planARec.Code != http.StatusCreated {
 		t.Fatalf("create plan A failed (%d): %s", planARec.Code, planARec.Body.String())
@@ -281,7 +275,7 @@ func TestAccountLifecycleFirebaseEmulator(t *testing.T) {
 	if rec := apiCall(http.MethodPost, "/v1/bible/notes", sessionA.IDToken, `{"bookCode":"GEN","chapter":1,"note":"Nota de teste LGPD"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create bible note A failed (%d): %s", rec.Code, rec.Body.String())
 	}
-	if rec := apiCall(http.MethodPost, "/v1/family/invites", sessionA.IDToken, `{"relationship":"friend","visibility":{"shareBooks":true,"shareMovies":false,"shareSeries":false,"shareBible":false,"shareReadingActivity":false}}`); rec.Code != http.StatusCreated {
+	if rec := apiCall(http.MethodPost, "/v1/family/invites", sessionA.IDToken, `{"relationship":"friend","visibility":{"shareBooks":true,"shareMovies":false,"shareSeries":false,"shareBible":false}}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create family invite A failed (%d): %s", rec.Code, rec.Body.String())
 	}
 
@@ -317,13 +311,11 @@ func TestAccountLifecycleFirebaseEmulator(t *testing.T) {
 		exported.Account.Preferences.BibleTranslation != "NVI" ||
 		!exported.Account.Preferences.ComfortableReading ||
 		exported.Account.Preferences.ShowHomeStreak ||
-		!exported.Account.Preferences.DailyBibleReminderEnabled ||
-		exported.Account.Preferences.DailyBibleReminderTime != "07:15" ||
-		!exported.Account.Preferences.WeeklyGoalsSummaryEnabled ||
-		exported.Account.Preferences.WeeklyGoalsSummaryTime != "18:30" ||
+		len(exported.Account.Preferences.ReadingAlerts) != 1 ||
+		exported.Account.Preferences.ReadingAlerts[0].Time != "07:15" ||
 		exported.Counts.Books != 1 || exported.Counts.BookQuotes != 1 ||
 		exported.Counts.MediaItems != 1 || exported.Counts.Collections != 1 ||
-		exported.Counts.ReadingSessions != 1 || exported.Counts.BiblePlans != 1 ||
+		exported.Counts.BiblePlans != 1 ||
 		exported.Counts.BibleActivityMonths == 0 || exported.Counts.BibleNotes != 1 ||
 		exported.Counts.FamilyInvites != 1 {
 		t.Fatalf("unexpected export contents: %+v / %+v", exported.Account, exported.Counts)

@@ -45,7 +45,7 @@ describe('account helpers & schemas', () => {
     );
     assert.equal(
       updateUserProfileSchema.safeParse({
-        preferences: { showHomeStreak: false, dailyBibleReminderEnabled: true },
+        preferences: { showHomeStreak: false },
       }).success,
       true,
     );
@@ -59,11 +59,16 @@ describe('account helpers & schemas', () => {
           bibleTranslation: 'NVI',
           comfortableReading: true,
           showHomeStreak: false,
-          dailyBibleReminderEnabled: true,
-          dailyBibleReminderTime: '07:45',
-          weeklyGoalsSummaryEnabled: true,
-          weeklyGoalsSummaryDay: 0,
-          weeklyGoalsSummaryTime: '19:30',
+          readingAlerts: [
+            {
+              id: 'bible-1',
+              target: 'bible',
+              label: 'Devocional',
+              time: '07:45',
+              daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+              enabled: true,
+            },
+          ],
         },
       }).success,
       true,
@@ -76,25 +81,24 @@ describe('account helpers & schemas', () => {
     );
     assert.equal(
       updateUserProfileSchema.safeParse({
-        preferences: { dailyBibleReminderTime: '25:00' },
-      }).success,
-      false,
-    );
-    assert.equal(
-      updateUserProfileSchema.safeParse({
-        preferences: { weeklyGoalsSummaryTime: '8:00' },
-      }).success,
-      false,
-    );
-    assert.equal(
-      updateUserProfileSchema.safeParse({
-        preferences: { weeklyGoalsSummaryDay: 7 },
+        preferences: {
+          readingAlerts: [
+            {
+              id: 'bad',
+              target: 'bible',
+              label: 'Inválido',
+              time: '25:00',
+              daysOfWeek: [1],
+              enabled: true,
+            },
+          ],
+        },
       }).success,
       false,
     );
   });
 
-  it('fills legacy preference defaults and normalizes reminder helpers', () => {
+  it('fills legacy preference defaults and migrates legacy daily bible reminder', () => {
     const legacyParsed = userPreferencesSchema.parse({
       theme: 'light',
       locale: 'pt-BR',
@@ -112,16 +116,17 @@ describe('account helpers & schemas', () => {
     assert.deepEqual(parseReminderTime('07:15'), { hour: 7, minute: 15 });
     assert.equal(parseReminderTime('99:00'), null);
 
-    const normalized = normalizeUserPreferences({
+    const migrated = normalizeUserPreferences({
       theme: 'dark',
-      dailyBibleReminderTime: 'bad',
-      weeklyGoalsSummaryDay: 99,
       showHomeStreak: false,
+      dailyBibleReminderEnabled: true,
+      dailyBibleReminderTime: '07:15',
     });
-    assert.equal(normalized.theme, 'dark');
-    assert.equal(normalized.showHomeStreak, false);
-    assert.equal(normalized.dailyBibleReminderTime, '08:00');
-    assert.equal(normalized.weeklyGoalsSummaryDay, 0);
+    assert.equal(migrated.theme, 'dark');
+    assert.equal(migrated.showHomeStreak, false);
+    assert.equal(migrated.readingAlerts.length, 1);
+    assert.equal(migrated.readingAlerts[0]?.time, '07:15');
+    assert.equal(migrated.readingAlerts[0]?.target, 'bible');
   });
 
   it('formats user initials and reminder summaries consistently', () => {
@@ -186,20 +191,17 @@ describe('account helpers & schemas', () => {
         createdAt: null,
         updatedAt: null,
         activeBiblePlanId: null,
-        readingGoal: null,
       },
       summary: {},
       books: [],
       mediaItems: [],
       collections: [],
-      readingSessions: [],
       biblePlans: [],
       bibleActivity: [],
       counts: {
         books: 0,
         mediaItems: 0,
         collections: 0,
-        readingSessions: 0,
         biblePlans: 0,
         bibleActivityMonths: 0,
       },

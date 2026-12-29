@@ -67,16 +67,9 @@ func newTestHandler(nowFn func() time.Time) (*Handler, *MemoryRepository) {
 	summary := &fakeSummaryReader{
 		summaries: map[string]RawSummary{
 			"alice": {
-				Books: books.Summary{Total: 10, Completed: 4, InProgress: 2, Planned: 4, PagesReadTotal: 1200},
-				Media: catalog.Summary{Total: 8, Movies: 5, Series: 3, Planned: 2, InProgress: 2, Completed: 4},
-				Bible: bible.Summary{ChaptersRead: 120, TotalChapters: 1189, CompletedBooks: 3},
-				Reading: FamilyReadingSummary{
-					CurrentStreakDays: 7,
-					LongestStreakDays: 14,
-					Today:             "2026-12-23",
-					RecentDays:        map[string]int{"2026-12-23": 25},
-					WeeklyPagesRead:   140,
-				},
+				Books:     books.Summary{Total: 10, Completed: 4, InProgress: 2, Planned: 4, PagesReadTotal: 1200},
+				Media:     catalog.Summary{Total: 8, Movies: 5, Series: 3, Planned: 2, InProgress: 2, Completed: 4},
+				Bible:     bible.Summary{ChaptersRead: 120, TotalChapters: 1189, CompletedBooks: 3},
 				UpdatedAt: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC),
 			},
 		},
@@ -124,11 +117,10 @@ func TestInviteAcceptVisibilityAndRemovalLifecycle(t *testing.T) {
 		"relationship":      "child",
 		"relationshipLabel": "Filho querido",
 		"visibility": Visibility{
-			ShareBible:           true,
-			ShareBooks:           true,
-			ShareMovies:          true,
-			ShareSeries:          false,
-			ShareReadingActivity: false,
+			ShareBible:  true,
+			ShareBooks:  true,
+			ShareMovies: true,
+			ShareSeries: false,
 		},
 		"note": "Vamos acompanhar juntos!",
 	}, "alice", "Alice Silva")
@@ -172,11 +164,10 @@ func TestInviteAcceptVisibilityAndRemovalLifecycle(t *testing.T) {
 	acceptRec := doJSON(t, h.AcceptInvite, http.MethodPost, "/v1/family/invites/"+created.Code+"/accept", map[string]string{"code": created.Code}, map[string]any{
 		"relationship": "parent",
 		"visibility": Visibility{
-			ShareBible:           true,
-			ShareBooks:           false,
-			ShareMovies:          false,
-			ShareSeries:          false,
-			ShareReadingActivity: false,
+			ShareBible:  true,
+			ShareBooks:  false,
+			ShareMovies: false,
+			ShareSeries: false,
 		},
 	}, "bob", "Bob Silva")
 	if acceptRec.Code != http.StatusOK {
@@ -211,9 +202,6 @@ func TestInviteAcceptVisibilityAndRemovalLifecycle(t *testing.T) {
 	if ov.Books == nil || ov.Bible == nil {
 		t.Fatalf("expected books and bible to be visible: %+v", ov)
 	}
-	if ov.Reading != nil {
-		t.Fatalf("expected reading activity to be hidden: %+v", ov.Reading)
-	}
 	if ov.Media == nil || ov.Media.MoviesCount == nil || *ov.Media.MoviesCount != 5 || ov.Media.SeriesCount != nil || ov.Media.Total != nil {
 		t.Fatalf("expected only moviesCount to be visible: %+v", ov.Media)
 	}
@@ -231,11 +219,10 @@ func TestInviteAcceptVisibilityAndRemovalLifecycle(t *testing.T) {
 	// 8. Alice updates her visibility to enable series & disable books — reflected immediately in Bob's view!
 	patchRec := doJSON(t, h.UpdateMember, http.MethodPatch, "/v1/family/members/bob", map[string]string{"memberUid": "bob"}, map[string]any{
 		"visibility": Visibility{
-			ShareBible:           true,
-			ShareBooks:           false,
-			ShareMovies:          true,
-			ShareSeries:          true,
-			ShareReadingActivity: true,
+			ShareBible:  true,
+			ShareBooks:  false,
+			ShareMovies: true,
+			ShareSeries: true,
 		},
 	}, "alice", "Alice Silva")
 	if patchRec.Code != http.StatusOK {

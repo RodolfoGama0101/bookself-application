@@ -18,7 +18,6 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/idempotency"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/rankings"
-	"github.com/rodolfo/bookself-aplication/apps/api/internal/reading"
 )
 
 type HandlerDeps struct {
@@ -26,7 +25,6 @@ type HandlerDeps struct {
 	BibleRepo       bible.Repository
 	CatalogRepo     catalog.Repository
 	CollectionsRepo collections.Repository
-	ReadingRepo     reading.Repository
 	RankingsRepo    rankings.Repository
 	FamilyRepo      family.Repository
 	SummaryReader   SummaryReader
@@ -41,7 +39,6 @@ type Handler struct {
 	bibleRepo       bible.Repository
 	catalogRepo     catalog.Repository
 	collectionsRepo collections.Repository
-	readingRepo     reading.Repository
 	rankingsRepo    rankings.Repository
 	familyRepo      family.Repository
 	summaryReader   SummaryReader
@@ -74,11 +71,7 @@ func NewHandlerWithSummaryReader(
 func NewHandlerWithDependencies(deps HandlerDeps) *Handler {
 	summaryReader := deps.SummaryReader
 	if summaryReader == nil {
-		var readingProvider ReadingSummaryProvider
-		if rp, ok := deps.ReadingRepo.(ReadingSummaryProvider); ok {
-			readingProvider = rp
-		}
-		summaryReader = NewCompositeSummaryReader(deps.BooksRepo, deps.BibleRepo, deps.CatalogRepo, readingProvider)
+		summaryReader = NewCompositeSummaryReader(deps.BooksRepo, deps.BibleRepo, deps.CatalogRepo)
 	}
 	accountStore := deps.AccountStore
 	if accountStore == nil {
@@ -94,10 +87,6 @@ func NewHandlerWithDependencies(deps HandlerDeps) *Handler {
 		if p, ok := deps.CollectionsRepo.(UserPurger); ok {
 			colPurger = p
 		}
-		var readPurger UserPurger
-		if p, ok := deps.ReadingRepo.(UserPurger); ok {
-			readPurger = p
-		}
 		var biblePurger BibleUserPurger
 		if p, ok := deps.BibleRepo.(BibleUserPurger); ok {
 			biblePurger = p
@@ -107,7 +96,6 @@ func NewHandlerWithDependencies(deps HandlerDeps) *Handler {
 			booksPurger,
 			mediaPurger,
 			colPurger,
-			readPurger,
 			biblePurger,
 		)
 	}
@@ -125,7 +113,6 @@ func NewHandlerWithDependencies(deps HandlerDeps) *Handler {
 		bibleRepo:       deps.BibleRepo,
 		catalogRepo:     deps.CatalogRepo,
 		collectionsRepo: deps.CollectionsRepo,
-		readingRepo:     deps.ReadingRepo,
 		rankingsRepo:    deps.RankingsRepo,
 		familyRepo:      deps.FamilyRepo,
 		summaryReader:   summaryReader,
@@ -137,11 +124,10 @@ func NewHandlerWithDependencies(deps HandlerDeps) *Handler {
 }
 
 type DashboardSummary struct {
-	Books     books.Summary            `json:"books"`
-	Media     catalog.Summary          `json:"media"`
-	Bible     bible.Summary            `json:"bible"`
-	Reading   reading.DashboardSummary `json:"reading"`
-	UpdatedAt time.Time                `json:"updatedAt"`
+	Books     books.Summary   `json:"books"`
+	Media     catalog.Summary `json:"media"`
+	Bible     bible.Summary   `json:"bible"`
+	UpdatedAt time.Time       `json:"updatedAt"`
 }
 
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
@@ -235,8 +221,6 @@ func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
 		bookQuotesList  = []books.BookQuote{}
 		mediaList       []catalog.MediaItem
 		collectionsList []collections.Collection
-		sessionsList    []reading.Session
-		readingGoal     *reading.Goal
 		biblePlans      = []bible.Plan{}
 		bibleActivity   = []bible.ActivityMonth{}
 		bibleNotesList  = []bible.Note{}
@@ -260,7 +244,7 @@ func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
 		errMu.Unlock()
 	}
 
-	wg.Add(10)
+	wg.Add(8)
 	go func() {
 		defer wg.Done()
 		var err error
@@ -307,26 +291,6 @@ func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			recordErr("failed to load collections for export", err)
 		}
-	}()
-	go func() {
-		defer wg.Done()
-		var err error
-		sessionsList, err = h.exportAllReadingSessions(ctx, uid)
-		if err != nil {
-			recordErr("failed to load reading sessions for export", err)
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		if h.readingRepo == nil {
-			return
-		}
-		goal, goalErr := h.readingRepo.GetGoal(ctx, uid)
-		if goalErr != nil {
-			recordErr("failed to load reading goal for export", goalErr)
-			return
-		}
-		readingGoal = goal
 	}()
 	go func() {
 		defer wg.Done()
@@ -419,26 +383,23 @@ func (h *Handler) ExportAccount(w http.ResponseWriter, r *http.Request) {
 			CreatedAt:         profile.CreatedAt,
 			UpdatedAt:         profile.UpdatedAt,
 			ActiveBiblePlanID: activePlanID,
-			ReadingGoal:       readingGoal,
 		},
-		Summary:         summary,
-		Books:           booksList,
-		BookQuotes:      bookQuotesList,
-		MediaItems:      mediaList,
-		Collections:     collectionsList,
-		ReadingSessions: sessionsList,
-		BiblePlans:      biblePlans,
-		BibleActivity:   bibleActivity,
-		BibleNotes:      bibleNotesList,
-		Rankings:        rankingsList,
-		FamilyMembers:   familyMembers,
-		FamilyInvites:   familyInvites,
+		Summary:       summary,
+		Books:         booksList,
+		BookQuotes:    bookQuotesList,
+		MediaItems:    mediaList,
+		Collections:   collectionsList,
+		BiblePlans:    biblePlans,
+		BibleActivity: bibleActivity,
+		BibleNotes:    bibleNotesList,
+		Rankings:      rankingsList,
+		FamilyMembers: familyMembers,
+		FamilyInvites: familyInvites,
 		Counts: AccountExportCounts{
 			Books:               len(booksList),
 			BookQuotes:          len(bookQuotesList),
 			MediaItems:          len(mediaList),
 			Collections:         len(collectionsList),
-			ReadingSessions:     len(sessionsList),
 			BiblePlans:          len(biblePlans),
 			BibleActivityMonths: len(bibleActivity),
 			BibleNotes:          len(bibleNotesList),
@@ -502,26 +463,6 @@ func (h *Handler) exportAllCollections(ctx context.Context, uid string) ([]colle
 	cursor := ""
 	for {
 		res, err := h.collectionsRepo.List(ctx, uid, collections.ListParams{Status: "all", Limit: 50, Cursor: cursor})
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, res.Items...)
-		if res.NextCursor == nil || *res.NextCursor == "" {
-			break
-		}
-		cursor = *res.NextCursor
-	}
-	return out, nil
-}
-
-func (h *Handler) exportAllReadingSessions(ctx context.Context, uid string) ([]reading.Session, error) {
-	if h.readingRepo == nil {
-		return []reading.Session{}, nil
-	}
-	out := make([]reading.Session, 0)
-	cursor := ""
-	for {
-		res, err := h.readingRepo.ListSessions(ctx, uid, reading.ListSessionsParams{Limit: 50, Cursor: cursor})
 		if err != nil {
 			return nil, err
 		}

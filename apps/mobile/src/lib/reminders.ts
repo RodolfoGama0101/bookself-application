@@ -1,11 +1,17 @@
-import type { UserPreferencesData } from '@bookself/shared';
+import {
+  buildReadingAlertNotificationCopy,
+  type ReadingAlert,
+  type UserPreferencesData,
+} from '@bookself/shared';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import {
-  buildReminderSchedulePlan,
-  DAILY_BIBLE_REMINDER_ID,
+  ALERT_NOTIFICATION_PREFIX,
+  type BookLookupForAlerts,
+  buildReadingAlertSchedulePlanFromPreferences,
+  LEGACY_DAILY_BIBLE_REMINDER_ID,
+  LEGACY_WEEKLY_GOALS_REMINDER_ID,
   REMINDER_CHANNEL_ID,
-  WEEKLY_GOALS_REMINDER_ID,
 } from './reminders-helpers';
 
 let handlerConfigured = false;
@@ -28,23 +34,30 @@ export type ReminderSyncStatus =
 
 export interface ReminderSyncResult {
   status: ReminderSyncStatus;
+  scheduledCount?: number;
   message?: string;
 }
 
 async function ensureReminderChannelAsync() {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
-    name: 'Lembretes de leitura',
+    name: 'Alertas de leitura',
     importance: Notifications.AndroidImportance.DEFAULT,
     lightColor: '#15803D',
   });
 }
 
 async function cancelExistingReminders() {
-  await Promise.allSettled([
-    Notifications.cancelScheduledNotificationAsync(DAILY_BIBLE_REMINDER_ID),
-    Notifications.cancelScheduledNotificationAsync(WEEKLY_GOALS_REMINDER_ID),
-  ]);
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+  const ids = new Set<string>([LEGACY_DAILY_BIBLE_REMINDER_ID, LEGACY_WEEKLY_GOALS_REMINDER_ID]);
+  for (const item of scheduled) {
+    if (item.identifier.startsWith(ALERT_NOTIFICATION_PREFIX)) {
+      ids.add(item.identifier);
+    }
+  }
+  await Promise.allSettled(
+    Array.from(ids).map((id) => Notifications.cancelScheduledNotificationAsync(id)),
+  );
 }
 
 function hasNotificationPermission(settings: Notifications.NotificationPermissionsStatus): boolean {
@@ -55,7 +68,7 @@ function hasNotificationPermission(settings: Notifications.NotificationPermissio
 
 export async function syncMobileReminderNotifications(
   prefs: Partial<UserPreferencesData> | null | undefined,
-  options?: { requestPermission?: boolean },
+  options?: { requestPermission?: boolean; books?: readonly BookLookupForAlerts[] },
 ): Promise<ReminderSyncResult> {
   if (Platform.OS === 'web') {
     return {
@@ -67,11 +80,11 @@ export async function syncMobileReminderNotifications(
   ensureNotificationHandlerConfigured();
 
   try {
-    const plan = buildReminderSchedulePlan(prefs);
+    const specs = buildReadingAlertSchedulePlanFromPreferences(prefs, options?.books);
     await cancelExistingReminders();
 
-    if (!plan.daily && !plan.weekly) {
-      return { status: 'disabled' };
+    if (specs.length === 0) {
+      return { status: 'disabled', scheduledCount: 0 };
     }
 
     await ensureReminderChannelAsync();
@@ -84,56 +97,116 @@ export async function syncMobileReminderNotifications(
     if (!hasNotificationPermission(permissions)) {
       return {
         status: 'permission_denied',
-        message:
-          'Permita notificações nas configurações do aparelho para receber lembretes locais.',
+        scheduledCount: 0,
+        message: 'Permita notificações nas configurações do aparelho para receber seus alertas.',
       };
     }
 
-    if (plan.daily) {
-      await Notifications.scheduleNotificationAsync({
-        identifier: plan.daily.identifier,
-        content: {
-          title: plan.daily.title,
-          body: plan.daily.body,
-          sound: 'default',
-          data: { route: '/(tabs)/bible' },
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DAILY,
-          hour: plan.daily.hour,
-          minute: plan.daily.minute,
-          ...(Platform.OS === 'android' ? { channelId: REMINDER_CHANNEL_ID } : {}),
-        },
-      });
+    for (const spec of specs) {
+      const dataPayload: Record<string, string> = { route: spec.route };
+      if (spec.bookId) {
+        dataPayload.bookId = spec.bookId;
+      }
+
+      if (spec.trigger.kind === 'daily') {
+        await Notifications.scheduleNotificationAsync({
+          identifier: spec.identifier,
+          content: {
+            title: spec.title,
+            body: spec.body,
+            sound: 'default',
+            data: dataPayload,
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DAILY,
+            hour: spec.trigger.hour,
+            minute: spec.trigger.minute,
+            ...(Platform.OS === 'android' ? { channelId: REMINDER_CHANNEL_ID } : {}),
+          },
+        });
+      } else {
+        await Notifications.scheduleNotificationAsync({
+          identifier: spec.identifier,
+          content: {
+            title: spec.title,
+            body: spec.body,
+            sound: 'default',
+            data: dataPayload,
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+            weekday: spec.trigger.weekday,
+            hour: spec.trigger.hour,
+            minute: spec.trigger.minute,
+            ...(Platform.OS === 'android' ? { channelId: REMINDER_CHANNEL_ID } : {}),
+          },
+        });
+      }
     }
 
-    if (plan.weekly) {
-      await Notifications.scheduleNotificationAsync({
-        identifier: plan.weekly.identifier,
-        content: {
-          title: plan.weekly.title,
-          body: plan.weekly.body,
-          sound: 'default',
-          data: { route: '/reading' },
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
-          weekday: plan.weekly.weekday,
-          hour: plan.weekly.hour,
-          minute: plan.weekly.minute,
-          ...(Platform.OS === 'android' ? { channelId: REMINDER_CHANNEL_ID } : {}),
-        },
-      });
-    }
-
-    return { status: 'synced' };
+    return { status: 'synced', scheduledCount: specs.length };
   } catch (err) {
     return {
       status: 'error',
       message:
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível agendar os lembretes neste aparelho.',
+        err instanceof Error ? err.message : 'Não foi possível agendar os alertas neste aparelho.',
+    };
+  }
+}
+
+export async function sendTestReadingAlertNotification(
+  alert: ReadingAlert,
+  options?: { bibleTranslation?: string; bookTitle?: string | null },
+): Promise<ReminderSyncResult> {
+  if (Platform.OS === 'web') {
+    return {
+      status: 'unsupported',
+      message: 'Use o navegador desktop ou o app iOS/Android para testar notificações.',
+    };
+  }
+
+  ensureNotificationHandlerConfigured();
+
+  try {
+    await ensureReminderChannelAsync();
+    let permissions = await Notifications.getPermissionsAsync();
+    if (!hasNotificationPermission(permissions)) {
+      permissions = await Notifications.requestPermissionsAsync();
+    }
+    if (!hasNotificationPermission(permissions)) {
+      return {
+        status: 'permission_denied',
+        message: 'Permita notificações nas configurações do aparelho para testar este alerta.',
+      };
+    }
+
+    const copy = buildReadingAlertNotificationCopy(alert, {
+      bibleTranslation: options?.bibleTranslation,
+      bookTitle: options?.bookTitle,
+    });
+    const dataPayload: Record<string, string> = {
+      route: alert.target === 'bible' ? '/(tabs)/bible' : '/(tabs)/books',
+    };
+    if (alert.bookId) {
+      dataPayload.bookId = alert.bookId;
+    }
+
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: copy.title,
+        body: copy.body,
+        sound: 'default',
+        data: dataPayload,
+      },
+      trigger: null,
+    });
+
+    return { status: 'synced', scheduledCount: 1 };
+  } catch (err) {
+    return {
+      status: 'error',
+      message:
+        err instanceof Error ? err.message : 'Não foi possível disparar a notificação de teste.',
     };
   }
 }

@@ -20,16 +20,9 @@ func (b familySummaryBridge) ReadFamilySummary(ctx context.Context, uid string) 
 		return family.RawSummary{}, err
 	}
 	return family.RawSummary{
-		Books: summary.Books,
-		Media: summary.Media,
-		Bible: summary.Bible,
-		Reading: family.FamilyReadingSummary{
-			CurrentStreakDays: summary.Reading.CurrentStreakDays,
-			LongestStreakDays: summary.Reading.LongestStreakDays,
-			Today:             summary.Reading.Today,
-			RecentDays:        summary.Reading.RecentDays,
-			WeeklyPagesRead:   summary.Reading.WeeklyPagesRead,
-		},
+		Books:     summary.Books,
+		Media:     summary.Media,
+		Bible:     summary.Bible,
 		UpdatedAt: summary.UpdatedAt,
 	}, nil
 }

@@ -73,7 +73,7 @@ interface MobileAccountSecurityTabProps {
   providerLabel: string;
   persistenceLabel: string;
   collectionsCount: number;
-  readingSessionsCount: number;
+  achievementsUnlockedCount: number;
   isPasswordProvider: boolean;
   isGoogleProvider: boolean;
   googleAuthConfigured: boolean;
@@ -96,7 +96,7 @@ export function MobileAccountSecurityTab({
   providerLabel,
   persistenceLabel,
   collectionsCount,
-  readingSessionsCount,
+  achievementsUnlockedCount,
   isPasswordProvider,
   isGoogleProvider,
   googleAuthConfigured,
@@ -142,15 +142,15 @@ export function MobileAccountSecurityTab({
           onPress={() => router.push('/collections' as unknown as Href)}
         />
         <SettingsRow
-          icon="timer-outline"
+          icon="trophy-outline"
           iconTone="success"
-          title="Leitura & Metas"
-          subtitle="Cronômetro de foco, heatmap e marcos"
+          title="Conquistas"
+          subtitle="Badges temáticos, nível e próximos marcos"
           badge={{
-            label: `${readingSessionsCount} ${readingSessionsCount === 1 ? 'sessão' : 'sessões'}`,
+            label: `${achievementsUnlockedCount} ${achievementsUnlockedCount === 1 ? 'badge' : 'badges'}`,
             tone: 'muted',
           }}
-          onPress={() => router.push('/reading' as unknown as Href)}
+          onPress={() => router.push('/achievements' as unknown as Href)}
         />
         <SettingsRow
           icon="people-outline"

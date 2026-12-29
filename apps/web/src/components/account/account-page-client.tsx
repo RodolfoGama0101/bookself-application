@@ -3,15 +3,12 @@
 import {
   type BibleTranslationPreference,
   buildDeleteAccountCopy,
-  DEFAULT_DAILY_REMINDER_TIME,
-  DEFAULT_WEEKLY_SUMMARY_DAY,
-  DEFAULT_WEEKLY_SUMMARY_TIME,
   formatUserInitials,
   normalizeUserPreferences,
+  type ReadingAlert,
   resolveAuthProviderLabel,
   type ThemeMode,
   type UserLocale,
-  type WeeklySummaryDay,
 } from '@bookself/shared';
 import {
   Bell,
@@ -80,8 +77,8 @@ function AccountPageContent() {
     books,
     mediaItems,
     collections,
-    readingSessions,
     plans,
+    bibleSummary,
     dashboardSummary,
     connectivity,
     authState,
@@ -91,6 +88,7 @@ function AccountPageContent() {
     syncNow,
     retryOperation,
     discardOperation,
+    ensureBooksLoaded,
   } = useBookself();
   const {
     theme,
@@ -119,17 +117,17 @@ function AccountPageContent() {
   const [localeInput, setLocaleInput] = useState<UserLocale>('pt-BR');
   const [translationInput, setTranslationInput] = useState<BibleTranslationPreference>('ARC');
 
-  const [dailyEnabledInput, setDailyEnabledInput] = useState(false);
-  const [dailyTimeInput, setDailyTimeInput] = useState<string>(DEFAULT_DAILY_REMINDER_TIME);
-  const [weeklyEnabledInput, setWeeklyEnabledInput] = useState(false);
-  const [weeklyDayInput, setWeeklyDayInput] = useState<WeeklySummaryDay>(
-    DEFAULT_WEEKLY_SUMMARY_DAY,
-  );
-  const [weeklyTimeInput, setWeeklyTimeInput] = useState<string>(DEFAULT_WEEKLY_SUMMARY_TIME);
+  const [readingAlerts, setReadingAlerts] = useState<ReadingAlert[]>([]);
 
   useEffect(() => {
     setAvatarLoadError(false);
   }, [user?.photoURL]);
+
+  useEffect(() => {
+    if (activeTab === 'lembretes') {
+      void ensureBooksLoaded();
+    }
+  }, [activeTab, ensureBooksLoaded]);
 
   useEffect(() => {
     if (!profile) return;
@@ -138,11 +136,7 @@ function AccountPageContent() {
     setTimezoneInput(profile.timezone);
     setLocaleInput(normalized.locale);
     setTranslationInput(normalized.bibleTranslation);
-    setDailyEnabledInput(normalized.dailyBibleReminderEnabled);
-    setDailyTimeInput(normalized.dailyBibleReminderTime);
-    setWeeklyEnabledInput(normalized.weeklyGoalsSummaryEnabled);
-    setWeeklyDayInput(normalized.weeklyGoalsSummaryDay as WeeklySummaryDay);
-    setWeeklyTimeInput(normalized.weeklyGoalsSummaryTime);
+    setReadingAlerts(normalized.readingAlerts);
   }, [profile]);
 
   const handleTabChange = useCallback(
@@ -167,7 +161,6 @@ function AccountPageContent() {
         booksCount: dashboardSummary?.books.total ?? books.length,
         mediaCount: dashboardSummary?.media.total ?? mediaItems.length,
         collectionsCount: collections.length,
-        readingSessionsCount: readingSessions.length,
         biblePlansCount: plans.length,
       }),
     [
@@ -179,7 +172,6 @@ function AccountPageContent() {
       mediaItems.length,
       plans.length,
       profile?.email,
-      readingSessions.length,
       user?.email,
     ],
   );
@@ -246,20 +238,11 @@ function AccountPageContent() {
     await updateProfile({ preferences: { showHomeStreak: next } });
   }
 
-  async function handlePersistReminders(overrides?: {
-    dailyEnabled?: boolean;
-    dailyTime?: string;
-    weeklyEnabled?: boolean;
-    weeklyDay?: WeeklySummaryDay;
-    weeklyTime?: string;
-  }) {
+  async function handleSaveAlerts(nextAlerts: ReadingAlert[]) {
+    setReadingAlerts(nextAlerts);
     await updateProfile({
       preferences: {
-        dailyBibleReminderEnabled: overrides?.dailyEnabled ?? dailyEnabledInput,
-        dailyBibleReminderTime: (overrides?.dailyTime ?? dailyTimeInput).trim(),
-        weeklyGoalsSummaryEnabled: overrides?.weeklyEnabled ?? weeklyEnabledInput,
-        weeklyGoalsSummaryDay: overrides?.weeklyDay ?? weeklyDayInput,
-        weeklyGoalsSummaryTime: (overrides?.weeklyTime ?? weeklyTimeInput).trim(),
+        readingAlerts: nextAlerts,
       },
     });
   }
@@ -450,17 +433,11 @@ function AccountPageContent() {
 
         <TabsContent value="lembretes">
           <AccountRemindersTab
-            dailyEnabled={dailyEnabledInput}
-            dailyTime={dailyTimeInput}
-            weeklyEnabled={weeklyEnabledInput}
-            weeklyDay={weeklyDayInput}
-            weeklyTime={weeklyTimeInput}
-            onDailyEnabledChange={setDailyEnabledInput}
-            onDailyTimeChange={setDailyTimeInput}
-            onWeeklyEnabledChange={setWeeklyEnabledInput}
-            onWeeklyDayChange={setWeeklyDayInput}
-            onWeeklyTimeChange={setWeeklyTimeInput}
-            onPersist={handlePersistReminders}
+            alerts={readingAlerts}
+            books={books}
+            bibleTranslation={translationInput}
+            bibleStreakDays={bibleSummary?.currentStreakDays ?? 0}
+            onSaveAlerts={handleSaveAlerts}
           />
         </TabsContent>
 

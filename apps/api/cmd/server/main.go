@@ -23,7 +23,6 @@ import (
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/httpapi"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/platform/store"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/rankings"
-	"github.com/rodolfo/bookself-aplication/apps/api/internal/reading"
 	"github.com/rodolfo/bookself-aplication/apps/api/internal/users"
 )
 
@@ -38,7 +37,6 @@ type persistedState struct {
 	Collections collections.Snapshot `json:"collections"`
 	Catalog     catalog.Snapshot     `json:"catalog"`
 	Rankings    rankings.Snapshot    `json:"rankings,omitempty"`
-	Reading     reading.Snapshot     `json:"reading"`
 	Family      family.Snapshot      `json:"family,omitempty"`
 	Users       users.Snapshot       `json:"users"`
 }
@@ -99,7 +97,6 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		collectionsRepo collections.Repository
 		catalogRepo     catalog.Repository
 		rankingsRepo    rankings.Repository
-		readingRepo     reading.Repository
 		familyRepo      family.Repository
 		accountStore    users.AccountStore
 	)
@@ -137,7 +134,6 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		collectionsRepo = collections.NewFirestoreRepository(fbClients.Firestore)
 		catalogRepo = fsCatalog
 		rankingsRepo = fsRankings
-		readingRepo = reading.NewFirestoreRepository(fbClients.Firestore)
 		familyRepo = family.NewFirestoreRepository(fbClients.Firestore)
 		accountStore = users.NewFirestoreAccountStore(fbClients.Firestore)
 	} else {
@@ -146,9 +142,8 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		memCollections := collections.NewMemoryRepository()
 		memCatalog := catalog.NewMemoryRepository()
 		memRankings := rankings.NewMemoryRepository()
-		memReading := reading.NewMemoryRepository()
 		memFamily := family.NewMemoryRepository()
-		memUsers := users.NewMemoryAccountStore(memBible, memBooks, memCatalog, memCollections, memReading, memBible)
+		memUsers := users.NewMemoryAccountStore(memBible, memBooks, memCatalog, memCollections, memBible)
 		memUsers.SetFamilyPurger(memFamily)
 		memUsers.SetRankingsPurger(memRankings)
 
@@ -168,8 +163,6 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 			},
 			memRankings.RemoveItemFromAllRankings,
 		)
-		memReading.SetBookStore(newMemoryReadingBookStore(memBooks))
-		memReading.SetTimezoneReader(memBible)
 
 		if cfg.StorageBackend == "file" && cfg.DataFile != "" {
 			fileStore := store.NewFileStore[persistedState](cfg.DataFile)
@@ -181,7 +174,6 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 				memCollections.Import(loaded.Collections)
 				memCatalog.Import(loaded.Catalog)
 				memRankings.Import(loaded.Rankings)
-				memReading.Import(loaded.Reading)
 				memFamily.Import(loaded.Family)
 				memUsers.Import(loaded.Users)
 				logger.Info("loaded local snapshot", "path", cfg.DataFile)
@@ -194,7 +186,6 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 					Collections: memCollections.Export(),
 					Catalog:     memCatalog.Export(),
 					Rankings:    memRankings.Export(),
-					Reading:     memReading.Export(),
 					Family:      memFamily.Export(),
 					Users:       memUsers.Export(),
 				}
@@ -208,7 +199,6 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 			memCollections.SetOnChange(persist)
 			memCatalog.SetOnChange(persist)
 			memRankings.SetOnChange(persist)
-			memReading.SetOnChange(persist)
 			memFamily.SetOnChange(persist)
 			memUsers.SetOnChange(persist)
 		}
@@ -218,7 +208,6 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		collectionsRepo = memCollections
 		catalogRepo = memCatalog
 		rankingsRepo = memRankings
-		readingRepo = memReading
 		familyRepo = memFamily
 		accountStore = memUsers
 	}
@@ -229,16 +218,11 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	collectionsHandler := collections.NewHandler(collectionsRepo)
 	catalogHandler := catalog.NewHandlerWithSearcher(catalogRepo, catalog.NewExternalMediaClientWithProviders(catalog.ExternalMediaProvidersConfig{TMDBAPIKey: cfg.TMDBAPIKey}, catalogHTTP))
 	rankingsHandler := rankings.NewHandler(rankingsRepo)
-	readingHandler := reading.NewHandler(readingRepo)
 	var summaryReader users.SummaryReader
 	if cfg.StorageBackend == "firestore" {
 		summaryReader = users.NewFirestoreSummaryReader(fbClients.Firestore)
 	} else {
-		var readingProvider users.ReadingSummaryProvider
-		if rp, ok := readingRepo.(users.ReadingSummaryProvider); ok {
-			readingProvider = rp
-		}
-		summaryReader = users.NewCompositeSummaryReader(booksRepo, bibleRepo, catalogRepo, readingProvider)
+		summaryReader = users.NewCompositeSummaryReader(booksRepo, bibleRepo, catalogRepo)
 	}
 	var authAdmin users.AuthAccountAdmin
 	if fbClients != nil && fbClients.Auth != nil {
@@ -249,7 +233,6 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 		BibleRepo:       bibleRepo,
 		CatalogRepo:     catalogRepo,
 		CollectionsRepo: collectionsRepo,
-		ReadingRepo:     readingRepo,
 		RankingsRepo:    rankingsRepo,
 		FamilyRepo:      familyRepo,
 		SummaryReader:   summaryReader,
@@ -352,12 +335,6 @@ func buildApp(ctx context.Context, logger *slog.Logger, cfg config.Config) (http
 	protectedMux.Handle("DELETE /v1/rankings/{rankingId}/entries/{mediaItemId}", withPolicy(writePolicy, limits.SmallBodyBytes, rankingsHandler.RemoveEntry))
 	protectedMux.Handle("PUT /v1/rankings/{rankingId}/order", withPolicy(writePolicy, limits.MaxBodyBytes, rankingsHandler.Reorder))
 	protectedMux.Handle("POST /v1/rankings/{mediaType}/all-time/promote", withPolicy(writePolicy, limits.SmallBodyBytes, rankingsHandler.PromoteToAllTime))
-	protectedMux.Handle("GET /v1/reading/sessions", withPolicy(readPolicy, 0, readingHandler.ListSessions))
-	protectedMux.Handle("POST /v1/reading/sessions", withPolicy(writePolicy, limits.SmallBodyBytes, readingHandler.CreateSession))
-	protectedMux.Handle("DELETE /v1/reading/sessions/{sessionId}", withPolicy(writePolicy, limits.SmallBodyBytes, readingHandler.DeleteSession))
-	protectedMux.Handle("GET /v1/reading/summary", withPolicy(readPolicy, 0, readingHandler.GetSummary))
-	protectedMux.Handle("GET /v1/reading/goal", withPolicy(readPolicy, 0, readingHandler.GetGoal))
-	protectedMux.Handle("PUT /v1/reading/goal", withPolicy(writePolicy, limits.SmallBodyBytes, readingHandler.UpsertGoal))
 	protectedMux.Handle("GET /v1/family/members", withPolicy(readPolicy, 0, familyHandler.ListMembers))
 	protectedMux.Handle("PATCH /v1/family/members/{memberUid}", withPolicy(writePolicy, limits.SmallBodyBytes, familyHandler.UpdateMember))
 	protectedMux.Handle("DELETE /v1/family/members/{memberUid}", withPolicy(writePolicy, limits.SmallBodyBytes, familyHandler.RemoveMember))
@@ -447,10 +424,9 @@ func runReconcileSummaries(ctx context.Context, logger *slog.Logger, cfg config.
 	booksRepo := books.NewFirestoreRepository(clients.Firestore)
 	bibleRepo := bible.NewFirestoreRepository(clients.Firestore)
 	catalogRepo := catalog.NewFirestoreRepository(clients.Firestore)
-	readingRepo := reading.NewFirestoreRepository(clients.Firestore)
 
 	if uid != "" {
-		res, err := users.ReconcileUserSummaryWithReading(ctx, uid, booksRepo, bibleRepo, catalogRepo, readingRepo)
+		res, err := users.ReconcileUserSummary(ctx, uid, booksRepo, bibleRepo, catalogRepo)
 		if err != nil {
 			logger.Error("reconcile user summary failed", "uid", uid, "error", err)
 			return 1
@@ -461,12 +437,11 @@ func runReconcileSummaries(ctx context.Context, logger *slog.Logger, cfg config.
 			"books_total", res.Books.Total,
 			"media_total", res.Media.Total,
 			"bible_chapters_read", res.Bible.ChaptersRead,
-			"reading_streak_days", res.Reading.CurrentStreakDays,
 		)
 		return 0
 	}
 
-	results, err := users.ReconcileAllUserSummariesWithReading(ctx, clients.Firestore, booksRepo, bibleRepo, catalogRepo, readingRepo)
+	results, err := users.ReconcileAllUserSummaries(ctx, clients.Firestore, booksRepo, bibleRepo, catalogRepo)
 	if err != nil {
 		logger.Error("reconcile all summaries failed", "error", err)
 		return 1
@@ -478,7 +453,6 @@ func runReconcileSummaries(ctx context.Context, logger *slog.Logger, cfg config.
 			"books_total", res.Books.Total,
 			"media_total", res.Media.Total,
 			"bible_chapters_read", res.Bible.ChaptersRead,
-			"reading_streak_days", res.Reading.CurrentStreakDays,
 		)
 	}
 	logger.Info("reconciled all user summaries", "users_count", len(results))

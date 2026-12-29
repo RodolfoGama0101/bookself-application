@@ -5,11 +5,12 @@ import {
   calculateBibleSummaryMetrics,
   calculateBookProgress,
   combineDashboardStreaks,
+  deriveAchievements,
   extractApiErrorMessage,
   SyncMutationError,
   TOTAL_BIBLE_CHAPTERS,
 } from '@bookself/shared';
-import { BookOpen, Check, Clapperboard, Flame, Library, Loader2, Plus } from 'lucide-react';
+import { BookOpen, Check, Clapperboard, Library, Loader2, Plus, Trophy } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
@@ -65,13 +66,12 @@ export function HomePageClient() {
     activePlan,
     bibleSummary,
     booksSummary,
-    dashboardSummary,
     mediaSummary,
     recentBooks,
     queries,
     ensureDashboardLoaded,
     ensurePlansLoaded,
-    logReadingSession,
+    updateBook,
     toggleChapters,
     retryDashboard,
     retryRecentBooks,
@@ -107,8 +107,19 @@ export function HomePageClient() {
   );
 
   const combinedStreak = useMemo(
-    () => combineDashboardStreaks(dashboardSummary?.reading, bibleSummary, bibleSummary?.today),
-    [bibleSummary, dashboardSummary?.reading],
+    () => combineDashboardStreaks(bibleSummary, bibleSummary?.today),
+    [bibleSummary],
+  );
+
+  const achievementsOverview = useMemo(
+    () =>
+      deriveAchievements({
+        books: booksSummary,
+        media: mediaSummary,
+        bible: bibleSummary,
+        activePlanCompletedChapters: activePlan?.completedChapters,
+      }),
+    [activePlan?.completedChapters, bibleSummary, booksSummary, mediaSummary],
   );
 
   const bibleGuidance = useMemo(() => {
@@ -133,8 +144,8 @@ export function HomePageClient() {
   );
 
   const headerDateLabel = useMemo(
-    () => formatTodayDateLabel(bibleSummary?.today ?? dashboardSummary?.reading?.today),
-    [bibleSummary?.today, dashboardSummary?.reading?.today],
+    () => formatTodayDateLabel(bibleSummary?.today),
+    [bibleSummary?.today],
   );
 
   const readingNowBooks = useMemo(
@@ -176,14 +187,11 @@ export function HomePageClient() {
     setPendingBookId(book.id);
     setFeedback(null);
     try {
-      const outcome = await logReadingSession({
-        bookId: book.id,
-        kind: 'reading',
-        source: 'progress_advance',
-        toPage: nextPage,
-        note: '',
-        syncBookProgress: true,
-      });
+      const patch =
+        nextPage >= book.details.totalPages
+          ? { currentPage: nextPage, status: 'completed' as const }
+          : { currentPage: nextPage };
+      const outcome = await updateBook(book.id, patch);
       const added = nextPage - book.details.currentPage;
       const isQueued = outcome.status === 'queued';
       setFeedback({
@@ -382,22 +390,23 @@ export function HomePageClient() {
 
               {showHomeStreak ? (
                 <Link
-                  href="/reading"
+                  href="/achievements"
                   className="group flex flex-col gap-1 border-l border-t border-border p-4 transition-colors duration-150 hover:bg-surface-subtle/75 sm:border-t-0"
                 >
                   <span className="flex items-center gap-1.5 text-xs text-muted-foreground transition-colors group-hover:text-foreground">
-                    <Flame
+                    <Trophy
                       aria-hidden="true"
                       className="h-3.5 w-3.5 text-warning transition-transform duration-200 group-hover:scale-110"
                     />
-                    Sequência
+                    Conquistas
                   </span>
                   <span className="font-metric text-xl font-semibold text-foreground sm:text-2xl">
-                    {combinedStreak.currentStreakDays}{' '}
-                    {combinedStreak.currentStreakDays === 1 ? 'dia' : 'dias'}
+                    {achievementsOverview.unlockedCount}/{achievementsOverview.totalCount}
                   </span>
                   <span className="font-metric text-xs text-muted-foreground">
-                    recorde {combinedStreak.longestStreakDays}d
+                    {combinedStreak.currentStreakDays > 0
+                      ? `${combinedStreak.currentStreakDays}d seguidos`
+                      : `Nível ${achievementsOverview.rank.level}`}
                   </span>
                 </Link>
               ) : null}

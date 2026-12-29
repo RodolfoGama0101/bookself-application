@@ -12,13 +12,11 @@ import {
   type ItemSyncState,
   type MediaStatus,
   QUICK_PAGE_INCREMENTS,
-  type ReadingSessionKind,
   type UpdateBookInput,
   updateBookSchema,
 } from '@bookself/shared';
 import {
   ArrowLeft,
-  CalendarRange,
   CheckCircle2,
   ChevronDown,
   ImagePlus,
@@ -26,16 +24,13 @@ import {
   Pencil,
   Plus,
   Quote,
+  RotateCcw,
   Trash2,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { BookCover } from '@/components/book-cover';
 import { BookQuotesTab, type CachedBookQuotesState } from '@/components/books/book-quotes-tab';
-import {
-  BookSessionsTab,
-  type CachedBookSessionsState,
-} from '@/components/books/book-sessions-tab';
 import { ItemCollectionsPicker } from '@/components/item-collections-picker';
 import { ItemSyncBadge } from '@/components/item-sync-badge';
 import {
@@ -48,7 +43,6 @@ import {
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
@@ -66,26 +60,12 @@ import { StarRating } from '@/components/ui/star-rating';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import {
-  type BookItem,
-  type BookQuote,
-  type ReadingSession,
-  useBookself,
-} from '@/lib/bookself-provider';
+import { type BookItem, type BookQuote, useBookself } from '@/lib/bookself-provider';
 import { cn } from '@/lib/utils';
 
-export type BookDetailTab = 'overview' | 'quotes' | 'sessions';
+export type BookDetailTab = 'overview' | 'quotes';
 
 const EMPTY_QUOTES_STATE: CachedBookQuotesState = {
-  loaded: false,
-  loading: false,
-  loadingMore: false,
-  error: null,
-  items: [],
-  nextCursor: null,
-};
-
-const EMPTY_SESSIONS_STATE: CachedBookSessionsState = {
   loaded: false,
   loading: false,
   loadingMore: false,
@@ -129,8 +109,7 @@ export function BookDetailSheet({
   onRequestDelete,
   onFeedback,
 }: BookDetailSheetProps) {
-  const { listBookQuotes, listBookReadingSessions, logReadingSession, searchExternalBooks } =
-    useBookself();
+  const { listBookQuotes, searchExternalBooks } = useBookself();
 
   const [activeTab, setActiveTab] = useState<BookDetailTab>(initialTab);
   const [isEditing, setIsEditing] = useState(false);
@@ -139,7 +118,6 @@ export function BookDetailSheet({
   // Unified page updater state (overview tab)
   const [pageInputMode, setPageInputMode] = useState<'page' | 'delta'>('page');
   const [pageInputValue, setPageInputValue] = useState('');
-  const [recordAsSession, setRecordAsSession] = useState(true);
   const [pendingAction, setPendingAction] = useState(false);
   const [recentProgressBanner, setRecentProgressBanner] = useState<{
     toPage: number;
@@ -155,12 +133,6 @@ export function BookDetailSheet({
   const [quotesState, setQuotesState] = useState<CachedBookQuotesState>(EMPTY_QUOTES_STATE);
   const [quoteFormOpen, setQuoteFormOpen] = useState(false);
   const [quotePrefillPage, setQuotePrefillPage] = useState<number | null>(null);
-
-  const [sessionsState, setSessionsState] = useState<CachedBookSessionsState>(EMPTY_SESSIONS_STATE);
-  const [sessionFormOpen, setSessionFormOpen] = useState(false);
-  const [sessionInitialKind, setSessionInitialKind] = useState<ReadingSessionKind | undefined>(
-    undefined,
-  );
 
   // Inline full edit form state (replaces separate edit Dialog)
   const [editTitle, setEditTitle] = useState('');
@@ -193,13 +165,9 @@ export function BookDetailSheet({
     setRecentProgressBanner(null);
     setPageInputValue('');
     setPageInputMode('page');
-    setRecordAsSession(true);
     setQuotesState(EMPTY_QUOTES_STATE);
     setQuoteFormOpen(false);
     setQuotePrefillPage(null);
-    setSessionsState(EMPTY_SESSIONS_STATE);
-    setSessionFormOpen(false);
-    setSessionInitialKind(undefined);
     setEditError(null);
     setCoverLookupResults([]);
     setCoverLookupError(null);
@@ -254,59 +222,7 @@ export function BookDetailSheet({
     }
   }, [bookId, listBookQuotes, quotesState.loadingMore, quotesState.nextCursor]);
 
-  const loadSessionsInitial = useCallback(async () => {
-    if (!bookId) return;
-    setSessionsState((prev) => ({ ...prev, loading: true, error: null }));
-    try {
-      const res = await listBookReadingSessions(bookId, { limit: 10 });
-      setSessionsState({
-        loaded: true,
-        loading: false,
-        loadingMore: false,
-        error: null,
-        items: res.items,
-        nextCursor: res.nextCursor,
-      });
-    } catch (err) {
-      setSessionsState((prev) => ({
-        ...prev,
-        loading: false,
-        error: extractApiErrorMessage(err, 'Não foi possível carregar as sessões deste livro.'),
-      }));
-    }
-  }, [bookId, listBookReadingSessions]);
-
-  const loadSessionsMore = useCallback(async () => {
-    if (!bookId || !sessionsState.nextCursor || sessionsState.loadingMore) return;
-    setSessionsState((prev) => ({ ...prev, loadingMore: true, error: null }));
-    try {
-      const res = await listBookReadingSessions(bookId, {
-        limit: 10,
-        cursor: sessionsState.nextCursor,
-      });
-      setSessionsState((prev) => {
-        const seen = new Set(prev.items.map((item) => item.id));
-        const merged = [...prev.items];
-        for (const item of res.items) {
-          if (!seen.has(item.id)) merged.push(item);
-        }
-        return {
-          ...prev,
-          loadingMore: false,
-          items: merged,
-          nextCursor: res.nextCursor,
-        };
-      });
-    } catch (err) {
-      setSessionsState((prev) => ({
-        ...prev,
-        loadingMore: false,
-        error: extractApiErrorMessage(err, 'Não foi possível carregar mais sessões.'),
-      }));
-    }
-  }, [bookId, listBookReadingSessions, sessionsState.loadingMore, sessionsState.nextCursor]);
-
-  // Lazy-load only when user opens Quotes or Sessions tab
+  // Lazy-load only when user opens Quotes tab
   useEffect(() => {
     if (!open || !bookId || isEditing) return;
     if (
@@ -317,27 +233,15 @@ export function BookDetailSheet({
     ) {
       void loadQuotesInitial();
     }
-    if (
-      activeTab === 'sessions' &&
-      !sessionsState.loaded &&
-      !sessionsState.loading &&
-      !sessionsState.error
-    ) {
-      void loadSessionsInitial();
-    }
   }, [
     activeTab,
     bookId,
     isEditing,
     loadQuotesInitial,
-    loadSessionsInitial,
     open,
     quotesState.error,
     quotesState.loaded,
     quotesState.loading,
-    sessionsState.error,
-    sessionsState.loaded,
-    sessionsState.loading,
   ]);
 
   const handleQuoteCreated = useCallback((quote: BookQuote) => {
@@ -352,21 +256,6 @@ export function BookDetailSheet({
     setQuotesState((prev) => ({
       ...prev,
       items: prev.items.filter((item) => item.id !== quoteId),
-    }));
-  }, []);
-
-  const handleSessionCreated = useCallback((session: ReadingSession) => {
-    setSessionsState((prev) => ({
-      ...prev,
-      loaded: true,
-      items: [session, ...prev.items.filter((item) => item.id !== session.id)],
-    }));
-  }, []);
-
-  const handleSessionDeleted = useCallback((sessionId: string) => {
-    setSessionsState((prev) => ({
-      ...prev,
-      items: prev.items.filter((item) => item.id !== sessionId),
     }));
   }, []);
 
@@ -442,31 +331,14 @@ export function BookDetailSheet({
 
     setPendingAction(true);
     try {
-      const shouldLogSession = recordAsSession && delta > 0;
-      if (shouldLogSession) {
-        const label = sourceLabel ?? `+${delta} págs`;
-        const outcome = await logReadingSession({
-          bookId: currentBook.id,
-          kind: 'reading',
-          source: 'progress_advance',
-          toPage: clampedTarget,
-          note: '',
-          syncBookProgress: true,
-        });
-        if (outcome.data?.session && sessionsState.loaded) {
-          handleSessionCreated(outcome.data.session);
-        }
-        onFeedback?.({
-          tone: outcome.status === 'queued' ? 'warning' : 'success',
-          message:
-            outcome.status === 'queued'
-              ? `${label} em "${currentBook.title}" salvo como pendente.`
-              : `${label} e sessão registrados para "${currentBook.title}".`,
-        });
-      } else {
-        const label = sourceLabel ?? `Página ${clampedTarget}`;
-        await onQuickUpdate(currentBook, { currentPage: clampedTarget }, label);
-      }
+      const label = sourceLabel ?? (delta > 0 ? `+${delta} págs` : `Página ${clampedTarget}`);
+      const patch: UpdateBookInput =
+        clampedTarget >= currentBook.details.totalPages
+          ? { currentPage: clampedTarget, status: 'completed' }
+          : currentBook.status === 'planned' && clampedTarget > 0
+            ? { currentPage: clampedTarget, status: 'in_progress' }
+            : { currentPage: clampedTarget };
+      await onQuickUpdate(currentBook, patch, label);
 
       setPageInputValue('');
       setRecentProgressBanner({ toPage: clampedTarget, delta });
@@ -625,15 +497,18 @@ export function BookDetailSheet({
           key="footer-reread"
           type="button"
           variant="outline"
+          disabled={pendingAction}
           className="min-h-10 flex-1 sm:flex-none"
-          onClick={() => {
-            setSessionInitialKind('reread');
-            setSessionFormOpen(true);
-            setActiveTab('sessions');
-          }}
+          onClick={() =>
+            void onQuickUpdate(
+              currentBook,
+              { status: 'in_progress', currentPage: 0 },
+              'Releitura iniciada',
+            )
+          }
         >
-          <CalendarRange aria-hidden="true" className="h-4 w-4" />
-          Registrar releitura
+          <RotateCcw aria-hidden="true" className="h-4 w-4" />
+          Ler novamente
         </Button>
       )}
 
@@ -648,7 +523,7 @@ export function BookDetailSheet({
         Editar
       </Button>
     </div>
-  ) : activeTab === 'quotes' ? (
+  ) : (
     <div key="footer-quotes" className="flex items-center justify-between gap-2">
       <p className="font-metric text-xs text-muted-foreground">
         {currentBook.quotesCount}{' '}
@@ -675,33 +550,6 @@ export function BookDetailSheet({
           size="sm"
           variant="outline"
           onClick={() => setQuoteFormOpen(false)}
-          className="min-h-10 sm:min-h-9"
-        >
-          Fechar formulário
-        </Button>
-      )}
-    </div>
-  ) : (
-    <div key="footer-sessions" className="flex items-center justify-between gap-2">
-      <p className="font-metric text-xs text-muted-foreground">
-        Pág. {currentBook.details.currentPage} / {currentBook.details.totalPages}
-      </p>
-      {!sessionFormOpen ? (
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => setSessionFormOpen(true)}
-          className="min-h-10 sm:min-h-9"
-        >
-          <Plus aria-hidden="true" className="h-4 w-4" />
-          Nova sessão
-        </Button>
-      ) : (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => setSessionFormOpen(false)}
           className="min-h-10 sm:min-h-9"
         >
           Fechar formulário
@@ -1045,13 +893,6 @@ export function BookDetailSheet({
                 ({currentBook.quotesCount})
               </span>
             </TabsTrigger>
-            <TabsTrigger
-              value="sessions"
-              className="flex-1 gap-1 px-2 text-[13px] sm:flex-none sm:gap-2 sm:px-3.5 sm:text-sm"
-            >
-              <CalendarRange aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              Sessões
-            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="space-y-5">
@@ -1179,24 +1020,8 @@ export function BookDetailSheet({
                     </Button>
                   </form>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id={`sheet-log-session-toggle-${currentBook.id}`}
-                        checked={recordAsSession}
-                        onCheckedChange={(checked) => setRecordAsSession(checked === true)}
-                      />
-                      <Label
-                        htmlFor={`sheet-log-session-toggle-${currentBook.id}`}
-                        className="cursor-pointer text-xs font-normal text-muted-foreground"
-                      >
-                        Registrar no histórico de sessões
-                      </Label>
-                    </div>
-
-                    {computedTargetPage !== null &&
-                    computedDelta !== null &&
-                    computedDelta !== 0 ? (
+                  {computedTargetPage !== null && computedDelta !== null && computedDelta !== 0 ? (
+                    <div className="flex justify-end">
                       <span
                         className={cn(
                           'font-metric text-xs font-medium',
@@ -1207,8 +1032,8 @@ export function BookDetailSheet({
                           ? `Pág. ${currentBook.details.currentPage} → ${computedTargetPage} (${computedDelta > 0 ? '+' : ''}${computedDelta} págs)`
                           : `Use um valor entre 0 e ${currentBook.details.totalPages}`}
                       </span>
-                    ) : null}
-                  </div>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -1238,15 +1063,6 @@ export function BookDetailSheet({
                   >
                     <Quote aria-hidden="true" className="h-3.5 w-3.5" />
                     Adicionar citação
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 px-2 text-xs"
-                    onClick={() => setActiveTab('sessions')}
-                  >
-                    Ver sessões
                   </Button>
                   <Button
                     type="button"
@@ -1417,22 +1233,6 @@ export function BookDetailSheet({
               onLoadMore={() => void loadQuotesMore()}
               onQuoteCreated={handleQuoteCreated}
               onQuoteDeleted={handleQuoteDeleted}
-              onFeedback={onFeedback}
-            />
-          </TabsContent>
-
-          <TabsContent value="sessions">
-            <BookSessionsTab
-              book={currentBook}
-              state={sessionsState}
-              formOpen={sessionFormOpen}
-              onFormOpenChange={setSessionFormOpen}
-              initialKind={sessionInitialKind}
-              onClearInitialKind={() => setSessionInitialKind(undefined)}
-              onRetry={() => void loadSessionsInitial()}
-              onLoadMore={() => void loadSessionsMore()}
-              onSessionCreated={handleSessionCreated}
-              onSessionDeleted={handleSessionDeleted}
               onFeedback={onFeedback}
             />
           </TabsContent>

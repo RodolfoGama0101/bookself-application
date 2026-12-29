@@ -229,10 +229,10 @@ export function AccountSecurityTab({
             <ChevronRight aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
           </Link>
           <Link
-            href="/reading"
+            href="/achievements"
             className="flex min-h-11 items-center justify-between gap-3 py-2.5 text-sm font-medium text-foreground transition-colors hover:text-primary"
           >
-            <span>Leitura e metas</span>
+            <span>Conquistas e badges</span>
             <ChevronRight aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
           </Link>
           <Link
