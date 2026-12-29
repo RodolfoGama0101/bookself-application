@@ -77,4 +77,62 @@ describe('mobile TSX accessibility audit', () => {
       'Sheet backdrop must support dismissing via onPress={onClose}',
     );
   });
+
+  it('prevents FilterChip from collapsing inside horizontal ScrollViews on Android', () => {
+    const chipSource = fs.readFileSync(
+      path.join(MOBILE_ROOT_DIR, 'src', 'components', 'ui', 'filter-chip.tsx'),
+      'utf8',
+    );
+    assert.ok(
+      !/maxWidth\s*:\s*['"]100%['"]/.test(chipSource),
+      "FilterChip must not set maxWidth: '100%' (collapses pills inside horizontal ScrollViews on Android)",
+    );
+  });
+
+  it('ensures read Bible chapters pair successSubtle with successForeground contrast', () => {
+    const checkboxSource = fs.readFileSync(
+      path.join(MOBILE_ROOT_DIR, 'src', 'components', 'ui', 'checkbox.tsx'),
+      'utf8',
+    );
+    const bibleSource = fs.readFileSync(
+      path.join(MOBILE_ROOT_DIR, 'app', '(tabs)', 'bible.tsx'),
+      'utf8',
+    );
+    assert.ok(
+      checkboxSource.includes('colors.successForeground'),
+      'Checkbox must use colors.successForeground for the success tone',
+    );
+    const checkboxTags = findJsxOpeningTags(bibleSource, 'Checkbox');
+    assert.ok(checkboxTags.length > 0, 'Expected at least one <Checkbox> in bible.tsx');
+    for (const tag of checkboxTags) {
+      assert.ok(
+        tag.text.includes('tone="success"'),
+        `bible.tsx:${tag.line} <Checkbox> must pass tone="success" for readable read-chapter contrast`,
+      );
+    }
+  });
+
+  it('uses custom StackHeader with resolveSafeTopInset to prevent Android status bar overlap', () => {
+    const layoutSource = fs.readFileSync(path.join(MOBILE_ROOT_DIR, 'app', '_layout.tsx'), 'utf8');
+    const stackHeaderSource = fs.readFileSync(
+      path.join(MOBILE_ROOT_DIR, 'src', 'components', 'ui', 'stack-header.tsx'),
+      'utf8',
+    );
+    const screenSource = fs.readFileSync(
+      path.join(MOBILE_ROOT_DIR, 'src', 'components', 'ui', 'screen.tsx'),
+      'utf8',
+    );
+    assert.ok(
+      layoutSource.includes('<StackHeader'),
+      '_layout.tsx must render <StackHeader> in pushHeaderOptions instead of the native Android toolbar',
+    );
+    assert.ok(
+      stackHeaderSource.includes('resolveSafeTopInset'),
+      'stack-header.tsx must use resolveSafeTopInset for Android status bar padding',
+    );
+    assert.ok(
+      screenSource.includes('resolveSafeTopInset'),
+      'screen.tsx must use resolveSafeTopInset for top safe-area padding',
+    );
+  });
 });

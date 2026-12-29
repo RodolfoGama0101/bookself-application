@@ -238,6 +238,7 @@ export function MobileBookDetailSheet({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Fechar detalhes do livro"
+            hitSlop={4}
             onPress={onClose}
             style={[
               styles.closeButton,
@@ -252,6 +253,7 @@ export function MobileBookDetailSheet({
         </View>
 
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scrollContent}
@@ -873,7 +875,7 @@ export function MobileBookDetailSheet({
 }
 
 const styles = StyleSheet.create({
-  root: { maxHeight: '100%' },
+  root: { flexShrink: 1, minHeight: 0, maxHeight: '100%' },
   handleRow: { alignItems: 'center', paddingBottom: 8 },
   handle: { width: 40, height: 4, borderRadius: 9999 },
   topBar: {
@@ -881,6 +883,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 8,
+    flexShrink: 0,
   },
   backButton: {
     flexDirection: 'row',
@@ -890,8 +893,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   closeButton: {
-    width: DESIGN_TOKENS.layout.minTouchTarget,
-    height: DESIGN_TOKENS.layout.minTouchTarget,
+    width: 40,
+    height: 40,
     borderRadius: 9999,
     borderWidth: 1,
     alignItems: 'center',
@@ -956,5 +959,7 @@ const styles = StyleSheet.create({
     gap: 8,
     borderTopWidth: 1,
     paddingTop: 12,
+    paddingBottom: 4,
+    flexShrink: 0,
   },
 });

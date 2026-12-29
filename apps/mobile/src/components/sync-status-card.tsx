@@ -63,7 +63,7 @@ export function SyncStatusCard({ compact = false }: Readonly<{ compact?: boolean
       >
         <View style={{ flex: 1 }}>
           <Text style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}>
-            Sincronização · {syncSummary.label}
+            Sincronização
           </Text>
           <Text style={{ fontSize: 11, color: colors.mutedForeground, marginTop: 2 }}>
             {connectivityLabel} · {authLabel}

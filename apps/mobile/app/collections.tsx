@@ -286,7 +286,7 @@ export default function CollectionsScreen() {
         }
       />
 
-      <FilterList>
+      <FilterList bleed>
         {MEDIA_FILTER_OPTIONS.map((opt) => (
           <FilterChip
             key={opt.value}
@@ -377,7 +377,7 @@ export default function CollectionsScreen() {
                   borderWidth: StyleSheet.hairlineWidth,
                   borderColor: colors.border,
                   backgroundColor: colors.card,
-                  padding: 12,
+                  padding: 14,
                   opacity: pressed ? 0.78 : 1,
                 })}
               >
@@ -470,9 +470,10 @@ export default function CollectionsScreen() {
 
       <Sheet open={showCreate} onClose={closeCreateSheet}>
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 14 }}
+          contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 16 }}
         >
           <View
             style={{
@@ -532,7 +533,7 @@ export default function CollectionsScreen() {
                 ? 'Sem restrição: aceita livros, filmes e séries.'
                 : `Restrita a: ${createAllowedTypes.map((t) => MEDIA_TYPE_SINGULAR[t]).join(', ')}.`}
             </Text>
-            <FilterList>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {MEDIA_TYPE_OPTIONS.map((opt) => (
                 <FilterChip
                   key={opt.value}
@@ -541,7 +542,7 @@ export default function CollectionsScreen() {
                   onPress={() => toggleCreateType(opt.value)}
                 />
               ))}
-            </FilterList>
+            </View>
           </View>
 
           {createError ? <AlertBanner tone="error" message={createError} /> : null}

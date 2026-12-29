@@ -407,14 +407,12 @@ export default function BooksTabScreen() {
     return (
       <View
         style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          marginBottom: 10,
+          marginBottom: 12,
           borderRadius: 16,
           borderWidth: StyleSheet.hairlineWidth,
           borderColor: colors.border,
           backgroundColor: colors.card,
-          padding: 12,
+          padding: 14,
           gap: 12,
         }}
       >
@@ -423,7 +421,6 @@ export default function BooksTabScreen() {
           accessibilityLabel={`Ver detalhes de ${item.title}`}
           onPress={() => setDetailBookId(item.id)}
           style={({ pressed }) => ({
-            flex: 1,
             flexDirection: 'row',
             alignItems: 'center',
             gap: 12,
@@ -491,41 +488,72 @@ export default function BooksTabScreen() {
                 tone="success"
                 height={5}
               />
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                <Text
-                  style={{
-                    fontSize: 11,
-                    color: colors.mutedForeground,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {progress.currentPage} / {progress.totalPages} págs
-                </Text>
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: '600',
-                    color: item.status === 'completed' ? colors.success : colors.foreground,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {progress.percentage}%
-                </Text>
-              </View>
+              {item.status === 'completed' ? (
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      color: colors.mutedForeground,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {progress.currentPage} / {progress.totalPages} págs
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '600',
+                      color: colors.success,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {progress.percentage}%
+                  </Text>
+                </View>
+              ) : null}
             </View>
           </View>
         </Pressable>
 
         {item.status !== 'completed' ? (
-          <Button
-            label="+10 págs"
-            testID="book-advance-pages"
-            accessibilityLabel={`Avançar 10 páginas em ${item.title}`}
-            variant="secondary"
-            size="sm"
-            onPress={() => void runBookAction('Avanço de páginas', () => advancePages(item.id, 10))}
-            style={{ paddingHorizontal: 10 }}
-          />
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: colors.border,
+              paddingTop: 10,
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              style={{
+                flex: 1,
+                fontSize: 12,
+                color: colors.mutedForeground,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              <Text style={{ fontWeight: '500', color: colors.foreground }}>
+                {progress.currentPage} / {progress.totalPages} págs
+              </Text>
+              {' · '}
+              {progress.percentage}%
+            </Text>
+            <Button
+              label="+10 págs"
+              testID="book-advance-pages"
+              accessibilityLabel={`Avançar 10 páginas em ${item.title}`}
+              variant="secondary"
+              size="sm"
+              style={{ flexShrink: 0, paddingHorizontal: 12 }}
+              onPress={() =>
+                void runBookAction('Avanço de páginas', () => advancePages(item.id, 10))
+              }
+            />
+          </View>
         ) : null}
       </View>
     );
@@ -559,7 +587,6 @@ export default function BooksTabScreen() {
           keyExtractor={(item) => item.id}
           renderItem={renderBook}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 32 }}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
           ListHeaderComponent={
@@ -679,7 +706,7 @@ export default function BooksTabScreen() {
                     </View>
                   </View>
 
-                  <FilterList>
+                  <FilterList bleed>
                     {(
                       ['all', 'in_progress', 'planned', 'completed', 'paused', 'dropped'] as const
                     ).map((s) => {
@@ -754,7 +781,7 @@ export default function BooksTabScreen() {
             )
           }
           ListFooterComponent={
-            books.length > 0 ? (
+            viewMode === 'shelf' && books.length > 0 ? (
               <View style={{ paddingTop: 8, alignItems: 'center', gap: 8 }}>
                 {booksHasMore ? (
                   <Button
@@ -783,8 +810,9 @@ export default function BooksTabScreen() {
       {/* Sort & Collection Filter Sheet */}
       <Sheet open={showFiltersSheet} onClose={() => setShowFiltersSheet(false)}>
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ gap: 16, paddingBottom: 12 }}
+          contentContainerStyle={{ gap: 16, paddingBottom: 16 }}
         >
           <View
             style={{
@@ -899,13 +927,14 @@ export default function BooksTabScreen() {
           setShowForm(false);
         }}
       >
-        <View style={{ gap: 12, maxHeight: '100%' }}>
+        <View style={{ gap: 12, flexShrink: 1, minHeight: 0, maxHeight: '100%' }}>
           <View
             style={{
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 8,
+              flexShrink: 0,
             }}
           >
             <Text style={{ fontSize: 18, fontWeight: '700', color: colors.foreground }}>
@@ -923,7 +952,11 @@ export default function BooksTabScreen() {
             />
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={{ flexShrink: 1, minHeight: 0 }}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
             <View style={{ gap: 12, paddingBottom: 16 }}>
               <View
                 style={{
@@ -1093,7 +1126,7 @@ export default function BooksTabScreen() {
                 <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
                   Status
                 </Text>
-                <FilterList>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {(['in_progress', 'planned', 'completed', 'paused', 'dropped'] as const).map(
                     (item) => (
                       <FilterChip
@@ -1104,13 +1137,13 @@ export default function BooksTabScreen() {
                       />
                     ),
                   )}
-                </FilterList>
+                </View>
               </View>
               <View style={{ gap: 6 }}>
                 <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
                   Formato
                 </Text>
-                <FilterList>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {(['physical', 'ebook', 'audiobook'] as const).map((item) => (
                     <FilterChip
                       key={item}
@@ -1119,7 +1152,7 @@ export default function BooksTabScreen() {
                       onPress={() => setFormat(item)}
                     />
                   ))}
-                </FilterList>
+                </View>
               </View>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <View style={{ flex: 1 }}>

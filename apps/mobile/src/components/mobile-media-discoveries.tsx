@@ -128,7 +128,8 @@ export function MobileMediaDiscoveries({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 12 }}
+          style={{ marginHorizontal: -16 }}
+          contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}
         >
           <SkeletonBox width={136} height={240} borderRadius={14} />
           <SkeletonBox width={136} height={240} borderRadius={14} />
@@ -149,7 +150,8 @@ export function MobileMediaDiscoveries({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 12, paddingEnd: 4 }}
+          style={{ marginHorizontal: -16 }}
+          contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}
         >
           {items.map((item, idx) => {
             const key = getExternalMediaKey(item.type, item.source, item.id);
@@ -240,7 +242,9 @@ export function MobileMediaDiscoveries({
                 </Pressable>
 
                 {savedItem ? (
-                  <Badge label="Na lista" tone="success" />
+                  <View style={{ minHeight: 38, justifyContent: 'center' }}>
+                    <Badge label="Na lista" tone="success" />
+                  </View>
                 ) : (
                   <Button
                     label={isSaving ? '...' : 'Salvar'}

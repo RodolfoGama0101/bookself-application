@@ -72,14 +72,8 @@ function MosaicCell({ slot, cellSize }: { slot: CollectionPreviewSlot; cellSize:
           style={StyleSheet.absoluteFill}
         />
       ) : (
-        <View style={{ flex: 1, justifyContent: 'space-between', padding: 4 }}>
-          <Text
-            numberOfLines={2}
-            style={{ fontSize: 8, fontWeight: '700', lineHeight: 10, color: palette.text }}
-          >
-            {slot.title || 'Sem título'}
-          </Text>
-          <Ionicons name={COVER_ICONS[slot.type]} size={10} color={palette.icon} />
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name={COVER_ICONS[slot.type]} size={14} color={palette.icon} />
         </View>
       )}
     </View>

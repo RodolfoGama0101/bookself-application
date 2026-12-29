@@ -251,13 +251,14 @@ export function MobileAddMediaSheet({
 
   return (
     <Sheet open={open} onClose={onClose}>
-      <View style={{ gap: 12, maxHeight: '100%' }}>
+      <View style={{ gap: 12, flexShrink: 1, minHeight: 0, maxHeight: '100%' }}>
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 8,
+            flexShrink: 0,
           }}
         >
           <View style={{ flex: 1, gap: 2 }}>
@@ -281,7 +282,11 @@ export function MobileAddMediaSheet({
           />
         </View>
 
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
           {mode === 'search' ? (
             <View style={{ gap: 12, paddingBottom: 16 }}>
               <InputField

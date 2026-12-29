@@ -75,7 +75,7 @@ export function MobileAccountRemindersTab({
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}
+              contentContainerStyle={{ gap: 8, paddingEnd: 8, paddingVertical: 2 }}
             >
               {REMINDER_TIME_PRESETS.slice(0, 6).map((preset) => (
                 <FilterChip
@@ -112,7 +112,7 @@ export function MobileAccountRemindersTab({
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8 }}
+                contentContainerStyle={{ gap: 8, paddingEnd: 8, paddingVertical: 2 }}
               >
                 {WEEKLY_SUMMARY_DAY_OPTIONS.map((day) => (
                   <FilterChip
@@ -137,7 +137,7 @@ export function MobileAccountRemindersTab({
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}
+              contentContainerStyle={{ gap: 8, paddingEnd: 8, paddingVertical: 2 }}
             >
               {(['08:00', '12:00', '19:00', '21:00', '22:00'] as const).map((preset) => (
                 <FilterChip

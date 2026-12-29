@@ -532,7 +532,11 @@ export function MobileRankingView({ mediaType, candidates, onOpenItem }: MobileR
           if (!editSaving) setEditingEntry(null);
         }}
       >
-        <ScrollView contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 12 }}>
+        <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 16 }}
+        >
           <View
             style={{
               flexDirection: 'row',

@@ -6,18 +6,21 @@ import {
   Image,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  Platform,
   Pressable,
   ScrollView,
+  StatusBar as RNStatusBar,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BOOKSELF_ICON from '../assets/icon.png';
 import { Button } from '../src/components/ui';
 import { useMobileAuth } from '../src/lib/auth-context';
 import { markOnboardingSeen } from '../src/lib/onboarding';
+import { resolveSafeTopInset } from '../src/lib/safe-area-helpers';
 import { useMobileTheme } from '../src/lib/theme-provider';
 
 interface OnboardingSlide {
@@ -41,6 +44,12 @@ export default function WelcomeScreen() {
   const { user } = useMobileAuth();
   const { colors, resolvedTheme, scaleFont, scaleLineHeight } = useMobileTheme();
   const { width: windowWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const topInset = resolveSafeTopInset({
+    insetsTop: insets.top,
+    platformOs: Platform.OS,
+    statusBarHeight: RNStatusBar.currentHeight,
+  });
   const scrollRef = useRef<ScrollView | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [pagerWidth, setPagerWidth] = useState(0);
@@ -243,41 +252,50 @@ export default function WelcomeScreen() {
               />
             </View>
 
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((ch) => {
-                const isDone = ch <= 7;
-                const isToday = ch === 8;
-                return (
-                  <View
-                    key={ch}
-                    style={{
-                      width: '17.2%',
-                      aspectRatio: 1,
-                      borderRadius: 10,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: isDone ? colors.successSubtle : colors.surfaceSubtle,
-                      borderWidth: isToday ? 2 : StyleSheet.hairlineWidth,
-                      borderColor: isToday
-                        ? colors.foreground
-                        : isDone
-                          ? colors.success
-                          : colors.border,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        fontWeight: '700',
-                        color: isDone ? colors.successForeground : colors.foreground,
-                        fontVariant: ['tabular-nums'],
-                      }}
-                    >
-                      {ch}
-                    </Text>
-                  </View>
-                );
-              })}
+            <View style={{ gap: 8 }}>
+              {(
+                [
+                  [1, 2, 3, 4, 5],
+                  [6, 7, 8, 9, 10],
+                ] as const
+              ).map((row, rowIndex) => (
+                <View key={rowIndex} style={{ flexDirection: 'row', gap: 8 }}>
+                  {row.map((ch) => {
+                    const isDone = ch <= 7;
+                    const isToday = ch === 8;
+                    return (
+                      <View
+                        key={ch}
+                        style={{
+                          flex: 1,
+                          aspectRatio: 1,
+                          borderRadius: 10,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: isDone ? colors.successSubtle : colors.surfaceSubtle,
+                          borderWidth: isToday ? 2 : StyleSheet.hairlineWidth,
+                          borderColor: isToday
+                            ? colors.foreground
+                            : isDone
+                              ? colors.success
+                              : colors.border,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: '700',
+                            color: isDone ? colors.successForeground : colors.foreground,
+                            fontVariant: ['tabular-nums'],
+                          }}
+                        >
+                          {ch}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              ))}
             </View>
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -569,9 +587,15 @@ export default function WelcomeScreen() {
   }
 
   return (
-    <SafeAreaView
-      edges={['top', 'bottom', 'left', 'right']}
-      style={{ flex: 1, backgroundColor: colors.background }}
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: colors.background,
+        paddingTop: topInset,
+        paddingBottom: insets.bottom,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
     >
       <StatusBar style={isDark ? 'light' : 'dark'} />
 
@@ -648,6 +672,7 @@ export default function WelcomeScreen() {
                   flexGrow: 0,
                   justifyContent: 'center',
                   paddingHorizontal: 24,
+                  paddingVertical: 12,
                   gap: 28,
                 }}
               >
@@ -736,7 +761,7 @@ export default function WelcomeScreen() {
           </Text>
         </View>
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -745,8 +770,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 10,
+    paddingHorizontal: 24,
+    paddingTop: 14,
     paddingBottom: 8,
     minHeight: 52,
   },
@@ -782,7 +807,7 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: 24,
     paddingTop: 12,
-    paddingBottom: 20,
+    paddingBottom: 24,
     gap: 16,
   },
   dotsRow: {

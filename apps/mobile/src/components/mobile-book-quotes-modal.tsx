@@ -142,13 +142,14 @@ export function MobileBookQuotesModal({
 
   return (
     <Sheet open={open} onClose={onClose}>
-      <View style={{ gap: 12, maxHeight: '100%' }}>
+      <View style={{ gap: 12, flexShrink: 1, minHeight: 0, maxHeight: '100%' }}>
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'flex-start',
             justifyContent: 'space-between',
             gap: 12,
+            flexShrink: 0,
           }}
         >
           <View style={{ flex: 1, gap: 4 }}>
@@ -187,8 +188,12 @@ export function MobileBookQuotesModal({
           />
         ) : null}
 
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <View style={{ gap: 12, paddingBottom: 12 }}>
+        <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={{ gap: 12, paddingBottom: 16 }}>
             {isOfflinePendingBook ? (
               <AlertBanner
                 tone="info"

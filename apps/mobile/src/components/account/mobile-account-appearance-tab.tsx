@@ -243,45 +243,48 @@ export function MobileAccountAppearanceTab({
                   borderWidth: active ? 1.5 : StyleSheet.hairlineWidth,
                   borderColor: active ? colors.primary : colors.border,
                   backgroundColor: active ? colors.secondary : colors.surfaceSubtle,
-                  padding: 8,
+                  padding: 10,
                   gap: 8,
                   opacity: saving ? 0.5 : pressed ? 0.78 : 1,
                 })}
               >
-                <ThemeMiniPreview mode={opt.value} colorTheme={colorTheme} />
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 4,
-                  }}
-                >
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      <Ionicons
-                        name={opt.icon}
-                        size={12}
-                        color={active ? colors.secondaryForeground : colors.mutedForeground}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          fontSize: 12,
-                          fontWeight: '600',
-                          color: active ? colors.secondaryForeground : colors.foreground,
-                        }}
-                      >
-                        {opt.label}
-                      </Text>
+                <View style={{ position: 'relative' }}>
+                  <ThemeMiniPreview mode={opt.value} colorTheme={colorTheme} />
+                  {active ? (
+                    <View
+                      style={{
+                        position: 'absolute',
+                        top: 4,
+                        right: 4,
+                        backgroundColor: colors.card,
+                        borderRadius: 9999,
+                      }}
+                    >
+                      <Ionicons name="checkmark-circle" size={16} color={colors.primary} />
                     </View>
-                    <Text numberOfLines={1} style={{ fontSize: 10, color: colors.mutedForeground }}>
-                      {opt.subtitle}
+                  ) : null}
+                </View>
+                <View style={{ gap: 2 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Ionicons
+                      name={opt.icon}
+                      size={12}
+                      color={active ? colors.secondaryForeground : colors.mutedForeground}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '600',
+                        color: active ? colors.secondaryForeground : colors.foreground,
+                      }}
+                    >
+                      {opt.label}
                     </Text>
                   </View>
-                  {active ? (
-                    <Ionicons name="checkmark-circle" size={16} color={colors.primary} />
-                  ) : null}
+                  <Text numberOfLines={1} style={{ fontSize: 10, color: colors.mutedForeground }}>
+                    {opt.subtitle}
+                  </Text>
                 </View>
               </Pressable>
             );

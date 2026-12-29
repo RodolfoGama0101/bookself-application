@@ -8,10 +8,12 @@ import {
   RefreshControl,
   ScrollView,
   type ScrollViewProps,
+  StatusBar,
   StyleSheet,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { resolveSafeTopInset } from '../../lib/safe-area-helpers';
 import { useMobileTheme } from '../../lib/theme-provider';
 
 const { spacing } = DESIGN_TOKENS;
@@ -25,7 +27,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: spacing.lg,
   },
-  content: { paddingTop: spacing.md, paddingBottom: spacing['3xl'] },
+  content: { paddingTop: spacing.lg, paddingBottom: 40 },
 });
 
 export function Screen({
@@ -38,19 +40,30 @@ export function Screen({
   pushed?: boolean;
 }) {
   const { colors } = useMobileTheme();
+  const insets = useSafeAreaInsets();
+  const topInset = pushed
+    ? 0
+    : resolveSafeTopInset({
+        insetsTop: insets.top,
+        platformOs: Platform.OS,
+        statusBarHeight: StatusBar.currentHeight,
+      });
+
   return (
-    <SafeAreaView
-      edges={
-        pushed
-          ? ['bottom', 'left', 'right']
-          : standalone
-            ? ['top', 'bottom', 'left', 'right']
-            : ['top', 'left', 'right']
-      }
-      style={[styles.screen, { backgroundColor: colors.background }]}
+    <View
+      style={[
+        styles.screen,
+        {
+          backgroundColor: colors.background,
+          paddingTop: topInset,
+          paddingBottom: pushed || standalone ? insets.bottom : 0,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
+      ]}
     >
       <View style={styles.frame}>{children}</View>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -73,6 +86,13 @@ export function ScreenScrollView({
   onRefresh?: () => void;
 }) {
   const { colors } = useMobileTheme();
+  const insets = useSafeAreaInsets();
+  const resolvedTop = resolveSafeTopInset({
+    insetsTop: insets.top,
+    platformOs: Platform.OS,
+    statusBarHeight: StatusBar.currentHeight,
+  });
+  const topPadding = !pushed && !standalone && resolvedTop === 0 ? spacing.xl : spacing.lg;
   const effectiveRefreshControl =
     refreshControl ??
     (onRefresh ? (
@@ -89,7 +109,11 @@ export function ScreenScrollView({
     <ScrollView
       style={[styles.screen, style]}
       showsVerticalScrollIndicator={showsVerticalScrollIndicator}
-      contentContainerStyle={[styles.content, { gap: spacing.lg }, contentContainerStyle]}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: topPadding, gap: spacing.lg },
+        contentContainerStyle,
+      ]}
       keyboardShouldPersistTaps="handled"
       refreshControl={effectiveRefreshControl}
       {...props}
@@ -110,16 +134,27 @@ export function ScreenScrollView({
 
 export function ScreenList<T>({
   contentContainerStyle,
+  standalone,
+  pushed,
   refreshing = false,
   onRefresh,
   refreshControl,
   showsVerticalScrollIndicator = false,
   ...props
 }: FlatListProps<T> & {
+  standalone?: boolean;
+  pushed?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
 }) {
   const { colors } = useMobileTheme();
+  const insets = useSafeAreaInsets();
+  const resolvedTop = resolveSafeTopInset({
+    insetsTop: insets.top,
+    platformOs: Platform.OS,
+    statusBarHeight: StatusBar.currentHeight,
+  });
+  const topPadding = !pushed && !standalone && resolvedTop === 0 ? spacing.xl : spacing.lg;
   const effectiveRefreshControl =
     refreshControl ??
     (onRefresh ? (
@@ -134,7 +169,7 @@ export function ScreenList<T>({
 
   return (
     <FlatList
-      contentContainerStyle={[styles.content, contentContainerStyle]}
+      contentContainerStyle={[styles.content, { paddingTop: topPadding }, contentContainerStyle]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={showsVerticalScrollIndicator}
       refreshControl={effectiveRefreshControl}

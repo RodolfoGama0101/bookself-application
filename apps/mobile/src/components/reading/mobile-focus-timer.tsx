@@ -414,7 +414,7 @@ export function MobileFocusTimer({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8 }}
+          contentContainerStyle={{ gap: 8, paddingEnd: 12, paddingVertical: 2 }}
         >
           {books.map((book) => {
             const key = `book:${book.id}`;
@@ -423,6 +423,7 @@ export function MobileFocusTimer({
                 key={book.id}
                 label={book.title}
                 active={targetKey === key}
+                style={{ maxWidth: 210 }}
                 onPress={() => setTargetKey(key)}
               />
             );
