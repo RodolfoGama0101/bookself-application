@@ -9,7 +9,7 @@ export default function TabsLayout() {
   const { colors } = useMobileTheme();
   const { bottom } = useSafeAreaInsets();
   const minTouch = DESIGN_TOKENS.layout.minTouchTarget;
-  const bottomInset = Math.max(bottom, 8);
+  const bottomInset = Math.max(bottom, 10);
 
   return (
     <Tabs
@@ -19,10 +19,10 @@ export default function TabsLayout() {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.border,
           borderTopWidth: StyleSheet.hairlineWidth,
-          height: 62 + bottomInset,
-          paddingTop: 6,
+          height: 64 + bottomInset,
+          paddingTop: 8,
           paddingBottom: bottomInset,
-          paddingHorizontal: 6,
+          paddingHorizontal: 8,
           elevation: 0,
         },
         tabBarLabelPosition: 'below-icon',
@@ -32,7 +32,7 @@ export default function TabsLayout() {
           flexShrink: 0,
           width: 48,
           height: 28,
-          marginBottom: 2,
+          marginBottom: 4,
         },
         tabBarItemStyle: {
           minHeight: minTouch,

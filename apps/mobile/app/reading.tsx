@@ -5,6 +5,7 @@ import {
   createReadingSessionSchema,
   deriveReadingMilestones,
   extractApiErrorMessage,
+  formatShortCivilDatePt,
   getReadingPeriodPreset,
   READING_GOAL_METRIC_LABELS,
   READING_GOAL_PERIOD_LABELS,
@@ -461,6 +462,7 @@ export default function ReadingScreen() {
       />
 
       <ScreenList
+        pushed
         refreshing={readingSessionsLoading && readingSessions.length > 0}
         onRefresh={() => {
           void retryReading();
@@ -529,7 +531,8 @@ export default function ReadingScreen() {
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 10, paddingEnd: 4 }}
+                style={{ marginHorizontal: -16 }}
+                contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}
               >
                 {activeGoals.map((goal) => (
                   <Card
@@ -656,7 +659,8 @@ export default function ReadingScreen() {
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 10, paddingEnd: 4 }}
+                style={{ marginHorizontal: -16 }}
+                contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}
               >
                 {milestones.map((milestone) => {
                   const iconBg = !milestone.unlocked
@@ -722,42 +726,57 @@ export default function ReadingScreen() {
               </ScrollView>
             </View>
 
-            {/* 5. Streamlined Period & Book Filter Row */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ flex: 1 }}>
-                <FilterList>
-                  {PERIOD_PRESETS.map((preset) => (
-                    <FilterChip
-                      key={preset}
-                      label={READING_PERIOD_PRESET_LABELS[preset]}
-                      active={activePreset === preset}
-                      onPress={() => {
-                        const range = getReadingPeriodPreset(preset, todayStr);
-                        setReadingFilter({ from: range.from, to: range.to });
-                      }}
-                    />
-                  ))}
-                </FilterList>
-              </View>
-              {books.length > 0 ? (
-                <Button
-                  accessibilityLabel={
-                    activeFilterBook
-                      ? `Filtrando por ${activeFilterBook.title}`
-                      : 'Filtrar por livro'
-                  }
-                  icon="book-outline"
-                  size="icon"
-                  variant={activeFilterBook ? 'primary' : 'outline'}
-                  onPress={() => setShowBookFilterSheet(true)}
+            {/* 5. Streamlined Period Filter Row */}
+            <FilterList bleed>
+              {PERIOD_PRESETS.map((preset) => (
+                <FilterChip
+                  key={preset}
+                  label={READING_PERIOD_PRESET_LABELS[preset]}
+                  active={activePreset === preset}
+                  onPress={() => {
+                    const range = getReadingPeriodPreset(preset, todayStr);
+                    setReadingFilter({ from: range.from, to: range.to });
+                  }}
                 />
-              ) : null}
-            </View>
+              ))}
+            </FilterList>
 
             <Card style={{ gap: 8 }}>
-              <Text style={{ fontSize: 14, fontWeight: '600', color: colors.foreground }}>
-                Resumo ({readingFilter.from} a {readingFilter.to})
-              </Text>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: colors.foreground }}>
+                    Resumo ({formatShortCivilDatePt(readingFilter.from)} –{' '}
+                    {formatShortCivilDatePt(readingFilter.to)})
+                  </Text>
+                  {activeFilterBook ? (
+                    <Text numberOfLines={1} style={{ fontSize: 11, color: colors.mutedForeground }}>
+                      Livro: {activeFilterBook.title}
+                    </Text>
+                  ) : null}
+                </View>
+                {books.length > 0 ? (
+                  <Button
+                    label={activeFilterBook ? 'Filtrado' : 'Livro'}
+                    accessibilityLabel={
+                      activeFilterBook
+                        ? `Filtrando por ${activeFilterBook.title}`
+                        : 'Filtrar por livro'
+                    }
+                    icon="book-outline"
+                    size="sm"
+                    variant={activeFilterBook ? 'primary' : 'outline'}
+                    style={{ flexShrink: 0 }}
+                    onPress={() => setShowBookFilterSheet(true)}
+                  />
+                ) : null}
+              </View>
               <Text
                 style={{
                   fontSize: 13,
@@ -817,11 +836,13 @@ export default function ReadingScreen() {
               </Text>
             </Card>
 
-            <SwitchField
-              label="Reverter página ao excluir"
-              checked={revertOnDelete}
-              onCheckedChange={setRevertOnDelete}
-            />
+            <Card subtle style={{ paddingVertical: 6, paddingHorizontal: 14 }}>
+              <SwitchField
+                label="Reverter página ao excluir"
+                checked={revertOnDelete}
+                onCheckedChange={setRevertOnDelete}
+              />
+            </Card>
 
             {readingSummaryError || readingSessionsError ? (
               <AlertBanner
@@ -864,9 +885,10 @@ export default function ReadingScreen() {
       {/* Goal Editor Sheet */}
       <Sheet open={showGoalEditor} onClose={() => setShowGoalEditor(false)}>
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ gap: 14, paddingBottom: 14 }}
+          contentContainerStyle={{ gap: 14, paddingBottom: 16 }}
         >
           <View
             style={{
@@ -940,8 +962,9 @@ export default function ReadingScreen() {
       {/* Book Filter Sheet */}
       <Sheet open={showBookFilterSheet} onClose={() => setShowBookFilterSheet(false)}>
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ gap: 10, paddingBottom: 14 }}
+          contentContainerStyle={{ gap: 10, paddingBottom: 16 }}
         >
           <View
             style={{
@@ -1021,9 +1044,10 @@ export default function ReadingScreen() {
         }}
       >
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ gap: 12, paddingBottom: 14 }}
+          contentContainerStyle={{ gap: 12, paddingBottom: 16 }}
         >
           <View
             style={{

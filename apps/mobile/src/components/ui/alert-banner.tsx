@@ -77,16 +77,23 @@ export function AlertBanner({
         borderWidth: 1,
         borderColor: selected.border,
         backgroundColor: selected.bg,
-        padding: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
         gap: 8,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: title ? 'flex-start' : 'center',
+          gap: 8,
+        }}
+      >
         <Ionicons
           name={selected.icon}
           size={18}
           color={selected.iconColor}
-          style={{ marginTop: 1 }}
+          style={title ? { marginTop: 1 } : undefined}
         />
         <View
           accessibilityRole={isAlert ? 'alert' : undefined}
@@ -105,6 +112,7 @@ export function AlertBanner({
             size="icon"
             icon="close"
             onPress={onDismiss}
+            style={{ marginRight: -6, marginVertical: -4 }}
           />
         ) : null}
       </View>

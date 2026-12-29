@@ -35,6 +35,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MobileItemSyncBadge, SyncStatusCard } from '../../src/components/sync-status-card';
 import {
+  AlertBanner,
   Badge,
   Button,
   Card,
@@ -126,6 +127,7 @@ export default function BibleTabScreen() {
   const [newPlanType, setNewPlanType] = useState<PlanStyle>('sequential');
   const [newChaptersPerDay, setNewChaptersPerDay] = useState('3');
   const [newFrequency, setNewFrequency] = useState<BibleReadingFrequency>('daily');
+  const [planFormError, setPlanFormError] = useState<string | null>(null);
   const [scheduleDraft, setScheduleDraft] = useState<{
     planId: string;
     schedule: BiblePlanSchedule;
@@ -370,6 +372,7 @@ export default function BibleTabScreen() {
 
   async function handleCreatePlan() {
     if (planBusy) return;
+    setPlanFormError(null);
     const paceNum = Math.max(1, Math.min(30, Number(newChaptersPerDay) || 3));
     const parsed = createBiblePlanSchema.safeParse({
       name: newPlanName,
@@ -388,7 +391,7 @@ export default function BibleTabScreen() {
         : {}),
     });
     if (!parsed.success) {
-      Alert.alert('Dados inválidos', parsed.error.issues[0]?.message ?? 'Informe o nome do plano.');
+      setPlanFormError(parsed.error.issues[0]?.message ?? 'Informe o nome do plano.');
       return;
     }
 
@@ -400,9 +403,10 @@ export default function BibleTabScreen() {
         setInlineBookCode(null);
       }
       setNewPlanName('');
+      setPlanFormError(null);
       setShowPlanForm(false);
     } catch (err) {
-      Alert.alert('Erro', extractApiErrorMessage(err, 'Não foi possível criar o plano.'));
+      setPlanFormError(extractApiErrorMessage(err, 'Não foi possível criar o plano.'));
     } finally {
       setPlanBusy(false);
     }
@@ -674,14 +678,14 @@ export default function BibleTabScreen() {
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
-          marginBottom: 8,
+          marginBottom: 10,
           minHeight: 58,
           borderRadius: 14,
           borderWidth: StyleSheet.hairlineWidth,
           borderColor: colors.border,
           backgroundColor: colors.card,
           paddingHorizontal: 14,
-          paddingVertical: 11,
+          paddingVertical: 12,
           gap: 12,
           opacity: pressed ? 0.78 : 1,
         })}
@@ -782,13 +786,16 @@ export default function BibleTabScreen() {
                   size="sm"
                   variant="primary"
                   accessibilityLabel="Criar novo plano de leitura"
-                  onPress={() => setShowPlanForm(true)}
+                  onPress={() => {
+                    setPlanFormError(null);
+                    setShowPlanForm(true);
+                  }}
                 />
               }
             />
 
             {plans.length > 1 ? (
-              <FilterList>
+              <FilterList bleed>
                 {plans.map((plan) => {
                   const isViewing = viewingPlan?.id === plan.id;
                   const isActive = plan.id === activePlanId;
@@ -814,7 +821,7 @@ export default function BibleTabScreen() {
               </FilterList>
             ) : null}
 
-            {queries.plans.status === 'error' ? (
+            {queries.plans.status === 'error' && plans.length > 0 ? (
               <Card style={{ gap: 8 }}>
                 <Text style={{ fontSize: 13, color: colors.destructive }}>
                   {queries.plans.error ?? 'Não foi possível carregar os planos bíblicos da API.'}
@@ -840,7 +847,7 @@ export default function BibleTabScreen() {
                       gap: 10,
                     }}
                   >
-                    <View style={{ flex: 1, gap: 4 }}>
+                    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                       <View
                         style={{
                           flexDirection: 'row',
@@ -915,7 +922,7 @@ export default function BibleTabScreen() {
                           gap: 8,
                         }}
                       >
-                        <View style={{ flex: 1, gap: 2 }}>
+                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                           <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
                             Leitura de hoje
                             {viewingPlan.planType !== 'free' || viewingPlan.schedule
@@ -1174,11 +1181,18 @@ export default function BibleTabScreen() {
       />
 
       {/* Create Plan Sheet */}
-      <Sheet open={showPlanForm} onClose={() => setShowPlanForm(false)}>
+      <Sheet
+        open={showPlanForm}
+        onClose={() => {
+          setPlanFormError(null);
+          setShowPlanForm(false);
+        }}
+      >
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ gap: 14, paddingBottom: 12 }}
+          contentContainerStyle={{ gap: 14, paddingBottom: 16 }}
         >
           <View
             style={{
@@ -1201,7 +1215,10 @@ export default function BibleTabScreen() {
               variant="ghost"
               icon="close"
               accessibilityLabel="Fechar formulário de plano"
-              onPress={() => setShowPlanForm(false)}
+              onPress={() => {
+                setPlanFormError(null);
+                setShowPlanForm(false);
+              }}
             />
           </View>
 
@@ -1241,7 +1258,7 @@ export default function BibleTabScreen() {
                 <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
                   Frequência
                 </Text>
-                <FilterList>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {(
                     [
                       { key: 'daily', label: 'Todos os dias' },
@@ -1256,10 +1273,12 @@ export default function BibleTabScreen() {
                       onPress={() => setNewFrequency(freq.key)}
                     />
                   ))}
-                </FilterList>
+                </View>
               </View>
             </View>
           ) : null}
+
+          {planFormError ? <AlertBanner tone="error" message={planFormError} /> : null}
 
           <Button
             label={planBusy ? 'Criando...' : 'Criar ciclo'}
@@ -1276,9 +1295,10 @@ export default function BibleTabScreen() {
       <Sheet open={showCalendarPanel} onClose={() => setShowCalendarPanel(false)}>
         {viewingPlan && guidance && activeScheduleDraft ? (
           <ScrollView
+            style={{ flexShrink: 1, minHeight: 0 }}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ gap: 14, paddingBottom: 12 }}
+            contentContainerStyle={{ gap: 14, paddingBottom: 16 }}
           >
             <View
               style={{
@@ -1390,7 +1410,7 @@ export default function BibleTabScreen() {
               <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
                 Frequência
               </Text>
-              <FilterList>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {(
                   Object.entries(BIBLE_FREQUENCY_LABELS) as Array<[BibleReadingFrequency, string]>
                 ).map(([key, label]) => (
@@ -1416,7 +1436,7 @@ export default function BibleTabScreen() {
                     }
                   />
                 ))}
-              </FilterList>
+              </View>
             </View>
 
             {activeScheduleDraft.frequency === 'custom' ? (
@@ -1424,7 +1444,7 @@ export default function BibleTabScreen() {
                 <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
                   Dias da semana
                 </Text>
-                <FilterList>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {BIBLE_WEEKDAY_OPTIONS.map((option) => {
                     const days = activeScheduleDraft.daysOfWeek ?? [1, 2, 3, 4, 5];
                     const active = days.includes(option.day);
@@ -1446,7 +1466,7 @@ export default function BibleTabScreen() {
                       />
                     );
                   })}
-                </FilterList>
+                </View>
               </View>
             ) : null}
 
@@ -1454,7 +1474,7 @@ export default function BibleTabScreen() {
               <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
                 Em caso de atraso
               </Text>
-              <FilterList>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {(Object.entries(BIBLE_CATCH_UP_LABELS) as Array<[BibleCatchUpPolicy, string]>).map(
                   ([key, label]) => (
                     <FilterChip
@@ -1470,7 +1490,7 @@ export default function BibleTabScreen() {
                     />
                   ),
                 )}
-              </FilterList>
+              </View>
             </View>
 
             <Button
@@ -1532,8 +1552,9 @@ export default function BibleTabScreen() {
       <Sheet open={showMonthlyHistory} onClose={() => setShowMonthlyHistory(false)}>
         {viewingPlan ? (
           <ScrollView
+            style={{ flexShrink: 1, minHeight: 0 }}
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ gap: 14, paddingBottom: 12 }}
+            contentContainerStyle={{ gap: 14, paddingBottom: 16 }}
           >
             <View
               style={{
@@ -1775,16 +1796,17 @@ export default function BibleTabScreen() {
       {/* Book Chapters & Notes Sheet */}
       <Sheet open={selectedBook !== null} onClose={() => setSelectedBook(null)}>
         {selectedBook ? (
-          <View style={{ gap: 12, maxHeight: '100%' }}>
+          <View style={{ gap: 12, flexShrink: 1, minHeight: 0, maxHeight: '100%' }}>
             <View
               style={{
                 flexDirection: 'row',
                 alignItems: 'flex-start',
                 justifyContent: 'space-between',
                 gap: 12,
+                flexShrink: 0,
               }}
             >
-              <View style={{ flex: 1, gap: 4 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                 <View
                   style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}
                 >
@@ -1845,6 +1867,7 @@ export default function BibleTabScreen() {
             />
 
             <ScrollView
+              style={{ flexShrink: 1, minHeight: 0 }}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ paddingBottom: 16 }}
@@ -1906,7 +1929,7 @@ export default function BibleTabScreen() {
                           height: 12,
                           borderRadius: 4,
                           backgroundColor: colors.successSubtle,
-                          borderWidth: 1,
+                          borderWidth: 1.5,
                           borderColor: colors.success,
                         }}
                       />
@@ -1931,9 +1954,9 @@ export default function BibleTabScreen() {
                           width: 12,
                           height: 12,
                           borderRadius: 4,
-                          backgroundColor: colors.card,
+                          backgroundColor: colors.surfaceSubtle,
                           borderWidth: 1,
-                          borderColor: colors.border,
+                          borderColor: colors.input,
                         }}
                       />
                       <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Pendente</Text>
@@ -2002,47 +2025,63 @@ export default function BibleTabScreen() {
                     </View>
                   ) : null}
 
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {Array.from({ length: selectedBook.chapters }, (_, idx) => idx + 1).map(
-                      (chapter) => {
-                        const isRead = (completedMap[selectedBook.code] ?? []).includes(chapter);
-                        const isToday = selectedSheetTodaySet?.has(chapter) ?? false;
-                        const isHighlighted = highlightedChapter === chapter;
-                        return (
-                          <Checkbox
-                            key={chapter}
-                            testID={'bible-chapter-' + chapter}
-                            label={String(chapter)}
-                            disabled={batchBusy}
-                            checked={isRead}
-                            highlighted={isHighlighted || (!isRead && isToday)}
-                            accessibilityLabel={`${getChapterButtonLabel(selectedBook.namePt, chapter)}, ${isRead ? 'lido' : isToday ? 'sugerido para hoje' : 'pendente'}`}
-                            onCheckedChange={(checked) =>
-                              void handleSingleChapterToggle(selectedBook.code, chapter, checked)
+                  <View style={{ gap: 8 }}>
+                    {Array.from(
+                      { length: Math.ceil(selectedBook.chapters / 5) },
+                      (_, rowIdx) => rowIdx,
+                    ).map((rowIdx) => {
+                      const rowChapters = Array.from({ length: 5 }, (_, colIdx) => {
+                        const ch = rowIdx * 5 + colIdx + 1;
+                        return ch <= selectedBook.chapters ? ch : null;
+                      });
+                      return (
+                        <View key={rowIdx} style={{ flexDirection: 'row', gap: 8 }}>
+                          {rowChapters.map((chapter, colIdx) => {
+                            if (chapter === null) {
+                              return <View key={`spacer-${colIdx}`} style={{ flex: 1 }} />;
                             }
-                            style={[
-                              {
-                                width: '18%',
-                                minWidth: MIN_TOUCH_TARGET,
-                                minHeight: MIN_TOUCH_TARGET,
-                              },
-                              !isRead && isToday
-                                ? {
-                                    backgroundColor: colors.card,
-                                    borderWidth: 2,
-                                    borderColor: colors.foreground,
-                                  }
-                                : isRead
-                                  ? {
-                                      backgroundColor: colors.successSubtle,
-                                      borderColor: colors.success,
-                                    }
-                                  : undefined,
-                            ]}
-                          />
-                        );
-                      },
-                    )}
+                            const isRead = (completedMap[selectedBook.code] ?? []).includes(
+                              chapter,
+                            );
+                            const isToday = selectedSheetTodaySet?.has(chapter) ?? false;
+                            const isHighlighted = highlightedChapter === chapter;
+                            return (
+                              <Checkbox
+                                key={chapter}
+                                testID={'bible-chapter-' + chapter}
+                                label={String(chapter)}
+                                disabled={batchBusy}
+                                checked={isRead}
+                                tone="success"
+                                highlighted={isHighlighted || (!isRead && isToday)}
+                                accessibilityLabel={`${getChapterButtonLabel(selectedBook.namePt, chapter)}, ${isRead ? 'lido' : isToday ? 'sugerido para hoje' : 'pendente'}`}
+                                onCheckedChange={(checked) =>
+                                  void handleSingleChapterToggle(
+                                    selectedBook.code,
+                                    chapter,
+                                    checked,
+                                  )
+                                }
+                                style={[
+                                  {
+                                    flex: 1,
+                                    minWidth: 0,
+                                    minHeight: MIN_TOUCH_TARGET,
+                                  },
+                                  !isRead && isToday
+                                    ? {
+                                        backgroundColor: colors.card,
+                                        borderWidth: 2,
+                                        borderColor: colors.foreground,
+                                      }
+                                    : undefined,
+                                ]}
+                              />
+                            );
+                          })}
+                        </View>
+                      );
+                    })}
                   </View>
                 </View>
               ) : (

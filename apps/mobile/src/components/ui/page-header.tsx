@@ -22,8 +22,8 @@ export function PageHeader({
         alignItems: eyebrow ? 'flex-end' : 'center',
         justifyContent: 'space-between',
         gap: 12,
-        paddingTop: 2,
-        paddingBottom: 4,
+        paddingTop: 4,
+        paddingBottom: 6,
       }}
     >
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -57,8 +57,9 @@ export function PageHeader({
           <Text
             numberOfLines={2}
             style={{
+              marginTop: 2,
               fontSize: scaleFont(13),
-              lineHeight: scaleLineHeight(18),
+              lineHeight: scaleLineHeight(19),
               color: colors.mutedForeground,
             }}
           >

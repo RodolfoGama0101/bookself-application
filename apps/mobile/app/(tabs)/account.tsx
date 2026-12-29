@@ -862,11 +862,24 @@ export default function AccountTabScreen() {
                     gap: 8,
                   }}
                 >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      flex: 1,
+                      minWidth: 0,
+                    }}
+                  >
                     <Ionicons name="warning-outline" size={16} color={colors.warning} />
                     <Text
                       numberOfLines={1}
-                      style={{ fontSize: 12, fontWeight: '600', color: colors.warningForeground }}
+                      style={{
+                        flexShrink: 1,
+                        fontSize: 12,
+                        fontWeight: '600',
+                        color: colors.warningForeground,
+                      }}
                     >
                       E-mail ainda não verificado
                     </Text>
@@ -1120,6 +1133,7 @@ export default function AccountTabScreen() {
       {/* Profile & Region Sheet */}
       <Sheet open={openSheet === 'profile'} onClose={() => setOpenSheet(null)}>
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ gap: 16, paddingBottom: 16 }}
@@ -1306,6 +1320,7 @@ export default function AccountTabScreen() {
       {/* Appearance Sheet */}
       <Sheet open={openSheet === 'appearance'} onClose={() => setOpenSheet(null)}>
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ gap: 16, paddingBottom: 16 }}
         >
@@ -1323,6 +1338,7 @@ export default function AccountTabScreen() {
       {/* Reminders Sheet */}
       <Sheet open={openSheet === 'reminders'} onClose={() => setOpenSheet(null)}>
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ gap: 16, paddingBottom: 16 }}
@@ -1358,6 +1374,7 @@ export default function AccountTabScreen() {
       {/* Data & Backup Sheet */}
       <Sheet open={openSheet === 'data'} onClose={() => setOpenSheet(null)}>
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ gap: 16, paddingBottom: 16 }}
@@ -1404,6 +1421,7 @@ export default function AccountTabScreen() {
         }}
       >
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ gap: 14, paddingBottom: 16 }}
@@ -1450,6 +1468,7 @@ export default function AccountTabScreen() {
             <Button
               label="Cancelar"
               variant="outline"
+              size="md"
               style={{ flex: 1 }}
               disabled={deletingAccount}
               onPress={() => setOpenSheet(null)}
@@ -1465,10 +1484,11 @@ export default function AccountTabScreen() {
               />
             ) : (
               <Button
-                label={deletingAccount ? 'Excluindo...' : 'Excluir definitivamente'}
+                label={deletingAccount ? 'Excluindo...' : 'Excluir conta'}
                 variant="destructive"
                 icon="trash-outline"
-                style={{ flex: 1 }}
+                size="md"
+                style={{ flex: 1.4 }}
                 disabled={deletingAccount || !isValidDeleteConfirmation(deleteConfirmation)}
                 onPress={() => void handleDeleteAccount()}
               />
@@ -1480,8 +1500,9 @@ export default function AccountTabScreen() {
       {/* Legal Sheet */}
       <Sheet open={legalSheet !== null} onClose={() => setLegalSheet(null)}>
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ gap: 12, paddingBottom: 12 }}
+          contentContainerStyle={{ gap: 12, paddingBottom: 16 }}
         >
           <SheetHeader
             title={legalSheet === 'privacy' ? 'Política de Privacidade' : 'Termos de Uso'}

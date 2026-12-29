@@ -2,14 +2,15 @@ import * as Notifications from 'expo-notifications';
 import { type Href, Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, StatusBar as RNStatusBar, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SkeletonBox } from '../src/components/ui';
+import { SkeletonBox, StackHeader, type StackHeaderProps } from '../src/components/ui';
 import { MobileAccountProfileProvider } from '../src/lib/account-profile-context';
 import { MobileAuthProvider, useMobileAuth } from '../src/lib/auth-context';
 import { resolveMobileAuthRouteDecision } from '../src/lib/auth-helpers';
 import { BookselfProvider } from '../src/lib/bookself-context';
 import { readOnboardingSeen, readSyncOnboardingSeen } from '../src/lib/onboarding';
+import { resolveSafeTopInset } from '../src/lib/safe-area-helpers';
 import { MobileThemeProvider, useMobileTheme } from '../src/lib/theme-provider';
 
 const ALLOWED_NOTIFICATION_ROUTES = new Set(['/(tabs)/bible', '/reading']);
@@ -96,6 +97,11 @@ function AuthNavigationGate() {
   }, [authReady, router, user?.uid]);
 
   if (decision === 'loading') {
+    const loadingTopInset = resolveSafeTopInset({
+      insetsTop: insets.top,
+      platformOs: Platform.OS,
+      statusBarHeight: RNStatusBar.currentHeight,
+    });
     return (
       <View
         accessible
@@ -108,7 +114,13 @@ function AuthNavigationGate() {
         }}
       >
         <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
-        <View style={{ paddingHorizontal: 16, paddingTop: Math.max(insets.top + 16, 28), gap: 20 }}>
+        <View
+          style={{
+            paddingHorizontal: 16,
+            paddingTop: Math.max(loadingTopInset + 16, 28),
+            gap: 20,
+          }}
+        >
           <View style={{ gap: 8 }}>
             <SkeletonBox width={140} height={26} borderRadius={8} />
             <SkeletonBox width={220} height={14} borderRadius={6} />
@@ -198,19 +210,8 @@ function AuthNavigationGate() {
 
   const pushHeaderOptions = {
     headerShown: true,
-    headerBackTitle: 'Voltar',
-    headerBackTitleVisible: false,
     animation: 'slide_from_right' as const,
-    headerStyle: {
-      backgroundColor: colors.background,
-    },
-    headerShadowVisible: false,
-    headerTintColor: colors.foreground,
-    headerTitleStyle: {
-      fontWeight: '700' as const,
-      fontSize: 17,
-      letterSpacing: -0.3,
-    },
+    header: (props: StackHeaderProps) => <StackHeader {...props} />,
   };
 
   return (

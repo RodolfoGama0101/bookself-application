@@ -47,6 +47,7 @@ import {
   SegmentedControl,
   SettingsRow,
   Sheet,
+  SheetHeader,
   showAlertDialog,
   SkeletonBox,
   SwitchField,
@@ -836,10 +837,16 @@ export default function FamilyScreen() {
 
       {/* Create invite sheet */}
       <Sheet open={createOpen} onClose={() => setCreateOpen(false)}>
-        <ScrollView contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 16 }}>
-          <Text style={{ fontSize: 18, fontWeight: '600', color: colors.foreground }}>
-            {createdInvite ? 'Convite pronto!' : 'Convidar familiar'}
-          </Text>
+        <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 20 }}
+        >
+          <SheetHeader
+            title={createdInvite ? 'Convite pronto!' : 'Convidar familiar'}
+            onClose={() => setCreateOpen(false)}
+          />
           {createdInvite ? (
             <>
               <Card>
@@ -930,10 +937,13 @@ export default function FamilyScreen() {
 
       {/* Accept invite sheet */}
       <Sheet open={acceptOpen} onClose={() => setAcceptOpen(false)}>
-        <ScrollView contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 16 }}>
-          <Text style={{ fontSize: 18, fontWeight: '600', color: colors.foreground }}>
-            Aceitar convite familiar
-          </Text>
+        <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 20 }}
+        >
+          <SheetHeader title="Aceitar convite familiar" onClose={() => setAcceptOpen(false)} />
           {acceptError ? <AlertBanner tone="error" message={acceptError} /> : null}
           <InputField
             label="Código ou link do convite"
@@ -1077,10 +1087,16 @@ export default function FamilyScreen() {
 
       {/* Edit permissions sheet */}
       <Sheet open={editingMember !== null} onClose={() => setEditingMember(null)}>
-        <ScrollView contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 16 }}>
-          <Text style={{ fontSize: 18, fontWeight: '600', color: colors.foreground }}>
-            Permissões de {editingMember?.displayName}
-          </Text>
+        <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 20 }}
+        >
+          <SheetHeader
+            title={`Permissões de ${editingMember?.displayName ?? ''}`}
+            onClose={() => setEditingMember(null)}
+          />
           {editError ? <AlertBanner tone="error" message={editError} /> : null}
           <Text style={{ fontSize: 13, fontWeight: '600', color: colors.foreground }}>
             Grau de parentesco
@@ -1114,14 +1130,16 @@ export default function FamilyScreen() {
 
       {/* Member detail sheet */}
       <Sheet open={detailMember !== null} onClose={() => setDetailMember(null)}>
-        <ScrollView contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 16 }}>
+        <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 20 }}
+        >
           {detailMember ? (
             <>
-              <View style={{ gap: 4 }}>
+              <SheetHeader title={detailMember.displayName} onClose={() => setDetailMember(null)} />
+              <View style={{ gap: 6 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Text style={{ fontSize: 18, fontWeight: '600', color: colors.foreground }}>
-                    {detailMember.displayName}
-                  </Text>
                   <Badge
                     label={formatRelationshipLabel(
                       detailMember.relationship,

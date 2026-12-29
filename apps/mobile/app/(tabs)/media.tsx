@@ -612,14 +612,12 @@ export default function MediaTabScreen() {
     return (
       <View
         style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          marginBottom: 10,
+          marginBottom: 12,
           borderRadius: 16,
           borderWidth: StyleSheet.hairlineWidth,
           borderColor: colors.border,
           backgroundColor: colors.card,
-          padding: 12,
+          padding: 14,
           gap: 12,
         }}
       >
@@ -628,7 +626,6 @@ export default function MediaTabScreen() {
           accessibilityLabel={`Ver detalhes de ${item.title}`}
           onPress={() => setDetailState({ kind: 'saved', itemId: item.id })}
           style={({ pressed }) => ({
-            flex: 1,
             flexDirection: 'row',
             alignItems: 'center',
             gap: 12,
@@ -703,42 +700,77 @@ export default function MediaTabScreen() {
                   tone="success"
                   height={5}
                 />
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      color: colors.mutedForeground,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {position.progressLabel}
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontWeight: '600',
-                      color: colors.success,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {position.percentage}%
-                  </Text>
-                </View>
+                {item.status === 'completed' || !nextEpisode ? (
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        color: colors.mutedForeground,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {position.progressLabel}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: '600',
+                        color: colors.success,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {position.percentage}%
+                    </Text>
+                  </View>
+                ) : null}
               </View>
             ) : null}
           </View>
         </Pressable>
 
         {item.type === 'series' && item.status !== 'completed' && nextEpisode ? (
-          <Button
-            label={isAdvancing ? '...' : '+1 ep'}
-            accessibilityLabel={`Avançar 1 episódio em ${item.title}`}
-            variant="secondary"
-            size="sm"
-            disabled={isAdvancing}
-            onPress={() => void handleAdvanceEpisode(item)}
-            style={{ paddingHorizontal: 10 }}
-          />
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: colors.border,
+              paddingTop: 10,
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              style={{
+                flex: 1,
+                fontSize: 12,
+                color: colors.mutedForeground,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {position.progressLabel !== null && position.percentage !== null ? (
+                <>
+                  <Text style={{ fontWeight: '500', color: colors.foreground }}>
+                    {position.progressLabel}
+                  </Text>
+                  {' · '}
+                  {position.percentage}%
+                </>
+              ) : (
+                `Próximo: ${nextEpisode.displayLabel}`
+              )}
+            </Text>
+            <Button
+              label={isAdvancing ? '...' : '+1 ep'}
+              accessibilityLabel={`Avançar 1 episódio em ${item.title}`}
+              variant="secondary"
+              size="sm"
+              style={{ flexShrink: 0, paddingHorizontal: 12 }}
+              disabled={isAdvancing}
+              onPress={() => void handleAdvanceEpisode(item)}
+            />
+          </View>
         ) : null}
       </View>
     );
@@ -950,7 +982,7 @@ export default function MediaTabScreen() {
             )}
           </View>
 
-          <FilterList>
+          <FilterList bleed>
             {EXPLORE_CHIPS.map((chip) => {
               const count = activeTypeCounts[chip.value];
               const label = count !== null ? `${chip.label} (${count})` : chip.label;
@@ -1167,8 +1199,9 @@ export default function MediaTabScreen() {
       {/* Filters Sheet */}
       <Sheet open={showFiltersSheet} onClose={() => setShowFiltersSheet(false)}>
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ gap: 16, paddingBottom: 12 }}
+          contentContainerStyle={{ gap: 16, paddingBottom: 16 }}
         >
           <View
             style={{

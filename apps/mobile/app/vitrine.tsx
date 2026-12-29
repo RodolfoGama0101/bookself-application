@@ -234,7 +234,7 @@ export default function VitrineScreen() {
                 gap: 12,
               }}
             >
-              <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={{ fontSize: 11, color: colors.mutedForeground }}>
                   Total na coleção
                 </Text>
@@ -252,6 +252,7 @@ export default function VitrineScreen() {
               <View
                 style={{
                   flex: 1,
+                  minWidth: 0,
                   gap: 4,
                   borderLeftWidth: 1,
                   borderLeftColor: colors.border,
@@ -280,6 +281,7 @@ export default function VitrineScreen() {
               <View
                 style={{
                   flex: 1,
+                  minWidth: 0,
                   gap: 2,
                   borderLeftWidth: 1,
                   borderLeftColor: colors.border,
@@ -313,7 +315,7 @@ export default function VitrineScreen() {
             />
           ) : null}
 
-          <FilterList>
+          <FilterList bleed>
             <FilterChip
               label={`Todos (${showcase.items.length})`}
               active={typeFilter === 'all'}

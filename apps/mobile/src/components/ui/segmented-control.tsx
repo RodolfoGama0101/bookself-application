@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 
 export function SegmentedControl<T extends string>({
@@ -21,7 +21,7 @@ export function SegmentedControl<T extends string>({
   onValueChange: (value: T) => void;
   role?: 'radio' | 'tab';
 }) {
-  const { colors } = useMobileTheme();
+  const { colors, resolvedTheme } = useMobileTheme();
 
   return (
     <View
@@ -29,12 +29,12 @@ export function SegmentedControl<T extends string>({
       accessibilityLabel={label}
       style={{
         flexDirection: 'row',
-        padding: 3,
-        borderWidth: StyleSheet.hairlineWidth,
+        padding: 4,
+        borderWidth: 1,
         borderColor: colors.border,
-        backgroundColor: colors.surfaceSubtle,
+        backgroundColor: resolvedTheme === 'dark' ? colors.background : colors.surfaceSubtle,
         borderRadius: 12,
-        gap: 2,
+        gap: 4,
       }}
     >
       {options.map((option) => {
@@ -51,15 +51,19 @@ export function SegmentedControl<T extends string>({
             style={({ pressed }) => ({
               flex: 1,
               minWidth: 0,
-              minHeight: 36,
+              minHeight: 38,
               borderRadius: 9,
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
               gap: 5,
               paddingHorizontal: 8,
-              backgroundColor: selected ? colors.card : 'transparent',
-              borderWidth: selected ? StyleSheet.hairlineWidth : 0,
+              backgroundColor: selected
+                ? resolvedTheme === 'dark'
+                  ? colors.muted
+                  : colors.card
+                : 'transparent',
+              borderWidth: selected ? 1 : 0,
               borderColor: selected ? colors.border : 'transparent',
               opacity: pressed ? 0.78 : 1,
               ...(selected

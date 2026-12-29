@@ -4,7 +4,7 @@ import {
   type ReadingHeatmapLevel,
 } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 import { Card } from '../ui';
@@ -27,6 +27,8 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
   const heatmap = useMemo(() => buildReadingHeatmapWeeks(daily, todayStr, 52), [daily, todayStr]);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const [scrollX, setScrollX] = useState(0);
 
   const levelPalette = useMemo<
     Record<ReadingHeatmapLevel, { bg: string; opacity: number; borderColor?: string }>
@@ -78,6 +80,14 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
   const gridWidth = heatmap.weeks.length * COLUMN_WIDTH - CELL_GAP;
   const { currentStreak, bestStreak, activeDays } = heatmap.streaks;
 
+  useEffect(() => {
+    if (didInitialScrollRef.current || viewportWidth <= 0) return;
+    didInitialScrollRef.current = true;
+    const initialX = Math.max(0, gridWidth + 2 - viewportWidth);
+    setScrollX(initialX);
+    scrollRef.current?.scrollTo({ x: initialX, animated: false });
+  }, [gridWidth, viewportWidth]);
+
   return (
     <Card style={{ gap: 12, overflow: 'hidden' }}>
       {/* Header */}
@@ -127,32 +137,37 @@ export function MobileConsistencyHeatmap({ daily, todayStr }: MobileConsistencyH
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingEnd: 2 }}
-          onContentSizeChange={() => {
-            if (!didInitialScrollRef.current) {
-              didInitialScrollRef.current = true;
-              scrollRef.current?.scrollToEnd({ animated: false });
-            }
+          onLayout={(event) => {
+            setViewportWidth(Math.round(event.nativeEvent.layout.width));
           }}
-          style={{ flex: 1 }}
+          scrollEventThrottle={16}
+          onScroll={(event) => {
+            setScrollX(event.nativeEvent.contentOffset.x);
+          }}
+          style={{ flex: 1, overflow: 'hidden' }}
         >
-          <View style={{ width: gridWidth }}>
+          <View style={{ width: gridWidth, paddingVertical: 2 }}>
             {/* Month labels row */}
             <View style={{ height: 16, position: 'relative' }} accessible={false}>
-              {visibleMonthLabels.map((item) => (
-                <Text
-                  key={`${item.weekIndex}-${item.label}`}
-                  style={{
-                    position: 'absolute',
-                    left: item.weekIndex * COLUMN_WIDTH,
-                    top: 1,
-                    fontSize: 10,
-                    lineHeight: 12,
-                    color: colors.mutedForeground,
-                  }}
-                >
-                  {item.label}
-                </Text>
-              ))}
+              {visibleMonthLabels.map((item) => {
+                const left = item.weekIndex * COLUMN_WIDTH;
+                if (viewportWidth > 0 && left < scrollX - 1) return null;
+                return (
+                  <Text
+                    key={`${item.weekIndex}-${item.label}`}
+                    style={{
+                      position: 'absolute',
+                      left,
+                      top: 1,
+                      fontSize: 10,
+                      lineHeight: 12,
+                      color: colors.mutedForeground,
+                    }}
+                  >
+                    {item.label}
+                  </Text>
+                );
+              })}
             </View>
 
             {/* Weeks x 7 days */}

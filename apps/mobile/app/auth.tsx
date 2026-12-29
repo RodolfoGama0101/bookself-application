@@ -9,11 +9,12 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StatusBar as RNStatusBar,
   Text,
   type TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BOOKSELF_ICON from '../assets/icon.png';
 import { GoogleSignInButton } from '../src/components/auth/google-sign-in-button';
 import {
@@ -33,6 +34,7 @@ import {
   MobileAuthError,
   validateAuthCredentials,
 } from '../src/lib/auth-helpers';
+import { resolveSafeTopInset } from '../src/lib/safe-area-helpers';
 import { useMobileTheme } from '../src/lib/theme-provider';
 
 export default function AuthScreen() {
@@ -47,6 +49,12 @@ export default function AuthScreen() {
     clearSessionNotice,
   } = useMobileAuth();
   const { colors, resolvedTheme, toggleTheme, scaleFont, scaleLineHeight } = useMobileTheme();
+  const insets = useSafeAreaInsets();
+  const topInset = resolveSafeTopInset({
+    insetsTop: insets.top,
+    platformOs: Platform.OS,
+    statusBarHeight: RNStatusBar.currentHeight,
+  });
   const isDark = resolvedTheme === 'dark';
 
   const [mode, setMode] = useState<AuthFormMode>('sign_in');
@@ -166,9 +174,15 @@ export default function AuthScreen() {
         : 'Enviaremos um link de recuperação para o seu e-mail.';
 
   return (
-    <SafeAreaView
-      edges={['top', 'bottom', 'left', 'right']}
-      style={{ flex: 1, backgroundColor: colors.background }}
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: colors.background,
+        paddingTop: topInset,
+        paddingBottom: insets.bottom,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
     >
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <KeyboardAvoidingView
@@ -181,8 +195,8 @@ export default function AuthScreen() {
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'flex-end',
-            paddingHorizontal: DESIGN_TOKENS.spacing.lg,
-            paddingTop: 8,
+            paddingHorizontal: DESIGN_TOKENS.spacing.xl,
+            paddingTop: 12,
             gap: 8,
           }}
         >
@@ -206,7 +220,8 @@ export default function AuthScreen() {
             flexGrow: 1,
             justifyContent: 'center',
             paddingHorizontal: DESIGN_TOKENS.spacing.xl,
-            paddingBottom: DESIGN_TOKENS.spacing['2xl'],
+            paddingTop: 12,
+            paddingBottom: 32,
           }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -377,6 +392,7 @@ export default function AuthScreen() {
                           accessibilityRole="link"
                           onPress={() => switchMode('reset', { focusEmail: true })}
                           hitSlop={8}
+                          style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 4 }}
                         >
                           <Text
                             style={{
@@ -395,9 +411,7 @@ export default function AuthScreen() {
                       label={mode === 'sign_in' ? undefined : 'Senha'}
                       accessibilityLabel="Senha"
                       testID="auth-password"
-                      placeholder={
-                        mode === 'sign_up' ? 'Mínimo de 6 caracteres' : 'Digite sua senha'
-                      }
+                      placeholder={mode === 'sign_up' ? 'Crie uma senha' : 'Digite sua senha'}
                       value={password}
                       onChangeText={(value) => {
                         setPassword(value);
@@ -459,6 +473,15 @@ export default function AuthScreen() {
                     onSubmitEditing={() => void handleSubmit()}
                     editable={!submitting && firebaseConfigured}
                     error={fieldErrors.confirmPassword}
+                    rightAdornment={
+                      <Button
+                        onPress={() => setShowPassword((prev) => !prev)}
+                        accessibilityLabel={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        icon={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                        size="icon"
+                        variant="ghost"
+                      />
+                    }
                   />
                 ) : null}
 
@@ -517,49 +540,55 @@ export default function AuthScreen() {
               ) : null}
             </View>
 
-            <Text
-              style={{
-                fontSize: 12,
-                lineHeight: 18,
-                color: colors.mutedForeground,
-                textAlign: 'center',
-                paddingHorizontal: 12,
-              }}
-            >
-              Ao continuar, você concorda com os{' '}
+            <View style={{ paddingVertical: 6 }}>
               <Text
-                accessibilityRole="link"
-                accessibilityLabel="Ler Termos de Uso"
-                onPress={() => setLegalSheet('terms')}
                 style={{
-                  fontWeight: '500',
-                  color: colors.foreground,
-                  textDecorationLine: 'underline',
+                  fontSize: 12,
+                  lineHeight: 22,
+                  color: colors.mutedForeground,
+                  textAlign: 'center',
+                  paddingHorizontal: 12,
                 }}
               >
-                Termos de Uso
-              </Text>{' '}
-              e a{' '}
-              <Text
-                accessibilityRole="link"
-                accessibilityLabel="Ler Política de Privacidade"
-                onPress={() => setLegalSheet('privacy')}
-                style={{
-                  fontWeight: '500',
-                  color: colors.foreground,
-                  textDecorationLine: 'underline',
-                }}
-              >
-                Política de Privacidade
+                Ao continuar, você concorda com os{' '}
+                <Text
+                  accessibilityRole="link"
+                  accessibilityLabel="Ler Termos de Uso"
+                  onPress={() => setLegalSheet('terms')}
+                  style={{
+                    fontWeight: '500',
+                    color: colors.foreground,
+                    textDecorationLine: 'underline',
+                  }}
+                >
+                  Termos de Uso
+                </Text>{' '}
+                e a{' '}
+                <Text
+                  accessibilityRole="link"
+                  accessibilityLabel="Ler Política de Privacidade"
+                  onPress={() => setLegalSheet('privacy')}
+                  style={{
+                    fontWeight: '500',
+                    color: colors.foreground,
+                    textDecorationLine: 'underline',
+                  }}
+                >
+                  Política de Privacidade
+                </Text>
+                .
               </Text>
-              .
-            </Text>
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
 
       <Sheet open={legalSheet !== null} onClose={() => setLegalSheet(null)}>
-        <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 12 }}>
+        <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ gap: 12, paddingBottom: 16 }}
+        >
           <View
             style={{
               flexDirection: 'row',
@@ -650,6 +679,6 @@ export default function AuthScreen() {
           />
         </ScrollView>
       </Sheet>
-    </SafeAreaView>
+    </View>
   );
 }

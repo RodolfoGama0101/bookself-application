@@ -130,6 +130,7 @@ export function MobileMediaDetailSheet({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Fechar detalhes"
+              hitSlop={4}
               onPress={onClose}
               style={[
                 styles.closeButton,
@@ -141,6 +142,7 @@ export function MobileMediaDetailSheet({
           </View>
 
           <ScrollView
+            style={{ flexShrink: 1, minHeight: 0 }}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
@@ -444,6 +446,7 @@ export function MobileMediaDetailSheet({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Fechar detalhes"
+            hitSlop={4}
             onPress={onClose}
             style={[
               styles.closeButton,
@@ -455,6 +458,7 @@ export function MobileMediaDetailSheet({
         </View>
 
         <ScrollView
+          style={{ flexShrink: 1, minHeight: 0 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scrollContent}
@@ -976,7 +980,7 @@ export function MobileMediaDetailSheet({
 }
 
 const styles = StyleSheet.create({
-  root: { maxHeight: '100%' },
+  root: { flexShrink: 1, minHeight: 0, maxHeight: '100%' },
   handleRow: { alignItems: 'center', paddingBottom: 8 },
   handle: { width: 40, height: 4, borderRadius: 9999 },
   topBar: {
@@ -984,6 +988,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 8,
+    flexShrink: 0,
   },
   backButton: {
     flexDirection: 'row',
@@ -1050,5 +1055,7 @@ const styles = StyleSheet.create({
     gap: 8,
     borderTopWidth: 1,
     paddingTop: 12,
+    paddingBottom: 4,
+    flexShrink: 0,
   },
 });

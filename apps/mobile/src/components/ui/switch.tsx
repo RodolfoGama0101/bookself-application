@@ -1,6 +1,6 @@
 import { DESIGN_TOKENS } from '@bookself/shared';
 import * as SwitchPrimitive from '@rn-primitives/switch';
-import { StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 import { FieldLabel } from './field';
 
@@ -16,6 +16,41 @@ export function SwitchField({
   disabled?: boolean;
 }) {
   const { colors } = useMobileTheme();
+  const trackStyle = [
+    styles.track,
+    {
+      alignItems: checked ? ('flex-end' as const) : ('flex-start' as const),
+      backgroundColor: checked ? colors.primary : colors.muted,
+      borderColor: checked ? colors.primary : colors.input,
+    },
+  ];
+  const thumbStyle = [
+    styles.thumb,
+    {
+      backgroundColor: checked ? colors.primaryForeground : colors.card,
+      borderColor: checked ? colors.primaryForeground : colors.input,
+    },
+  ];
+
+  if (Platform.OS === 'web') {
+    return (
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityLabel={label}
+        accessibilityState={{ checked, disabled }}
+        aria-checked={checked}
+        disabled={disabled}
+        onPress={() => onCheckedChange(!checked)}
+        style={({ pressed }) => [styles.row, { opacity: disabled ? 0.5 : pressed ? 0.8 : 1 }]}
+      >
+        <FieldLabel style={styles.label}>{label}</FieldLabel>
+        <View style={trackStyle}>
+          <View style={thumbStyle} />
+        </View>
+      </Pressable>
+    );
+  }
+
   return (
     <SwitchPrimitive.Root
       checked={checked}
@@ -26,23 +61,8 @@ export function SwitchField({
       style={{ ...styles.row, opacity: disabled ? 0.5 : undefined }}
     >
       <FieldLabel style={styles.label}>{label}</FieldLabel>
-      <View
-        style={[
-          styles.track,
-          {
-            alignItems: checked ? 'flex-end' : 'flex-start',
-            backgroundColor: checked ? colors.primary : colors.muted,
-            borderColor: checked ? colors.primary : colors.input,
-          },
-        ]}
-      >
-        <SwitchPrimitive.Thumb
-          style={{
-            ...styles.thumb,
-            backgroundColor: checked ? colors.primaryForeground : colors.card,
-            borderColor: checked ? colors.primaryForeground : colors.input,
-          }}
-        />
+      <View style={trackStyle}>
+        <SwitchPrimitive.Thumb style={thumbStyle} />
       </View>
     </SwitchPrimitive.Root>
   );
@@ -54,6 +74,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: DESIGN_TOKENS.spacing.md,
     minHeight: DESIGN_TOKENS.layout.minTouchTarget,
+    paddingVertical: 4,
   },
   label: { flex: 1, lineHeight: 18 },
   track: {

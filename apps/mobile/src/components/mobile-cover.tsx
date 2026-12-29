@@ -13,6 +13,20 @@ const COVER_ICONS: Record<CoverType, ComponentProps<typeof Ionicons>['name']> = 
   series: 'tv-outline',
 };
 
+function buildCoverMonogram(title: string): string {
+  const words = title
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word.length > 0);
+  if (words.length === 0) return 'BK';
+  if (words.length === 1) {
+    return (words[0] ?? '').slice(0, 2).toUpperCase();
+  }
+  const first = words[0]?.[0] ?? '';
+  const second = words[1]?.[0] ?? '';
+  return `${first}${second}`.toUpperCase();
+}
+
 interface MobileCoverProps {
   type: CoverType;
   title: string;
@@ -72,6 +86,7 @@ function CoverContent({
     series: { background: colors.infoSubtle, icon: colors.info, text: colors.foreground },
   }[type];
   const name = title || 'Sem título';
+  const monogram = buildCoverMonogram(name);
 
   return (
     <View
@@ -100,15 +115,43 @@ function CoverContent({
           onError={() => setAttempt(uri !== original ? 'original' : 'failed')}
           style={StyleSheet.absoluteFill}
         />
-      ) : (
-        <View style={{ flex: 1, justifyContent: 'space-between', padding: 6 }}>
+      ) : width < 72 ? (
+        <View
+          style={{
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+            padding: 4,
+          }}
+        >
+          <Ionicons
+            name={COVER_ICONS[type]}
+            size={width >= 52 ? 18 : 15}
+            color={palette.icon}
+            accessible={false}
+          />
           <Text
-            numberOfLines={type === 'book' && height >= 64 ? 3 : 2}
-            style={{ fontSize: 10, fontWeight: '700', color: palette.text }}
+            numberOfLines={1}
+            style={{
+              fontSize: width >= 52 ? 12 : 10,
+              fontWeight: '700',
+              letterSpacing: 0.5,
+              color: palette.text,
+            }}
+          >
+            {monogram}
+          </Text>
+        </View>
+      ) : (
+        <View style={{ flex: 1, justifyContent: 'space-between', padding: 10 }}>
+          <Text
+            numberOfLines={3}
+            style={{ fontSize: 12, lineHeight: 16, fontWeight: '700', color: palette.text }}
           >
             {name}
           </Text>
-          <Ionicons name={COVER_ICONS[type]} size={13} color={palette.icon} accessible={false} />
+          <Ionicons name={COVER_ICONS[type]} size={16} color={palette.icon} accessible={false} />
         </View>
       )}
     </View>

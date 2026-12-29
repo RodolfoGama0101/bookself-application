@@ -631,7 +631,7 @@ export default function CollectionDetailScreen() {
                 gap: 12,
               }}
             >
-              <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={{ fontSize: 11, color: colors.mutedForeground }}>Itens</Text>
                 <Text
                   style={{
@@ -648,6 +648,7 @@ export default function CollectionDetailScreen() {
               <View
                 style={{
                   flex: 1,
+                  minWidth: 0,
                   gap: 2,
                   borderLeftWidth: StyleSheet.hairlineWidth,
                   borderLeftColor: colors.border,
@@ -670,6 +671,7 @@ export default function CollectionDetailScreen() {
               <View
                 style={{
                   flex: 1,
+                  minWidth: 0,
                   gap: 2,
                   borderLeftWidth: StyleSheet.hairlineWidth,
                   borderLeftColor: colors.border,
@@ -824,7 +826,7 @@ export default function CollectionDetailScreen() {
               </Text>
             </View>
 
-            <FilterList>
+            <FilterList bleed>
               <FilterChip
                 label="Todas"
                 active={itemsTypeFilter === 'all'}
@@ -840,7 +842,7 @@ export default function CollectionDetailScreen() {
               ))}
             </FilterList>
 
-            <FilterList>
+            <FilterList bleed>
               {STATUS_FILTER_OPTIONS.map((opt) => (
                 <FilterChip
                   key={opt.value}
@@ -983,9 +985,10 @@ export default function CollectionDetailScreen() {
 
           <Sheet open={showPicker} onClose={() => setShowPicker(false)}>
             <ScrollView
+              style={{ flexShrink: 1, minHeight: 0 }}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md }}
+              contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 20 }}
             >
               <View
                 style={{
@@ -1092,9 +1095,10 @@ export default function CollectionDetailScreen() {
             }}
           >
             <ScrollView
+              style={{ flexShrink: 1, minHeight: 0 }}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md }}
+              contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 20 }}
             >
               <View
                 style={{
@@ -1151,7 +1155,7 @@ export default function CollectionDetailScreen() {
                     ? 'Sem restrição: aceita livros, filmes e séries.'
                     : `Restrita a: ${editAllowedTypes.map((t) => MEDIA_TYPE_SINGULAR[t]).join(', ')}.`}
                 </Text>
-                <FilterList>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {MEDIA_TYPE_OPTIONS.map((opt) => (
                     <FilterChip
                       key={opt.value}
@@ -1160,7 +1164,7 @@ export default function CollectionDetailScreen() {
                       onPress={() => toggleEditType(opt.value)}
                     />
                   ))}
-                </FilterList>
+                </View>
               </View>
 
               {editError ? <AlertBanner tone="error" message={editError} /> : null}
@@ -1190,9 +1194,10 @@ export default function CollectionDetailScreen() {
             }}
           >
             <ScrollView
+              style={{ flexShrink: 1, minHeight: 0 }}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md }}
+              contentContainerStyle={{ gap: DESIGN_TOKENS.spacing.md, paddingBottom: 20 }}
             >
               <View
                 style={{

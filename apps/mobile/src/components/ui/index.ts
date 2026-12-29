@@ -14,6 +14,7 @@ export { ProgressBar, type ProgressBarProps, type ProgressTone } from './progres
 export { Screen, ScreenList, ScreenScrollView } from './screen';
 export { SegmentedControl } from './segmented-control';
 export { SettingsRow, type SettingsRowProps, SettingsSection } from './settings-group';
-export { Sheet } from './sheet';
+export { Sheet, SheetHeader } from './sheet';
 export { SkeletonBox, type SkeletonBoxProps } from './skeleton';
+export { StackHeader, type StackHeaderProps } from './stack-header';
 export { SwitchField } from './switch';

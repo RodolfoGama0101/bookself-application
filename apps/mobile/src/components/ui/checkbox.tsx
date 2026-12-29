@@ -7,16 +7,23 @@ import { useMobileTheme } from '../../lib/theme-provider';
 export function Checkbox({
   checked,
   highlighted = false,
+  tone = 'primary',
   label,
   style,
   disabled,
   ...props
 }: Omit<ComponentProps<typeof CheckboxPrimitive.Root>, 'style'> & {
   highlighted?: boolean;
+  tone?: 'primary' | 'success';
   label: string;
   style?: StyleProp<ViewStyle>;
 }) {
   const { colors } = useMobileTheme();
+  const checkedBackground = tone === 'success' ? colors.successSubtle : colors.primary;
+  const checkedBorder = tone === 'success' ? colors.success : colors.primary;
+  const checkedForeground =
+    tone === 'success' ? colors.successForeground : colors.primaryForeground;
+
   return (
     <CheckboxPrimitive.Root
       checked={checked}
@@ -30,8 +37,8 @@ export function Checkbox({
           alignItems: 'center',
           borderRadius: DESIGN_TOKENS.radius.md,
           borderWidth: highlighted ? 2 : 1,
-          borderColor: highlighted ? colors.ring : checked ? colors.primary : colors.border,
-          backgroundColor: checked ? colors.primary : colors.surfaceSubtle,
+          borderColor: highlighted ? colors.ring : checked ? checkedBorder : colors.border,
+          backgroundColor: checked ? checkedBackground : colors.surfaceSubtle,
           opacity: disabled ? 0.5 : undefined,
         },
         style,
@@ -39,7 +46,7 @@ export function Checkbox({
     >
       <Text
         style={{
-          color: checked ? colors.primaryForeground : colors.foreground,
+          color: checked ? checkedForeground : colors.foreground,
           fontWeight: '600',
           fontSize: 14,
           fontVariant: ['tabular-nums'],

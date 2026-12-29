@@ -1,14 +1,7 @@
 import { DESIGN_TOKENS } from '@bookself/shared';
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps, ReactNode } from 'react';
-import {
-  Pressable,
-  type PressableProps,
-  type StyleProp,
-  StyleSheet,
-  Text,
-  type ViewStyle,
-} from 'react-native';
+import { Pressable, type PressableProps, type StyleProp, Text, type ViewStyle } from 'react-native';
 import { useMobileTheme } from '../../lib/theme-provider';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'destructive' | 'link';
@@ -87,7 +80,7 @@ export function Button({
           gap: 6,
           backgroundColor: palette.bg,
           borderColor: palette.border,
-          borderWidth: variant === 'outline' ? StyleSheet.hairlineWidth : 0,
+          borderWidth: variant === 'outline' ? 1 : 0,
           borderRadius,
           paddingHorizontal: size === 'sm' ? 14 : size === 'md' ? 18 : 0,
           paddingVertical: size === 'md' ? 11 : size === 'sm' ? 8 : 0,

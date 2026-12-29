@@ -605,11 +605,13 @@ export default function HomeTabScreen() {
             onPress={() => router.navigate('/books')}
             style={({ pressed }) => ({
               flex: 1,
+              minWidth: 0,
               borderRadius: 14,
               borderWidth: StyleSheet.hairlineWidth,
               borderColor: colors.border,
               backgroundColor: colors.card,
               padding: 12,
+              paddingVertical: 14,
               gap: 4,
               opacity: pressed ? 0.78 : 1,
             })}
@@ -647,11 +649,13 @@ export default function HomeTabScreen() {
             onPress={() => router.navigate('/bible')}
             style={({ pressed }) => ({
               flex: 1,
+              minWidth: 0,
               borderRadius: 14,
               borderWidth: StyleSheet.hairlineWidth,
               borderColor: colors.border,
               backgroundColor: colors.card,
               padding: 12,
+              paddingVertical: 14,
               gap: 4,
               opacity: pressed ? 0.78 : 1,
             })}
@@ -693,11 +697,13 @@ export default function HomeTabScreen() {
             onPress={() => router.navigate('/media')}
             style={({ pressed }) => ({
               flex: 1,
+              minWidth: 0,
               borderRadius: 14,
               borderWidth: StyleSheet.hairlineWidth,
               borderColor: colors.border,
               backgroundColor: colors.card,
               padding: 12,
+              paddingVertical: 14,
               gap: 4,
               opacity: pressed ? 0.78 : 1,
             })}
@@ -860,7 +866,13 @@ export default function HomeTabScreen() {
                         `/books?book=${encodeURIComponent(book.id)}` as unknown as Href,
                       )
                     }
-                    style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                    }}
                   >
                     <MobileCover
                       type="book"
@@ -869,7 +881,7 @@ export default function HomeTabScreen() {
                       width={46}
                       height={68}
                     />
-                    <View style={{ flex: 1, gap: 4 }}>
+                    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                       <Text
                         numberOfLines={1}
                         style={{
@@ -910,6 +922,7 @@ export default function HomeTabScreen() {
                     accessibilityLabel={`Avançar 10 páginas em ${book.title}`}
                     variant="secondary"
                     size="sm"
+                    style={{ flexShrink: 0 }}
                     disabled={isUpdating || isComplete}
                     onPress={() => void handleAdvanceBook(book.id, book.title)}
                   />
@@ -940,11 +953,13 @@ export default function HomeTabScreen() {
             onPress={() => router.push('/collections')}
             style={({ pressed }) => ({
               flex: 1,
+              minWidth: 0,
               borderRadius: 16,
               borderWidth: StyleSheet.hairlineWidth,
               borderColor: colors.border,
               backgroundColor: colors.card,
               padding: 12,
+              paddingVertical: 14,
               gap: 10,
               opacity: pressed ? 0.78 : 1,
             })}
@@ -969,7 +984,9 @@ export default function HomeTabScreen() {
                 Coleções
               </Text>
               <Text numberOfLines={1} style={{ fontSize: 11, color: colors.mutedForeground }}>
-                {collections.length > 0 ? `${collections.length} listas` : 'Organizar'}
+                {collections.length > 0
+                  ? `${collections.length} ${collections.length === 1 ? 'lista' : 'listas'}`
+                  : 'Organizar'}
               </Text>
             </View>
           </Pressable>
@@ -980,11 +997,13 @@ export default function HomeTabScreen() {
             onPress={() => router.push('/reading')}
             style={({ pressed }) => ({
               flex: 1,
+              minWidth: 0,
               borderRadius: 16,
               borderWidth: StyleSheet.hairlineWidth,
               borderColor: colors.border,
               backgroundColor: colors.card,
               padding: 12,
+              paddingVertical: 14,
               gap: 10,
               opacity: pressed ? 0.78 : 1,
             })}
@@ -1022,11 +1041,13 @@ export default function HomeTabScreen() {
             onPress={() => router.push('/family' as unknown as Href)}
             style={({ pressed }) => ({
               flex: 1,
+              minWidth: 0,
               borderRadius: 16,
               borderWidth: StyleSheet.hairlineWidth,
               borderColor: colors.border,
               backgroundColor: colors.card,
               padding: 12,
+              paddingVertical: 14,
               gap: 10,
               opacity: pressed ? 0.78 : 1,
             })}
